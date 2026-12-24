@@ -24,7 +24,7 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Síntoma:** después de una descarga, las cookies que la extensión acababa de enviar volvían a una versión vieja.
 - **Causa:** yt-dlp reescribe al salir el archivo que recibe en `--cookies`, con lo que tenía en memoria al empezar.
 - **Solución:** cada descarga recibe una copia propia del archivo de cookies dentro de su carpeta temporal, que se borra con ella.
-- **Dónde está:** `ephemeral_copy` y `ephemeral_args` en `src-tauri/src/auth/cookies.rs`, usados desde `src-tauri/src/jobs.rs`.
+- **Dónde está:** `ephemeral_copy` y `ephemeral_args` en `src-tauri/src/auth/cookies.rs`, usados desde `src-tauri/src/jobs/run.rs`.
 
 ## Cookies guardadas en texto plano
 
@@ -66,7 +66,7 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Síntoma:** yt-dlp ya había salido, pero la descarga no terminaba hasta cancelarla.
 - **Causa:** ymd esperaba a que se cerrara la salida de yt-dlp, y un proceso que yt-dlp había iniciado (FFmpeg, aria2c) podía seguir vivo y mantenerla abierta.
 - **Solución:** cuando yt-dlp sale, ymd espera el resto de la salida como mucho `PIPE_GRACE` (5 s), igual que al revisar un enlace o probar las cookies.
-- **Dónde está:** `execute` en `src-tauri/src/jobs.rs`; escenario `orphan` del yt-dlp falso.
+- **Dónde está:** `execute` en `src-tauri/src/jobs/run.rs`; escenario `orphan` del yt-dlp falso.
 
 ## Un llavero bloqueado podía frenar las descargas
 

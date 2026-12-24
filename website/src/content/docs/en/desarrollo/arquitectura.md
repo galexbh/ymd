@@ -32,7 +32,7 @@ ymd is a [Tauri 2](https://v2.tauri.app/) app: a Rust backend (`src-tauri/`) and
   - `progress.rs`: parses the progress markers on standard output.
   - `errors.rs`: maps stderr to an `ErrorCode` (see [Troubleshooting](/ymd/en/solucion-de-problemas/)).
   - `probe.rs`: turns `-J` output into the link's card.
-- **`jobs.rs`**: the FIFO queue, with a limit on simultaneous downloads (1 to 8); cancel kills the process tree. See the [download lifecycle](#download-lifecycle).
+- **`jobs.rs`**: the FIFO queue, with a limit on simultaneous downloads (1 to 8); cancel kills the process tree. `jobs/run.rs` runs each download. See the [download lifecycle](#download-lifecycle).
 - **`history.rs`**: the catalog, in SQLite.
 - **`settings.rs`**: JSON settings, sanitized on read.
 - **`auth/`**: browsers and profiles, cookies, system keychain, the `--netrc-cmd` helper, and the [cookie bridge](/ymd/en/desarrollo/puente-de-cookies/) native host with its browser registration.

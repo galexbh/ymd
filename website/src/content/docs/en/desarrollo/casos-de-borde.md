@@ -24,7 +24,7 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 - **Symptom:** after a download, the cookies the extension had just sent went back to an old version.
 - **Cause:** on exit, yt-dlp rewrites the file it got through `--cookies` with what it had in memory when it started.
 - **Fix:** each download gets its own copy of the cookie file inside its temporary folder, deleted along with it.
-- **Where it lives:** `ephemeral_copy` and `ephemeral_args` in `src-tauri/src/auth/cookies.rs`, used from `src-tauri/src/jobs.rs`.
+- **Where it lives:** `ephemeral_copy` and `ephemeral_args` in `src-tauri/src/auth/cookies.rs`, used from `src-tauri/src/jobs/run.rs`.
 
 ## Cookies stored in plain text
 
@@ -66,7 +66,7 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 - **Symptom:** yt-dlp had already exited, but the download did not end until it was canceled.
 - **Cause:** ymd waited for yt-dlp's output to close, and a process yt-dlp had started (FFmpeg, aria2c) could outlive it and keep it open.
 - **Fix:** once yt-dlp exits, ymd waits for the rest of the output for `PIPE_GRACE` (5 s) at most, as it does when checking a link or testing the cookies.
-- **Where it lives:** `execute` in `src-tauri/src/jobs.rs`; the fake yt-dlp's `orphan` scenario.
+- **Where it lives:** `execute` in `src-tauri/src/jobs/run.rs`; the fake yt-dlp's `orphan` scenario.
 
 ## A locked keychain could hold downloads back
 

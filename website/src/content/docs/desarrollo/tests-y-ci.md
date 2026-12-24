@@ -5,16 +5,16 @@ description: Qué tests hay, dónde viven y qué ejecuta cada workflow.
 
 ## Dónde viven los tests
 
-| Capa               | Dónde                                             | Herramienta                                                                         |
-| ------------------ | ------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Rust, unitarios    | junto al código (`#[cfg(test)] mod tests`)        | `cargo test`, `insta` para snapshots de argv                                        |
-| Rust, integración  | `src-tauri/tests/*.rs`                            | yt-dlp falso, `httpmock`, `tempfile`                                                |
-| Rust, smoke real   | tests `#[ignore]` llamados `smoke_*`              | solo en `nightly-smoke.yml`                                                         |
-| Frontend           | `src/**/__tests__/*.test.ts(x)` o junto al módulo | Vitest + Testing Library + backend simulado                                         |
-| Invariantes        | `src/i18n`, `src/theme`                           | Vitest: claves es/en idénticas, contraste AA, tokens                                |
-| E2E de la interfaz | `e2e/*.spec.ts`                                   | Playwright + backend simulado                                                       |
-| Extensión          | `extension/src/**/__tests__`, `extension/e2e`     | Vitest con un `chrome.*` falso; Playwright con Chromium real y un host nativo falso |
-| Documentación      | `website/`                                        | `pnpm docs:build` con validación de enlaces internos                                |
+| Capa               | Dónde                                               | Herramienta                                                                         |
+| ------------------ | --------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Rust, unitarios    | junto al código (`mod tests` o `<módulo>/tests.rs`) | `cargo test`, `insta` para snapshots de argv                                        |
+| Rust, integración  | `src-tauri/tests/*.rs`                              | yt-dlp falso, `httpmock`, `tempfile`                                                |
+| Rust, smoke real   | tests `#[ignore]` llamados `smoke_*`                | solo en `nightly-smoke.yml`                                                         |
+| Frontend           | `src/**/__tests__/*.test.ts(x)` o junto al módulo   | Vitest + Testing Library + backend simulado                                         |
+| Invariantes        | `src/i18n`, `src/theme`                             | Vitest: claves es/en idénticas, contraste AA, tokens                                |
+| E2E de la interfaz | `e2e/*.spec.ts`                                     | Playwright + backend simulado                                                       |
+| Extensión          | `extension/src/**/__tests__`, `extension/e2e`       | Vitest con un `chrome.*` falso; Playwright con Chromium real y un host nativo falso |
+| Documentación      | `website/`                                          | `pnpm docs:build` con validación de enlaces internos                                |
 
 ## El yt-dlp falso
 
