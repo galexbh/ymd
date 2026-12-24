@@ -72,7 +72,7 @@ export function SettingsScreen() {
 
   return (
     <div className={screen.screen}>
-      <ScreenHeader title={t("nav.settings")} actions={<SaveIndicator />} />
+      <ScreenHeader title={t("nav.settings")} status={<SaveIndicator />} />
       <div className={s.layout}>
         <nav className={s.tabs} aria-label={t("settings.sections")}>
           <ul>

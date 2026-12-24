@@ -57,6 +57,8 @@
   --control-h: calc(2.25rem * var(--density) * var(--font-scale));
   --control-h-lg: calc(2.75rem * var(--density) * var(--font-scale));
   --row-h: calc(2.5rem * var(--density) * var(--font-scale));
+  /* title strip of a screen, which doubles as the window's title bar */
+  --strip-h: 3.5rem;
 
   /* radius scale from the user setting (sharp / soft / round), smallest to largest:
      checkboxes, thumbnails and menu rows, notices and popups, cards, glass panels */

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useCallback, useRef, type ReactNode } from "react";
 import {
   ExternalLink,
   Inbox,
@@ -12,11 +12,12 @@ import {
 import { useTranslation } from "react-i18next";
 import { Isotype, Logotype } from "../assets/brand/Logo";
 import { Dialog, Figure, Icon, Kbd, ToastRegion } from "../ui";
-import { depById, depsNeedAttention, useDeps } from "../store/deps";
+import { depsNeedAttention, useDeps } from "../store/deps";
 import { jobTotals, useJobs } from "../store/jobs";
 import { ROUTES, useNav, type Route } from "../store/nav";
-import { openExternal } from "./native";
+import { openExternal, osPlatform } from "./native";
 import { SHORTCUTS, useShortcutHelp } from "./shortcuts";
+import { WindowControls } from "./WindowControls";
 import s from "./shell.module.css";
 
 const AUTHOR_URL = "https://galexbh.dev/";
@@ -32,32 +33,22 @@ const ICONS: Record<Route, LucideIcon> = {
 
 function RailFooter() {
   const { t } = useTranslation();
-  const report = useDeps((st) => st.report);
-  const ytdlp = depById(report, "ytdlp");
   const openHelp = useShortcutHelp((st) => st.set);
   return (
     <div className={s.footer}>
-      <dl className={s.versions}>
-        <div>
-          <dt>yt-dlp</dt>
-          <dd className="figure" data-testid="rail-ytdlp">
-            {ytdlp?.version ?? t("rail.missing")}
-          </dd>
-        </div>
-      </dl>
       <button type="button" className={s.helpButton} onClick={() => openHelp(true)}>
-        <Icon icon={Keyboard} size={16} />
+        <Icon icon={Keyboard} size={17} />
         <span className={s.label}>{t("shortcuts.title")}</span>
       </button>
       <button
         type="button"
-        className={`${s.helpButton} ${s.author}`}
+        className={s.helpButton}
         aria-label={t("rail.author")}
         title={t("rail.author")}
         data-testid="rail-author"
         onClick={() => void openExternal(AUTHOR_URL).catch(() => undefined)}
       >
-        <Icon icon={ExternalLink} size={14} />
+        <Icon icon={ExternalLink} size={17} />
         <span className={s.label}>{AUTHOR_HOST}</span>
       </button>
     </div>
@@ -76,8 +67,8 @@ function Rail() {
 
   return (
     <nav className={s.rail} aria-label={t("rail.label")}>
-      <div className={s.brand}>
-        <Logotype height={26} className={s.logotype} title="ymd" />
+      <div className={s.brand} data-tauri-drag-region="deep">
+        <Logotype height={24} className={s.logotype} title="ymd" />
         <Isotype size={24} className={s.isotype} title="ymd" />
       </div>
       <ul className={s.items}>
@@ -142,8 +133,15 @@ function ShortcutHelp() {
 
 export function Shell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
+  const main = useRef<HTMLElement>(null);
+  // the title strip turns to glass once content is under it; an attribute, not state, so
+  // scrolling never re-renders the screen
+  const onScroll = useCallback(() => {
+    const el = main.current;
+    if (el) el.toggleAttribute("data-scrolled", el.scrollTop > 2);
+  }, []);
   return (
-    <div className={s.shell}>
+    <div className={s.shell} data-os={osPlatform()}>
       <a
         href="#main"
         className={s.skip}
@@ -155,9 +153,10 @@ export function Shell({ children }: { children: ReactNode }) {
         {t("rail.skip")}
       </a>
       <Rail />
-      <main id="main" className={s.main} tabIndex={-1}>
+      <main id="main" ref={main} className={s.main} tabIndex={-1} onScroll={onScroll}>
         {children}
       </main>
+      <WindowControls />
       <ShortcutHelp />
       <ToastRegion />
     </div>

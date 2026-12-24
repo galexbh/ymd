@@ -6,6 +6,7 @@
 // localStorage), speed with `?speed=4`, Brave state with `?brave=closed`, and the cookie bridge
 // with `?ext=synced|outdated|none|nobridge` (default `none`: bridge registered, nothing synced
 // yet; `outdated`: synced by an extension older than the bundled one).
+// `?platform=windows|macos|linux` picks the system it pretends to run on (default `windows`).
 // `?clipboard=<text>` seeds the simulated clipboard; it is read from the URL only and never
 // remembered, like real clipboard contents.
 // The live backend is available in devtools as `window.__YMD_MOCK__`.
@@ -14,6 +15,7 @@ import {
   type DepsScenario,
   type MockBackend,
   type MockExtensionOptions,
+  type MockPlatform,
 } from "./index";
 import { BUNDLED_EXTENSION_VERSION, EXTENSION_SYNC_DOMAINS } from "./fixtures";
 
@@ -23,6 +25,7 @@ declare global {
   }
 }
 
+const PLATFORMS: MockPlatform[] = ["windows", "macos", "linux"];
 const SCENARIOS: DepsScenario[] = ["first-run", "ready", "outdated", "complete", "system-outdated"];
 
 function readParam(name: string): string | null {
@@ -58,9 +61,11 @@ export function extensionFromParam(value: string | null, now: number): MockExten
 export function bootMock(): MockBackend {
   const s = readParam("scenario");
   const scenario = SCENARIOS.includes(s as DepsScenario) ? (s as DepsScenario) : "ready";
+  const platform = PLATFORMS.find((p) => p === readParam("platform"));
   const speed = Number(readParam("speed") ?? "1");
   const backend = installMockBackend({
     scenario,
+    platform,
     speed: Number.isFinite(speed) && speed > 0 ? speed : 1,
     braveRunning: readParam("brave") !== "closed",
     firefoxInstalled: readParam("firefox") !== "missing",

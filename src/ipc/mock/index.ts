@@ -24,6 +24,7 @@ export type {
 export { ManualClock, RealClock, flushMicrotasks } from "./clock";
 export type { MockClock } from "./clock";
 export { thumbnail } from "./fixtures";
+export type { MockPlatform } from "./fixtures";
 
 let current: MockBackend | null = null;
 

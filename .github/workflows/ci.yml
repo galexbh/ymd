@@ -80,7 +80,7 @@ jobs:
               - tsconfig*.json
               - .oxlintrc.json
               - playwright.config.ts
-              - src-tauri/tauri.conf.json
+              - src-tauri/tauri*.conf.json
               - src-tauri/capabilities/**
             extension:
               - *ci

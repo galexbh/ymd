@@ -39,7 +39,7 @@ export function ReceiveScreen() {
 
   return (
     <div className={`${screen.screen} ${s.receive}`}>
-      <ScreenHeader title={t("nav.receive")} hidden />
+      <ScreenHeader title={t("nav.receive")} />
       <CounterStrip />
 
       <div className={s.cardSlot} aria-live="polite" aria-busy={status === "loading"}>

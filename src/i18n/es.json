@@ -188,13 +188,19 @@
     "deps": "Dependencias",
     "settings": "Ajustes"
   },
+  "window": {
+    "label": "Ventana",
+    "minimize": "Minimizar",
+    "maximize": "Maximizar",
+    "restore": "Restaurar",
+    "close": "Cerrar"
+  },
   "rail": {
     "label": "Secciones",
     "skip": "Ir al contenido",
     "pending": "{{n}} descargas en curso o en cola",
     "attention": "Hay dependencias que requieren atención",
-    "author": "Hecho por galexbh.dev",
-    "missing": "no instalado"
+    "author": "Hecho por galexbh.dev"
   },
   "shortcuts": {
     "title": "Atajos de teclado",
