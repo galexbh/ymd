@@ -18,11 +18,13 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 ### Cambios
 
 - La versión de yt-dlp ya no aparece en la barra lateral; está en **Dependencias**.
+- ymd ocupa un tercio menos una vez instalado y su instalador pesa menos.
 
 ### Correcciones
 
 - Las casillas marcadas muestran su marca: antes solo cambiaban de color.
 - ymd ya no borra archivos `.old` y `.part` de otros programas cuando la **Carpeta de herramientas** es una carpeta que ya usabas, como Descargas. Ahora solo borra los restos de sus propias herramientas.
+- En macOS, el menú de la bandeja sigue el idioma del sistema; antes salía siempre en español.
 
 ### Seguridad
 

@@ -24,11 +24,6 @@ export function resolveLanguage(lang: Language, navLangs?: readonly string[]): A
   return "es";
 }
 
-/** BCP 47 tag for Intl formatting. */
-export function intlLocale(locale: AppLocale): string {
-  return locale === "es" ? "es" : "en";
-}
-
 let initialized = false;
 
 export function setupI18n(lang: Language = "system") {

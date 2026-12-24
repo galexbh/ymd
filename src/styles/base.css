@@ -117,8 +117,7 @@ a:hover {
 }
 
 /* every figure: accession numbers, sizes, speeds, ETA, durations, percents */
-.figure,
-.tabular {
+.figure {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums slashed-zero;
   font-feature-settings: "tnum" 1;

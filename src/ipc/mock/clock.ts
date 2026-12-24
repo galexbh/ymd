@@ -150,11 +150,6 @@ export class ManualClock implements MockClock {
   }
 }
 
-/** Resolve after `ms` of simulated time. */
-export function sleep(clock: MockClock, ms: number): Promise<void> {
-  return new Promise((resolve) => clock.setTimeout(resolve, ms));
-}
-
 /** Let pending promise callbacks run (a few rounds, for chained `.then`s). */
 export async function flushMicrotasks(rounds = 10): Promise<void> {
   for (let i = 0; i < rounds; i++) await Promise.resolve();

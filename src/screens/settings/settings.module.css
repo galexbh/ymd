@@ -102,15 +102,6 @@
   outline-offset: 2px;
   border-radius: var(--radius-xs);
 }
-.warnNote {
-  font-size: var(--text-sm);
-  color: var(--warning);
-}
-.twoCol {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4) var(--space-10);
-}
 
 .example {
   display: flex;

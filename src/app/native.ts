@@ -74,9 +74,3 @@ export async function readClipboardText(): Promise<string | null> {
     return null;
   }
 }
-
-/** Parent folder of a file path, for either separator. */
-export function parentDir(path: string): string {
-  const i = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
-  return i > 0 ? path.slice(0, i) : path;
-}

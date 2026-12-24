@@ -12,20 +12,39 @@ const NBSP = " ";
 const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB"] as const;
 const PLACEHOLDER = "—";
 
-const nfCache = new Map<string, Intl.NumberFormat>();
-function nf(locale: FormatLocale, digits: number): Intl.NumberFormat {
-  const key = `${locale}:${digits}`;
-  let f = nfCache.get(key);
-  if (!f) {
-    f = new Intl.NumberFormat(locale, {
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits,
-      useGrouping: true,
-    });
-    nfCache.set(key, f);
-  }
-  return f;
+/** One formatter per locale: building an `Intl` object costs far more than using it. */
+function perLocale<T>(build: (locale: FormatLocale) => T): (locale: FormatLocale) => T {
+  const cache: Partial<Record<FormatLocale, T>> = {};
+  return (locale) => (cache[locale] ??= build(locale));
 }
+
+const decimals = (digits: number) =>
+  perLocale(
+    (locale) =>
+      new Intl.NumberFormat(locale, {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+        useGrouping: true,
+      }),
+  );
+const wholeNumber = decimals(0);
+const oneDecimal = decimals(1);
+
+const count = perLocale((locale) => {
+  // Spanish CLDR skips grouping below 10 000; "always" keeps every count aligned.
+  // ("always" is ES2023; the app's lib target still types useGrouping as a boolean)
+  const opts = { maximumFractionDigits: 0, useGrouping: "always" } as unknown;
+  return new Intl.NumberFormat(locale, opts as Intl.NumberFormatOptions);
+});
+const percent = perLocale(
+  (locale) => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }),
+);
+const calendarDate = perLocale(
+  (locale) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }),
+);
+const filedDate = perLocale(
+  (locale) => new Intl.DateTimeFormat(locale, { day: "2-digit", month: "short", year: "numeric" }),
+);
 
 const valid = (n: number | null | undefined): n is number =>
   typeof n === "number" && Number.isFinite(n) && n >= 0;
@@ -39,8 +58,8 @@ export function bytesParts(bytes: number | null | undefined, locale: FormatLocal
     v /= 1024;
     i++;
   }
-  const digits = i === 0 ? 0 : 1;
-  return { value: nf(locale, digits).format(v), unit: BYTE_UNITS[i] };
+  const format = i === 0 ? wholeNumber : oneDecimal;
+  return { value: format(locale).format(v), unit: BYTE_UNITS[i] };
 }
 
 export function formatBytes(bytes: number | null | undefined, locale: FormatLocale): string {
@@ -54,14 +73,6 @@ export function speedParts(
 ): FigureParts {
   const p = bytesParts(bytesPerSecond, locale);
   return p.unit ? { value: p.value, unit: `${p.unit}/s` } : p;
-}
-
-export function formatSpeed(
-  bytesPerSecond: number | null | undefined,
-  locale: FormatLocale,
-): string {
-  const p = speedParts(bytesPerSecond, locale);
-  return p.unit ? `${p.value}${NBSP}${p.unit}` : p.value;
 }
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -90,11 +101,6 @@ export function formatDuration(seconds: number | null | undefined): string {
 
 export const ACCESSION_DIGITS = 6;
 
-/** Accession number: "N.º 000123" (es) or "No. 000123" (en). */
-export function formatAccession(seq: number, locale: FormatLocale): string {
-  return `${accessionPrefix(locale)}${NBSP}${accessionDigits(seq)}`;
-}
-
 export function accessionPrefix(locale: FormatLocale): string {
   return locale === "es" ? "N.º" : "No.";
 }
@@ -107,70 +113,27 @@ export function accessionDigits(seq: number): string {
 /** Whole count with thousands always grouped, as a register prints it: "1.731" / "1,731". */
 export function formatCount(n: number, locale: FormatLocale): string {
   if (!Number.isFinite(n)) return PLACEHOLDER;
-  // Spanish CLDR skips grouping below 10 000; "always" keeps every count aligned.
-  // ("always" is ES2023; the app's lib target still types useGrouping as a boolean)
-  const opts = { maximumFractionDigits: 0, useGrouping: "always" } as unknown;
-  return new Intl.NumberFormat(locale, opts as Intl.NumberFormatOptions).format(n);
+  return count(locale).format(n);
 }
 
 /** Whole-number percentage of a fraction 0..1 ("42 %" in es, "42%" in en). */
 export function formatPercent(fraction: number | null | undefined, locale: FormatLocale): string {
   if (!valid(fraction)) return PLACEHOLDER;
-  return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(
-    Math.min(1, fraction),
-  );
-}
-
-const RELATIVE_STEPS: [Intl.RelativeTimeFormatUnit, number][] = [
-  ["second", 60],
-  ["minute", 60],
-  ["hour", 24],
-  ["day", 7],
-  ["week", 4.345],
-  ["month", 12],
-  ["year", Infinity],
-];
-
-/** "hace 5 minutos" / "5 minutes ago"; dates older than a week also print the date. */
-export function formatRelativeDate(
-  date: string | Date,
-  locale: FormatLocale,
-  now: Date = new Date(),
-): string {
-  const d = typeof date === "string" ? new Date(date) : date;
-  if (Number.isNaN(d.getTime())) return PLACEHOLDER;
-  let delta = (d.getTime() - now.getTime()) / 1000;
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
-  for (const [unit, size] of RELATIVE_STEPS) {
-    if (Math.abs(delta) < size) {
-      if (unit === "week" || unit === "month" || unit === "year") return formatDate(d, locale);
-      return rtf.format(Math.round(delta), unit);
-    }
-    delta /= size;
-  }
-  return formatDate(d, locale);
+  return percent(locale).format(Math.min(1, fraction));
 }
 
 /** Calendar date like "9 oct 2026" / "Oct 9, 2026". */
 export function formatDate(date: string | Date, locale: FormatLocale): string {
   const d = typeof date === "string" ? new Date(date) : date;
   if (Number.isNaN(d.getTime())) return PLACEHOLDER;
-  return new Intl.DateTimeFormat(locale, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(d);
+  return calendarDate(locale).format(d);
 }
 
 /** Filing date: "09 oct 2026" (es) or "09 Oct 2026" (en), with a fixed-width day. */
 export function formatFiledDate(date: string | Date, locale: FormatLocale): string {
   const d = typeof date === "string" ? new Date(date) : date;
   if (Number.isNaN(d.getTime())) return PLACEHOLDER;
-  const parts = new Intl.DateTimeFormat(locale, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).formatToParts(d);
+  const parts = filedDate(locale).formatToParts(d);
   const get = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? "";
   const month = get("month").replace(/\./g, "");
   return `${get("day")}${NBSP}${month}${NBSP}${get("year")}`;
