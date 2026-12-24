@@ -47,6 +47,34 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Solución:** solo se borran los nombres que deja ymd: `<herramienta>.old`, `<herramienta>.<uuid>.old` y `<herramienta>.part`.
 - **Dónde está:** `leftover_of` en `src-tauri/src/deps/manager.rs`.
 
+## Una actualización fallida podía dejar ymd sin la herramienta
+
+- **Síntoma:** ninguno conocido; se encontró en una revisión del código.
+- **Causa:** para reemplazar una herramienta, la anterior pasa a `.old`. Si fallaban el reemplazo y la vuelta atrás, no quedaba aviso, y el siguiente arranque borraba el `.old`, que era la única copia.
+- **Solución:** el error dice dónde quedó la copia. Al arrancar, si el manifiesto todavía lista la herramienta y su archivo no está, se recupera el `.old` más reciente.
+- **Dónde está:** `restore` y `restore_replaced` en `src-tauri/src/deps/manager.rs`.
+
+## Guardar una cuenta podía borrar las demás de la lista
+
+- **Síntoma:** ninguno conocido; se encontró en una revisión del código.
+- **Causa:** si `accounts.json` no se podía leer, se tomaba como vacío y se guardaba encima. Las contraseñas de las demás cuentas seguían en el llavero, pero ymd ya no las veía.
+- **Solución:** la lista se lee antes de tocar el llavero. Si no se puede leer, el cambio falla entero; si está dañada, se aparta como `accounts.json.bak-<fecha>` y se empieza otra.
+- **Dónde está:** `index_to_change` y `OsKeychain::change` en `src-tauri/src/auth/keychain.rs`.
+
+## Una descarga terminada podía quedarse en curso
+
+- **Síntoma:** yt-dlp ya había salido, pero la descarga no terminaba hasta cancelarla.
+- **Causa:** ymd esperaba a que se cerrara la salida de yt-dlp, y un proceso que yt-dlp había iniciado (FFmpeg, aria2c) podía seguir vivo y mantenerla abierta.
+- **Solución:** cuando yt-dlp sale, ymd espera el resto de la salida como mucho `PIPE_GRACE` (5 s), igual que al revisar un enlace o probar las cookies.
+- **Dónde está:** `execute` en `src-tauri/src/jobs.rs`; escenario `orphan` del yt-dlp falso.
+
+## Un llavero bloqueado podía frenar las descargas
+
+- **Síntoma:** ninguno conocido; se encontró en una revisión del código.
+- **Causa:** el llavero, SQLite y el disco se usaban dentro de tareas `async`. Si el sistema pedía desbloquear el llavero, la espera ocupaba un hilo de los que mueven las descargas.
+- **Solución:** ese trabajo va a `spawn_blocking` a través de la función `blocking` (hay una para los comandos y otra para la cola). Úsala en cualquier comando nuevo que toque el llavero, la base de datos o el disco.
+- **Dónde está:** `src-tauri/src/commands/mod.rs`, `src-tauri/src/jobs.rs`.
+
 ## Un título podía hacerse pasar por una línea de ymd
 
 - **Síntoma:** ninguno conocido; se encontró en una revisión de seguridad.

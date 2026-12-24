@@ -11,8 +11,6 @@ use std::process::Stdio;
 use std::time::Duration;
 
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
-/// How long the output pipes may stay open after yt-dlp exited (a stray child holding them).
-const PIPE_GRACE: Duration = Duration::from_secs(5);
 
 /// Run yt-dlp and parse. Errors are classified with `errors::classify`.
 pub async fn probe(
@@ -89,7 +87,7 @@ pub async fn probe_with_timeout(
     };
     // The process is gone; a grandchild holding the pipes open must not stall the probe.
     let collect = |reader: tokio::task::JoinHandle<Vec<u8>>| async move {
-        match tokio::time::timeout(PIPE_GRACE, reader).await {
+        match tokio::time::timeout(crate::process::PIPE_GRACE, reader).await {
             Ok(Ok(buf)) => buf,
             _ => Vec::new(),
         }

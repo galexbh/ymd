@@ -25,6 +25,11 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - Las casillas marcadas muestran su marca: antes solo cambiaban de color.
 - ymd ya no borra archivos `.old` y `.part` de otros programas cuando la **Carpeta de herramientas** es una carpeta que ya usabas, como Descargas. Ahora solo borra los restos de sus propias herramientas.
 - En macOS, el menú de la bandeja sigue el idioma del sistema; antes salía siempre en español.
+- Una descarga ya no se queda en curso cuando yt-dlp terminó pero FFmpeg o aria2c siguen abiertos.
+- Guardar o quitar una cuenta ya no puede vaciar la lista de las demás si el archivo de cuentas falla.
+- Si la actualización de una herramienta falla a medias, ymd recupera la versión anterior al volver a abrirse.
+- Borrar las cookies mientras el navegador las sincroniza ya no las deja a medias.
+- Un llavero del sistema bloqueado ya no frena las descargas en curso.
 
 ### Seguridad
 

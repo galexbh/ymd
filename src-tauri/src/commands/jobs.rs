@@ -1,7 +1,8 @@
-use super::State;
+use super::{blocking, State};
 use crate::model::{
     CmdResult, CommandError, EnqueueRequest, Job, JobId, PendingJob, ProbeResult, EVT_JOB_REMOVED,
 };
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
 #[tauri::command]
@@ -11,9 +12,12 @@ pub async fn probe(state: State<'_>, url: String) -> CmdResult<ProbeResult> {
     let started = std::time::Instant::now();
     let result = async {
         let tools = state.tools().await;
-        let auth = state.auth_args(None);
         // yt-dlp gets a throwaway copy of the jar (deleted when `_jar` drops).
-        let (auth, _jar) = crate::auth::cookies::ephemeral_args(&auth, &state.paths().tmp_dir())?;
+        let app = Arc::clone(&state);
+        let (auth, _jar) = blocking(move || {
+            crate::auth::cookies::ephemeral_args(&app.auth_args(None), &app.paths().tmp_dir())
+        })
+        .await?;
         let settings = state.settings();
         crate::ytdlp::probe::probe(url.trim(), &tools, &settings.network, &auth).await
     }
@@ -111,9 +115,9 @@ pub async fn jobs_next_seq(state: State<'_>) -> CmdResult<u64> {
 #[tauri::command]
 pub async fn jobs_pending(state: State<'_>) -> CmdResult<Vec<PendingJob>> {
     let active = state.jobs.ids().await;
-    Ok(state
-        .history
-        .pending_list()?
+    let h = state.history.clone();
+    let rows = blocking(move || h.pending_list()).await?;
+    Ok(rows
         .into_iter()
         .filter(|p| !active.contains(&p.id))
         .collect())
@@ -123,12 +127,9 @@ pub async fn jobs_pending(state: State<'_>) -> CmdResult<Vec<PendingJob>> {
 /// video password or 2FA code are skipped: those secrets were never stored).
 #[tauri::command]
 pub async fn jobs_resume(state: State<'_>, ids: Vec<JobId>) -> CmdResult<Vec<Job>> {
-    let rows = state
-        .history
-        .pending_list()?
-        .into_iter()
-        .filter(|p| ids.contains(&p.id))
-        .collect();
+    let h = state.history.clone();
+    let mut rows = blocking(move || h.pending_list()).await?;
+    rows.retain(|p| ids.contains(&p.id));
     Ok(state.jobs.resume(rows).await)
 }
 
@@ -137,9 +138,13 @@ pub async fn jobs_resume(state: State<'_>, ids: Vec<JobId>) -> CmdResult<Vec<Job
 pub async fn jobs_discard_pending(state: State<'_>, ids: Vec<JobId>) -> CmdResult<()> {
     let active = state.jobs.ids().await;
     let tmp = state.paths().tmp_dir();
-    for id in ids.iter().filter(|id| !active.contains(*id)) {
-        state.history.pending_delete(id)?;
-        crate::jobs::discard_tmp(&tmp, id);
-    }
-    Ok(())
+    let h = state.history.clone();
+    blocking(move || {
+        for id in ids.iter().filter(|id| !active.contains(*id)) {
+            h.pending_delete(id)?;
+            crate::jobs::discard_tmp(&tmp, id);
+        }
+        anyhow::Ok(())
+    })
+    .await
 }

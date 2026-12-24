@@ -62,6 +62,26 @@ fn read_index(file: &Path) -> anyhow::Result<Vec<SiteCredential>> {
     }
 }
 
+/// The listing, read in order to change it. One that can't be read right now is an error: writing
+/// over it would lose every other account. A damaged one is set aside as `<file>.bak-<time>` and
+/// the listing starts again.
+fn index_to_change(file: &Path) -> anyhow::Result<Vec<SiteCredential>> {
+    let damage = match read_index(file) {
+        Ok(list) => return Ok(list),
+        Err(e) if e.is::<serde_json::Error>() => e,
+        Err(e) => return Err(e),
+    };
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S%3f");
+    let mut aside = file.as_os_str().to_owned();
+    aside.push(format!(".bak-{stamp}"));
+    std::fs::rename(file, &aside).context("setting the damaged account index aside")?;
+    log::warn!(
+        "{damage:#}; starting a new one, the damaged file is now {}",
+        Path::new(&aside).display()
+    );
+    Ok(Vec::new())
+}
+
 fn write_index(file: &Path, mut list: Vec<SiteCredential>) -> anyhow::Result<()> {
     list.sort_by(|a, b| a.extractor.cmp(&b.extractor));
     let json = serde_json::to_vec_pretty(&list)?;
@@ -73,9 +93,16 @@ impl OsKeychain {
         keyring::Entry::new(SERVICE, key).context("opening keychain entry")
     }
 
-    fn update_index(&self, f: impl FnOnce(&mut Vec<SiteCredential>)) -> anyhow::Result<()> {
+    /// Changes the keychain (`secret`) and then the listing (`f`). The listing is read before
+    /// either: when that fails nothing changes, so no password is left without its row.
+    fn change(
+        &self,
+        secret: impl FnOnce() -> anyhow::Result<()>,
+        f: impl FnOnce(&mut Vec<SiteCredential>),
+    ) -> anyhow::Result<()> {
         let _guard = INDEX_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut list = read_index(&self.index_file).unwrap_or_default();
+        let mut list = index_to_change(&self.index_file)?;
+        secret()?;
         f(&mut list);
         write_index(&self.index_file, list)
     }
@@ -102,26 +129,27 @@ impl SecretStore for OsKeychain {
             username: username.to_string(),
             password: password.to_string(),
         })?;
-        Self::entry(&key)?
-            .set_password(&secret)
-            .context("writing keychain")?;
-        let username = username.to_string();
-        self.update_index(|list| {
+        let write = || {
+            Self::entry(&key)?
+                .set_password(&secret)
+                .context("writing keychain")
+        };
+        self.change(write, |list| {
             list.retain(|c| c.extractor != key);
             list.push(SiteCredential {
                 extractor: key.clone(),
-                username,
+                username: username.to_string(),
             });
         })
     }
 
     fn delete(&self, extractor: &str) -> anyhow::Result<()> {
         let key = normalize_key(extractor)?;
-        match Self::entry(&key)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => {}
-            Err(e) => return Err(e).context("deleting from keychain"),
-        }
-        self.update_index(|list| list.retain(|c| c.extractor != key))
+        let forget = || match Self::entry(&key)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(e).context("deleting from keychain"),
+        };
+        self.change(forget, |list| list.retain(|c| c.extractor != key))
     }
 
     fn list(&self) -> anyhow::Result<Vec<SiteCredential>> {
@@ -230,6 +258,70 @@ mod tests {
         assert!(read_index(&dir.path().join("missing.json"))
             .unwrap()
             .is_empty());
+    }
+
+    fn account(extractor: &str) -> SiteCredential {
+        SiteCredential {
+            extractor: extractor.into(),
+            username: "me".into(),
+        }
+    }
+
+    #[test]
+    fn unreadable_index_stops_the_change_before_the_keychain() {
+        let dir = tempfile::tempdir().unwrap();
+        // Reading a folder fails with something other than "not found".
+        let store = OsKeychain {
+            index_file: dir.path().join("accounts.json"),
+        };
+        std::fs::create_dir(&store.index_file).unwrap();
+        let mut touched = false;
+        let change = store.change(
+            || {
+                touched = true;
+                Ok(())
+            },
+            |list| list.push(account("vimeo")),
+        );
+        assert!(change.is_err());
+        assert!(!touched, "the keychain was changed");
+        assert!(store.index_file.is_dir(), "nothing was written over it");
+    }
+
+    #[test]
+    fn damaged_index_is_set_aside_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = OsKeychain {
+            index_file: dir.path().join("accounts.json"),
+        };
+        std::fs::write(&store.index_file, "[{\"extractor\":\"dropout\",").unwrap();
+        store
+            .change(|| Ok(()), |list| list.push(account("vimeo")))
+            .unwrap();
+        assert_eq!(store.list().unwrap().len(), 1);
+        let aside: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".bak-"))
+            .collect();
+        assert_eq!(aside.len(), 1);
+        assert!(std::fs::read_to_string(aside[0].path())
+            .unwrap()
+            .contains("dropout"));
+    }
+
+    #[test]
+    fn failed_keychain_write_leaves_the_index_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = OsKeychain {
+            index_file: dir.path().join("accounts.json"),
+        };
+        store
+            .change(|| Ok(()), |list| list.push(account("dropout")))
+            .unwrap();
+        let change = store.change(|| anyhow::bail!("locked"), |list| list.clear());
+        assert!(change.is_err());
+        assert_eq!(store.list().unwrap()[0].extractor, "dropout");
     }
 
     /// Touches the real OS keychain: run locally with `cargo test -- --ignored os_keychain`.

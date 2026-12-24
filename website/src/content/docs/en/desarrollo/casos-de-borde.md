@@ -47,6 +47,34 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 - **Fix:** only the names ymd leaves are deleted: `<tool>.old`, `<tool>.<uuid>.old` and `<tool>.part`.
 - **Where it lives:** `leftover_of` in `src-tauri/src/deps/manager.rs`.
 
+## A failed update could leave ymd without the tool
+
+- **Symptom:** none known; found in a code review.
+- **Cause:** to replace a tool, the previous one is renamed to `.old`. If both the replacement and the way back failed, nothing said so, and the next start deleted the `.old`, which was the only copy.
+- **Fix:** the error says where the copy is. On start, if the manifest still lists the tool and its file is gone, the newest `.old` is put back.
+- **Where it lives:** `restore` and `restore_replaced` in `src-tauri/src/deps/manager.rs`.
+
+## Saving an account could drop the others from the list
+
+- **Symptom:** none known; found in a code review.
+- **Cause:** when `accounts.json` could not be read, it was taken as empty and written over. The passwords of the other accounts stayed in the keychain, but ymd no longer saw them.
+- **Fix:** the list is read before the keychain is touched. If it can't be read, the whole change fails; if it is damaged, it is set aside as `accounts.json.bak-<date>` and a new one starts.
+- **Where it lives:** `index_to_change` and `OsKeychain::change` in `src-tauri/src/auth/keychain.rs`.
+
+## A finished download could stay in progress
+
+- **Symptom:** yt-dlp had already exited, but the download did not end until it was canceled.
+- **Cause:** ymd waited for yt-dlp's output to close, and a process yt-dlp had started (FFmpeg, aria2c) could outlive it and keep it open.
+- **Fix:** once yt-dlp exits, ymd waits for the rest of the output for `PIPE_GRACE` (5 s) at most, as it does when checking a link or testing the cookies.
+- **Where it lives:** `execute` in `src-tauri/src/jobs.rs`; the fake yt-dlp's `orphan` scenario.
+
+## A locked keychain could hold downloads back
+
+- **Symptom:** none known; found in a code review.
+- **Cause:** the keychain, SQLite and the disk were used inside `async` tasks. When the system asked to unlock the keychain, the wait held one of the threads that move downloads along.
+- **Fix:** that work goes to `spawn_blocking` through the `blocking` function (one for the commands, one for the queue). Use it in any new command that touches the keychain, the database or the disk.
+- **Where it lives:** `src-tauri/src/commands/mod.rs`, `src-tauri/src/jobs.rs`.
+
 ## A title could pass itself off as one of ymd's lines
 
 - **Symptom:** none known; found in a security review.

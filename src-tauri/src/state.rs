@@ -20,6 +20,8 @@ pub struct Core {
     pub deps: tokio::sync::RwLock<Arc<DepsManager>>,
     pub history: Arc<History>,
     pub keychain: Arc<dyn SecretStore>,
+    /// Held while a settings change is saved and applied.
+    pub saving_settings: tokio::sync::Mutex<()>,
     paths: RwLock<Arc<AppPaths>>,
     settings: RwLock<Arc<Settings>>,
 }
@@ -61,6 +63,7 @@ impl Core {
             deps: tokio::sync::RwLock::new(Arc::new(deps)),
             history,
             keychain,
+            saving_settings: tokio::sync::Mutex::new(()),
             paths: RwLock::new(Arc::new(paths)),
             settings: RwLock::new(Arc::new(settings)),
         }

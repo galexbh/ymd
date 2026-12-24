@@ -1,9 +1,10 @@
-use super::State;
+use super::{blocking, State};
 use crate::auth::{native_host, native_registry};
 use crate::model::{
     Browser, BrowserInfo, CmdResult, CommandError, CookieFileInfo, CookieSource, CookieTestResult,
     ErrorCode, ExtensionStatus, ExtensionSync, SiteCredential,
 };
+use std::sync::Arc;
 use tauri::Manager;
 
 #[tauri::command]
@@ -15,12 +16,14 @@ pub async fn browsers_detect() -> CmdResult<Vec<BrowserInfo>> {
 
 #[tauri::command]
 pub async fn cookies_info(state: State<'_>) -> CmdResult<Option<CookieFileInfo>> {
-    Ok(crate::auth::cookies::info(&state.paths()))
+    let paths = state.paths();
+    blocking(move || Ok::<_, CommandError>(crate::auth::cookies::info(&paths))).await
 }
 
 #[tauri::command]
 pub async fn cookies_clear(state: State<'_>) -> CmdResult<()> {
-    crate::auth::cookies::clear(&state.paths())
+    let paths = state.paths();
+    blocking(move || crate::auth::cookies::clear(&paths)).await
 }
 
 /// Tests a cookie source without saving it.
@@ -28,22 +31,21 @@ pub async fn cookies_clear(state: State<'_>) -> CmdResult<()> {
 pub async fn cookies_test(state: State<'_>, source: CookieSource) -> CmdResult<CookieTestResult> {
     let tools = state.tools().await;
     let paths = state.paths();
-    let args = crate::auth::args_for(
-        &source,
-        &paths,
-        false,
-        &crate::state::Core::helper_exe(),
-        None,
-    );
     // yt-dlp gets a throwaway copy of the jar (deleted when `_jar` drops).
-    let (args, _jar) = crate::auth::cookies::ephemeral_args(&args, &paths.tmp_dir())?;
+    let (args, _jar) = blocking(move || {
+        let helper = crate::state::Core::helper_exe();
+        let args = crate::auth::args_for(&source, &paths, false, &helper, None);
+        crate::auth::cookies::ephemeral_args(&args, &paths.tmp_dir())
+    })
+    .await?;
     let settings = state.settings();
     Ok(crate::auth::cookies::test(&tools, &settings.network, &args).await)
 }
 
 #[tauri::command]
 pub async fn credentials_list(state: State<'_>) -> CmdResult<Vec<SiteCredential>> {
-    Ok(state.keychain.list()?)
+    let keychain = Arc::clone(&state.keychain);
+    blocking(move || keychain.list()).await
 }
 
 #[tauri::command]
@@ -53,10 +55,12 @@ pub async fn credentials_set(
     username: String,
     password: String,
 ) -> CmdResult<Vec<SiteCredential>> {
-    state
-        .keychain
-        .set(extractor.trim(), username.trim(), &password)?;
-    Ok(state.keychain.list()?)
+    let keychain = Arc::clone(&state.keychain);
+    blocking(move || {
+        keychain.set(extractor.trim(), username.trim(), &password)?;
+        keychain.list()
+    })
+    .await
 }
 
 #[tauri::command]
@@ -64,8 +68,12 @@ pub async fn credentials_delete(
     state: State<'_>,
     extractor: String,
 ) -> CmdResult<Vec<SiteCredential>> {
-    state.keychain.delete(&extractor)?;
-    Ok(state.keychain.list()?)
+    let keychain = Arc::clone(&state.keychain);
+    blocking(move || {
+        keychain.delete(&extractor)?;
+        keychain.list()
+    })
+    .await
 }
 
 /// State of the cookie bridge: host registration per browser, bundled extension folder and

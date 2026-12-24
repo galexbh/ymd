@@ -356,13 +356,14 @@ impl JobManager {
             return Err(cmd_err(ErrorCode::PermissionDenied, "no output folder"));
         }
         let kind = preset.kind;
-        let job = self.insert(req, kind, output_dir, None);
+        let me = Arc::clone(self);
+        let job = blocking(move || me.insert(req, kind, output_dir, None)).await;
         self.pump();
         Ok(job)
     }
 
     /// Creates the queued `Job` (a new id and number, or the ones of `resumed`), saves its
-    /// pending row and emits it. The caller pumps.
+    /// pending row and emits it. The caller pumps. Uses SQLite: run it through [`blocking`].
     fn insert(
         &self,
         req: EnqueueRequest,
@@ -450,6 +451,13 @@ impl JobManager {
     /// and the ones already in the list. Does not check the preset: a deleted one fails the
     /// job visibly when it starts.
     pub async fn resume(self: &Arc<Self>, pending: Vec<PendingJob>) -> Vec<Job> {
+        let me = Arc::clone(self);
+        let jobs = blocking(move || me.insert_resumed(pending)).await;
+        self.pump();
+        jobs
+    }
+
+    fn insert_resumed(&self, pending: Vec<PendingJob>) -> Vec<Job> {
         let mut out = Vec::new();
         for p in pending {
             if p.needs_secret || self.lock().jobs.contains_key(&p.id) {
@@ -473,7 +481,6 @@ impl JobManager {
             };
             out.push(self.insert(req, p.kind, p.output_dir, Some(resumed)));
         }
-        self.pump();
         out
     }
 
@@ -609,9 +616,9 @@ impl JobManager {
                     self.lock().leftovers.push(dir);
                 }
             }
-            if let Err(panic) =
-                std::panic::catch_unwind(AssertUnwindSafe(|| self.finish(&id, outcome, keep)))
-            {
+            let me = Arc::clone(&self);
+            let finished = blocking(move || me.finish(&id, outcome, keep));
+            if let Err(panic) = AssertUnwindSafe(finished).catch_unwind().await {
                 tracing::error!(detail = %panic_error(panic.as_ref()).detail, "job finish failed");
             }
         }
@@ -650,7 +657,7 @@ impl JobManager {
         };
         let tmp_dir = job_dir(&self.env.tmp_dir(), id);
         for dir in [&tmp_dir, &output_dir] {
-            if let Err(e) = std::fs::create_dir_all(dir) {
+            if let Err(e) = tokio::fs::create_dir_all(dir).await {
                 return Outcome::Failed(io_job_error(&e, dir));
             }
         }
@@ -659,16 +666,19 @@ impl JobManager {
             .then(|| self.env.archive_file());
         // yt-dlp rewrites the `--cookies` jar on exit: give it a copy inside the job's tmp dir
         // (removed with it) so it never clobbers cookies synced while the job ran.
-        let (auth_args, _jar) =
-            match crate::auth::cookies::ephemeral_args(&self.env.auth_args(&req), &tmp_dir) {
-                Ok(v) => v,
-                Err(e) => {
-                    return Outcome::Failed(JobError {
-                        code: e.code,
-                        detail: e.detail,
-                    })
-                }
-            };
+        let auth = {
+            let (env, req, dir) = (Arc::clone(&self.env), Arc::clone(&req), tmp_dir.clone());
+            blocking(move || crate::auth::cookies::ephemeral_args(&env.auth_args(&req), &dir)).await
+        };
+        let (auth_args, _jar) = match auth {
+            Ok(v) => v,
+            Err(e) => {
+                return Outcome::Failed(JobError {
+                    code: e.code,
+                    detail: e.detail,
+                })
+            }
+        };
         let argv = args::download_args(&args::DownloadSpec {
             url: &req.url,
             preset,
@@ -716,6 +726,10 @@ impl JobManager {
         }
 
         let mut tail: VecDeque<String> = VecDeque::with_capacity(STDERR_TAIL);
+        // The output normally ends with yt-dlp. If something it started outlives it and keeps
+        // the pipes open, only `PIPE_GRACE` is waited after the exit.
+        let mut exited = None;
+        let mut grace = std::pin::pin!(tokio::time::sleep(process::PIPE_GRACE));
         loop {
             tokio::select! {
                 biased;
@@ -735,16 +749,29 @@ impl JobManager {
                         None => {}
                     },
                     None => break,
+                },
+                status = child.wait(), if exited.is_none() => {
+                    exited = Some(status);
+                    grace
+                        .as_mut()
+                        .reset(tokio::time::Instant::now() + process::PIPE_GRACE);
+                }
+                () = &mut grace, if exited.is_some() => {
+                    tracing::warn!("yt-dlp exited but its output is still open; not waiting");
+                    break;
                 }
             }
         }
-        let status = tokio::select! {
-            biased;
-            _ = cancel.notified() => {
-                process::kill_tree(&mut child).await;
-                return Outcome::Canceled;
-            }
-            s = child.wait() => s,
+        let status = match exited {
+            Some(status) => status,
+            None => tokio::select! {
+                biased;
+                _ = cancel.notified() => {
+                    process::kill_tree(&mut child).await;
+                    return Outcome::Canceled;
+                }
+                status = child.wait() => status,
+            },
         };
         match status {
             Ok(s) if s.success() => Outcome::Done(Box::new(preset.clone())),
@@ -940,11 +967,17 @@ impl JobManager {
             }
         };
         if let Some(job) = queued {
-            self.env.pending_delete(id);
+            self.forget(*id).await;
             self.env.emit(&job);
             self.evict();
         }
         Ok(())
+    }
+
+    /// Deletes the pending row of a job.
+    async fn forget(&self, id: JobId) {
+        let env = Arc::clone(&self.env);
+        blocking(move || env.pending_delete(&id)).await;
     }
 
     pub async fn retry(self: &Arc<Self>, id: &JobId) -> anyhow::Result<Job> {
@@ -971,20 +1004,21 @@ impl JobManager {
 
     /// Removes a terminal job from the list (does not touch files).
     pub async fn remove(&self, id: &JobId) -> anyhow::Result<()> {
-        let mut g = self.lock();
-        let e = g
-            .jobs
-            .get(id)
-            .ok_or_else(|| cmd_err(ErrorCode::Unknown, format!("unknown job: {id}")))?;
-        if !e.job.stage.is_terminal() {
-            return Err(cmd_err(
-                ErrorCode::Unknown,
-                "cancel the job before removing it",
-            ));
+        {
+            let mut g = self.lock();
+            let e = g
+                .jobs
+                .get(id)
+                .ok_or_else(|| cmd_err(ErrorCode::Unknown, format!("unknown job: {id}")))?;
+            if !e.job.stage.is_terminal() {
+                return Err(cmd_err(
+                    ErrorCode::Unknown,
+                    "cancel the job before removing it",
+                ));
+            }
+            g.jobs.remove(id);
         }
-        g.jobs.remove(id);
-        drop(g);
-        self.env.pending_delete(id);
+        self.forget(*id).await;
         Ok(())
     }
 
@@ -1019,8 +1053,14 @@ impl JobManager {
 
     /// Accession number the next enqueued job will get.
     pub async fn next_seq(&self) -> u64 {
-        let first = self.env.first_seq();
-        self.lock().next_seq.unwrap_or(first)
+        let known = self.lock().next_seq;
+        match known {
+            Some(next) => next,
+            None => {
+                let env = Arc::clone(&self.env);
+                blocking(move || env.first_seq()).await
+            }
+        }
     }
 
     /// Jobs not yet finished (queued or running).
@@ -1225,11 +1265,26 @@ impl Drop for RunGuard {
     }
 }
 
+/// Runs `f` on tokio's blocking pool, in the current span. For SQLite, the disk and above all
+/// the keychain, which can wait for the user to unlock it: they must not hold a thread that
+/// moves downloads along. A panic in `f` goes on in the caller, as if it had run there.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let span = tracing::Span::current();
+    match tokio::task::spawn_blocking(move || span.in_scope(f)).await {
+        Ok(value) => value,
+        Err(e) => match e.try_into_panic() {
+            Ok(panic) => std::panic::resume_unwind(panic),
+            // Never started: the runtime is shutting down, and this task goes with it.
+            Err(_) => std::future::pending().await,
+        },
+    }
+}
+
 /// Removes a job's tmp dir. Windows may keep handles open briefly after a kill, so retry.
 /// `false` when the dir is still there (the caller remembers it for `sweep_tmp`).
 async fn remove_dir_retrying(dir: &Path) -> bool {
     for _ in 0..20 {
-        match std::fs::remove_dir_all(dir) {
+        match tokio::fs::remove_dir_all(dir).await {
             Ok(()) => return true,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return true,
             Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,

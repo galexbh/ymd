@@ -23,6 +23,10 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     cmd
 }
 
+/// How long the output of a process that already exited may stay open: something it started
+/// (FFmpeg, aria2c) can still hold it, and must not keep ymd waiting.
+pub const PIPE_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Time limit for the small system queries ymd runs synchronously (`tasklist`, `ps`,
 /// `defaults`, `xdg-settings`): a stuck one must not stall the screen that asked.
 pub const QUERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
