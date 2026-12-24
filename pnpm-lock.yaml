@@ -48,8 +48,8 @@ importers:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
       react-i18next:
-        specifier: 17.0.20
-        version: 17.0.20(i18next@26.4.7(typescript@7.1.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)
+        specifier: 17.1.13
+        version: 17.1.13(i18next@26.4.7(typescript@7.1.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)
       zustand:
         specifier: 5.1.0
         version: 5.1.0(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
@@ -2239,8 +2239,8 @@ packages:
     peerDependencies:
       react: ^19.3.1
 
-  react-i18next@17.0.20:
-    resolution: {integrity: sha512-rzSSirf0NP9vfcUXHZAksIuyMWl7L/T/7nm8S+sSIFuIzku54qcyyVAOZXbawPNpUxGkDx/eosSv4DrpzcxuOQ==}
+  react-i18next@17.1.13:
+    resolution: {integrity: sha512-ZxhOSlyKSKPtbUNPLwYMmE3w3bhoc0jaZJZ6bc7wGOT6cLbrbs//6m01HxCLtFdSjHvFpwFwoPhxxzIlHSs9cw==}
     peerDependencies:
       i18next: '>= 26.2.0'
       react: '>= 16.8.0'
@@ -4808,9 +4808,9 @@ snapshots:
       react: 19.3.1
       scheduler: 0.28.0
 
-  react-i18next@17.0.20(i18next@26.4.7(typescript@7.1.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2):
+  react-i18next@17.1.13(i18next@26.4.7(typescript@7.1.2))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2):
     dependencies:
-      '@babel/runtime': 7.29.10
+      '@babel/runtime': 7.29.20
       html-parse-stringify: 4.0.1
       i18next: 26.4.7(typescript@7.1.2)
       react: 19.3.1
