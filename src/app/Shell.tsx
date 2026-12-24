@@ -134,7 +134,7 @@ function ShortcutHelp() {
 export function Shell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const main = useRef<HTMLElement>(null);
-  // the title strip turns to glass once content is under it; an attribute, not state, so
+  // the title strip gets a soft edge once content is under it; an attribute, not state, so
   // scrolling never re-renders the screen
   const onScroll = useCallback(() => {
     const el = main.current;

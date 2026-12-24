@@ -23,16 +23,28 @@
   height: var(--strip-h);
   margin: 0 calc(-1 * var(--page-x)) calc(-1 * var(--space-3));
   padding-inline: var(--page-x) calc(var(--page-x) + var(--window-controls, 0px));
-  border-bottom: 1px solid transparent;
+  /* the window's own ground, so content vanishes under the strip instead of tinting it;
+     apart from the shorthand, because --ground is a list and `fixed` must reach every layer */
+  background: var(--ground), var(--ground-base);
+  background-attachment: fixed;
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
 }
-[data-scrolled] .strip {
-  background: var(--glass-bar);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border-bottom-color: var(--line);
+/* a soft edge while something is under it */
+.strip::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: var(--space-4);
+  background: inherit;
+  -webkit-mask-image: linear-gradient(#000, transparent);
+  mask-image: linear-gradient(#000, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+[data-scrolled] .strip::after {
+  opacity: 1;
 }
 .title {
   min-width: 0;

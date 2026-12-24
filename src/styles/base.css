@@ -14,9 +14,8 @@ body {
 
 body {
   /* the lit ground; it never scrolls, content moves over it */
-  background:
-    var(--ground) fixed,
-    var(--ground-base);
+  background: var(--ground), var(--ground-base);
+  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-sans);
   font-size: var(--text-md);

@@ -122,3 +122,32 @@ test("the focused control is never under the title strip or the floating bar", a
     expect(hidden, screen).toEqual([]);
   }
 });
+
+// The primary button of Dependencias once showed through the strip as a violet smudge.
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`content scrolled under the title strip leaves no trace — ${colorScheme}`, async ({
+    page,
+    app,
+  }) => {
+    await page.setViewportSize({ width: 1180, height: 600 });
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await app.open({ scenario: "outdated" });
+    await page.getByTestId("nav-deps").click();
+    const action = page.getByRole("button", { name: "Instalar todo lo recomendado" });
+    await expect(action).toBeVisible();
+    await page.mouse.move(0, 0);
+    // the strip beside the title, from the rail to the window's edge
+    const strip = () => page.screenshot({ clip: { x: 440, y: 0, width: 740, height: 50 } });
+    const atRest = await strip();
+
+    await page.locator("#main").evaluate((main) => {
+      const button = [...main.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("Instalar todo lo recomendado"),
+      )!;
+      main.scrollTop = button.getBoundingClientRect().top - 10;
+    });
+    await expect(page.locator("#main")).toHaveAttribute("data-scrolled");
+    expect((await action.boundingBox())!.y).toBeLessThan(40);
+    expect((await strip()).equals(atRest)).toBe(true);
+  });
+}
