@@ -7,11 +7,14 @@ const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.met
 const tokensCss = read("../tokens.css");
 import {
   AA_TEXT,
+  CURATED_ACCENTS,
   DEFAULT_ACCENT,
   THEME_SURFACES,
   accentCssVars,
   contrastRatio,
   deriveAccent,
+  parseHex,
+  toHex,
   type ResolvedTheme,
 } from "../../theme/accent";
 
@@ -110,6 +113,111 @@ describe("tokens.css", () => {
         `${t} control border`,
       ).toBeGreaterThanOrEqual(2);
     }
+  });
+});
+
+/** `top` painted over an opaque colour; `top` is a hex with an alpha, or a `rgb(r g b / a)`. */
+function over(top: string, bottom: string, alpha = 1): string {
+  const m = /^rgb\((\d+) (\d+) (\d+)(?: \/ ([\d.]+))?\)$/.exec(top);
+  const t = m ? { r: +m[1] / 255, g: +m[2] / 255, b: +m[3] / 255 } : parseHex(top)!;
+  const a = m ? Number(m[4] ?? 1) : alpha;
+  const b = parseHex(bottom)!;
+  const mix = (x: number, y: number) => x * a + y * (1 - a);
+  return toHex({ r: mix(t.r, b.r), g: mix(t.g, b.g), b: mix(t.b, b.b) });
+}
+
+describe("glass", () => {
+  const percent = (name: string, css = tokensCss) => {
+    const m = new RegExp(`${name}:\\s*(\\d+)%`).exec(css);
+    if (!m) throw new Error(`no ${name}`);
+    return Number(m[1]) / 100;
+  };
+  const rail = percent("--glow-rail");
+  const page = percent("--glow-page");
+  // the eight inks, plus custom colours that sit at the edge of what deriveAccent allows
+  const accents = [...CURATED_ACCENTS.map((a) => a.hex), "#ff0000", "#ffe000", "#00ff88"];
+
+  it.each(["light", "dark"] as const)("keeps text at AA in %s with any accent", (theme) => {
+    const v = themes[theme];
+    for (const hex of accents) {
+      const { accent, accentSoft } = deriveAccent(hex, theme);
+      const ground = over(accent, v["--ground-base"], page);
+      const card = over(v["--card"], ground);
+      const panel = over(v["--glass"], ground);
+      const railPanel = over(v["--glass"], over(accent, v["--ground-base"], rail));
+      const at = (role: string, on: string) => `${theme} ${hex}: ${role} on ${on}`;
+
+      for (const [name, bg] of Object.entries({ ground, card, panel, railPanel })) {
+        for (const role of ["--text", "--text-muted", "--danger", "--warning"]) {
+          expect(contrastRatio(v[role], bg), at(role, name)).toBeGreaterThanOrEqual(AA_TEXT);
+        }
+        expect(
+          contrastRatio(v["--text-faint"], bg),
+          at("--text-faint", name),
+        ).toBeGreaterThanOrEqual(3);
+      }
+      // accent text belongs on glass, a card or its own tint, never on the bare ground
+      for (const [name, bg] of Object.entries({ card, panel, railPanel, accentSoft })) {
+        expect(contrastRatio(accent, bg), at("--accent", name)).toBeGreaterThanOrEqual(AA_TEXT);
+      }
+      for (const bg of [card, panel]) {
+        expect(
+          contrastRatio(v["--text"], over(v["--control"], bg)),
+          at("--text", "--control"),
+        ).toBeGreaterThanOrEqual(AA_TEXT);
+        expect(
+          contrastRatio(v["--text-muted"], over(v["--well"], bg)),
+          at("--text-muted", "--well"),
+        ).toBeGreaterThanOrEqual(AA_TEXT);
+      }
+    }
+  });
+
+  it("softens the rail glow when the rail folds and page text sits near it", () => {
+    const narrow = /@media \(max-width: 1000px\) \{([\s\S]*?)\n\}/.exec(tokensCss);
+    expect(percent("--glow-rail", narrow![1])).toBeLessThanOrEqual(page);
+  });
+
+  it("turns solid when the system asks for less transparency or forces its colours", () => {
+    const m =
+      /@media \(prefers-reduced-transparency: reduce\), \(forced-colors: active\) \{([\s\S]*?)\n\}/.exec(
+        tokensCss,
+      );
+    const solid: Record<string, string> = {};
+    for (const d of m![1].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) solid[d[1]] = d[2].trim();
+    expect(solid["--ground"]).toBe("none");
+    expect(solid["--glass-blur"]).toBe("none");
+    // every translucent fill gets an opaque counterpart
+    for (const theme of [light, dark]) {
+      for (const [name, value] of Object.entries(theme)) {
+        if (/^--(shadow|scrim|glow|glass-shadow|card-shadow)/.test(name)) continue;
+        if (value.includes("/")) expect(solid, name).toHaveProperty([name]);
+      }
+    }
+    for (const value of Object.values(solid)) expect(value).toMatch(/^(none|var\(--[\w-]+\))$/);
+  });
+});
+
+describe("stylesheets", () => {
+  // an unknown variable fails silently in the browser: the declaration is just dropped
+  it("only use variables that exist", () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+    const files = ["src", "extension/src"].flatMap((dir) =>
+      (readdirSync(join(root, dir), { recursive: true }) as string[])
+        .filter((f) => f.endsWith(".css"))
+        .map((f) => join(root, dir, f)),
+    );
+    expect(files.length).toBeGreaterThan(15);
+    const global = new Set([...tokensCss.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+    const unknown = files.flatMap((file) => {
+      const css = readFileSync(file, "utf8");
+      const own = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+      // `var(--x, fallback)` is set from a component on purpose
+      return [...css.matchAll(/var\((--[\w-]+)\s*\)/g)]
+        .filter(([, name]) => !global.has(name) && !own.has(name))
+        .map(([, name]) => `${name} in ${file}`);
+    });
+    expect(unknown).toEqual([]);
   });
 });
 

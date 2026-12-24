@@ -13,7 +13,10 @@ body {
 }
 
 body {
-  background: var(--surface);
+  /* the lit ground; it never scrolls, content moves over it */
+  background:
+    var(--ground) fixed,
+    var(--ground-base);
   color: var(--text);
   font-family: var(--font-sans);
   font-size: var(--text-md);
@@ -92,7 +95,7 @@ a:hover {
   opacity: 1;
 }
 
-/* scrollbars follow the ledger rules */
+/* thin scrollbars, no track */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--rule-strong) transparent;
