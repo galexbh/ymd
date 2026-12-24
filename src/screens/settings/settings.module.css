@@ -327,9 +327,6 @@
 }
 
 /* a section reached from a link: focusable, but without a ring around the whole block */
-.anchor {
-  scroll-margin-top: calc(var(--strip-h) + var(--space-2));
-}
 .anchor:focus {
   outline: none;
 }

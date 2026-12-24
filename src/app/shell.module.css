@@ -37,6 +37,8 @@
   min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  /* what gets focus stops clear of the title strip and of the bar that floats in Registro */
+  scroll-padding-block: calc(var(--strip-h) + var(--space-2)) 5rem;
 }
 .main:focus {
   outline: none;

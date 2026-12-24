@@ -75,3 +75,50 @@ test("a ticked checkbox draws its mark, not only the accent fill", async ({ page
   });
   for (const side of mark) expect(side).toBeGreaterThanOrEqual(10);
 });
+
+// The title strip and the bar in Registro float over the content: moving with the keyboard must
+// never leave the focused control under them.
+test("the focused control is never under the title strip or the floating bar", async ({
+  page,
+  app,
+}) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.install({ time: T0 });
+  await app.open({ scenario: "ready", speed: 8 });
+  await page.clock.runFor(500);
+  const input = page.getByTestId("home-url-input");
+  for (let i = 0; i < 9; i++) {
+    await input.fill(`https://www.youtube.com/watch?v=lofiAudio0${i}`);
+    await input.press("Enter");
+    await page.clock.runFor(1100);
+  }
+  await page.clock.runFor(20_000);
+
+  const covered = () =>
+    page.evaluate(() => {
+      const el = document.activeElement!;
+      const main = document.getElementById("main")!;
+      if (!main.contains(el) || el === main) return null;
+      const { left, top, bottom, width } = el.getBoundingClientRect();
+      const over = [top + 2, bottom - 2]
+        .map((y) => document.elementFromPoint(left + width / 2, y))
+        .some((hit) => !hit || !(el.contains(hit) || hit.contains(el)));
+      return over ? (el.getAttribute("aria-label") ?? el.textContent) : null;
+    });
+
+  for (const screen of ["queue", "catalog"]) {
+    await page.getByTestId(`nav-${screen}`).click();
+    await page.clock.runFor(500);
+    await page.locator("#main").focus();
+    const hidden: string[] = [];
+    for (const key of ["Tab", "Shift+Tab"]) {
+      for (let i = 0; i < 40; i++) {
+        await page.keyboard.press(key);
+        const name = await covered();
+        if (name) hidden.push(`${key} ${i}: ${name}`);
+      }
+    }
+    expect(hidden, screen).toEqual([]);
+  }
+});
