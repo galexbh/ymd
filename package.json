@@ -36,14 +36,14 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@tauri-apps/api": "2.12.5",
-    "@tauri-apps/plugin-clipboard-manager": "2.4.2",
-    "@tauri-apps/plugin-dialog": "2.8.4",
-    "@tauri-apps/plugin-notification": "2.5.1",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-clipboard-manager": "2.5.0",
+    "@tauri-apps/plugin-dialog": "2.9.0",
+    "@tauri-apps/plugin-notification": "2.8.1",
     "@tauri-apps/plugin-opener": "2.7.3",
     "@tauri-apps/plugin-os": "2.4.0",
     "@tauri-apps/plugin-process": "2.4.0",
-    "@tauri-apps/plugin-updater": "2.13.3",
+    "@tauri-apps/plugin-updater": "2.14.1",
     "i18next": "26.4.7",
     "lucide-react": "1.94.0",
     "react": "19.3.1",
@@ -73,7 +73,10 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
-    ]
+    ],
+    "overrides": {
+      "css-select@6>domutils": "^4.1.0"
+    }
   },
   "engines": {
     "node": ">=24"
