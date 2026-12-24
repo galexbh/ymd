@@ -4,7 +4,8 @@ The real frontend runs in Chromium against the **mock backend** (`pnpm dev:mock`
 `vite --mode mock`). No Tauri, no Rust, no network. Playwright starts the dev server itself
 (`playwright.config.ts` → `webServer`, port 1420). If that port is taken (e.g. by `pnpm tauri
 dev`), run with `E2E_PORT=1437`; set `E2E_REUSE=1` to reuse a `pnpm dev:mock` you already have
-running.
+running. Outside CI the server starts through corepack, which Node 25+ doesn't bundle; without it,
+start `pnpm dev:mock --port 1437` yourself and run `E2E_PORT=1437 E2E_REUSE=1 pnpm e2e`.
 
 ```sh
 corepack pnpm e2e:install   # once: download Chromium
@@ -17,7 +18,8 @@ corepack pnpm e2e:update    # accept new visual snapshots (review the diff first
 - **Import from `./fixtures`**, not `@playwright/test`. The `app` fixture opens the app with a
   backend scenario: `await app.open({ scenario: "first-run", speed: 8, braveClosed: true })`.
   Scenarios: `first-run` (nothing installed), `ready` (yt-dlp + ffmpeg, Node detected),
-  `outdated` (yt-dlp update available), `complete` (everything installed).
+  `outdated` (yt-dlp update available), `complete` (everything installed), `system-outdated` (only
+  an old yt-dlp from PATH).
 - **Selectors**: prefer roles and accessible names (`getByRole("button", { name: /descargar/i })`).
   When a stable hook is needed use `data-testid` in kebab-case, `<screen>-<element>[-<qualifier>]`:
   `home-url-input`, `queue-item-<jobId>`, `deps-row-ytdlp`, `deps-install-ffmpeg`,

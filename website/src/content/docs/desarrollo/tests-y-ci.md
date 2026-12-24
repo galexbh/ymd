@@ -16,6 +16,18 @@ description: Qué tests hay, dónde viven y qué ejecuta cada workflow.
 | Extensión          | `extension/src/**/__tests__`, `extension/e2e`     | Vitest con un `chrome.*` falso; Playwright con Chromium real y un host nativo falso |
 | Documentación      | `website/`                                        | `pnpm docs:build` con validación de enlaces internos                                |
 
+## El yt-dlp falso
+
+Los tests de integración de Rust no usan la red: ejecutan `src-tauri/tests/support/fake_ytdlp.rs`, que se compila con `--features test-support` y se obtiene con `env!("CARGO_BIN_EXE_fake-ytdlp")`. Se controla con variables de entorno:
+
+| Variable               | Efecto                                                                                                                                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FAKE_YTDLP_SCENARIO`  | Escenario: `success`, `playlist`, `slow`, `error/<fixture>`, `hang`, `sleep`, `probe-video` o `probe-playlist`. También se elige con la URL `fake://<escenario>`, útil para tests en paralelo |
+| `FAKE_YTDLP_SCRIPT`    | Guion propio, con una instrucción por línea (`out`, `err`, `sleep`, `hang`, `touch`, `cat`, `exit`)                                                                                           |
+| `FAKE_YTDLP_ARGV_FILE` | Archivo donde registra los argumentos recibidos                                                                                                                                               |
+
+La cabecera del archivo documenta el resto de opciones.
+
 ## CI (`ci.yml`)
 
 `ci.yml` valida cada cambio; la fusión requiere que todos los jobs pasen. Un job `changes` decide qué áreas toca el cambio con filtros de rutas:
@@ -42,7 +54,7 @@ Los jobs omitidos cuentan como aprobados para la protección de rama.
 
 GitHub limita la caché a 10 GB por repositorio. Las cachés de Rust se guardan solo desde `main` (los PR las leen sin sobrescribirlas) y hay una por propósito y sistema: `debug` (job `rust`), `build` (`build-check`) y `release-<sistema>` (instaladores).
 
-Una caché guardada desde un tag solo la puede leer ese tag, así que `release.yml` no guarda la suya: la prepara `warm-release-cache.yml`, que compila en `main` los mismos binarios de release (mismos runners, targets y variables de entorno).
+Una caché guardada desde un tag solo la puede leer ese tag, así que `release.yml` no guarda la suya: la prepara `warm-release-cache.yml`, que compila en `main` los mismos binarios de release (mismos runners, targets y variables de entorno). Un cambio en la matriz o el entorno de `release.yml` se repite en `warm-release-cache.yml`, en el mismo PR.
 
 ## Otros workflows
 

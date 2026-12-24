@@ -91,7 +91,7 @@ For videos that need a session: the ymd Cookies extension for Brave, Chrome and 
 
 Requirements: Node 24+, stable Rust and, on Linux, the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/). `corepack enable && pnpm install && pnpm tauri dev` runs the app; `pnpm dev:mock` runs the UI only, against a simulated backend.
 
-Guide, architecture, tests and releases in [Development](https://galexbh.github.io/ymd/en/desarrollo/contribuir/) and in [CONTRIBUTING.md](../.github/CONTRIBUTING.md). The real problems no tutorial covers, with their cause and fix, are in [Edge cases](https://galexbh.github.io/ymd/en/desarrollo/casos-de-borde/).
+Guide, architecture, tests and releases in [Development](https://galexbh.github.io/ymd/en/desarrollo/contribuir/) and in [CONTRIBUTING.md](../.github/CONTRIBUTING.md).
 
 | Path         | Contents                                                                  |
 | ------------ | ------------------------------------------------------------------------- |

@@ -22,7 +22,7 @@ ymd es una aplicación [Tauri 2](https://v2.tauri.app/): un backend en Rust (`sr
 ## Backend (`src-tauri/src/`)
 
 - **`model.rs`**: todos los tipos del IPC (serde, camelCase). Es la fuente de verdad del contrato.
-- **`commands/`**: capa fina de `#[tauri::command]` (dependencias, trabajos, historial, ajustes, autenticación).
+- **`commands/`**: capa fina de `#[tauri::command]` (dependencias, trabajos, historial, ajustes, autenticación, diagnóstico).
 - **`deps/`**: herramientas gestionadas.
   - `catalog.rs`: datos puros; qué archivo descargar por sistema y arquitectura, y cómo verificarlo.
   - `manager.rs`: descarga, verificación SHA-256 y reemplazo atómico.
@@ -36,6 +36,8 @@ ymd es una aplicación [Tauri 2](https://v2.tauri.app/): un backend en Rust (`sr
 - **`history.rs`**: el catálogo, en SQLite.
 - **`settings.rs`**: ajustes en JSON, saneados al leer.
 - **`auth/`**: navegadores y perfiles, cookies, llavero del sistema, ayudante `--netrc-cmd`, y el host nativo del [puente de cookies](/ymd/desarrollo/puente-de-cookies/) con su registro en los navegadores.
+- **`diagnostics/`**: registros locales en JSON, sin datos sensibles, su retención y el zip de **Exportar diagnóstico**. Nada se envía por red.
+- **`tray.rs`** (icono de la bandeja), **`open_url.rs`** (enlaces que llegan de **Descargar con ymd**) y **`timers.rs`** (tareas periódicas que respetan la suspensión del equipo).
 - **`paths.rs`**, **`process.rs`** (procesos sin consola, en su propio grupo), **`state.rs`**.
 
 ## Ciclo de una descarga
@@ -51,7 +53,9 @@ Cada trabajo de la cola pasa por estas etapas (`JobStage` en `model.rs`). Uniend
 
 - **`ipc/`**: `types.ts` (espejo de `model.rs`), `commands.ts` (el único sitio que llama a `invoke`), `events.ts` (`listen` tipado) y `mock/` (backend simulado).
 - **`screens/`**: Recibir, Registro, Catálogo, Dependencias, Ajustes y la pantalla de inicio.
+- **`app/`**: ventana principal, arranque, atajos y avisos.
 - **`ui/`**: componentes primitivos. **`store/`**: estado con zustand. **`theme/`** y **`styles/`**: tokens de diseño y temas. **`i18n/`**: textos en español e inglés.
+- **`data/`**: lista de sitios compatibles, generada por `scripts/gen-supported-sites.mjs`. **`shared/`**: código que también usa la extensión.
 
 ## Contrato IPC
 
@@ -75,6 +79,4 @@ const be = installMockBackend({ scenario: "first-run", clock: "manual" });
 await be.manualClock.advanceAsync(2000);
 ```
 
-Escenarios: `first-run`, `ready`, `outdated`, `complete`. Las URL que contienen `bot`, `private`, `age` o `geo` fallan con el error correspondiente; `notfound` y `offline` fallan al revisar el enlace.
-
-En Rust, los tests de integración usan un yt-dlp falso (`src-tauri/tests/support/fake_ytdlp.rs`, feature `test-support`) controlado por variables de entorno.
+`src/test/setup.ts` limpia el DOM y el backend después de cada test. Los escenarios y las URL que simulan errores están en [Modo mock](/ymd/desarrollo/contribuir/#modo-mock). En Rust, los tests de integración usan [un yt-dlp falso](/ymd/desarrollo/tests-y-ci/#el-yt-dlp-falso).
