@@ -11,7 +11,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use ymd_lib::deps::Tools;
 use ymd_lib::diagnostics::logging::json_layer;
 use ymd_lib::jobs::{JobEnv, JobManager};
-use ymd_lib::model::{EnqueueRequest, Job, Preset, Settings};
+use ymd_lib::model::{EnqueueRequest, Job, JobId, Preset, Settings};
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 const PASSWORD: &str = "hunter2-video-pass";
@@ -35,12 +35,12 @@ impl<'a> MakeWriter<'a> for Sink {
 }
 
 struct Env {
-    settings: Settings,
+    settings: Arc<Settings>,
     tmp: PathBuf,
 }
 
 impl JobEnv for Env {
-    fn settings(&self) -> Settings {
+    fn settings(&self) -> Arc<Settings> {
         self.settings.clone()
     }
     fn tools(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Tools> + Send + '_>> {
@@ -81,7 +81,7 @@ async fn downloads_log_stages_and_outcomes_without_secrets() {
     settings.concurrency = 2;
     let preset = settings.default_preset_id.clone();
     let jobs = JobManager::new(Arc::new(Env {
-        settings,
+        settings: Arc::new(settings),
         tmp: dir.path().join("tmp"),
     }));
     let req = |url: &str| EnqueueRequest {
@@ -129,15 +129,15 @@ async fn downloads_log_stages_and_outcomes_without_secrets() {
         .lines()
         .map(|l| serde_json::from_str(l).expect("JSON line"))
         .collect();
-    let of = |id: &str, msg: &str| -> Vec<serde_json::Value> {
+    let of = |id: JobId, msg: &str| -> Vec<serde_json::Value> {
         events
             .iter()
-            .filter(|e| e["span"]["id"] == id && e["fields"]["message"] == msg)
+            .filter(|e| e["span"]["id"] == id.to_string() && e["fields"]["message"] == msg)
             .cloned()
             .collect()
     };
 
-    let stages: Vec<String> = of(&ok.id, "stage finished")
+    let stages: Vec<String> = of(ok.id, "stage finished")
         .iter()
         .map(|e| e["fields"]["stage"].as_str().unwrap().to_string())
         .collect();
@@ -146,21 +146,21 @@ async fn downloads_log_stages_and_outcomes_without_secrets() {
         "{stages:?}"
     );
     assert!(stages.contains(&"merging".to_string()), "{stages:?}");
-    for e in of(&ok.id, "stage finished") {
+    for e in of(ok.id, "stage finished") {
         assert!(e["fields"]["duration_ms"].is_u64(), "{e}");
     }
-    let done = of(&ok.id, "job finished");
+    let done = of(ok.id, "job finished");
     assert_eq!(done.len(), 1);
     assert_eq!(done[0]["fields"]["outcome"], "done");
     assert_eq!(done[0]["span"]["kind"], "video");
     assert_eq!(done[0]["span"]["preset"], preset.as_str());
 
-    let failed = of(&bad.id, "job finished");
+    let failed = of(bad.id, "job finished");
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0]["level"], "WARN");
     assert_eq!(failed[0]["fields"]["outcome"], "error");
     assert_eq!(failed[0]["fields"]["error_code"], "bot_check");
-    let last_stage = of(&bad.id, "stage finished");
+    let last_stage = of(bad.id, "stage finished");
     assert_eq!(
         last_stage.last().unwrap()["fields"]["outcome"],
         "error",

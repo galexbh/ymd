@@ -7,7 +7,6 @@
 use crate::model::SiteCredential;
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -132,12 +131,14 @@ impl SecretStore for OsKeychain {
     }
 }
 
-/// In-memory store for tests (and anything that must not touch the OS keychain).
+/// In-memory store for the unit tests, which never touch the OS keychain.
+#[cfg(test)]
 #[derive(Default)]
 pub struct MemoryStore {
-    entries: Mutex<BTreeMap<String, (String, String)>>,
+    entries: Mutex<std::collections::BTreeMap<String, (String, String)>>,
 }
 
+#[cfg(test)]
 impl SecretStore for MemoryStore {
     fn get(&self, extractor: &str) -> anyhow::Result<Option<(String, String)>> {
         let key = normalize_key(extractor)?;

@@ -6,7 +6,7 @@
 //! lowercased, escaped query, so `%` and `_` in user input are literal.
 
 use crate::model::{
-    Clip, HistoryItem, HistoryPage, HistoryQuery, Job, MediaKind, PendingJob, Preset,
+    Clip, HistoryItem, HistoryPage, HistoryQuery, Job, JobId, MediaKind, PendingJob, Preset,
 };
 use anyhow::{bail, Context};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -156,7 +156,7 @@ impl History {
                 (id, seq, url, preset_id, playlist_items, output_dir, title, thumbnail, kind, created_at, needs_secret, clip_start, clip_end)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
-                p.id,
+                p.id.to_string(),
                 p.seq as i64,
                 p.url,
                 p.preset_id,
@@ -175,9 +175,9 @@ impl History {
     }
 
     /// Forget a download (it finished, failed, was canceled or discarded).
-    pub fn pending_delete(&self, id: &str) -> anyhow::Result<()> {
+    pub fn pending_delete(&self, id: &JobId) -> anyhow::Result<()> {
         self.conn()
-            .execute("DELETE FROM pending_jobs WHERE id = ?1", [id])?;
+            .execute("DELETE FROM pending_jobs WHERE id = ?1", [id.to_string()])?;
         Ok(())
     }
 
@@ -187,8 +187,8 @@ impl History {
     pub fn pending_expire(
         &self,
         cutoff: chrono::DateTime<chrono::Utc>,
-    ) -> anyhow::Result<Vec<String>> {
-        let expired: Vec<String> = self
+    ) -> anyhow::Result<Vec<JobId>> {
+        let expired: Vec<JobId> = self
             .pending_list()?
             .into_iter()
             .filter(|p| {
@@ -203,7 +203,8 @@ impl History {
         Ok(expired)
     }
 
-    /// Downloads left unfinished, oldest number first.
+    /// Downloads left unfinished, oldest number first. A row whose id is not one of ymd's
+    /// (a hand-edited one) can't be resumed and is left out.
     pub fn pending_list(&self) -> anyhow::Result<Vec<PendingJob>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
@@ -211,14 +212,18 @@ impl History {
              FROM pending_jobs ORDER BY seq ASC, id ASC",
         )?;
         let rows = stmt.query_map([], |r| {
+            let id: String = r.get(0)?;
+            let Ok(id) = JobId::try_parse(&id) else {
+                return Ok(None);
+            };
             let seq: i64 = r.get(1)?;
             let items: Option<String> = r.get(4)?;
             let kind: String = r.get(8)?;
             let needs: i64 = r.get(10)?;
             let clip_start: Option<f64> = r.get(11)?;
             let clip_end: Option<f64> = r.get(12)?;
-            Ok(PendingJob {
-                id: r.get(0)?,
+            Ok(Some(PendingJob {
+                id,
                 seq: u64::try_from(seq).unwrap_or(0),
                 url: r.get(2)?,
                 preset_id: r.get(3)?,
@@ -234,15 +239,17 @@ impl History {
                 clip: clip_start
                     .zip(clip_end)
                     .map(|(start, end)| Clip { start, end }),
-            })
+            }))
         })?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        Ok(rows
+            .filter_map(Result::transpose)
+            .collect::<Result<_, _>>()?)
     }
 
     /// Record a completed job (needs `filepath`).
-    pub fn record(&self, job: &Job, preset: &Preset) -> anyhow::Result<HistoryItem> {
+    pub fn record(&self, job: &Job, preset: &Preset) -> anyhow::Result<()> {
         let filepath = match job.filepath.as_deref().map(str::trim) {
-            Some(p) if !p.is_empty() => p.to_string(),
+            Some(p) if !p.is_empty() => p,
             _ => bail!("job {} has no filepath; cannot record history", job.id),
         };
         let title = job
@@ -250,23 +257,21 @@ impl History {
             .as_deref()
             .map(str::trim)
             .filter(|t| !t.is_empty())
-            .unwrap_or(&job.url)
-            .to_string();
-        let size = std::fs::metadata(&filepath)
+            .unwrap_or(&job.url);
+        let size = std::fs::metadata(filepath)
             .ok()
             .filter(|m| m.is_file())
             .map(|m| m.len())
             .or(job.total_bytes);
         let completed_at = normalize_time(job.finished_at.as_deref());
         let kind = kind_str(job.kind);
-        let haystack = haystack(&title, &job.url, &filepath, job.seq);
-        let extractor: Option<String> = None;
+        let haystack = haystack(title, &job.url, filepath, job.seq);
 
         let conn = self.conn();
         conn.execute(
             "INSERT INTO downloads
-                (url, title, filepath, kind, preset_name, size, thumbnail, extractor, completed_at, haystack, seq, preset_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                (url, title, filepath, kind, preset_name, size, thumbnail, completed_at, haystack, seq, preset_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 job.url,
                 title,
@@ -275,31 +280,13 @@ impl History {
                 preset.name,
                 size.map(|s| s as i64),
                 job.thumbnail,
-                extractor,
                 completed_at,
                 haystack,
                 job.seq as i64,
                 preset.id,
             ],
         )?;
-        let id = conn.last_insert_rowid();
-        drop(conn);
-        let exists = Path::new(&filepath).exists();
-        Ok(HistoryItem {
-            id,
-            seq: Some(job.seq),
-            preset_id: Some(preset.id.clone()),
-            url: job.url.clone(),
-            title,
-            filepath,
-            kind: job.kind,
-            preset_name: preset.name.clone(),
-            size,
-            thumbnail: job.thumbnail.clone(),
-            extractor,
-            completed_at,
-            exists,
-        })
+        Ok(())
     }
 
     /// Search title/url/filepath (case-insensitive), filter by kind, newest first; fills `exists`.

@@ -35,8 +35,8 @@ struct FakeEnv {
 }
 
 impl JobEnv for FakeEnv {
-    fn settings(&self) -> Settings {
-        self.settings.lock().unwrap().clone()
+    fn settings(&self) -> Arc<Settings> {
+        Arc::new(self.settings.lock().unwrap().clone())
     }
     fn tools(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Tools> + Send + '_>> {
         Box::pin(async move { self.tools.clone() })
@@ -88,7 +88,7 @@ impl JobEnv for FakeEnv {
         self.history.pending_delete(id).unwrap();
     }
     fn removed(&self, id: &JobId) {
-        self.removed.lock().unwrap().push(id.clone());
+        self.removed.lock().unwrap().push(*id);
     }
 }
 
@@ -180,12 +180,12 @@ fn req(url: &str, preset: &str) -> EnqueueRequest {
 }
 
 impl Harness {
-    async fn job(&self, id: &str) -> Job {
+    async fn job(&self, id: &JobId) -> Job {
         self.jobs
             .list()
             .await
             .into_iter()
-            .find(|j| j.id == id)
+            .find(|j| j.id == *id)
             .expect("job listed")
     }
 
@@ -204,31 +204,31 @@ impl Harness {
         }
     }
 
-    async fn wait_terminal(&self, id: &str) -> Job {
+    async fn wait_terminal(&self, id: &JobId) -> Job {
         self.wait("terminal", |jobs| {
-            jobs.iter().any(|j| j.id == id && j.stage.is_terminal())
+            jobs.iter().any(|j| j.id == *id && j.stage.is_terminal())
         })
         .await;
         self.job(id).await
     }
 
-    fn events_of(&self, id: &str) -> Vec<(Instant, Job)> {
+    fn events_of(&self, id: &JobId) -> Vec<(Instant, Job)> {
         self.env
             .events
             .lock()
             .unwrap()
             .iter()
-            .filter(|(_, j)| j.id == id)
+            .filter(|(_, j)| j.id == *id)
             .cloned()
             .collect()
     }
 
     /// Highest number of jobs simultaneously running, replaying emissions in order.
     fn max_running(&self) -> usize {
-        let mut stages: HashMap<String, JobStage> = HashMap::new();
+        let mut stages: HashMap<JobId, JobStage> = HashMap::new();
         let mut max = 0;
         for (_, j) in self.env.events.lock().unwrap().iter() {
-            stages.insert(j.id.clone(), j.stage);
+            stages.insert(j.id, j.stage);
             let running = stages
                 .values()
                 .filter(|s| !s.is_terminal() && **s != JobStage::Queued)
@@ -284,7 +284,7 @@ async fn success_video_reaches_done_with_file() {
         h.root.join("Videos").join("Fake Video [dQw4w9WgXcQ].mp4")
     );
     assert!(
-        !h.root.join("tmp").join(&job.id).exists(),
+        !h.root.join("tmp").join(job.id.to_string()).exists(),
         "tmp dir removed"
     );
 
@@ -377,12 +377,12 @@ async fn concurrency_limit_is_respected() {
     assert_eq!(h.env.completed.lock().unwrap().len(), 5);
     assert_eq!(h.jobs.active_count().await, 0);
     // FIFO: jobs start in enqueue order.
-    let starts: Vec<String> = {
+    let starts: Vec<JobId> = {
         let ev = h.env.events.lock().unwrap();
         let mut seen = vec![];
         for (_, j) in ev.iter() {
             if j.stage == JobStage::Downloading && !seen.contains(&j.id) {
-                seen.push(j.id.clone());
+                seen.push(j.id);
             }
         }
         seen
@@ -427,7 +427,7 @@ async fn cancel_kills_tree_and_cleans_tmp() {
         .enqueue(req("fake://hang", "mp4-1080"))
         .await
         .unwrap();
-    let tmp = h.root.join("tmp").join(&job.id);
+    let tmp = h.root.join("tmp").join(job.id.to_string());
     let pids_file = tmp.join("pids.txt");
     let deadline = Instant::now() + Duration::from_secs(30);
     while !pids_file.exists() {
@@ -466,7 +466,7 @@ async fn cancel_kills_tree_and_cleans_tmp() {
     assert_eq!(h.jobs.file_of(&job.id), None, "nothing was saved");
     // Cancelling again is a no-op; unknown ids are errors.
     h.jobs.cancel(&job.id).await.unwrap();
-    assert!(h.jobs.cancel(&"nope".to_string()).await.is_err());
+    assert!(h.jobs.cancel(&JobId::new_v4()).await.is_err());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -515,7 +515,7 @@ async fn errors_are_classified() {
         let err = j.error.expect("error set");
         assert_eq!(err.code, code, "{fixture}: {}", err.detail);
         assert!(err.detail.starts_with("ERROR:"), "{}", err.detail);
-        assert!(!h.root.join("tmp").join(id).exists());
+        assert!(!h.root.join("tmp").join(id.to_string()).exists());
     }
     assert!(h.env.completed.lock().unwrap().is_empty());
 }
@@ -594,9 +594,9 @@ async fn retry_remove_and_clear() {
     h.jobs.remove(&failed.id).await.unwrap();
     assert!(h.jobs.remove(&failed.id).await.is_err());
     let cleared = h.jobs.clear_finished().await;
-    assert_eq!(cleared, vec![retried.id.clone()]);
+    assert_eq!(cleared, vec![retried.id]);
     let left: Vec<_> = h.jobs.list().await.into_iter().map(|j| j.id).collect();
-    assert_eq!(left, vec![hanging.id.clone()]);
+    assert_eq!(left, vec![hanging.id]);
     h.jobs.cancel(&hanging.id).await.unwrap();
     h.wait_terminal(&hanging.id).await;
 }
@@ -659,7 +659,7 @@ async fn cookies_jar_is_an_ephemeral_copy() {
     assert_eq!(done.stage, JobStage::Done, "{:?}", done.error);
     assert_eq!(std::fs::read_to_string(&canonical).unwrap(), jar);
     // The copy lived in the job's tmp dir, which is gone with it.
-    assert!(!h.env.tmp.join(&job.id).exists());
+    assert!(!h.env.tmp.join(job.id.to_string()).exists());
 
     // A missing jar fails the job cleanly instead of running without cookies.
     std::fs::remove_file(&canonical).unwrap();
@@ -845,8 +845,8 @@ async fn pending_row_lives_from_enqueue_to_the_end() {
     let failing = failing.unwrap();
     let rows = h.env.history.pending_list().unwrap();
     assert_eq!(
-        rows.iter().map(|p| p.id.clone()).collect::<Vec<_>>(),
-        vec![ok.id.clone(), queued.id.clone(), failing.id.clone()]
+        rows.iter().map(|p| p.id).collect::<Vec<_>>(),
+        vec![ok.id, queued.id, failing.id]
     );
     assert_eq!(rows[0].seq, ok.seq);
     assert_eq!(rows[0].output_dir, ok.output_dir);
@@ -890,7 +890,7 @@ async fn secrets_are_never_persisted_only_flagged() {
     let c = h.jobs.enqueue(r).await.unwrap();
 
     let rows = h.env.history.pending_list().unwrap();
-    let flag = |id: &str| rows.iter().find(|p| p.id == id).unwrap().needs_secret;
+    let flag = |id: &JobId| rows.iter().find(|p| p.id == *id).unwrap().needs_secret;
     assert!(flag(&a.id) && flag(&b.id));
     assert!(!flag(&c.id), "an empty password is no secret");
     for p in &rows {
@@ -927,8 +927,8 @@ async fn quitting_keeps_partial_files_but_cancel_deletes_them() {
         .enqueue(req("fake://hang", "mp4-1080"))
         .await
         .unwrap();
-    let quit_tmp = h.root.join("tmp").join(&quit.id);
-    let canceled_tmp = h.root.join("tmp").join(&canceled.id);
+    let quit_tmp = h.root.join("tmp").join(quit.id.to_string());
+    let canceled_tmp = h.root.join("tmp").join(canceled.id.to_string());
     let pids = hang_pids(&quit_tmp).await;
     hang_pids(&canceled_tmp).await;
 
@@ -963,7 +963,7 @@ async fn quitting_keeps_partial_files_but_cancel_deletes_them() {
         .into_iter()
         .map(|p| p.id)
         .collect();
-    assert_eq!(ids, vec![quit.id.clone(), waiting.id.clone()]);
+    assert_eq!(ids, vec![quit.id, waiting.id]);
     // Nothing new starts while quitting.
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(h.job(&waiting.id).await.stage, JobStage::Queued);
@@ -979,7 +979,7 @@ async fn resume_reuses_the_id_tmp_dir_and_number() {
         .enqueue(req("fake://hang", "mp4-1080"))
         .await
         .unwrap();
-    let tmp = h.root.join("tmp").join(&first.id);
+    let tmp = h.root.join("tmp").join(first.id.to_string());
     hang_pids(&tmp).await;
     h.jobs.shutdown().await;
     assert!(has_part(&tmp));
@@ -1027,8 +1027,8 @@ async fn resume_reuses_the_id_tmp_dir_and_number() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn resumed_number_moves_the_counter_forward_only() {
     let h = harness(1);
-    let row = |id: &str, seq: u64| PendingJob {
-        id: id.into(),
+    let row = |id: JobId, seq: u64| PendingJob {
+        id,
         seq,
         url: "fake://success".into(),
         preset_id: "mp4-1080".into(),
@@ -1041,8 +1041,7 @@ async fn resumed_number_moves_the_counter_forward_only() {
         needs_secret: false,
         clip: None,
     };
-    let a = "6f1c9a52-1f0e-4a8e-9c35-0b7a0f0c1a01";
-    let b = "6f1c9a52-1f0e-4a8e-9c35-0b7a0f0c1a02";
+    let (a, b) = (JobId::new_v4(), JobId::new_v4());
     let got = h.jobs.resume(vec![row(a, 90)]).await;
     assert_eq!(got[0].seq, 90);
     assert_eq!(h.jobs.next_seq().await, 91);
@@ -1050,36 +1049,42 @@ async fn resumed_number_moves_the_counter_forward_only() {
     h.jobs.resume(vec![row(b, 7)]).await;
     assert_eq!(h.jobs.next_seq().await, 91);
     for id in [a, b] {
-        h.wait_terminal(id).await;
+        h.wait_terminal(&id).await;
     }
 }
 
 #[test]
-fn orphan_tmp_dirs_are_swept_and_discard_only_takes_job_ids() {
+fn orphan_tmp_dirs_are_swept_and_only_job_dirs_are_touched() {
     let dir = tempfile::tempdir().unwrap();
     let tmp = dir.path().join("tmp");
     let kept = "0b7c2f8e-3a1d-4c5b-9e6f-112233445566";
     let orphan = "0b7c2f8e-3a1d-4c5b-9e6f-665544332211";
-    for d in [kept, orphan, "not-a-job"] {
+    // Uppercase or without hyphens: a UUID, but not a name ymd gives.
+    let strangers = [
+        "not-a-job",
+        "0B7C2F8E-3A1D-4C5B-9E6F-AABBCCDDEEFF",
+        "0b7c2f8e3a1d4c5b9e6f000000000000",
+    ];
+    for d in [kept, orphan].into_iter().chain(strangers) {
         std::fs::create_dir_all(tmp.join(d)).unwrap();
         std::fs::write(tmp.join(d).join("x.part"), "p").unwrap();
     }
     std::fs::write(tmp.join("ymd-cookies-1.txt"), "c").unwrap();
-    let keep: std::collections::HashSet<JobId> = [kept.to_string()].into();
+    let keep: std::collections::HashSet<JobId> = [kept.parse().unwrap()].into();
     assert_eq!(jobs::sweep_orphan_tmp(&tmp, &keep), 1);
     assert!(tmp.join(kept).join("x.part").exists());
     assert!(!tmp.join(orphan).exists());
-    assert!(tmp.join("not-a-job").exists(), "only job dirs are touched");
+    for d in strangers {
+        assert!(tmp.join(d).exists(), "only job dirs are touched: {d}");
+    }
     assert!(tmp.join("ymd-cookies-1.txt").exists());
     assert_eq!(
         jobs::sweep_orphan_tmp(&dir.path().join("missing"), &keep),
         0
     );
 
-    assert!(!jobs::discard_tmp(&tmp, "../tmp"));
-    assert!(!jobs::discard_tmp(&tmp, "not-a-job"));
-    assert!(!jobs::discard_tmp(&tmp, &kept.to_uppercase()));
-    assert!(jobs::discard_tmp(&tmp, kept));
+    assert!(jobs::discard_tmp(&tmp, &kept.parse().unwrap()));
+    assert!(!jobs::discard_tmp(&tmp, &JobId::new_v4()));
     assert!(!tmp.join(kept).exists());
 }
 
@@ -1157,7 +1162,7 @@ async fn a_panic_in_a_job_fails_it_and_frees_the_slot() {
     // The slot was released (concurrency 1): the next job runs to the end.
     assert_eq!(h.wait_terminal(&next.id).await.stage, JobStage::Done);
     wait_no_pending(&h.env.history).await;
-    assert!(!h.root.join("tmp").join(&crashed.id).exists());
+    assert!(!h.root.join("tmp").join(crashed.id.to_string()).exists());
     assert_eq!(h.jobs.active_count().await, 0);
 }
 
@@ -1170,21 +1175,19 @@ async fn periodic_tmp_sweep_keeps_active_and_pending_dirs() {
         .await
         .unwrap();
     let tmp = h.root.join("tmp");
-    hang_pids(&tmp.join(&running.id)).await;
+    hang_pids(&tmp.join(running.id.to_string())).await;
     let orphan = tmp.join(uuid::Uuid::new_v4().to_string());
-    let resumable = uuid::Uuid::new_v4().to_string();
-    for d in [&orphan, &tmp.join(&resumable)] {
+    let resumable = JobId::new_v4();
+    for d in [&orphan, &tmp.join(resumable.to_string())] {
         std::fs::create_dir_all(d).unwrap();
         std::fs::write(d.join("a.part"), b"x").unwrap();
     }
-    let removed = h
-        .jobs
-        .sweep_tmp(|| [resumable.clone()].into_iter().collect());
+    let removed = h.jobs.sweep_tmp(|| [resumable].into());
     assert_eq!(removed, 1);
     assert!(!orphan.exists());
-    assert!(tmp.join(&resumable).exists());
+    assert!(tmp.join(resumable.to_string()).exists());
     assert!(
-        tmp.join(&running.id).exists(),
+        tmp.join(running.id.to_string()).exists(),
         "a running job keeps its dir"
     );
     assert!(h.jobs.leftover_dirs().is_empty());
@@ -1253,7 +1256,7 @@ async fn resumed_job_keeps_its_clip() {
     let mut r = req("fake://hang", "mp4-1080");
     r.clip = clip(1.5, 7.25);
     let first = h.jobs.enqueue(r).await.unwrap();
-    let tmp = h.root.join("tmp").join(&first.id);
+    let tmp = h.root.join("tmp").join(first.id.to_string());
     hang_pids(&tmp).await;
     h.jobs.shutdown().await;
 

@@ -86,21 +86,7 @@ pub fn launch(url: &str) -> std::io::Result<()> {
     };
     #[cfg(windows)]
     {
-        // The browser's pipes are this process's stdio. If ymd inherited them, the browser
-        // would keep waiting on a pipe that never closes; keep them to ourselves.
-        use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
-        use windows_sys::Win32::System::Console::{
-            GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
-        };
-        for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
-            // SAFETY: plain Win32 calls on this process's own standard handles.
-            unsafe {
-                let h = GetStdHandle(which);
-                if !h.is_null() {
-                    SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
-                }
-            }
-        }
+        keep_stdio_private();
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
@@ -111,6 +97,29 @@ pub fn launch(url: &str) -> std::io::Result<()> {
     #[cfg(not(windows))]
     {
         spawn(0)
+    }
+}
+
+/// The browser's pipes are this process's stdio. If ymd inherited them, the browser would keep
+/// waiting on a pipe that never closes; keep them to ourselves.
+///
+/// The only `unsafe` in ymd: std can limit what a child inherits only through `inherit_handles`,
+/// which is still unstable.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn keep_stdio_private() {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    for handle in [
+        std::io::stdin().as_raw_handle(),
+        std::io::stdout().as_raw_handle(),
+        std::io::stderr().as_raw_handle(),
+    ] {
+        if !handle.is_null() {
+            // SAFETY: the handle is one of this process's standard streams, which stay open for
+            // its whole life, and the call only clears a flag on it.
+            unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) };
+        }
     }
 }
 

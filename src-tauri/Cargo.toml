@@ -12,7 +12,6 @@ rust-version = "1.90"
 [lib]
 # The `_lib` suffix keeps the lib name distinct from the bin on Windows (cargo#8519).
 name = "ymd_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
 name = "ymd"
@@ -43,7 +42,8 @@ tauri-plugin-os = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
 tauri-plugin-process = "2"
 tauri-plugin-clipboard-manager = "2"
-serde = { version = "1", features = ["derive"] }
+# "rc": the settings commands answer with the shared snapshot (`Arc<Settings>`).
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 anyhow = "1"
 thiserror = "2"
@@ -74,10 +74,10 @@ getrandom = "0.4"
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+rustix = { version = "1", features = ["process"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Console"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation"] }
 winreg = "0.56"
 
 [dev-dependencies]

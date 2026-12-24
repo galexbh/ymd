@@ -180,7 +180,7 @@ pub const STALE_COPY_AGE: Duration = Duration::from_secs(30 * 60);
 pub fn sweep_stale_copies_while_running(
     tmp_dir: &Path,
     min_age: Duration,
-    skip: &HashSet<String>,
+    skip: &HashSet<crate::model::JobId>,
 ) -> usize {
     let old_enough = |path: &Path| {
         min_age.is_zero()
@@ -205,7 +205,10 @@ pub fn sweep_stale_copies_while_running(
                     continue;
                 };
                 if kind.is_dir() {
-                    if depth > 0 || !skip.contains(&*entry.file_name().to_string_lossy()) {
+                    let name = entry.file_name();
+                    let running = uuid::Uuid::try_parse(&name.to_string_lossy())
+                        .is_ok_and(|id| skip.contains(&id));
+                    if depth > 0 || !running {
                         next.push(path);
                     }
                 } else if kind.is_file()
@@ -398,11 +401,11 @@ pub async fn test_url(
     cookie_args: &[String],
     url: &str,
 ) -> CookieTestResult {
-    let Some(ytdlp) = tools.ytdlp.clone() else {
+    let Some(ytdlp) = tools.ytdlp.as_deref() else {
         return fail(ErrorCode::BinaryMissing, "yt-dlp is not installed");
     };
     let args = test_argv(tools, network, cookie_args, url);
-    match run_ytdlp(&ytdlp, &args, TEST_TIMEOUT).await {
+    match run_ytdlp(ytdlp, &args, TEST_TIMEOUT).await {
         Ok(r) if r.success => CookieTestResult {
             ok: true,
             error: None,
@@ -617,10 +620,12 @@ async fn run_ytdlp(exe: &Path, args: &[String], timeout: Duration) -> CmdResult<
         .map_err(|e| {
             CommandError::new(ErrorCode::BinaryMissing, format!("{}: {e}", exe.display()))
         })?;
-    let mut stderr = child.stderr.take().expect("piped stderr");
+    let stderr = child.stderr.take();
     let reader = tokio::spawn(async move {
         let mut buf = Vec::new();
-        let _ = stderr.read_to_end(&mut buf).await;
+        if let Some(mut stderr) = stderr {
+            let _ = stderr.read_to_end(&mut buf).await;
+        }
         String::from_utf8_lossy(&buf).into_owned()
     });
     match tokio::time::timeout(timeout, child.wait()).await {
@@ -991,8 +996,8 @@ sub.test.org\tFALSE\t/path\tFALSE\t1999999999\tempty_value\t\n";
         std::fs::write(&src, "x").unwrap();
         let none = HashSet::new();
         let fresh = ephemeral_copy(&src, tmp.path()).unwrap();
-        let running: String = "0b5c5e5a-1d8e-4a52-9a43-6f4f1c6f0e01".into();
-        let in_job = ephemeral_copy(&src, &tmp.path().join(&running)).unwrap();
+        let running = uuid::Uuid::from_u128(1);
+        let in_job = ephemeral_copy(&src, &tmp.path().join(running.to_string())).unwrap();
         let in_done_job = ephemeral_copy(&src, &tmp.path().join("other")).unwrap();
         let tiny = Duration::from_nanos(1);
         std::thread::sleep(Duration::from_millis(20));
@@ -1001,7 +1006,7 @@ sub.test.org\tFALSE\t/path\tFALSE\t1999999999\tempty_value\t\n";
             0
         );
         assert!(fresh.exists());
-        let skip: HashSet<String> = [running].into_iter().collect();
+        let skip = HashSet::from([running]);
         assert_eq!(sweep_stale_copies_while_running(tmp.path(), tiny, &skip), 2);
         assert!(!fresh.exists() && !in_done_job.exists());
         assert!(in_job.exists(), "a running job keeps its copy");

@@ -535,7 +535,7 @@ impl DepsManager {
 
     async fn install_locked(&self, id: DepId, progress: &ProgressFn) -> anyhow::Result<()> {
         let spec = self.spec(id);
-        let Some(source) = spec.source.clone() else {
+        let Some(source) = &spec.source else {
             let hint = spec
                 .manual_hint
                 .map(|h| format!("; install it with `{h}`"))
@@ -546,13 +546,13 @@ impl DepsManager {
             );
         };
         emit(progress, id, DepPhase::Resolving, 0, None, None);
-        let (release, asset) = self.resolve_release(&source).await?;
-        let (expected, verified) = self.expected_digest(&release, &asset, &source).await?;
+        let (release, asset) = self.resolve_release(source).await?;
+        let (expected, verified) = self.expected_digest(&release, &asset, source).await?;
 
         let bin_dir = &self.paths.bin_dir;
         std::fs::create_dir_all(bin_dir)
             .with_context(|| format!("create {}", bin_dir.display()))?;
-        self.clean_leftovers(id, &source);
+        self.clean_leftovers(id, source);
         let work = bin_dir.join(format!(
             ".ymd-work-{}-{}",
             manifest::key(id),
@@ -564,7 +564,7 @@ impl DepsManager {
 
         let result = self
             .download_verify_swap(
-                id, &source, &asset, expected, &work, &raw_part, &finals, progress,
+                id, source, &asset, expected, &work, &raw_part, &finals, progress,
             )
             .await;
         let _ = std::fs::remove_dir_all(&work);
@@ -572,9 +572,9 @@ impl DepsManager {
         result?;
 
         let entry = manifest::Entry {
-            tag: release.tag_name.clone(),
-            revision: release.revision(&source, &asset),
-            asset: asset.name.clone(),
+            revision: release.revision(source, &asset),
+            tag: release.tag_name,
+            asset: asset.name,
             verified,
             installed_at: chrono::Utc::now().to_rfc3339(),
             files: source.binaries.iter().map(|b| exe_name(b)).collect(),

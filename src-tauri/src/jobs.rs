@@ -61,7 +61,7 @@ pub const MAX_LINE_BYTES: usize = 8 * 1024;
 
 /// Everything a job needs from the outside world; faked in tests.
 pub trait JobEnv: Send + Sync + 'static {
-    fn settings(&self) -> Settings;
+    fn settings(&self) -> Arc<Settings>;
     /// Async because it may detect tools on disk.
     fn tools(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Tools> + Send + '_>>;
     /// Auth argv for this request (cookies, netrc-cmd, transient video password / 2FA).
@@ -86,15 +86,16 @@ pub trait JobEnv: Send + Sync + 'static {
     fn removed(&self, _id: &JobId) {}
 }
 
-/// The row that lets `job` be resumed later. Secrets are never copied, only flagged.
+/// Whether the request carries a video password or a 2FA code.
 fn has_secret(req: &EnqueueRequest) -> bool {
     let given = |s: &Option<String>| s.as_deref().is_some_and(|v| !v.is_empty());
     given(&req.video_password) || given(&req.twofactor)
 }
 
+/// The row that lets `job` be resumed later. Secrets are never copied, only flagged.
 pub fn pending_of(job: &Job, req: &EnqueueRequest) -> PendingJob {
     PendingJob {
-        id: job.id.clone(),
+        id: job.id,
         seq: job.seq,
         url: job.url.clone(),
         preset_id: job.preset_id.clone(),
@@ -133,18 +134,21 @@ pub fn validate_clip(req: &EnqueueRequest) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// A job id as `enqueue` makes them: a UUID in its canonical lowercase, hyphenated form.
-fn is_job_id(s: &str) -> bool {
-    uuid::Uuid::try_parse(s).is_ok_and(|u| u.to_string() == s)
+/// `tmp/<id>`: where yt-dlp works for a job, named by its id in lowercase, hyphenated form.
+fn job_dir(tmp_dir: &Path, id: &JobId) -> PathBuf {
+    tmp_dir.join(id.to_string())
 }
 
-/// Deletes `tmp/<id>` of a discarded job. Only ids shaped like a job id (a UUID) are touched,
-/// so an id from the UI can never point outside `tmp_dir`.
-pub fn discard_tmp(tmp_dir: &Path, id: &str) -> bool {
-    if !is_job_id(id) {
-        return false;
-    }
-    std::fs::remove_dir_all(tmp_dir.join(id)).is_ok()
+/// The job a folder of `tmp/` belongs to; `None` for a name [`job_dir`] would not give.
+fn job_of_dir(name: &str) -> Option<JobId> {
+    JobId::try_parse(name)
+        .ok()
+        .filter(|id| id.to_string() == name)
+}
+
+/// Deletes `tmp/<id>` of a discarded job.
+pub fn discard_tmp(tmp_dir: &Path, id: &JobId) -> bool {
+    std::fs::remove_dir_all(job_dir(tmp_dir, id)).is_ok()
 }
 
 /// Removes job dirs in `tmp_dir` (named by a job's UUID) that belong to no pending job; other
@@ -156,9 +160,9 @@ pub fn sweep_orphan_tmp(tmp_dir: &Path, keep: &HashSet<JobId>) -> usize {
     };
     let mut removed = 0;
     for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
         let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
-        if !is_dir || !is_job_id(&name) || keep.contains(&name) {
+        let id = job_of_dir(&entry.file_name().to_string_lossy());
+        if !is_dir || id.is_none_or(|id| keep.contains(&id)) {
             continue;
         }
         if std::fs::remove_dir_all(entry.path()).is_ok() {
@@ -178,7 +182,8 @@ fn rfc3339(t: chrono::DateTime<chrono::Utc>) -> String {
 
 struct Entry {
     job: Job,
-    req: EnqueueRequest,
+    /// Shared with the running job rather than copied: it can hold a password.
+    req: Arc<EnqueueRequest>,
     cancel: Arc<Notify>,
     cancel_requested: bool,
     last_emit: Option<Instant>,
@@ -197,9 +202,10 @@ impl Entry {
         self.finished_tick = tick;
         if has_secret(&self.req) {
             self.secret_dropped = true;
+            let req = Arc::make_mut(&mut self.req);
+            req.video_password = None;
+            req.twofactor = None;
         }
-        self.req.video_password = None;
-        self.req.twofactor = None;
     }
 }
 
@@ -238,7 +244,7 @@ impl Inner {
             .jobs
             .values()
             .filter(|e| e.job.stage.is_terminal())
-            .map(|e| (e.finished_tick, e.job.id.clone()))
+            .map(|e| (e.finished_tick, e.job.id))
             .collect();
         if done.len() <= MAX_FINISHED_JOBS {
             return Vec::new();
@@ -253,6 +259,13 @@ impl Inner {
             })
             .collect()
     }
+}
+
+/// What a resumed download keeps from the session that left it unfinished.
+struct Resumed {
+    id: JobId,
+    seq: u64,
+    created_at: String,
 }
 
 enum Outcome {
@@ -355,7 +368,7 @@ impl JobManager {
         req: EnqueueRequest,
         kind: MediaKind,
         output_dir: String,
-        resumed: Option<&PendingJob>,
+        resumed: Option<Resumed>,
     ) -> Job {
         let first_seq = self.env.first_seq();
         let concurrency = self.env.settings().concurrency;
@@ -366,8 +379,8 @@ impl JobManager {
             }
             let next = *g.next_seq.get_or_insert(first_seq);
             let (id, seq, created_at) = match resumed {
-                Some(p) => (p.id.clone(), p.seq, p.created_at.clone()),
-                None => (uuid::Uuid::new_v4().to_string(), next, now()),
+                Some(r) => (r.id, r.seq, r.created_at),
+                None => (JobId::new_v4(), next, now()),
             };
             g.next_seq = Some(next.max(seq + 1));
             let job = Job {
@@ -395,10 +408,10 @@ impl JobManager {
             };
             let pending = pending_of(&job, &req);
             g.jobs.insert(
-                job.id.clone(),
+                id,
                 Entry {
                     job: job.clone(),
-                    req,
+                    req: Arc::new(req),
                     cancel: Arc::new(Notify::new()),
                     cancel_requested: false,
                     last_emit: None,
@@ -419,7 +432,7 @@ impl JobManager {
                 .get(&job.id)
                 .is_some_and(|e| e.job.stage == JobStage::Queued);
             if queued {
-                g.queue.push_back(job.id.clone());
+                g.queue.push_back(job.id);
             }
             queued
         };
@@ -443,17 +456,22 @@ impl JobManager {
                 continue;
             }
             let req = EnqueueRequest {
-                url: p.url.clone(),
-                preset_id: p.preset_id.clone(),
-                playlist_items: p.playlist_items.clone(),
+                url: p.url,
+                preset_id: p.preset_id,
+                playlist_items: p.playlist_items,
                 output_dir: Some(p.output_dir.clone()),
                 video_password: None,
                 twofactor: None,
-                title: p.title.clone(),
-                thumbnail: p.thumbnail.clone(),
+                title: p.title,
+                thumbnail: p.thumbnail,
                 clip: p.clip,
             };
-            out.push(self.insert(req, p.kind, p.output_dir.clone(), Some(&p)));
+            let resumed = Resumed {
+                id: p.id,
+                seq: p.seq,
+                created_at: p.created_at,
+            };
+            out.push(self.insert(req, p.kind, p.output_dir, Some(resumed)));
         }
         self.pump();
         out
@@ -461,7 +479,7 @@ impl JobManager {
 
     /// Ids of jobs in this session's list (resumed rows must not be discarded under them).
     pub async fn ids(&self) -> HashSet<JobId> {
-        self.lock().jobs.keys().cloned().collect()
+        self.lock().jobs.keys().copied().collect()
     }
 
     /// Ids of jobs queued or running.
@@ -470,7 +488,7 @@ impl JobManager {
             .jobs
             .values()
             .filter(|e| !e.job.stage.is_terminal())
-            .map(|e| e.job.id.clone())
+            .map(|e| e.job.id)
             .collect()
     }
 
@@ -496,6 +514,7 @@ impl JobManager {
     }
 
     /// Job tmp dirs waiting for a retry of their deletion.
+    #[cfg(feature = "test-support")]
     pub fn leftover_dirs(&self) -> Vec<PathBuf> {
         self.lock().leftovers.clone()
     }
@@ -567,15 +586,15 @@ impl JobManager {
             let (preset, kind) = g
                 .jobs
                 .get(&id)
-                .map(|e| (e.job.preset_id.clone(), kind_name(e.job.kind)))
+                .map(|e| (e.job.preset_id.as_str(), kind_name(e.job.kind)))
                 .unwrap_or_default();
-            tracing::info_span!("job", id = %id, preset = %preset, kind = kind)
+            tracing::info_span!("job", id = %id, preset, kind)
         };
         async move {
             // Frees the slot (and fails the job) even if something below panics.
             let _guard = RunGuard {
                 mgr: self.clone(),
-                id: id.clone(),
+                id,
             };
             tracing::info!("job started");
             let outcome = AssertUnwindSafe(self.execute(&id))
@@ -585,7 +604,7 @@ impl JobManager {
             // Interrupted by ymd quitting: keep `tmp/<id>` (the `.part` files) and the pending row.
             let keep = self.is_exiting() && !matches!(outcome, Outcome::Done(_));
             if !keep {
-                let dir = self.env.tmp_dir().join(&id);
+                let dir = job_dir(&self.env.tmp_dir(), &id);
                 if !remove_dir_retrying(&dir).await {
                     self.lock().leftovers.push(dir);
                 }
@@ -609,29 +628,27 @@ impl JobManager {
             if e.cancel_requested {
                 return Outcome::Canceled;
             }
-            (e.req.clone(), e.job.output_dir.clone(), e.cancel.clone())
+            (
+                Arc::clone(&e.req),
+                PathBuf::from(&e.job.output_dir),
+                Arc::clone(&e.cancel),
+            )
         };
         let settings = self.env.settings();
-        let Some(preset) = settings
-            .presets
-            .iter()
-            .find(|p| p.id == req.preset_id)
-            .cloned()
-        else {
+        let Some(preset) = settings.presets.iter().find(|p| p.id == req.preset_id) else {
             return Outcome::Failed(JobError {
                 code: ErrorCode::Unknown,
                 detail: format!("unknown preset: {}", req.preset_id),
             });
         };
         let tools = self.env.tools().await;
-        let Some(ytdlp) = tools.ytdlp.clone() else {
+        let Some(ytdlp) = tools.ytdlp.as_deref() else {
             return Outcome::Failed(JobError {
                 code: ErrorCode::BinaryMissing,
                 detail: "yt-dlp is not installed".into(),
             });
         };
-        let tmp_dir = self.env.tmp_dir().join(id);
-        let output_dir = PathBuf::from(output_dir);
+        let tmp_dir = job_dir(&self.env.tmp_dir(), id);
         for dir in [&tmp_dir, &output_dir] {
             if let Err(e) = std::fs::create_dir_all(dir) {
                 return Outcome::Failed(io_job_error(&e, dir));
@@ -654,7 +671,7 @@ impl JobManager {
             };
         let argv = args::download_args(&args::DownloadSpec {
             url: &req.url,
-            preset: &preset,
+            preset,
             tools: &tools,
             output_dir,
             tmp_dir,
@@ -672,7 +689,7 @@ impl JobManager {
         if self.lock().jobs.get(id).is_none_or(|e| e.cancel_requested) {
             return Outcome::Canceled;
         }
-        let mut child = match process::command(&ytdlp)
+        let mut child = match process::command(ytdlp)
             .args(&argv)
             .envs(args::child_env(&tools))
             .stdin(Stdio::null())
@@ -682,7 +699,7 @@ impl JobManager {
         {
             Ok(c) => c,
             Err(e) => {
-                let mut err = io_job_error(&e, &ytdlp);
+                let mut err = io_job_error(&e, ytdlp);
                 if e.kind() == std::io::ErrorKind::NotFound {
                     err.code = ErrorCode::BinaryMissing;
                 }
@@ -695,9 +712,8 @@ impl JobManager {
             read_lines(out, false, tx.clone());
         }
         if let Some(err) = child.stderr.take() {
-            read_lines(err, true, tx.clone());
+            read_lines(err, true, tx);
         }
-        drop(tx);
 
         let mut tail: VecDeque<String> = VecDeque::with_capacity(STDERR_TAIL);
         loop {
@@ -731,7 +747,7 @@ impl JobManager {
             s = child.wait() => s,
         };
         match status {
-            Ok(s) if s.success() => Outcome::Done(Box::new(preset)),
+            Ok(s) if s.success() => Outcome::Done(Box::new(preset.clone())),
             Ok(s) => {
                 let stderr = tail.into_iter().collect::<Vec<_>>().join("\n");
                 let mut err = errors::to_job_error(&stderr);
@@ -948,7 +964,7 @@ impl JobManager {
                     "the video password or 2FA code is not kept after a download ends; add the link again",
                 ));
             }
-            e.req.clone()
+            EnqueueRequest::clone(&e.req)
         };
         self.enqueue(req).await
     }
@@ -978,7 +994,7 @@ impl JobManager {
             .jobs
             .values()
             .filter(|e| e.job.stage.is_terminal())
-            .map(|e| (e.job.seq, e.job.id.clone()))
+            .map(|e| (e.job.seq, e.job.id))
             .collect();
         done.sort();
         for (_, id) in &done {

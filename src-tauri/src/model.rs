@@ -419,7 +419,9 @@ fn default_true() -> bool {
 
 // ───────────────────────────── Jobs ─────────────────────────────
 
-pub type JobId = String;
+/// A UUID, so an id coming from the UI can be nothing else (it names the job's folder in
+/// `tmp/`). A string on the wire.
+pub type JobId = uuid::Uuid;
 
 /// A time range of a single video to download (`--download-sections`), in seconds from the
 /// start. Valid when both are finite and `0 <= start < end`.

@@ -2,7 +2,6 @@
 
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::LazyLock;
 use std::time::Duration;
 
 /// Which banner format to expect.
@@ -20,22 +19,6 @@ pub enum Tool {
 
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
-static RE_FFMPEG: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"(?m)^ff(?:mpeg|probe) version (\S+)").unwrap());
-static RE_DENO: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"(?m)^deno (\S+)").unwrap());
-static RE_ARIA2: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"(?m)^aria2 version (\S+)").unwrap());
-static RE_ATOMIC: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"AtomicParsley version:?\s+(\S+)").unwrap());
-static RE_ATOMIC_FULL: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r"AtomicParsley version:?\s+(\d+\.\d+)\.\d+\s+([0-9a-f]{7,40})\b").unwrap()
-});
-static RE_QJS: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"QuickJS(-ng)? version (\S+)").unwrap());
-static RE_SEMVER: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"v?(\d+\.\d+\.\d+\S*)").unwrap());
-
 fn first_line(out: &str) -> Option<String> {
     out.lines()
         .map(str::trim)
@@ -43,37 +26,80 @@ fn first_line(out: &str) -> Option<String> {
         .map(|l| l.chars().take(64).collect())
 }
 
+/// The word after `prefix` on the first line that starts with it.
+fn word_after<'a>(out: &'a str, prefix: &str) -> Option<&'a str> {
+    out.lines()
+        .find_map(|l| l.strip_prefix(prefix)?.split_whitespace().next())
+}
+
+/// Real banner: `AtomicParsley version: 20240608.083822.0 1ed9031f... (utf16)`; the release tag
+/// is `20240608.083822.1ed9031`, so that form is rebuilt when the commit is there.
+fn atomicparsley(out: &str) -> Option<String> {
+    let (_, rest) = out.split_once("AtomicParsley version")?;
+    let rest = rest.strip_prefix(':').unwrap_or(rest);
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let mut words = rest.split_whitespace();
+    let version = words.next()?;
+    let is_number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let is_commit = |s: &str| {
+        (7..=40).contains(&s.len()) && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    };
+    let mut parts = version.split('.');
+    if let (Some(date), Some(time), Some(build), None, Some(commit)) = (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        words.next().filter(|w| is_commit(w)),
+    ) {
+        if [date, time, build].into_iter().all(is_number) {
+            return Some(format!("{date}.{time}.{}", &commit[..7]));
+        }
+    }
+    Some(version.to_string())
+}
+
+/// `QuickJS version 2025-04-26` or `QuickJS-ng version 0.10.0` (→ `ng-0.10.0`).
+fn quickjs(out: &str) -> Option<String> {
+    out.split("QuickJS").skip(1).find_map(|rest| {
+        let (prefix, rest) = match rest.strip_prefix("-ng") {
+            Some(rest) => ("ng-", rest),
+            None => ("", rest),
+        };
+        let version = rest.strip_prefix(" version ")?.split_whitespace().next()?;
+        Some(format!("{prefix}{version}"))
+    })
+}
+
+/// The first `1.2.3…` in `line`, without what comes before it in its word (`v`).
+fn semver(line: &str) -> Option<&str> {
+    line.split_whitespace().find_map(|word| {
+        let version = &word[word.find(|c: char| c.is_ascii_digit())?..];
+        let mut parts = version.splitn(3, '.');
+        let is_number = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+        let valid = parts.next().is_some_and(is_number)
+            && parts.next().is_some_and(|s| !s.is_empty() && is_number(s))
+            && parts
+                .next()
+                .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_digit()));
+        valid.then_some(version)
+    })
+}
+
 /// Extract a clean version string from a tool's `--version`-style output.
 pub fn parse(tool: Tool, output: &str) -> Option<String> {
-    let cap = |re: &regex::Regex, group: usize| {
-        re.captures(output)
-            .and_then(|c| c.get(group))
-            .map(|m| m.as_str().to_string())
-    };
     match tool {
         Tool::Ytdlp => first_line(output),
-        Tool::Ffmpeg => cap(&RE_FFMPEG, 1),
-        Tool::Deno => cap(&RE_DENO, 1),
-        Tool::Aria2c => cap(&RE_ARIA2, 1),
-        // Real banner: `AtomicParsley version: 20240608.083822.0 1ed9031f... (utf16)`; the
-        // release tag is `20240608.083822.1ed9031`, so rebuild that form when possible.
-        Tool::AtomicParsley => match RE_ATOMIC_FULL.captures(output) {
-            Some(c) => Some(format!("{}.{}", &c[1], &c[2][..7])),
-            None => cap(&RE_ATOMIC, 1),
-        },
-        Tool::Quickjs => {
-            let c = RE_QJS.captures(output)?;
-            let ng = c.get(1).is_some();
-            let v = c.get(2)?.as_str();
-            Some(if ng { format!("ng-{v}") } else { v.to_string() })
-        }
-        Tool::Node | Tool::Bun => {
-            let line = first_line(output)?;
-            RE_SEMVER
-                .captures(&line)
-                .and_then(|c| c.get(1))
-                .map(|m| m.as_str().to_string())
-        }
+        Tool::Ffmpeg => word_after(output, "ffmpeg version ")
+            .or_else(|| word_after(output, "ffprobe version "))
+            .map(str::to_string),
+        Tool::Deno => word_after(output, "deno ").map(str::to_string),
+        Tool::Aria2c => word_after(output, "aria2 version ").map(str::to_string),
+        Tool::AtomicParsley => atomicparsley(output),
+        Tool::Quickjs => quickjs(output),
+        Tool::Node | Tool::Bun => semver(&first_line(output)?).map(str::to_string),
     }
 }
 
@@ -173,7 +199,41 @@ mod tests {
     }
 
     #[test]
+    fn tolerates_what_surrounds_the_version() {
+        for (tool, out, want) in [
+            // A warning on stderr comes before or after the banner.
+            (Tool::Deno, "warn: x\ndeno 2.9.7 (stable)", "2.9.7"),
+            (Tool::Aria2c, "aria2 version 1.37.0\r\nCopyright", "1.37.0"),
+            (Tool::Node, "v24.15.0\r\n", "24.15.0"),
+            (Tool::Node, "Node.js v24.15.0-rc.1", "24.15.0-rc.1"),
+            (Tool::AtomicParsley, "AtomicParsley version 0.9.6", "0.9.6"),
+            (
+                Tool::AtomicParsley,
+                "AtomicParsley version: 20240608.083822.0 abc (utf16)",
+                "20240608.083822.0",
+            ),
+            (
+                Tool::Quickjs,
+                "usage\nQuickJS version 2025-04-26\n",
+                "2025-04-26",
+            ),
+        ] {
+            assert_eq!(parse(tool, out).as_deref(), Some(want), "{out:?}");
+        }
+    }
+
+    #[test]
     fn garbage_does_not_parse() {
+        for out in ["ffmpeg version ", "ffmpeg version", "not ffmpeg version 7"] {
+            assert_eq!(parse(Tool::Ffmpeg, out), None, "{out:?}");
+        }
+        for out in ["1.2", "1..3", "v1.x.3", "ñ1", "24"] {
+            assert_eq!(parse(Tool::Node, out), None, "{out:?}");
+        }
+        for out in ["AtomicParsley version", "AtomicParsley versions 1"] {
+            assert_eq!(parse(Tool::AtomicParsley, out), None, "{out:?}");
+        }
+        assert_eq!(parse(Tool::Quickjs, "QuickJS"), None);
         assert_eq!(parse(Tool::Ffmpeg, "command not found"), None);
         assert_eq!(parse(Tool::Deno, ""), None);
         assert_eq!(parse(Tool::Ytdlp, "\n\n"), None);

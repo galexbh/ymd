@@ -44,9 +44,8 @@ pub async fn diagnostics_export(app: AppHandle, state: State<'_>) -> CmdResult<O
         deps: report.as_ref(),
     });
     let logs = state.paths().logs_dir();
-    let target = out.clone();
-    tokio::task::spawn_blocking(move || {
-        export::write_zip(&target, &info, &logs, std::time::SystemTime::now())
+    let out = tokio::task::spawn_blocking(move || {
+        export::write_zip(&out, &info, &logs, std::time::SystemTime::now()).map(|_| out)
     })
     .await
     .map_err(|e| CommandError::unknown(e.to_string()))??;

@@ -20,7 +20,8 @@ use crate::model::{
     NetworkSettings, PostProcess, Preset, Radius, Settings, ThemeMode, ThemeSettings,
     UpdateChannel, VideoContainer, VideoOptions,
 };
-use serde_json::{Map, Value};
+use serde::Deserialize;
+use serde_json::Value;
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
@@ -170,14 +171,14 @@ pub fn load(file: &Path, defaults: Settings) -> Settings {
             return sanitize(defaults);
         }
     };
-    let merged = merge_settings(&defaults, &user);
+    let merged = merge_settings(&defaults, user);
     let mut out = sanitize(merged);
     // Empty folders on disk fall back to the platform defaults.
     if out.video_dir.is_empty() {
-        out.video_dir = defaults.video_dir.clone();
+        out.video_dir = defaults.video_dir;
     }
     if out.audio_dir.is_empty() {
-        out.audio_dir = defaults.audio_dir.clone();
+        out.audio_dir = defaults.audio_dir;
     }
     out
 }
@@ -261,7 +262,8 @@ pub fn sanitize(settings: Settings) -> Settings {
     s.default_preset_id = if s.presets.iter().any(|p| p.id == wanted) {
         wanted
     } else {
-        s.presets[0].id.clone()
+        // Always there: `sanitize_presets` puts the builtins first.
+        DEFAULT_PRESET_ID.to_string()
     };
     s
 }
@@ -381,40 +383,30 @@ pub fn is_valid_audio_quality(q: &str) -> bool {
 }
 
 fn sanitize_presets(presets: Vec<Preset>) -> Vec<Preset> {
-    let builtins = builtin_presets();
-    let builtin_ids: HashSet<&str> = builtins.iter().map(|p| p.id.as_str()).collect();
-
+    let mut out = builtin_presets();
+    let builtins = out.len();
     let mut seen = HashSet::new();
-    let mut user_builtins: Vec<Preset> = Vec::new();
-    let mut custom: Vec<Preset> = Vec::new();
     for mut p in presets {
         p.id = p.id.trim().to_string();
         if p.id.is_empty() {
             p.id = format!("custom-{}", uuid::Uuid::new_v4().simple());
         }
-        // Dedupe: first occurrence wins.
-        if !seen.insert(p.id.clone()) {
-            continue;
-        }
-        if builtin_ids.contains(p.id.as_str()) {
-            user_builtins.push(p);
-        } else {
-            p.builtin = false;
-            custom.push(sanitize_preset(p));
+        match out.iter().position(|o| o.id == p.id) {
+            // Only the post-processing and the folder of a builtin can be changed.
+            Some(i) if i < builtins => {
+                // Dedupe: first occurrence wins.
+                if seen.insert(i) {
+                    out[i].postprocess = sanitize_postprocess(p.postprocess);
+                    out[i].output_dir = clean_dir(p.output_dir);
+                }
+            }
+            Some(_) => {}
+            None => {
+                p.builtin = false;
+                out.push(sanitize_preset(p));
+            }
         }
     }
-
-    let mut out: Vec<Preset> = builtins
-        .into_iter()
-        .map(|mut b| {
-            if let Some(u) = user_builtins.iter().find(|u| u.id == b.id) {
-                b.postprocess = sanitize_postprocess(u.postprocess.clone());
-                b.output_dir = clean_dir(u.output_dir.clone());
-            }
-            b
-        })
-        .collect();
-    out.extend(custom);
     out
 }
 
@@ -437,13 +429,14 @@ fn sanitize_preset(mut p: Preset) -> Preset {
 
 fn sanitize_postprocess(mut pp: PostProcess) -> PostProcess {
     pp.sub_langs = pp.sub_langs.trim().to_string();
-    let mut seen = HashSet::new();
-    pp.sponsorblock_remove = pp
-        .sponsorblock_remove
-        .into_iter()
-        .map(|c| c.trim().to_string())
-        .filter(|c| !c.is_empty() && seen.insert(c.clone()))
-        .collect();
+    let mut categories: Vec<String> = Vec::new();
+    for c in &pp.sponsorblock_remove {
+        let c = c.trim();
+        if !c.is_empty() && !categories.iter().any(|seen| seen == c) {
+            categories.push(c.to_string());
+        }
+    }
+    pp.sponsorblock_remove = categories;
     pp
 }
 
@@ -454,88 +447,67 @@ fn clean_dir(d: Option<String>) -> Option<String> {
 // ───────────────────────────── JSON-level merge ─────────────────────────────
 
 /// Merge a user JSON document over typed defaults, keeping every field that deserializes.
-fn merge_settings(defaults: &Settings, user: &Value) -> Settings {
-    let base = serde_json::to_value(defaults).expect("settings serialize");
-    let mut user = user.clone();
-
+fn merge_settings(defaults: &Settings, mut user: Value) -> Settings {
+    let Ok(mut merged) = serde_json::to_value(defaults) else {
+        return defaults.clone();
+    };
     // Presets: merge each entry over a template so partial/older presets survive.
     if let Some(obj) = user.as_object_mut() {
-        if let Some(list) = obj.get("presets").cloned() {
-            match list {
-                Value::Array(items) => {
-                    let merged: Vec<Value> = items.iter().filter_map(merge_preset).collect();
-                    obj.insert("presets".into(), Value::Array(merged));
-                }
-                _ => {
-                    obj.remove("presets");
-                }
-            }
+        if let Some(Value::Array(items)) = obj.remove("presets") {
+            let presets = items.into_iter().filter_map(merge_preset).collect();
+            obj.insert("presets".into(), Value::Array(presets));
         }
     }
-
-    let check = |v: &Value| serde_json::from_value::<Settings>(v.clone()).is_ok();
-    let mut acc = base.clone();
-    merge_checked(&mut acc, &mut Vec::new(), &base, &user, &check);
-    serde_json::from_value(acc).unwrap_or_else(|_| defaults.clone())
+    let check = |v: &Value| Settings::deserialize(v).is_ok();
+    merge_checked(&mut merged, &mut Vec::new(), user, &check);
+    Settings::deserialize(merged).unwrap_or_else(|_| defaults.clone())
 }
 
-fn merge_preset(user: &Value) -> Option<Value> {
-    let obj = user.as_object()?;
-    let id = obj.get("id")?.as_str()?.to_string();
-    let mut template = builtin_presets()
+fn merge_preset(user: Value) -> Option<Value> {
+    let id = user.get("id")?.as_str()?;
+    let template = builtin_presets()
         .into_iter()
         .find(|p| p.id == id)
-        .unwrap_or_else(|| {
-            let mut p = video_preset(&id, &id, None);
-            p.builtin = false;
-            p
+        .unwrap_or_else(|| Preset {
+            builtin: false,
+            ..video_preset(id, id, None)
         });
-    template.id = id;
-    let base = serde_json::to_value(&template).ok()?;
-    let check = |v: &Value| serde_json::from_value::<Preset>(v.clone()).is_ok();
-    let mut acc = base.clone();
-    merge_checked(&mut acc, &mut Vec::new(), &base, user, &check);
-    Some(acc)
+    let mut merged = serde_json::to_value(template).ok()?;
+    let check = |v: &Value| Preset::deserialize(v).is_ok();
+    merge_checked(&mut merged, &mut Vec::new(), user, &check);
+    Some(merged)
 }
 
-/// Writes `user` into `acc` at `path`, keeping it only if the whole document still passes
-/// `check`. When a whole object is rejected, recurse into the keys the default knows about.
+/// Puts `user` in `doc` at `path`, keeping it only if the whole document still passes `check`.
+/// When a whole object is rejected, recurse into the keys the default knows about.
 fn merge_checked(
-    acc: &mut Value,
+    doc: &mut Value,
     path: &mut Vec<String>,
-    default: &Value,
-    user: &Value,
+    user: Value,
     check: &dyn Fn(&Value) -> bool,
 ) {
-    set_at(acc, path, user.clone());
-    if check(acc) {
+    let Some(slot) = value_at(doc, path) else {
+        return;
+    };
+    let default = std::mem::replace(slot, user);
+    if check(doc) {
         return;
     }
-    set_at(acc, path, default.clone());
-    if let (Value::Object(d), Value::Object(u)) = (default, user) {
-        for (k, dv) in d {
-            if let Some(uv) = u.get(k) {
-                path.push(k.clone());
-                merge_checked(acc, path, dv, uv, check);
-                path.pop();
-            }
+    let Some(slot) = value_at(doc, path) else {
+        return;
+    };
+    if let Value::Object(fields) = std::mem::replace(slot, default) {
+        for (key, value) in fields {
+            path.push(key);
+            merge_checked(doc, path, value, check);
+            path.pop();
         }
     }
 }
 
-fn set_at(root: &mut Value, path: &[String], v: Value) {
-    let mut cur = root;
-    for k in path {
-        if !cur.is_object() {
-            *cur = Value::Object(Map::new());
-        }
-        cur = cur
-            .as_object_mut()
-            .expect("object")
-            .entry(k.clone())
-            .or_insert(Value::Null);
-    }
-    *cur = v;
+/// The value at `path`; `None` for a key the document does not have.
+fn value_at<'a>(doc: &'a mut Value, path: &[String]) -> Option<&'a mut Value> {
+    path.iter().try_fold(doc, |v, key| v.get_mut(key))
 }
 
 #[cfg(test)]
@@ -596,7 +568,7 @@ mod tests {
             "concurrency": "many",
             "language": "en"
         });
-        let s = merge_settings(&d, &user);
+        let s = merge_settings(&d, user);
         assert_eq!(s.theme.mode, ThemeMode::Dark);
         assert_eq!(s.theme.density, Density::Comfortable);
         assert_eq!(s.theme.font_scale, 1.1);
@@ -622,7 +594,7 @@ mod tests {
             (serde_json::json!(null), None),
         ] {
             let user = serde_json::json!({ "limitRateMbps": raw, "concurrency": 2 });
-            let s = sanitize(merge_settings(&d, &user));
+            let s = sanitize(merge_settings(&d, user));
             assert_eq!(s.limit_rate_mbps, want, "{raw}");
             assert_eq!(s.concurrency, 2, "siblings survive {raw}");
         }
@@ -704,7 +676,7 @@ mod tests {
                 "retries": 10
             }
         });
-        let s = sanitize(merge_settings(&d, &user));
+        let s = sanitize(merge_settings(&d, user));
         assert_eq!(s.network.proxy, None, "credentials are never stored");
         assert_eq!(s.network.ip_version, crate::model::IpVersion::V4);
         assert_eq!(s.network.socket_timeout_s, Some(30));
@@ -730,7 +702,7 @@ mod tests {
             "network": { "proxy": "socks5h://gw:1080", "ipVersion": "v5", "retries": "x" },
             "concurrency": 2
         });
-        let s = sanitize(merge_settings(&d, &user));
+        let s = sanitize(merge_settings(&d, user));
         assert_eq!(s.network.proxy.as_deref(), Some("socks5h://gw:1080"));
         assert_eq!(s.network.ip_version, crate::model::IpVersion::Auto);
         assert_eq!(s.network.retries, None);

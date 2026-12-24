@@ -1,4 +1,4 @@
-//! Application state and the real `JobEnv`. Owner: integration (main thread).
+//! Application state, and the real `JobEnv` built on it. Owner: integration (main thread).
 
 use crate::auth::keychain::SecretStore;
 use crate::deps::manager::DepsManager;
@@ -11,25 +11,88 @@ use crate::model::{
 };
 use crate::paths::AppPaths;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 use tauri::{AppHandle, Emitter};
 
-pub struct AppState {
+/// Everything but the job queue, which runs on top of it (see the `JobEnv` impl).
+pub struct Core {
     pub app: AppHandle,
-    pub paths: RwLock<AppPaths>,
-    pub settings: RwLock<Settings>,
     pub deps: tokio::sync::RwLock<Arc<DepsManager>>,
     pub history: Arc<History>,
     pub keychain: Arc<dyn SecretStore>,
+    paths: RwLock<Arc<AppPaths>>,
+    settings: RwLock<Arc<Settings>>,
+}
+
+/// What the commands get. The fields and methods of [`Core`] are reached through it.
+pub struct AppState {
+    core: Arc<Core>,
     pub jobs: Arc<JobManager>,
 }
 
 impl AppState {
-    pub fn paths(&self) -> AppPaths {
-        self.paths.read().expect("paths lock").clone()
+    pub fn new(core: Core) -> Self {
+        let core = Arc::new(core);
+        Self {
+            jobs: JobManager::new(core.clone()),
+            core,
+        }
     }
-    pub fn settings(&self) -> Settings {
-        self.settings.read().expect("settings lock").clone()
+}
+
+impl std::ops::Deref for AppState {
+    type Target = Core;
+    fn deref(&self) -> &Core {
+        &self.core
+    }
+}
+
+impl Core {
+    pub fn new(
+        app: AppHandle,
+        paths: AppPaths,
+        settings: Settings,
+        history: Arc<History>,
+        keychain: Arc<dyn SecretStore>,
+    ) -> Self {
+        let deps = DepsManager::new(paths.clone(), settings.ytdlp_channel);
+        Self {
+            app,
+            deps: tokio::sync::RwLock::new(Arc::new(deps)),
+            history,
+            keychain,
+            paths: RwLock::new(Arc::new(paths)),
+            settings: RwLock::new(Arc::new(settings)),
+        }
+    }
+
+    /// The paths in use now. A snapshot: a later change of the tools folder does not alter it.
+    pub fn paths(&self) -> Arc<AppPaths> {
+        let current = self.paths.read().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(&current)
+    }
+    pub fn set_paths(&self, paths: Arc<AppPaths>) {
+        *self.paths.write().unwrap_or_else(PoisonError::into_inner) = paths;
+    }
+    /// The settings in use now. A snapshot, like [`Core::paths`].
+    pub fn settings(&self) -> Arc<Settings> {
+        let current = self.settings.read().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(&current)
+    }
+    pub fn set_settings(&self, settings: Arc<Settings>) {
+        *self
+            .settings
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = settings;
+    }
+    /// Changes the settings in place and returns the result.
+    pub fn update_settings(&self, change: impl FnOnce(&mut Settings)) -> Arc<Settings> {
+        let mut current = self
+            .settings
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        change(Arc::make_mut(&mut current));
+        Arc::clone(&current)
     }
     pub async fn tools(&self) -> Tools {
         self.deps.read().await.tools().await
@@ -52,35 +115,22 @@ impl AppState {
     }
 }
 
-/// `JobEnv` backed by the live app. Holds a weak-ish handle to state through the AppHandle.
-pub struct TauriJobEnv {
-    pub app: AppHandle,
-    pub inner: std::sync::OnceLock<Arc<AppState>>,
-}
-
-impl TauriJobEnv {
-    fn state(&self) -> &Arc<AppState> {
-        self.inner
-            .get()
-            .expect("AppState initialized before jobs run")
-    }
-}
-
-impl JobEnv for TauriJobEnv {
-    fn settings(&self) -> Settings {
-        self.state().settings()
+/// The queue's view of the live app.
+impl JobEnv for Core {
+    fn settings(&self) -> Arc<Settings> {
+        Core::settings(self)
     }
     fn tools(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Tools> + Send + '_>> {
-        Box::pin(async move { self.state().tools().await })
+        Box::pin(Core::tools(self))
     }
     fn auth_args(&self, req: &EnqueueRequest) -> Vec<String> {
-        self.state().auth_args(Some(req))
+        Core::auth_args(self, Some(req))
     }
     fn tmp_dir(&self) -> PathBuf {
-        self.state().paths().tmp_dir()
+        self.paths().tmp_dir()
     }
     fn archive_file(&self) -> PathBuf {
-        self.state().paths().archive_file()
+        self.paths().archive_file()
     }
     fn emit(&self, job: &Job) {
         let _ = self.app.emit(EVT_JOB_UPDATE, job);
@@ -93,22 +143,22 @@ impl JobEnv for TauriJobEnv {
     }
     fn first_seq(&self) -> u64 {
         // Accession numbers continue after the last archived download.
-        self.state().history.max_seq_hint() + 1
+        self.history.max_seq_hint() + 1
     }
     /// Records history only: the UI decides whether a system notification is worth it
     /// (`src/app/jobNotice.ts`: in the background, with «notifyDownloads» on, bursts grouped).
     fn completed(&self, job: &Job, preset: &Preset) {
-        if let Err(e) = self.state().history.record(job, preset) {
+        if let Err(e) = self.history.record(job, preset) {
             log::warn!("history record failed: {e:#}");
         }
     }
     fn pending_save(&self, pending: &PendingJob) {
-        if let Err(e) = self.state().history.pending_save(pending) {
+        if let Err(e) = self.history.pending_save(pending) {
             log::warn!("pending job save failed: {e:#}");
         }
     }
     fn pending_delete(&self, id: &JobId) {
-        if let Err(e) = self.state().history.pending_delete(id) {
+        if let Err(e) = self.history.pending_delete(id) {
             log::warn!("pending job delete failed: {e:#}");
         }
     }
