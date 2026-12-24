@@ -27,53 +27,85 @@
         <h1 data-i18n="appName">ymd Cookies</h1>
       </header>
 
-      <section id="current" class="section" aria-labelledby="current-head" hidden>
-        <h2 id="current-head" class="section-head" data-i18n="currentHeading"></h2>
-        <p id="current-host" class="current-host"></p>
-        <button id="add-current" class="button secondary block" type="button" hidden>
-          <svg
-            class="icon"
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            width="16"
-            height="16"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.75"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M5 12h14" />
-            <path d="M12 5v14" />
-          </svg>
-          <span id="add-current-label"></span>
-        </button>
-        <p id="add-current-result" class="field-note" role="status"></p>
-      </section>
-
-      <section class="section" aria-labelledby="status-head">
-        <h2 id="status-head" class="section-head" data-i18n="statusHeading"></h2>
-        <div class="status-line">
+      <section class="glass section" aria-labelledby="status-head">
+        <div class="section-top">
+          <h2 id="status-head" class="section-head" data-i18n="statusHeading"></h2>
           <span id="stamp" class="stamp" data-state="offline" role="status">
+            <!-- one icon per state; popup.css shows the one that matches data-state -->
+            <svg
+              class="icon stamp-icon"
+              data-for="connected"
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path d="m16 9-5.5 5.5L8 12" />
+            </svg>
+            <svg
+              class="icon stamp-icon"
+              data-for="offline"
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m19 5 3-3" />
+              <path d="m2 22 3-3" />
+              <path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z" />
+              <path d="M7.5 13.5 10 11" />
+              <path d="M10.5 16.5 13 14" />
+              <path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z" />
+            </svg>
+            <svg
+              class="icon stamp-icon"
+              data-for="error"
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" x2="12" y1="8" y2="12" />
+              <line x1="12" x2="12.01" y1="16" y2="16" />
+            </svg>
             <span class="visually-hidden" data-i18n="statusPrefix"></span>
-            <span id="stamp-word" class="stamp-word"></span>
+            <span id="stamp-word"></span>
           </span>
-          <dl class="facts">
-            <div class="fact">
-              <dt data-i18n="lastSyncLabel"></dt>
-              <dd id="last-sync"></dd>
-            </div>
-            <div class="fact">
-              <dt data-i18n="countLabel"></dt>
-              <dd id="count" class="figure"></dd>
-            </div>
-            <div id="session-fact" class="fact" hidden>
-              <dt data-i18n="sessionYoutube"></dt>
-              <dd id="session-youtube" class="session"></dd>
-            </div>
-          </dl>
         </div>
+        <dl class="facts">
+          <div class="fact">
+            <dt data-i18n="lastSyncLabel"></dt>
+            <dd id="last-sync"></dd>
+          </div>
+          <div class="fact">
+            <dt data-i18n="countLabel"></dt>
+            <dd id="count" class="figure"></dd>
+          </div>
+          <div id="session-fact" class="fact" hidden>
+            <dt data-i18n="sessionYoutube"></dt>
+            <dd id="session-youtube" class="session"></dd>
+          </div>
+        </dl>
 
         <div id="notice" class="notice" hidden>
           <svg
@@ -137,32 +169,12 @@
         </button>
       </section>
 
-      <section class="section" aria-labelledby="sites-head">
-        <h2 id="sites-head" class="section-head" data-i18n="sitesHeading"></h2>
-        <ul id="site-list" class="ledger"></ul>
-        <button
-          id="sites-toggle"
-          class="button ghost sites-toggle"
-          type="button"
-          aria-expanded="false"
-          aria-controls="site-list"
-          hidden
-        ></button>
-        <p id="sites-empty" class="empty" data-i18n="sitesEmpty" hidden></p>
-        <div id="suggest" class="suggest" hidden>
-          <p class="field-label" data-i18n="suggestLabel"></p>
-          <div id="suggest-list" class="chips"></div>
+      <section id="current" class="card section" aria-labelledby="current-head" hidden>
+        <div class="section-top">
+          <h2 id="current-head" class="section-head" data-i18n="currentHeading"></h2>
+          <p id="current-host" class="current-host"></p>
         </div>
-
-        <!-- Typing a domain is the rare path (suggestions and «Esta página» cover the known
-             sites), so the field stays folded behind a quiet link. -->
-        <button
-          id="add-toggle"
-          class="button ghost add-toggle"
-          type="button"
-          aria-expanded="false"
-          aria-controls="add-form"
-        >
+        <button id="add-current" class="button secondary block" type="button" hidden>
           <svg
             class="icon"
             xmlns="http://www.w3.org/2000/svg"
@@ -179,45 +191,94 @@
             <path d="M5 12h14" />
             <path d="M12 5v14" />
           </svg>
-          <span data-i18n="addOther"></span>
+          <span id="add-current-label"></span>
         </button>
+        <p id="add-current-result" class="field-note" role="status"></p>
+      </section>
 
-        <form id="add-form" class="add" novalidate hidden>
-          <label class="field-label" for="add-input" data-i18n="addLabel"></label>
-          <div class="add-row">
-            <input
-              id="add-input"
-              class="input"
-              type="text"
-              inputmode="url"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              aria-describedby="add-error"
-            />
-            <button class="button secondary" type="submit">
-              <svg
-                class="icon"
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                width="16"
-                height="16"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.75"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M5 12h14" />
-                <path d="M12 5v14" />
-              </svg>
-              <span data-i18n="addButton"></span>
-            </button>
+      <section class="card section sites" aria-labelledby="sites-head">
+        <h2 id="sites-head" class="section-head" data-i18n="sitesHeading"></h2>
+        <ul id="site-list" class="site-list"></ul>
+        <button
+          id="sites-toggle"
+          class="button ghost sites-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="site-list"
+          hidden
+        ></button>
+        <p id="sites-empty" class="empty" data-i18n="sitesEmpty" hidden></p>
+        <div class="more-sites">
+          <div id="suggest" class="suggest" hidden>
+            <p class="field-label" data-i18n="suggestLabel"></p>
+            <div id="suggest-list" class="chips"></div>
           </div>
-        </form>
-        <!-- outside the form: a refused suggestion reports here too, with the field folded -->
-        <p id="add-error" class="field-error" role="alert" hidden></p>
+
+          <!-- Typing a domain is the rare path (suggestions and «Esta página» cover the known
+               sites), so the field stays folded behind a quiet link. -->
+          <button
+            id="add-toggle"
+            class="button ghost add-toggle"
+            type="button"
+            aria-expanded="false"
+            aria-controls="add-form"
+          >
+            <svg
+              class="icon"
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5 12h14" />
+              <path d="M12 5v14" />
+            </svg>
+            <span data-i18n="addOther"></span>
+          </button>
+
+          <form id="add-form" class="add" novalidate hidden>
+            <label class="field-label" for="add-input" data-i18n="addLabel"></label>
+            <div class="add-row">
+              <input
+                id="add-input"
+                class="input"
+                type="text"
+                inputmode="url"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                aria-describedby="add-error"
+              />
+              <button class="button secondary" type="submit">
+                <svg
+                  class="icon"
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M5 12h14" />
+                  <path d="M12 5v14" />
+                </svg>
+                <span data-i18n="addButton"></span>
+              </button>
+            </div>
+          </form>
+          <!-- outside the form: a refused suggestion reports here too, with the field folded -->
+          <p id="add-error" class="field-error" role="alert" hidden></p>
+        </div>
       </section>
 
       <footer class="privacy">
