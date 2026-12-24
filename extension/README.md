@@ -36,7 +36,7 @@ pnpm ext:e2e     # Playwright: Chromium real + host nativo falso (requiere ext:b
 - El popup usa los tokens de la app (`src/styles/tokens.css` y `base.css`) y sigue el tema del
   sistema.
 - Los textos están en `_locales/es` y `_locales/en`, con las mismas claves (hay una prueba).
-- Los íconos salen de `src/assets/brand` con `node extension/scripts/render-icons.mjs`.
+- Los íconos y el símbolo de las páginas salen de `src/assets/brand/geometry.ts` con `node scripts/brand.mjs`.
 - El e2e registra un host falso: en Windows con una clave temporal en
   `HKCU\Software\Chromium\NativeMessagingHosts` (se restaura al terminar); en Linux y macOS en
   la carpeta `NativeMessagingHosts` del perfil de prueba y del usuario de Chromium.

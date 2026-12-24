@@ -11,6 +11,6 @@
     "lint": "oxlint . --deny-warnings && tsc -p tsconfig.json --noEmit",
     "zip": "node scripts/zip.mjs",
     "e2e": "playwright test --config playwright.config.ts",
-    "icons": "node scripts/render-icons.mjs"
+    "icons": "node ../scripts/brand.mjs"
   }
 }
