@@ -360,6 +360,16 @@ impl History {
         })
     }
 
+    /// Path of the file a recorded download saved.
+    pub fn file_of(&self, id: i64) -> anyhow::Result<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row("SELECT filepath FROM downloads WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
     pub fn delete(&self, id: i64) -> anyhow::Result<()> {
         self.conn()
             .execute("DELETE FROM downloads WHERE id = ?1", [id])?;

@@ -97,6 +97,12 @@ async fn downloads_log_stages_and_outcomes_without_secrets() {
     };
     let ok = jobs.enqueue(req("fake://success")).await.unwrap();
     let bad = jobs.enqueue(req("fake://error-bot")).await.unwrap();
+    // Errors in which yt-dlp repeats the link, the video id, the server or the file name.
+    for e in ["unsupported_url", "private", "network", "permission_denied"] {
+        jobs.enqueue(req(&format!("fake://error/{e}")))
+            .await
+            .unwrap();
+    }
     let deadline = Instant::now() + Duration::from_secs(30);
     while jobs.list().await.iter().any(|j| !j.stage.is_terminal()) {
         assert!(Instant::now() < deadline, "jobs did not finish");
@@ -106,6 +112,14 @@ async fn downloads_log_stages_and_outcomes_without_secrets() {
     let out = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
     assert!(!out.contains(PASSWORD), "{out}");
     assert!(!out.contains("fake://"), "URLs are never logged:\n{out}");
+    for private in [
+        "example.com",
+        "abcdefghijk",
+        "nonexistent-host",
+        "Big Buck Bunny",
+    ] {
+        assert!(!out.contains(private), "{private} reached the log:\n{out}");
+    }
     assert!(
         !out.contains("--video-password"),
         "argv is never logged:\n{out}"

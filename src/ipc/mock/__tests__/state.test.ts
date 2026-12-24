@@ -2,7 +2,7 @@ import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { describe, expect, it } from "vitest";
 import { api, isCommandError, toCommandError } from "../../commands";
 import { events } from "../../events";
-import type { DepProgress, DepsReport, Settings } from "../../types";
+import type { DepProgress, DepsReport, OpenTarget, Settings } from "../../types";
 import {
   getMockBackend,
   installMockBackend,
@@ -386,13 +386,19 @@ describe("mock backend — auth", () => {
 });
 
 describe("mock backend — diagnostics", () => {
-  it("app_data_dir is the per-platform data dir", async () => {
+  it("open_item opens ymd's folders and what it knows by id, and nothing else", async () => {
     installMockBackend({ clock: "manual" });
-    expect(await api.appDataDir()).toBe("C:\\Users\\ana\\AppData\\Roaming\\com.ymd.app");
-    installMockBackend({ clock: "manual", platform: "macos" });
-    expect(await api.appDataDir()).toBe("/Users/ana/Library/Application Support/com.ymd.app");
-    installMockBackend({ clock: "manual", platform: "linux" });
-    expect(await api.appDataDir()).toBe("/home/ana/.local/share/com.ymd.app");
+    const { items } = await api.historyQuery({ search: null, kind: null, limit: 1, offset: 0 });
+    await api.openItem({ kind: "binDir" });
+    await api.openItem({ kind: "dataDir" });
+    await api.openItem({ kind: "history", id: items[0].id });
+    for (const target of [
+      { kind: "history", id: -1 },
+      { kind: "job", id: "nope" },
+      { kind: "file", path: "C:\\Windows\\System32\\calc.exe" },
+    ]) {
+      await expect(api.openItem(target as OpenTarget)).rejects.toMatchObject({ code: "unknown" });
+    }
   });
 
   it("diagnostics_export returns the dated zip path, or null when the dialog is cancelled", async () => {
@@ -418,8 +424,8 @@ describe("mock backend — transport & helpers", () => {
     await expect(invoke("does_not_exist")).rejects.toMatchObject({ code: "unknown" });
     expect(await invoke("plugin:dialog|open", { options: { directory: true } })).toMatch(/ymd$/);
     expect(await invoke("plugin:dialog|open", { options: {} })).toMatch(/cookies\.txt$/);
-    expect(await invoke("plugin:opener|open_path", { path: "x" })).toBeNull();
-    expect(be.calls.map((c) => c.cmd)).toContain("plugin:opener|open_path");
+    expect(await invoke("plugin:opener|open_url", { url: "https://x.y" })).toBeNull();
+    expect(be.calls.map((c) => c.cmd)).toContain("plugin:opener|open_url");
   });
 
   it("command latency is applied in simulated time", async () => {

@@ -53,16 +53,16 @@ jobs:
             args: --bundles appimage,deb
             rust-targets: ""
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.rust-targets }}
 
@@ -70,7 +70,7 @@ jobs:
       # never restore it. warm-release-cache.yml builds the same release binaries on main and
       # saves this cache (same shared-key, env and toolchain), and tag runs may restore main's
       # caches. Keep the matrix, targets and Linux packages of both workflows in sync.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
           shared-key: release-${{ matrix.name }}
@@ -89,14 +89,16 @@ jobs:
       # The release body is this version's section of CHANGELOG.md.
       - name: Release notes
         id: notes
+        env:
+          REF_NAME: ${{ github.ref_name }}
         run: |
           {
             echo "body<<YMD_NOTES_EOF"
-            node scripts/release-notes.mjs "${{ github.ref_name }}"
+            node scripts/release-notes.mjs "$REF_NAME"
             echo "YMD_NOTES_EOF"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: tauri-apps/tauri-action@v1
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Updater signing key (minisign). Kept outside the repo as CI secrets.
@@ -124,11 +126,11 @@ jobs:
     timeout-minutes: 15
     needs: release
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -142,7 +144,7 @@ jobs:
           pnpm ext:zip
           pnpm ext:zip:store
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ymd-cookies-extension
           path: |
@@ -155,6 +157,7 @@ jobs:
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF_NAME: ${{ github.ref_name }}
         run: >-
-          gh release upload "${{ github.ref_name }}"
+          gh release upload "$REF_NAME"
           extension/ymd-cookies-extension.zip extension/ymd-cookies-store.zip --clobber

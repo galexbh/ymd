@@ -190,6 +190,35 @@ fn cookies_are_sealed_at_rest_when_a_key_is_available() {
     );
 }
 
+/// A keychain that fails for a moment must not turn an encrypted jar into a plain one.
+#[test]
+fn a_sealed_jar_is_not_replaced_by_a_plain_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = hex::encode([9u8; 32]);
+    let msg = json!({
+        "type": "cookies", "version": 1, "browser": "chrome", "extension": "1.4.3",
+        "cookies": [{"domain": ".youtube.com", "hostOnly": false, "path": "/", "secure": true,
+            "httpOnly": true, "session": false, "expirationDate": 1999999999,
+            "name": "SID", "value": "synthetic-value"}]
+    });
+    let send = |env: &[(&str, &str)]| {
+        let (code, out) = run_env(&origin(), dir.path(), &frame(&msg), env);
+        assert_eq!(code, 0);
+        reply(&out)
+    };
+    let jar = dir.path().join("auth").join("cookies.txt");
+    assert_eq!(send(&[("YMD_JAR_KEY", &key)])["ok"], true);
+    let sealed = std::fs::read(&jar).unwrap();
+
+    let refused = send(&[]);
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert!(refused["detail"].as_str().unwrap().contains("keychain"));
+    assert_eq!(std::fs::read(&jar).unwrap(), sealed, "left as it was");
+
+    // The key is back: the next sync works again.
+    assert_eq!(send(&[("YMD_JAR_KEY", &key)])["ok"], true);
+}
+
 #[test]
 fn open_hands_a_valid_link_to_ymd() {
     let dir = tempfile::tempdir().unwrap();

@@ -131,7 +131,7 @@ ymd anota lo que hace (cuánto tarda cada etapa de una descarga, cómo terminó,
 
 **Ajustes → Avanzado → Abrir carpeta de datos** abre esa carpeta. Hay un archivo por día (`ymd.AAAA-MM-DD.jsonl`) y ymd borra automáticamente los que tienen más de 14 días (y los más antiguos si entre todos superan 20 MB).
 
-Los registros nunca salen de tu equipo: ymd no tiene analíticas ni telemetría y no los envía a ningún lado. Tampoco guardan enlaces, contraseñas, códigos 2FA ni cookies; antes de escribir cada línea, ymd borra rutas de tu carpeta personal, parámetros de enlaces y cualquier cosa con forma de token.
+Los registros nunca salen de tu equipo: ymd no tiene analíticas ni telemetría y no los envía a ningún lado. Tampoco guardan enlaces, contraseñas, códigos 2FA ni cookies; antes de escribir cada línea, ymd borra las direcciones web, el id, el servidor y el archivo del video que yt-dlp cita en sus errores, las rutas de tu carpeta personal y cualquier cosa con forma de token. Solo quedan las direcciones de donde ymd descarga sus herramientas.
 
 ### Exportar diagnóstico
 

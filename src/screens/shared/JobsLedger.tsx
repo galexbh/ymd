@@ -37,7 +37,7 @@ import {
 import { currentLocale } from "../../i18n";
 import { isActive, isTerminal, useJobs } from "../../store/jobs";
 import { useSettings } from "../../store/settings";
-import { openFile, showInFolder } from "../../app/native";
+import { openItem, showInFolder } from "../../app/native";
 import { useErrorFixes } from "./errorFixes";
 import { formatClipRange } from "../receive/clip";
 import { presetName } from "./labels";
@@ -281,7 +281,7 @@ function JobActions({
             <IconButton
               icon={ExternalLink}
               aria-label={t("ledger.action.openNamed", { title })}
-              onClick={() => void openFile(job.filepath!).catch(() => {})}
+              onClick={() => void openItem({ kind: "job", id: job.id }).catch(() => {})}
             />
           </Tooltip>
           <Tooltip align="end" content={t("ledger.action.reveal")}>

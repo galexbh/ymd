@@ -2,7 +2,9 @@
 // Every call is guarded so a missing plugin (tests, mock mode) degrades quietly.
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-dialog";
-import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { api } from "../ipc/commands";
+import type { OpenTarget } from "../ipc/types";
 
 export type OsPlatform = "windows" | "macos" | "linux" | "other";
 
@@ -16,8 +18,9 @@ export async function pickFolder(defaultPath?: string | null): Promise<string | 
   return typeof picked === "string" ? picked : null;
 }
 
-export async function openFile(path: string): Promise<void> {
-  await openPath(path);
+/** Open a finished download or one of ymd's folders; the backend knows where it is. */
+export async function openItem(target: OpenTarget): Promise<void> {
+  await api.openItem(target);
 }
 
 /** Open a web page in the default browser. */

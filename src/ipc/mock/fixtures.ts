@@ -81,7 +81,7 @@ export interface PlatformPaths {
   videoDir: string;
   audioDir: string;
   downloads: string;
-  /** ymd's data dir (`app_data_dir`): history, logs, cookie copy */
+  /** ymd's data dir: history, logs, cookie copy */
   dataDir: string;
   exe: string;
 }

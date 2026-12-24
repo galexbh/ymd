@@ -4,12 +4,6 @@ use crate::model::{CmdResult, CommandError};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
-/// ymd's data folder (history, logs, cookie copy): what «Abrir carpeta de datos» opens.
-#[tauri::command]
-pub fn app_data_dir(state: State<'_>) -> String {
-    state.paths().data_dir.to_string_lossy().into_owned()
-}
-
 /// «Exportar diagnóstico»: asks where to save, writes the zip and returns its path; `None`
 /// when the save dialog is cancelled. Built locally; nothing is uploaded.
 #[tauri::command]

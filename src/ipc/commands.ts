@@ -15,6 +15,7 @@ import type {
   HistoryQuery,
   Job,
   JobId,
+  OpenTarget,
   PendingJob,
   ProbeResult,
   Settings,
@@ -57,6 +58,9 @@ export const api = {
   /** forgets them and deletes their partial files */
   jobsDiscardPending: (ids: JobId[]) => invoke<void>("jobs_discard_pending", { ids }),
 
+  /** opens a finished download or one of ymd's folders with the system's default app */
+  openItem: (target: OpenTarget) => invoke<void>("open_item", { target }),
+
   // history
   historyQuery: (query: HistoryQuery) => invoke<HistoryPage>("history_query", { query }),
   historyDelete: (id: number) => invoke<void>("history_delete", { id }),
@@ -87,10 +91,6 @@ export const api = {
     invoke<void>("extension_open_page", { browser, store }),
 
   // diagnostics (local only: nothing is uploaded)
-  /** ymd's data folder (history, logs, cookie copy), as the backend resolves it */
-  appDataDir: () => invoke<string>("app_data_dir"),
   /** «Exportar diagnóstico»: saved zip path, or null when the save dialog was cancelled */
   diagnosticsExport: () => invoke<string | null>("diagnostics_export"),
 };
-
-export type Api = typeof api;

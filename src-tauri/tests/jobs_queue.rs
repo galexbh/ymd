@@ -278,6 +278,7 @@ async fn success_video_reaches_done_with_file() {
     assert!(done.finished_at.is_some() && done.error.is_none());
     let file = PathBuf::from(done.filepath.clone().expect("filepath"));
     assert!(file.exists(), "{file:?}");
+    assert_eq!(h.jobs.file_of(&job.id), done.filepath);
     assert_eq!(
         file,
         h.root.join("Videos").join("Fake Video [dQw4w9WgXcQ].mp4")
@@ -462,6 +463,7 @@ async fn cancel_kills_tree_and_cleans_tmp() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(h.env.completed.lock().unwrap().is_empty());
+    assert_eq!(h.jobs.file_of(&job.id), None, "nothing was saved");
     // Cancelling again is a no-op; unknown ids are errors.
     h.jobs.cancel(&job.id).await.unwrap();
     assert!(h.jobs.cancel(&"nope".to_string()).await.is_err());

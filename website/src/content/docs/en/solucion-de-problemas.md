@@ -131,7 +131,7 @@ ymd notes what it does (how long each stage of a download takes, how it ended, t
 
 **Settings → Advanced → Open data folder** opens that folder. There's one file per day (`ymd.YYYY-MM-DD.jsonl`), and ymd automatically deletes the ones older than 14 days (and the oldest ones if together they exceed 20 MB).
 
-The logs never leave your computer: ymd has no analytics or telemetry and sends them nowhere. They don't store links, passwords, 2FA codes or cookies either; before writing each line, ymd strips your home-folder paths, link parameters and anything that looks like a token.
+The logs never leave your computer: ymd has no analytics or telemetry and sends them nowhere. They don't store links, passwords, 2FA codes or cookies either; before writing each line, ymd strips web addresses, the video id, server and file that yt-dlp quotes in its errors, your home-folder paths and anything that looks like a token. Only the addresses ymd downloads its own tools from remain.
 
 ### Export diagnostics
 

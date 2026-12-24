@@ -290,6 +290,18 @@ fn missing_finished_at_uses_now() {
     assert!(it.completed_at.as_str() > "2024-01-01");
 }
 
+/// What «Abrir» opens: looked up by id, never given by the UI.
+#[test]
+fn file_of_a_recorded_download() {
+    let h = seeded();
+    let page = h.query(&q(Some("plain"), None, 1, 0)).unwrap();
+    let id = page.items[0].id;
+    assert_eq!(h.file_of(id).unwrap().as_deref(), Some("/out/plain.mp4"));
+    assert_eq!(h.file_of(-1).unwrap(), None);
+    h.delete(id).unwrap();
+    assert_eq!(h.file_of(id).unwrap(), None);
+}
+
 #[test]
 fn delete_and_clear() {
     let h = seeded();

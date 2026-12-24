@@ -247,7 +247,7 @@ pub fn sanitize(settings: Settings) -> Settings {
     s.bin_dir = s
         .bin_dir
         .map(|d| d.trim().to_string())
-        .filter(|d| !d.is_empty());
+        .filter(|d| is_local_dir(Path::new(d)));
     if let CookieSource::Browser { profile, .. } = &mut s.cookies {
         *profile = profile
             .take()
@@ -264,6 +264,18 @@ pub fn sanitize(settings: Settings) -> Settings {
         s.presets[0].id.clone()
     };
     s
+}
+
+/// Whether ymd accepts `dir` as its tools folder: it runs the programs it finds there, so only
+/// an absolute path on this computer will do, not `\\server\share` (a mapped drive is fine).
+fn is_local_dir(dir: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let network = matches!(
+        dir.components().next(),
+        Some(Component::Prefix(p))
+            if !matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+    );
+    dir.is_absolute() && !network
 }
 
 /// Fields only the backend writes survive a save from the UI, whose copy may be older:

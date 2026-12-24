@@ -14,7 +14,7 @@ import {
   useToasts,
 } from "../../ui";
 import { inTauri, useAppUpdate } from "../../store/appUpdate";
-import { openExternal, openFile, osPlatform, showInFolder } from "../../app/native";
+import { openExternal, openItem, osPlatform, showInFolder } from "../../app/native";
 import { useDeps } from "../../store/deps";
 import { useSettings } from "../../store/settings";
 import screen from "../shared/screen.module.css";
@@ -230,11 +230,7 @@ export function AdvancedSettings() {
             size="sm"
             variant="secondary"
             leadingIcon={FolderOpen}
-            onClick={async () => {
-              // the backend's own data dir (Roaming on Windows), not a guess from the UI
-              const dir = await api.appDataDir().catch(() => null);
-              if (dir) await openFile(dir).catch(() => {});
-            }}
+            onClick={() => void openItem({ kind: "dataDir" }).catch(() => {})}
           >
             {t("settings.advanced.openData")}
           </Button>

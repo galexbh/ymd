@@ -183,12 +183,12 @@ const PROBE_PLAYLIST: &str = include_str!("../fixtures/ytdlp/probe_playlist.json
 
 /// Same templates `ytdlp::args::download_args` passes (used when the argv has none).
 const DEFAULT_PRINTS: &[(&str, &str)] = &[
-    ("before_dl", "YMD_META|%(title)s"),
+    ("before_dl", "YMD_META|%(title)j"),
     (
         "before_dl",
         "YMD_ITEM|%(playlist_autonumber)s|%(n_entries)s",
     ),
-    ("after_move", "YMD_FILE|%(filepath)s"),
+    ("after_move", "YMD_FILE|%(filepath)j"),
 ];
 const DEFAULT_PROGRESS: &[(&str, &str)] = &[
     ("download", "YMD|%(progress)j"),
@@ -350,9 +350,19 @@ fn render(tmpl: &str, fields: &HashMap<&str, String>) -> String {
             Some((n, d)) => (n, Some(d)),
             None => (key, None),
         };
+        let json = spec_and_more.starts_with('j');
         let value = names
             .split(',')
-            .find_map(|n| fields.get(n.trim()).cloned())
+            .map(str::trim)
+            .find_map(|n| {
+                let v = fields.get(n)?;
+                // The progress dict is already JSON; any other field is a string.
+                Some(if json && n != "progress" {
+                    serde_json::Value::from(v.as_str()).to_string()
+                } else {
+                    v.clone()
+                })
+            })
             .or_else(|| default.map(str::to_string))
             .unwrap_or_else(|| "NA".to_string());
         out.push_str(&value);

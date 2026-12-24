@@ -1,30 +1,38 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
+  "description": "What the main window may ask for: only the calls the UI makes",
   "windows": ["main"],
   "permissions": [
-    "core:default",
+    "core:app:allow-version",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:resources:allow-close",
     "core:window:allow-set-theme",
     "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-is-maximized",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
-    "opener:default",
     {
-      "identifier": "opener:allow-open-path",
+      "identifier": "opener:allow-open-url",
       "allow": [
         {
-          "path": "**"
+          "url": "https://*"
+        },
+        {
+          "url": "http://*"
         }
       ]
     },
     "opener:allow-reveal-item-in-dir",
-    "dialog:default",
     "dialog:allow-open",
-    "notification:default",
-    "os:default",
-    "updater:default",
+    "notification:allow-is-permission-granted",
+    "notification:allow-request-permission",
+    "notification:allow-notify",
+    "updater:allow-check",
+    "updater:allow-download-and-install",
     "process:allow-restart",
     "clipboard-manager:allow-read-text"
   ]

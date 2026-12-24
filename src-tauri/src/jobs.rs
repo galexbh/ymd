@@ -994,6 +994,13 @@ impl JobManager {
         jobs
     }
 
+    /// Path of the file a finished download saved.
+    pub fn file_of(&self, id: &JobId) -> Option<String> {
+        let g = self.lock();
+        let job = &g.jobs.get(id)?.job;
+        (job.stage == JobStage::Done).then(|| job.filepath.clone())?
+    }
+
     /// Accession number the next enqueued job will get.
     pub async fn next_seq(&self) -> u64 {
         let first = self.env.first_seq();

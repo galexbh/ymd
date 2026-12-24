@@ -293,9 +293,22 @@ fn read_jar(paths: &AppPaths) -> Option<anyhow::Result<String>> {
 
 /// Write ymd's jar, sealed when the keychain allows (owner-only and atomic either way).
 fn write_jar(paths: &AppPaths, text: &str) -> CmdResult<()> {
-    let bytes = super::jar::encode(text.as_bytes(), super::jar::key().as_ref())
+    write_jar_with(paths, text, super::jar::key().as_ref())
+}
+
+/// [`write_jar`] with an explicit key. A jar that is already sealed is never replaced by a
+/// plain one: this computer has a keychain, so a missing key is a passing failure (locked,
+/// prompt dismissed) and the next sync can seal it again. Deleting the cookies starts over.
+fn write_jar_with(paths: &AppPaths, text: &str, key: Option<&super::jar::JarKey>) -> CmdResult<()> {
+    let file = paths.cookies_file();
+    if key.is_none() && std::fs::read(&file).is_ok_and(|b| super::jar::is_sealed(&b)) {
+        return Err(CommandError::unknown(
+            "the system keychain is not available, so the cookies can't be stored encrypted",
+        ));
+    }
+    let bytes = super::jar::encode(text.as_bytes(), key)
         .map_err(|e| CommandError::unknown(format!("{e:#}")))?;
-    write_private(&paths.cookies_file(), &bytes)
+    write_private(&file, &bytes)
 }
 
 pub fn info(paths: &AppPaths) -> Option<CookieFileInfo> {

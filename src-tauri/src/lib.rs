@@ -46,11 +46,7 @@ pub fn maybe_run_native_host() -> Option<i32> {
     {
         return None;
     }
-    // `YMD_DATA_DIR` exists for the integration tests (tests/native_host.rs).
-    let data_dir = std::env::var_os("YMD_DATA_DIR")
-        .filter(|v| !v.is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(helper_data_dir);
+    let data_dir = test_data_dir().unwrap_or_else(helper_data_dir);
     // File-only logs (stdout is the native-messaging channel), and only for an allowed
     // caller: a rejected origin writes nothing at all.
     if args
@@ -65,6 +61,16 @@ pub fn maybe_run_native_host() -> Option<i32> {
         std::io::stdin().lock(),
         std::io::stdout().lock(),
     ))
+}
+
+/// `YMD_DATA_DIR`, for the integration tests (tests/native_host.rs). A released ymd ignores it.
+fn test_data_dir() -> Option<std::path::PathBuf> {
+    if !cfg!(any(debug_assertions, feature = "test-support")) {
+        return None;
+    }
+    std::env::var_os("YMD_DATA_DIR")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
 }
 
 fn helper_index_file() -> std::path::PathBuf {
@@ -318,6 +324,7 @@ pub fn run() {
             commands::jobs::jobs_pending,
             commands::jobs::jobs_resume,
             commands::jobs::jobs_discard_pending,
+            commands::open::open_item,
             commands::history::history_query,
             commands::history::history_delete,
             commands::history::history_clear,
@@ -333,7 +340,6 @@ pub fn run() {
             commands::auth::credentials_delete,
             commands::auth::extension_status,
             commands::auth::extension_open_page,
-            commands::diagnostics::app_data_dir,
             commands::diagnostics::diagnostics_export,
         ])
         .build(tauri::generate_context!())

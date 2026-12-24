@@ -562,6 +562,21 @@ pub struct PendingJob {
     pub clip: Option<Clip>,
 }
 
+/// What the UI may ask the system to open. Never a path: the backend looks it up, so the web
+/// view has no way to open (or run) a file of its choice.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum OpenTarget {
+    /// The file of a finished download in the list.
+    Job { id: JobId },
+    /// The file of a download in the history.
+    History { id: i64 },
+    /// The folder with the managed tools.
+    BinDir,
+    /// ymd's own data folder: history, logs, encrypted cookies.
+    DataDir,
+}
+
 // ───────────────────────────── History ─────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
