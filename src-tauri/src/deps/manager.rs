@@ -896,12 +896,14 @@ mod tests {
         let bin = dir.path().join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         let exe = exe_name("yt-dlp");
-        let ours = [
-            format!("{exe}.old"),
+        let mut ours = vec![
             format!("{exe}.0123456789abcdef0123456789abcdef.old"),
             format!("{exe}.part"),
-            format!("{}.old", exe_name("ffprobe")),
         ];
+        // Every tool ymd installs here, which depends on the platform (no FFmpeg on macOS).
+        let tools = managed_exe_names(UpdateChannel::Stable);
+        assert!(tools.contains(&exe));
+        ours.extend(tools.iter().map(|tool| format!("{tool}.old")));
         // The bin dir may be a folder the user already had things in.
         let theirs = [
             exe.clone(),

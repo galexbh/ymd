@@ -933,7 +933,15 @@ sub.test.org\tFALSE\t/path\tFALSE\t1999999999\tempty_value\t\n";
         assert!(lock_jar(&p, true).unwrap().is_none());
         assert_eq!(sweep_auth_temps(&p), 0);
         drop(held);
-        assert_eq!(sweep_auth_temps(&p), 2);
+        // On Unix the lock can outlive the drop for a moment: a process that another test starts
+        // right then has a copy of the descriptor until it runs its program.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut swept = sweep_auth_temps(&p);
+        while swept == 0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            swept = sweep_auth_temps(&p);
+        }
+        assert_eq!(swept, 2);
         assert!(stale.iter().all(|f| !f.exists()));
         assert!(keep.iter().all(|f| f.exists()));
     }
