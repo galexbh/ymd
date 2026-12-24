@@ -2,12 +2,18 @@
 //! `FAKE_YTDLP_SCRIPT` for the whole process.
 #![cfg(feature = "test-support")]
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use ymd_lib::deps::Tools;
 use ymd_lib::model::{ErrorCode, NetworkSettings};
 use ymd_lib::ytdlp::probe;
 
+#[path = "support/child.rs"]
+mod child;
+
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
+/// Read by the fake yt-dlp, which inherits it.
+const SCRIPT: &str = "FAKE_YTDLP_SCRIPT";
 
 fn is_alive(pid: u32) -> bool {
     #[cfg(windows)]
@@ -29,8 +35,8 @@ fn is_alive(pid: u32) -> bool {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn timed_out_probe_kills_ytdlp() {
+#[test]
+fn timed_out_probe_kills_ytdlp() {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("hang.txt");
     let marker = dir.path().join("pid");
@@ -39,7 +45,17 @@ async fn timed_out_probe_kills_ytdlp() {
         format!("touch {}-{{pid}}\nhang\n", marker.to_string_lossy()),
     )
     .unwrap();
-    std::env::set_var("FAKE_YTDLP_SCRIPT", &script);
+    let vars = [(SCRIPT, script.as_os_str())];
+    child::run_test_with_env("hanging_probe_is_killed", &vars);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "timed_out_probe_kills_ytdlp runs it with its environment"]
+async fn hanging_probe_is_killed() {
+    let Some(script) = std::env::var_os(SCRIPT).map(PathBuf::from) else {
+        return;
+    };
+    let dir = script.parent().unwrap();
     let tools = Tools {
         ytdlp: Some(FAKE.into()),
         ..Tools::default()
@@ -58,7 +74,7 @@ async fn timed_out_probe_kills_ytdlp() {
     assert_eq!(err.code, ErrorCode::Network);
     assert!(started.elapsed() < Duration::from_secs(20));
 
-    let pid: u32 = std::fs::read_dir(dir.path())
+    let pid: u32 = std::fs::read_dir(dir)
         .unwrap()
         .filter_map(|e| {
             e.unwrap()
@@ -74,4 +90,5 @@ async fn timed_out_probe_kills_ytdlp() {
         assert!(Instant::now() < deadline, "yt-dlp {pid} still running");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    println!("{}", child::DONE);
 }

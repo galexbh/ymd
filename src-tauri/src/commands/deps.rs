@@ -16,19 +16,19 @@ fn progress_fn(app: &AppHandle) -> ProgressFn {
 
 #[tauri::command]
 pub async fn deps_report(state: State<'_>, check_latest: bool) -> CmdResult<DepsReport> {
-    let deps = state.deps.read().await.clone();
+    let deps = state.core.deps.read().await.clone();
     Ok(deps.report(check_latest).await?)
 }
 
 #[tauri::command]
 pub async fn deps_install(app: AppHandle, state: State<'_>, id: DepId) -> CmdResult<DepsReport> {
-    if id == DepId::Ytdlp && state.jobs.active_count().await > 0 {
+    if id == DepId::Ytdlp && state.jobs.active_count() > 0 {
         return Err(CommandError::new(
             ErrorCode::Unknown,
             "yt-dlp cannot be replaced while downloads are running",
         ));
     }
-    let deps = state.deps.read().await.clone();
+    let deps = state.core.deps.read().await.clone();
     deps.install(id, progress_fn(&app)).await?;
     let report = deps.report(false).await?;
     let _ = app.emit(EVT_DEPS_CHANGED, &report);
@@ -37,7 +37,7 @@ pub async fn deps_install(app: AppHandle, state: State<'_>, id: DepId) -> CmdRes
 
 #[tauri::command]
 pub async fn deps_remove(app: AppHandle, state: State<'_>, id: DepId) -> CmdResult<DepsReport> {
-    let deps = state.deps.read().await.clone();
+    let deps = state.core.deps.read().await.clone();
     deps.remove(id).await?;
     let report = deps.report(false).await?;
     let _ = app.emit(EVT_DEPS_CHANGED, &report);
@@ -63,7 +63,7 @@ pub fn wanted_by_install_recommended(d: &DepStatus, report: &DepsReport) -> bool
 /// other JS runtime was detected).
 #[tauri::command]
 pub async fn deps_install_recommended(app: AppHandle, state: State<'_>) -> CmdResult<DepsReport> {
-    let deps = state.deps.read().await.clone();
+    let deps = state.core.deps.read().await.clone();
     let report = deps.report(false).await?;
     for d in &report.deps {
         if wanted_by_install_recommended(d, &report) {
@@ -77,16 +77,16 @@ pub async fn deps_install_recommended(app: AppHandle, state: State<'_>) -> CmdRe
 
 /// Background auto-update of yt-dlp (called on startup and every 24h). Skips while jobs run.
 pub async fn auto_update(app: AppHandle, state: Arc<crate::state::AppState>) {
-    if !state.settings().auto_update || state.jobs.active_count().await > 0 {
+    if !state.core.settings().auto_update || state.jobs.active_count() > 0 {
         return;
     }
-    let deps = state.deps.read().await.clone();
+    let deps = state.core.deps.read().await.clone();
     let Ok(report) = deps.report(true).await else {
         return;
     };
     for d in report.deps.iter().filter(|d| d.id == DepId::Ytdlp) {
         if (d.update_available && matches!(d.state, DepState::Installed | DepState::System))
-            || (d.state == DepState::Missing && state.settings().onboarded)
+            || (d.state == DepState::Missing && state.core.settings().onboarded)
         {
             if let Err(e) = deps.install(d.id, progress_fn(&app)).await {
                 log::warn!("auto-update failed: {e:#}");

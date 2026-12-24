@@ -16,21 +16,21 @@ pub async fn browsers_detect() -> CmdResult<Vec<BrowserInfo>> {
 
 #[tauri::command]
 pub async fn cookies_info(state: State<'_>) -> CmdResult<Option<CookieFileInfo>> {
-    let paths = state.paths();
+    let paths = state.core.paths();
     blocking(move || Ok::<_, CommandError>(crate::auth::cookies::info(&paths))).await
 }
 
 #[tauri::command]
 pub async fn cookies_clear(state: State<'_>) -> CmdResult<()> {
-    let paths = state.paths();
+    let paths = state.core.paths();
     blocking(move || crate::auth::cookies::clear(&paths)).await
 }
 
 /// Tests a cookie source without saving it.
 #[tauri::command]
 pub async fn cookies_test(state: State<'_>, source: CookieSource) -> CmdResult<CookieTestResult> {
-    let tools = state.tools().await;
-    let paths = state.paths();
+    let tools = state.core.tools().await;
+    let paths = state.core.paths();
     // yt-dlp gets a throwaway copy of the jar (deleted when `_jar` drops).
     let (args, _jar) = blocking(move || {
         let helper = crate::state::Core::helper_exe();
@@ -38,13 +38,13 @@ pub async fn cookies_test(state: State<'_>, source: CookieSource) -> CmdResult<C
         crate::auth::cookies::ephemeral_args(&args, &paths.tmp_dir())
     })
     .await?;
-    let settings = state.settings();
+    let settings = state.core.settings();
     Ok(crate::auth::cookies::test(&tools, &settings.network, &args).await)
 }
 
 #[tauri::command]
 pub async fn credentials_list(state: State<'_>) -> CmdResult<Vec<SiteCredential>> {
-    let keychain = Arc::clone(&state.keychain);
+    let keychain = Arc::clone(&state.core.keychain);
     blocking(move || keychain.list()).await
 }
 
@@ -55,7 +55,7 @@ pub async fn credentials_set(
     username: String,
     password: String,
 ) -> CmdResult<Vec<SiteCredential>> {
-    let keychain = Arc::clone(&state.keychain);
+    let keychain = Arc::clone(&state.core.keychain);
     blocking(move || {
         keychain.set(extractor.trim(), username.trim(), &password)?;
         keychain.list()
@@ -68,7 +68,7 @@ pub async fn credentials_delete(
     state: State<'_>,
     extractor: String,
 ) -> CmdResult<Vec<SiteCredential>> {
-    let keychain = Arc::clone(&state.keychain);
+    let keychain = Arc::clone(&state.core.keychain);
     blocking(move || {
         keychain.delete(&extractor)?;
         keychain.list()
@@ -80,8 +80,8 @@ pub async fn credentials_delete(
 /// the last sync the extension delivered. Owner: bridge agent.
 #[tauri::command]
 pub async fn extension_status(state: State<'_>) -> CmdResult<ExtensionStatus> {
-    let paths = state.paths();
-    let resource = state.app.path().resource_dir().ok();
+    let paths = state.core.paths();
+    let resource = state.core.app.path().resource_dir().ok();
     tokio::task::spawn_blocking(move || {
         let dev = cfg!(debug_assertions).then(|| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -136,15 +136,10 @@ pub async fn extension_status(state: State<'_>) -> CmdResult<ExtensionStatus> {
 /// such as `brave://extensions` passed by another program, so the UI copies that address for
 /// the user to paste. `store` opens the extension's Chrome Web Store page in it instead (a web
 /// page, which the browser does accept).
-#[tauri::command]
 /// `browser: None` launches the default browser by its own executable (Chromium forks such as
 /// Arc or Yandex have no yt-dlp browser key).
-pub async fn extension_open_page(
-    state: State<'_>,
-    browser: Option<Browser>,
-    store: bool,
-) -> CmdResult<()> {
-    let _ = state;
+#[tauri::command]
+pub async fn extension_open_page(browser: Option<Browser>, store: bool) -> CmdResult<()> {
     let (program, args) = tokio::task::spawn_blocking(move || match browser {
         Some(b) => crate::auth::browser_exe::launch_command(b),
         None => crate::auth::default_browser::detect_info()

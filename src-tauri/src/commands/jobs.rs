@@ -11,14 +11,14 @@ pub async fn probe(state: State<'_>, url: String) -> CmdResult<ProbeResult> {
     use tracing::Instrument;
     let started = std::time::Instant::now();
     let result = async {
-        let tools = state.tools().await;
+        let tools = state.core.tools().await;
         // yt-dlp gets a throwaway copy of the jar (deleted when `_jar` drops).
-        let app = Arc::clone(&state);
+        let core = Arc::clone(&state.core);
         let (auth, _jar) = blocking(move || {
-            crate::auth::cookies::ephemeral_args(&app.auth_args(None), &app.paths().tmp_dir())
+            crate::auth::cookies::ephemeral_args(&core.auth_args(None), &core.paths().tmp_dir())
         })
         .await?;
-        let settings = state.settings();
+        let settings = state.core.settings();
         crate::ytdlp::probe::probe(url.trim(), &tools, &settings.network, &auth).await
     }
     .instrument(tracing::info_span!("probe"))
@@ -47,7 +47,7 @@ pub async fn enqueue(state: State<'_>, req: EnqueueRequest) -> CmdResult<Job> {
 
 #[tauri::command]
 pub async fn jobs_list(state: State<'_>) -> CmdResult<Vec<Job>> {
-    Ok(state.jobs.list().await)
+    Ok(state.jobs.list())
 }
 
 #[tauri::command]
@@ -69,7 +69,7 @@ pub async fn job_remove(app: AppHandle, state: State<'_>, id: JobId) -> CmdResul
 
 #[tauri::command]
 pub async fn jobs_clear_finished(app: AppHandle, state: State<'_>) -> CmdResult<Vec<JobId>> {
-    let ids = state.jobs.clear_finished().await;
+    let ids = state.jobs.clear_finished();
     for id in &ids {
         let _ = app.emit(EVT_JOB_REMOVED, id);
     }
@@ -114,8 +114,8 @@ pub async fn jobs_next_seq(state: State<'_>) -> CmdResult<u64> {
 /// Downloads a previous session left unfinished, minus the ones already back in the list.
 #[tauri::command]
 pub async fn jobs_pending(state: State<'_>) -> CmdResult<Vec<PendingJob>> {
-    let active = state.jobs.ids().await;
-    let h = state.history.clone();
+    let active = state.jobs.ids();
+    let h = state.core.history.clone();
     let rows = blocking(move || h.pending_list()).await?;
     Ok(rows
         .into_iter()
@@ -127,7 +127,7 @@ pub async fn jobs_pending(state: State<'_>) -> CmdResult<Vec<PendingJob>> {
 /// video password or 2FA code are skipped: those secrets were never stored).
 #[tauri::command]
 pub async fn jobs_resume(state: State<'_>, ids: Vec<JobId>) -> CmdResult<Vec<Job>> {
-    let h = state.history.clone();
+    let h = state.core.history.clone();
     let mut rows = blocking(move || h.pending_list()).await?;
     rows.retain(|p| ids.contains(&p.id));
     Ok(state.jobs.resume(rows).await)
@@ -136,9 +136,9 @@ pub async fn jobs_resume(state: State<'_>, ids: Vec<JobId>) -> CmdResult<Vec<Job
 /// Forgets unfinished downloads and deletes their partial files in `tmp/<id>`.
 #[tauri::command]
 pub async fn jobs_discard_pending(state: State<'_>, ids: Vec<JobId>) -> CmdResult<()> {
-    let active = state.jobs.ids().await;
-    let tmp = state.paths().tmp_dir();
-    let h = state.history.clone();
+    let active = state.jobs.ids();
+    let tmp = state.core.paths().tmp_dir();
+    let h = state.core.history.clone();
     blocking(move || {
         for id in ids.iter().filter(|id| !active.contains(*id)) {
             h.pending_delete(id)?;

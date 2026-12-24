@@ -316,6 +316,7 @@ pub const NORMALIZE_VOLUME_FILTER: &str = "-af loudnorm=I=-14:TP=-1.5:LRA=11 -ar
 /// `AudioFormat::Best`, which keeps the original stream. If the downloaded file already has the
 /// target extension and codec (an .mp3 for MP3), yt-dlp skips extraction and the volume is kept.
 pub fn normalize_volume_ppa(audio: &AudioOptions) -> Option<String> {
+    use std::fmt::Write;
     let encoder = match audio.format {
         AudioFormat::Best => return None,
         AudioFormat::Mp3 => "libmp3lame",
@@ -332,7 +333,7 @@ pub fn normalize_volume_ppa(audio: &AudioOptions) -> Option<String> {
         q.parse().unwrap_or(5.0)
     };
     if q > 10.0 {
-        v.push_str(&format!(" -b:a {q}k"));
+        let _ = write!(v, " -b:a {q}k");
     } else {
         let limits = match audio.format {
             AudioFormat::Mp3 => Some((10.0, 0.0)),
@@ -342,7 +343,7 @@ pub fn normalize_volume_ppa(audio: &AudioOptions) -> Option<String> {
         if let Some((worst, best)) = limits {
             // Rounded so float noise (0.10000000000000009) stays out of the argv.
             let scaled: f64 = ((best + (worst - best) * (q / 10.0)) * 1000.0).round() / 1000.0;
-            v.push_str(&format!(" -q:a {scaled}"));
+            let _ = write!(v, " -q:a {scaled}");
         }
     }
     Some(v)

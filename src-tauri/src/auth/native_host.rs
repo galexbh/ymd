@@ -115,7 +115,7 @@ pub fn write_message<W: Write>(w: &mut W, msg: &Value) -> io::Result<()> {
 // ───────────────────────────── messages ─────────────────────────────
 
 /// Mirrors `chrome.cookies.Cookie` (only the fields ymd needs).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChromeCookie {
     pub domain: String,
@@ -133,6 +133,16 @@ pub struct ChromeCookie {
     pub expiration_date: Option<f64>,
     pub name: String,
     pub value: String,
+}
+
+/// By hand so that printing a cookie never shows its value.
+impl std::fmt::Debug for ChromeCookie {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChromeCookie")
+            .field("domain", &self.domain)
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
 }
 
 fn root_path() -> String {
@@ -279,6 +289,7 @@ fn acceptable(c: &ChromeCookie) -> bool {
 /// Cookies that fail [`acceptable`] (control characters, an odd domain or path, an empty
 /// name, oversized) are skipped: the format can't carry them, or no browser would send them.
 pub fn cookies_to_netscape(cookies: &[ChromeCookie]) -> String {
+    use std::fmt::Write;
     let mut out = String::with_capacity(64 + cookies.len() * 96);
     out.push_str(NETSCAPE_HEADER);
     out.push('\n');
@@ -301,12 +312,13 @@ pub fn cookies_to_netscape(cookies: &[ChromeCookie]) -> String {
         if c.http_only {
             out.push_str("#HttpOnly_");
         }
-        out.push_str(&format!(
-            "{domain}\t{subdomains}\t{path}\t{}\t{expiry}\t{}\t{}\n",
+        let _ = writeln!(
+            out,
+            "{domain}\t{subdomains}\t{path}\t{}\t{expiry}\t{}\t{}",
             flag(c.secure),
             c.name,
             c.value
-        ));
+        );
     }
     out
 }
@@ -954,6 +966,19 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, ["settings.json"], "nothing else written");
+    }
+
+    #[test]
+    fn printing_a_cookie_hides_its_value() {
+        let c: ChromeCookie = serde_json::from_value(json!({
+            "domain": ".example.com", "name": "SID", "value": "placeholder-value"
+        }))
+        .unwrap();
+        let text = format!("{c:?}");
+        assert!(
+            text.contains("SID") && !text.contains("placeholder"),
+            "{text}"
+        );
     }
 
     #[test]

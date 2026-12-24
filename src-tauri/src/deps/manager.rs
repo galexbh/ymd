@@ -336,6 +336,20 @@ fn emit(
     });
 }
 
+/// What an install downloads and where each part of it goes.
+struct InstallPlan<'a> {
+    source: &'a Source,
+    asset: &'a Asset,
+    /// SHA-256 the download must have, when there is one to compare with.
+    expected: Option<String>,
+    /// Folder for the archive and what comes out of it.
+    work: &'a Path,
+    /// Download of a tool that comes without an archive.
+    raw_part: &'a Path,
+    /// Final path of each executable, in the order of `source.binaries`.
+    finals: &'a [PathBuf],
+}
+
 pub struct DepsManager {
     pub paths: AppPaths,
     pub channel: UpdateChannel,
@@ -343,7 +357,9 @@ pub struct DepsManager {
     pub api_base: String,
     /// Base URL of the Node.js downloads (overridable for tests): `https://nodejs.org/dist`.
     pub node_dist: String,
-    pub http: reqwest::Client,
+    /// The HTTPS client, or why it could not be set up: ymd still starts, and whatever needs
+    /// the network says so.
+    http: Result<reqwest::Client, String>,
     /// JS runtimes found last time (see [`RUNTIME_CACHE_TTL`]). A new `DepsManager` (bin dir
     /// or channel changed) starts empty; install / remove / `invalidate_tools` clear it.
     runtimes: tokio::sync::Mutex<RuntimeCache>,
@@ -371,7 +387,7 @@ impl DepsManager {
             .connect_timeout(Duration::from_secs(20))
             .read_timeout(Duration::from_secs(60))
             .build()
-            .unwrap_or_default();
+            .map_err(|e| format!("{:#}", anyhow!(e)));
         clean_old_files(&paths.bin_dir, &managed_exe_names(channel));
         Self {
             paths,
@@ -381,6 +397,12 @@ impl DepsManager {
             http,
             runtimes: tokio::sync::Mutex::new(RuntimeCache::default()),
         }
+    }
+
+    fn http(&self) -> anyhow::Result<&reqwest::Client> {
+        self.http
+            .as_ref()
+            .map_err(|e| anyhow!("could not set up HTTPS connections: {e}"))
     }
 
     /// Forgets the cached JS runtime detection (something on disk or in the settings changed).
@@ -417,14 +439,14 @@ impl DepsManager {
         let release = match source.host {
             Host::GitHub => {
                 github::fetch_release(
-                    &self.http,
+                    self.http()?,
                     &self.api_base,
                     &source.repo,
                     source.tag.as_deref(),
                 )
                 .await?
             }
-            Host::NodeJs => nodejs::fetch_latest_lts(&self.http, &self.node_dist, source).await?,
+            Host::NodeJs => nodejs::fetch_latest_lts(self.http()?, &self.node_dist, source).await?,
         };
         let asset = release.find(source)?.clone();
         Ok((release, asset))
@@ -610,11 +632,15 @@ impl DepsManager {
         let finals: Vec<PathBuf> = source.binaries.iter().map(|b| self.paths.bin(b)).collect();
         let raw_part = with_suffix(&finals[0], ".part");
 
-        let result = self
-            .download_verify_swap(
-                id, source, &asset, expected, &work, &raw_part, &finals, progress,
-            )
-            .await;
+        let plan = InstallPlan {
+            source,
+            asset: &asset,
+            expected,
+            work: &work,
+            raw_part: &raw_part,
+            finals: &finals,
+        };
+        let result = self.download_verify_swap(id, plan, progress).await;
         let _ = std::fs::remove_dir_all(&work);
         let _ = std::fs::remove_file(&raw_part);
         result?;
@@ -646,7 +672,7 @@ impl DepsManager {
             Checksum::None => return Ok((asset.sha256().map(str::to_string), false)),
         };
         let sums = release.asset(sums_asset)?;
-        let text = github::fetch_text(&self.http, &sums.browser_download_url).await?;
+        let text = github::fetch_text(self.http()?, &sums.browser_download_url).await?;
         let hex = verify::parse_sums_file(&text, &asset.name);
         let hex = hex.ok_or_else(|| anyhow!("{} has no checksum for {}", sums.name, asset.name))?;
         Ok((Some(hex), true))
@@ -667,18 +693,20 @@ impl DepsManager {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn download_verify_swap(
         &self,
         id: DepId,
-        source: &Source,
-        asset: &Asset,
-        expected: Option<String>,
-        work: &Path,
-        raw_part: &Path,
-        finals: &[PathBuf],
+        plan: InstallPlan<'_>,
         progress: &ProgressFn,
     ) -> anyhow::Result<()> {
+        let InstallPlan {
+            source,
+            asset,
+            expected,
+            work,
+            raw_part,
+            finals,
+        } = plan;
         let download = match source.archive {
             ArchiveKind::Raw => raw_part.to_path_buf(),
             _ => work.join(format!("{}.part", asset.name)),
@@ -732,7 +760,7 @@ impl DepsManager {
         progress: &ProgressFn,
     ) -> anyhow::Result<()> {
         let resp = self
-            .http
+            .http()?
             .get(url)
             .send()
             .await

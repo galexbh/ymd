@@ -371,7 +371,8 @@ impl JobManager {
         output_dir: String,
         resumed: Option<Resumed>,
     ) -> Job {
-        let first_seq = self.env.first_seq();
+        let known = self.lock().next_seq;
+        let first_seq = known.unwrap_or_else(|| self.env.first_seq());
         let concurrency = self.env.settings().concurrency;
         let (job, pending) = {
             let mut g = self.lock();
@@ -485,7 +486,7 @@ impl JobManager {
     }
 
     /// Ids of jobs in this session's list (resumed rows must not be discarded under them).
-    pub async fn ids(&self) -> HashSet<JobId> {
+    pub fn ids(&self) -> HashSet<JobId> {
         self.lock().jobs.keys().copied().collect()
     }
 
@@ -1022,7 +1023,7 @@ impl JobManager {
         Ok(())
     }
 
-    pub async fn clear_finished(&self) -> Vec<JobId> {
+    pub fn clear_finished(&self) -> Vec<JobId> {
         let mut g = self.lock();
         let mut done: Vec<(u64, JobId)> = g
             .jobs
@@ -1037,7 +1038,7 @@ impl JobManager {
         done.into_iter().map(|(_, id)| id).collect()
     }
 
-    pub async fn list(&self) -> Vec<Job> {
+    pub fn list(&self) -> Vec<Job> {
         let g = self.lock();
         let mut jobs: Vec<Job> = g.jobs.values().map(|e| e.job.clone()).collect();
         jobs.sort_by_key(|j| j.seq);
@@ -1064,7 +1065,7 @@ impl JobManager {
     }
 
     /// Jobs not yet finished (queued or running).
-    pub async fn active_count(&self) -> usize {
+    pub fn active_count(&self) -> usize {
         self.lock()
             .jobs
             .values()
@@ -1073,7 +1074,7 @@ impl JobManager {
     }
 
     /// Apply a new concurrency limit to queued jobs.
-    pub async fn set_concurrency(&self, n: u32) {
+    pub fn set_concurrency(&self, n: u32) {
         self.lock().limit = Some(n.max(1) as usize);
         self.pump();
     }
@@ -1422,6 +1423,18 @@ mod tests {
     fn truncate_keeps_short_text() {
         assert_eq!(truncate("abc", 5), "abc");
         assert_eq!(truncate("ñandú", 2), "ña…");
+    }
+
+    #[test]
+    fn printing_a_request_hides_its_secrets() {
+        let mut r = req(None);
+        r.video_password = Some("placeholder-video-pw".into());
+        let text = format!("{r:?}");
+        assert!(!text.contains("placeholder"), "{text}");
+        assert!(
+            text.contains(r#"video_password: Some("[hidden]"), twofactor: None"#),
+            "{text}"
+        );
     }
 
     #[test]

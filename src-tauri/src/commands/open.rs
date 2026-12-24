@@ -15,11 +15,11 @@ pub async fn open_item(state: State<'_>, target: OpenTarget) -> CmdResult<()> {
 
 /// The path behind `target`, from ymd's own records. `None` for an item ymd does not know.
 fn path_of(state: &AppState, target: &OpenTarget) -> CmdResult<Option<String>> {
-    let paths = state.paths();
+    let paths = state.core.paths();
     let folder = |dir: &std::path::Path| Some(dir.to_string_lossy().into_owned());
     Ok(match target {
         OpenTarget::Job { id } => state.jobs.file_of(id),
-        OpenTarget::History { id } => state.history.file_of(*id)?,
+        OpenTarget::History { id } => state.core.history.file_of(*id)?,
         OpenTarget::BinDir => folder(&paths.bin_dir),
         OpenTarget::DataDir => folder(&paths.data_dir),
     })
