@@ -317,6 +317,7 @@ mod win {
     pub fn get_default(_key: &str) -> Option<String> {
         None
     }
+    #[cfg(test)]
     pub fn delete(_key: &str) -> std::io::Result<()> {
         Ok(())
     }

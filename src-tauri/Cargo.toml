@@ -87,7 +87,7 @@ httpmock = "0.9"
 tempfile = "3"
 pretty_assertions = "1"
 
-# Optimized for size: a third off the executable and a quarter off the installer, for a few
+# Optimized for size: a third off the executable and a fifth off the installer, for a few
 # milliseconds more hashing a download. Unwinding stays on: the job queue catches panics.
 [profile.release]
 opt-level = "s"
