@@ -73,7 +73,7 @@ ymd se abre, o pasa al frente si ya estaba abierto, con el enlace en **Recibir**
 
 Fija «ymd Cookies» en la barra del navegador y ábrela:
 
-- El sello **Puente con ymd** dice **Conectada**, **Sin conexión** o **Error**, con el último envío y el número de cookies.
+- **Puente con ymd** muestra el estado (**Conectada**, **Sin conexión** o **Error**), el último envío y el número de cookies.
 - **Sesión de YouTube** indica si la copia que recibió ymd tiene tu sesión: **Activa** o **Cerrada**. Se determina por el nombre de las cookies, sin leer su contenido.
 - **Enviar ahora** fuerza un envío.
 - **Esta página**: aparece solo si estás en un sitio que ymd conoce (Vimeo, SoundCloud, Twitch…) y que no está en la lista; **Usar mi sesión de …** lo agrega con un clic. No se muestra en YouTube si ya está agregado, ni en un sitio desconocido.
@@ -106,7 +106,7 @@ El protocolo completo está en [Protocolo del puente de cookies](/ymd/desarrollo
 
 ## Solución de problemas
 
-**El sello dice «Sin conexión»: «ymd no está instalado o no registró el puente».**
+**El estado es «Sin conexión»: «ymd no está instalado o no registró el puente».**
 Abre ymd una vez: registra el puente al arrancar. Comprueba que la tarjeta en **Ajustes → Cuentas** no diga **Sin puente**. Después pulsa **Enviar ahora**.
 
 **«ymd no reconoce esta extensión».**

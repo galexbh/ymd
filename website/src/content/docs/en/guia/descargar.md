@@ -3,7 +3,7 @@ title: Download video and audio
 description: The Receive counter, presets, playlists, the queue and the ledger.
 ---
 
-ymd treats every download as an accession: it gets a number, moves through the ledger and, once done, is stamped **Archived** with its date.
+ymd treats every download as an accession: it gets a number, moves through the ledger and, once done, ends up **Archived** with its date.
 
 ## The counter
 
@@ -82,7 +82,7 @@ Sections aren't available for playlists or in the **Several links** panel. An un
 If you paste text with two or more links into the **Link** field (one per line or separated by spaces), the field stays as it is and the **Several links** panel opens:
 
 - The title says how many links will be queued (“3 links”) and the list shows them in the order you pasted them. Repeated links count once.
-- Anything that isn't a downloadable link is struck through and marked **Excluded**, with a note saying how many are left out. Up to 200 links fit at a time; any extra ones are reported too.
+- Anything that isn't a downloadable link is dimmed and marked **Excluded**, with a note saying how many are left out. Up to 200 links fit at a time; any extra ones are reported too.
 - They all use the **Video** or **Audio** choice and the **Preset** picked at the counter, and go to the same **Shelf**. With **Ask for the folder on every download**, the folder is asked once for all of them.
 - **Whole playlists**: when off, a playlist link downloads only the linked video; when on, each playlist link downloads the whole playlist.
 - **Queue 3** (or <kbd>Enter</kbd>) sends them all to the queue; **Cancel** (or <kbd>Esc</kbd>) drops them. A notice sums up how many went in.
@@ -139,18 +139,18 @@ An unfinished download nobody resumes within 14 days is forgotten when ymd start
 
 ## The ledger
 
-The **Ledger** screen lists every download in the session, newest first, with its number (**No.**), title, format, size, exact progress in bytes, speed, time left and status. You can filter by status (**Running**, **Queued**, **Archived**, **Failed**) and **Clear finished**. The **Receive** screen shows this session's ledger under the counter.
+The **Ledger** screen lists every download in the session, newest first, each in its own card: title, number (**No.**), preset, size, exact progress in bytes, speed, time left and status. The filters (**Running**, **Queued**, **Archived**, **Failed**) show how many there are of each, and **Clear finished** removes the ones that are over. The bar at the bottom shows the **Total speed** and lets you **Schedule start**. The **Receive** screen shows this session's ledger under the counter.
 
-Each row has its actions: **Cancel**, **Retry**, **Open file**, **Show in folder** and **Remove from ledger**.
+Each download has its actions: **Cancel**, **Retry**, **Open file**, **Show in folder** and **Remove from ledger**.
 
 - **Retry** doesn't work for a download that used a **Video password** or a **Verification code (2FA)**: ymd forgets them as soon as the download ends. Paste the link again in **Receive** and enter them again.
 - ymd can stay in the system tray for days: the ledger keeps the 200 most recent finished downloads and removes older ones by itself. Running and queued downloads are never removed.
 
-## Stamps
+## Statuses
 
-Each accession's status shows as a stamp:
+Each download shows its status as an icon and a word:
 
-| Stamp       | Meaning                                                                                                           |
+| Status      | Meaning                                                                                                           |
 | ----------- | ----------------------------------------------------------------------------------------------------------------- |
 | Queued      | Waiting for its turn.                                                                                             |
 | Downloading | yt-dlp is fetching the file.                                                                                      |

@@ -3,7 +3,7 @@ title: Descargar video y audio
 description: El mostrador de Recibir, los preajustes, las playlists, la cola y el registro.
 ---
 
-ymd trata cada descarga como un ingreso de archivo: recibe un número, avanza en el registro y, al terminar, se sella como **Archivado** con su fecha.
+ymd trata cada descarga como un ingreso de archivo: recibe un número, avanza en el registro y, al terminar, queda **Archivado** con su fecha.
 
 ## El mostrador
 
@@ -82,7 +82,7 @@ El tramo no está disponible para listas ni en el panel **Varios enlaces**. Una 
 Si pegas en el campo **Enlace** un texto con dos o más enlaces (uno por línea o separados por espacios), el campo no cambia y aparece el panel **Varios enlaces**:
 
 - El título dice cuántos enlaces se encolarán («3 enlaces») y la lista los muestra en el orden en que los pegaste. Los repetidos se cuentan una sola vez.
-- Lo que no es un enlace descargable aparece tachado y marcado **Excluido**, con una nota que dice cuántos se dejan fuera. Caben hasta 200 enlaces por vez; los que sobran también se avisan.
+- Lo que no es un enlace descargable aparece atenuado y marcado **Excluido**, con una nota que dice cuántos se dejan fuera. Caben hasta 200 enlaces por vez; los que sobran también se avisan.
 - Todos usan el **Video** o **Audio** y el **Preajuste** elegidos en el mostrador, y van al mismo **Estante**. Con **Preguntar la carpeta en cada descarga**, la carpeta se pregunta una sola vez para todos.
 - **Playlists completas**: apagado, un enlace de lista descarga solo el video enlazado; encendido, cada enlace de lista descarga la lista entera.
 - **Encolar 3** (o <kbd>Enter</kbd>) los pasa todos a la cola; **Cancelar** (o <kbd>Esc</kbd>) los descarta. Un aviso resume cuántos entraron.
@@ -112,7 +112,7 @@ Mientras tanto, un aviso dice «La cola empieza a las 23:30» (o «mañana a las
 Mientras ymd está en segundo plano (otra ventana delante, minimizado o en la bandeja), una notificación del sistema avisa cuando termina una descarga:
 
 - Si se archivó, la notificación dice **Descarga terminada** y el título del video.
-- Si falló, dice **No se pudo descargar «…»** y el motivo. Al volver a ymd se abre el **Registro**, donde la fila explica qué hacer.
+- Si falló, dice **No se pudo descargar «…»** y el motivo. Al volver a ymd se abre el **Registro**, donde su tarjeta explica qué hacer.
 - Varias descargas que terminan casi a la vez llegan en una sola notificación («3 descargas terminadas»; si alguna falló, también lo dice).
 
 Con la ventana de ymd en primer plano no hay notificación del sistema; el aviso se muestra dentro de la app. Para no recibirlas, apaga **Ajustes → Descargas → Avisar cuando termine una descarga**.
@@ -139,18 +139,18 @@ Una descarga sin terminar que nadie reanuda en 14 días se olvida al abrir ymd, 
 
 ## El registro
 
-La pantalla **Registro** lista todas las descargas de la sesión, de la más reciente a la más antigua, con su número (**N.º**), título, formato, tamaño, avance exacto en bytes, velocidad, tiempo restante y estado. Se puede filtrar por estado (**En curso**, **En cola**, **Archivadas**, **Fallidas**) y **Limpiar terminados**. La pantalla **Recibir** muestra el registro de la sesión debajo del mostrador.
+La pantalla **Registro** lista todas las descargas de la sesión, de la más reciente a la más antigua, cada una en su tarjeta: título, número (**N.º**), preajuste, tamaño, avance exacto en bytes, velocidad, tiempo restante y estado. Los filtros (**En curso**, **En cola**, **Archivadas**, **Fallidas**) indican cuántas hay de cada tipo, y **Limpiar terminados** quita las que ya acabaron. La barra inferior muestra la **Velocidad total** y permite **Programar inicio**. La pantalla **Recibir** muestra el registro de la sesión debajo del mostrador.
 
-Cada fila tiene sus acciones: **Cancelar**, **Reintentar**, **Abrir archivo**, **Mostrar en la carpeta** y **Quitar del registro**.
+Cada descarga tiene sus acciones: **Cancelar**, **Reintentar**, **Abrir archivo**, **Mostrar en la carpeta** y **Quitar del registro**.
 
 - **Reintentar** no sirve para una descarga que usó una **Contraseña del video** o un **Código de verificación (2FA)**: ymd olvida esos datos en cuanto la descarga termina. Vuelve a pegar el enlace en **Recibir** y escríbelos otra vez.
 - ymd puede quedarse días en la bandeja del sistema: el registro guarda las 200 descargas terminadas más recientes y quita solas las más antiguas. Las que están en curso o en cola nunca se quitan.
 
-## Los sellos
+## Los estados
 
-El estado de cada ingreso aparece como un sello:
+Cada descarga muestra su estado con un icono y una palabra:
 
-| Sello       | Significado                                                                                                         |
+| Estado      | Significado                                                                                                         |
 | ----------- | ------------------------------------------------------------------------------------------------------------------- |
 | En cola     | Espera su turno.                                                                                                    |
 | Descargando | yt-dlp está bajando el archivo.                                                                                     |

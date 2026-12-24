@@ -4,6 +4,25 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Diseño nuevo.** ymd se dibuja ahora con paneles de vidrio y tarjetas sobre un fondo con luz. Los colores, los nombres de las pantallas y el **N.º** siguen igual.
+  - **Recibir** reúne el mostrador y la ficha del enlace en un solo panel, y cada descarga es una tarjeta con su estado, su barra y sus cifras.
+  - **Registro** muestra cuántas descargas hay en cada filtro. La **Velocidad total** y **Programar inicio** van en una barra flotante.
+  - Los estados llevan icono y palabra en lugar de un sello.
+  - Con «reducir transparencia» o alto contraste en el sistema, todo pasa a superficies opacas.
+- **Icono nuevo**: fichas archivadas con una flecha de descarga, en la app, la bandeja, el instalador, la extensión y el sitio.
+- En Windows, la ventana dibuja sus propios botones de minimizar, maximizar y cerrar, y se arrastra desde la franja del título. El menú de diseños de Windows 11 no aparece al pasar el puntero por **Maximizar**; <kbd>Win</kbd>+<kbd>Z</kbd> y arrastrar a los bordes funcionan como siempre.
+- **Extensión 1.5.0**: la ventana y la página de bienvenida estrenan el mismo diseño. No cambian los permisos ni lo que se envía a ymd.
+
+### Cambios
+
+- La versión de yt-dlp ya no aparece en la barra lateral; está en **Dependencias**.
+
+### Correcciones
+
+- Las casillas marcadas muestran su marca: antes solo cambiaban de color.
+
 ## [0.10.1] - 2026-10-25
 
 ### Cambios

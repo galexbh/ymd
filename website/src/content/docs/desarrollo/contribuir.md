@@ -27,6 +27,7 @@ pnpm dev:mock          # solo la interfaz, en http://localhost:1420, con un back
 | `brave`     | `closed`                                                                  | Brave cerrado                   |
 | `firefox`   | `missing`                                                                 | Firefox sin instalar            |
 | `ext`       | `none` (defecto), `synced`, `outdated`, `nobridge`                        | Estado del puente de cookies    |
+| `platform`  | `windows` (defecto), `macos`, `linux`                                     | Sistema simulado y su ventana   |
 | `clipboard` | texto                                                                     | Contenido del portapapeles      |
 
 En la consola, `window.__YMD_MOCK__` da acceso al backend, por ejemplo `__YMD_MOCK__.setScenario("first-run")`. Las URL que contienen `bot`, `private`, `age` o `geo` fallan con el error correspondiente; `notfound` y `offline` fallan al revisar el enlace.
