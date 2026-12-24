@@ -269,7 +269,7 @@ The system rejects the category default: a dark card grid with a red accent. Red
 The palette is cool archival greys with one violet ink. Each theme defines the same set of semantic tokens, and components read only those tokens.
 
 ### Primary
-- **Date-Stamp Violet** (light `accent`, dark `dark-accent`): the only accent. It is used for the primary button ("Ingresar"), every stamp in process, the solid ARCHIVADO impression, the inked part of a ledger span, the focus ring, the caret, the selected segment's border and icon, the current shelf item's icon, the queue count badge outline, and links. Hover and active steps (`accent-hover`, `accent-active`) move further from the surface. **Violet Wash** (`accent-soft`) is the selection ground for selected rows, the current shelf item, selected segments and text selection. **On-Accent** is white in light mode and near-black slate in dark mode.
+- **Date-Stamp Violet** (light `accent`, dark `dark-accent`): the only accent. It is used for the primary button ("Descargar"), every stamp in process, the solid ARCHIVADO impression, the inked part of a ledger span, the focus ring, the caret, the selected segment's border and icon, the current shelf item's icon, the queue count badge outline, and links. Hover and active steps (`accent-hover`, `accent-active`) move further from the surface. **Violet Wash** (`accent-soft`) is the selection ground for selected rows, the current shelf item, selected segments and text selection. **On-Accent** is white in light mode and near-black slate in dark mode.
 - **Brand Violet** (`brand-violet`): the fixed ink of the app icon, favicon and installer art, and the fallback fill of the logotype mark. Inside the running app the mark follows the live `accent`, so this value never appears as UI color.
 
 ### Neutral
@@ -365,7 +365,7 @@ The system is flat and ruled. Depth comes from tone: the board, a darker shelf l
 ### Buttons
 Ink on board: plain, solid and quiet.
 - **Shape:** gently squared (`rounded.md`), 36px tall, 16px side padding, 600 weight, 8px gap to an icon.
-- **Primary:** solid violet with on-accent text, for example "Ingresar" and "Archivar". Use at most one per view.
+- **Primary:** solid violet with on-accent text, for example "Descargar" and "Guardar preajuste". Use at most one per view.
 - **Secondary:** raised board with a `rule-strong` border. Hover moves to the hover board and a `text-faint` border, and pressed sinks to `surface-sunken`. Inside an error notice, the main action is secondary, never violet.
 - **Ghost:** transparent until hover. Used for toolbar and row actions.
 - **Danger:** solid red, only in the irreversible confirmation dialog.
@@ -463,4 +463,4 @@ State changes only: 150ms for hover and colour, 200ms for dialog rise, 250ms as 
 - **Don't** add shadows beyond raise (the accession card) and overlay (floating layers).
 - **Don't** introduce webfonts or a display size above the 1.512rem headline.
 - **Don't** use icons from any set other than Lucide at stroke 1.75, and don't use emoji or text glyphs as icons.
-- **Don't** use YouTube's logo or any third-party mark, and don't hand-edit the generated brand files.
+- **Don't** use YouTube's logo or any third-party mark.
