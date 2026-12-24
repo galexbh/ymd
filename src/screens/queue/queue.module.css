@@ -5,6 +5,35 @@
   flex-wrap: wrap;
   gap: var(--space-3) var(--space-6);
 }
+/* the speed and the schedule float over the end of the list */
+.float {
+  position: sticky;
+  bottom: var(--space-4);
+  z-index: var(--z-sticky);
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: var(--space-4);
+  margin-top: auto;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
+  border-radius: var(--radius-full);
+  background: var(--glass-bar);
+}
+.speed {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.speed > * {
+  margin-inline-start: var(--space-1);
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+.divider {
+  width: 1px;
+  height: 1.375rem;
+  background: var(--line);
+}
 .schedule {
   display: flex;
   align-items: flex-start;
@@ -12,28 +41,6 @@
 }
 .scheduleTime {
   width: 8.5rem;
-}
-.totals {
-  display: flex;
-  gap: var(--space-6);
-  margin: 0;
-}
-.totals > div {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-}
-.totals dt {
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-.totals dd {
-  margin: 0;
-  font-size: var(--text-lg);
 }
 .pending {
   display: flex;

@@ -125,6 +125,7 @@ export function PresetsSettings() {
   return (
     <>
       <Section
+        plain
         title={t("settings.section.presets")}
         description={t("settings.presets.description")}
         actions={

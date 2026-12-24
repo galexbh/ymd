@@ -109,6 +109,10 @@ describe("tokens.css", () => {
       ).toBeGreaterThanOrEqual(AA_TEXT);
       expect(contrastRatio(v["--text"], v["--warning-soft"])).toBeGreaterThanOrEqual(AA_TEXT);
       expect(
+        contrastRatio(v["--warning"], v["--warning-soft"]),
+        `${t} warning on warning-soft`,
+      ).toBeGreaterThanOrEqual(AA_TEXT);
+      expect(
         contrastRatio(v["--rule-strong"], v["--surface"]),
         `${t} control border`,
       ).toBeGreaterThanOrEqual(2);
@@ -165,9 +169,29 @@ describe("glass", () => {
           contrastRatio(v["--text"], over(v["--control"], bg)),
           at("--text", "--control"),
         ).toBeGreaterThanOrEqual(AA_TEXT);
+        const well = over(v["--well"], bg);
         expect(
-          contrastRatio(v["--text-muted"], over(v["--well"], bg)),
+          contrastRatio(v["--text-muted"], well),
           at("--text-muted", "--well"),
+        ).toBeGreaterThanOrEqual(AA_TEXT);
+        // the chosen segment: its label follows the accent in light, the text colour in dark
+        const ink = v["--well-ink"] === "var(--accent)" ? accent : v["--text"];
+        expect(
+          contrastRatio(ink, over(v["--well-on"], well)),
+          at("--well-ink", "--well-on"),
+        ).toBeGreaterThanOrEqual(AA_TEXT);
+      }
+    }
+  });
+
+  it.each(["light", "dark"] as const)("keeps bar text at AA over any content in %s", (theme) => {
+    const v = themes[theme];
+    // thumbnails of any colour scroll under the bars; the blur only ever softens these extremes
+    for (const behind of ["#000000", "#ffffff"]) {
+      for (const role of ["--text", "--text-muted"]) {
+        expect(
+          contrastRatio(v[role], over(v["--glass-bar"], behind)),
+          `${theme}: ${role} on --glass-bar over ${behind}`,
         ).toBeGreaterThanOrEqual(AA_TEXT);
       }
     }

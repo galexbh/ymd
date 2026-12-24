@@ -6,7 +6,7 @@
   height: var(--control-h);
   padding: 0 var(--space-4);
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-full);
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
   line-height: 1;
@@ -30,7 +30,7 @@
   padding: 0 var(--space-5);
 }
 
-/* primary: violet stamp ink */
+/* primary: the accent */
 .primary {
   background: var(--accent);
   color: var(--on-accent);
@@ -45,18 +45,17 @@
 }
 
 .secondary {
-  background: var(--surface-raised);
-  border-color: var(--rule-strong);
+  background: var(--control);
+  border-color: var(--control-border);
   color: var(--text);
 }
 .secondary:hover:not(:disabled),
 .secondary[data-demo-state="hover"] {
-  background: var(--surface-hover);
-  border-color: var(--text-faint);
+  background: linear-gradient(var(--control-hover), var(--control-hover)), var(--control);
 }
 .secondary:active:not(:disabled),
 .secondary[data-demo-state="active"] {
-  background: var(--surface-sunken);
+  background: linear-gradient(var(--well), var(--well)), var(--control);
 }
 
 .ghost {
@@ -65,11 +64,11 @@
 }
 .ghost:hover:not(:disabled),
 .ghost[data-demo-state="hover"] {
-  background: var(--surface-hover);
+  background: var(--control-hover);
 }
 .ghost:active:not(:disabled),
 .ghost[data-demo-state="active"] {
-  background: var(--surface-sunken);
+  background: var(--well);
 }
 
 .danger {
@@ -92,14 +91,13 @@
 }
 
 .button:disabled:not([aria-busy="true"]) {
-  background: var(--surface-sunken);
-  border-color: var(--rule);
+  background: var(--well);
+  border-color: transparent;
   color: var(--text-disabled);
   cursor: not-allowed;
 }
 .ghost:disabled:not([aria-busy="true"]) {
   background: transparent;
-  border-color: transparent;
 }
 
 /* loading keeps the variant color so the action stays recognizable */

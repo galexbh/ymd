@@ -16,14 +16,13 @@ export {
   type SegmentOption,
 } from "./SegmentedControl";
 export { Switch, Checkbox, type SwitchProps, type CheckboxProps } from "./Switch";
-export { Stamp, type StampProps } from "./Stamp";
+export { StatusChip, type StatusChipProps } from "./StatusChip";
 export {
-  LedgerSpan,
+  ProgressBar,
   ProgressDeterminate,
-  StageLine,
-  spanFraction,
-  type LedgerSpanProps,
-} from "./LedgerSpan";
+  progressFraction,
+  type ProgressBarProps,
+} from "./ProgressBar";
 export {
   Figure,
   BytesFigure,
@@ -37,11 +36,9 @@ export { ThumbCell, type ThumbCellProps } from "./ThumbCell";
 export { Thumb, type ThumbProps } from "./Thumb";
 export {
   Section,
-  Panel,
   EmptyState,
   Skeleton,
   type SectionProps,
-  type PanelProps,
   type EmptyStateProps,
   type SkeletonProps,
 } from "./Panel";

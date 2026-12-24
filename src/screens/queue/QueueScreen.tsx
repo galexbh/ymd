@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Job } from "../../ipc/types";
-import { Button, Figure, SegmentedControl, SpeedFigure } from "../../ui";
+import { Button, SegmentedControl, SpeedFigure } from "../../ui";
 import { isActive, isTerminal, jobTotals, useJobIds, useJobs } from "../../store/jobs";
 import { useShallow } from "zustand/react/shallow";
 import { JobsLedger } from "../shared/JobsLedger";
@@ -28,32 +28,24 @@ const matches = (f: Filter, j: Job) => {
   }
 };
 
+const FILTERS: Filter[] = ["all", "active", "queued", "done", "failed"];
+
 export function QueueScreen() {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<Filter>("all");
-  // ids, counts and flags only: a progress event re-renders the totals and that one row
+  // ids, counts and flags only: a progress event re-renders the speed and that one card
   const shown = useJobIds(useCallback((j: Job) => matches(filter, j), [filter]));
-  const anyJobs = useJobs((st) => Object.keys(st.jobs).length > 0);
+  const counts = useJobs(
+    useShallow((st) => {
+      const jobs = Object.values(st.jobs);
+      return FILTERS.map((f) => jobs.filter((j) => matches(f, j)).length);
+    }),
+  );
   const anyFinished = useJobs((st) => Object.values(st.jobs).some((j) => isTerminal(j.stage)));
 
   return (
     <div className={screen.screen}>
-      <ScreenHeader
-        title={t("nav.queue")}
-        description={t("queue.description")}
-        actions={
-          <>
-            <ScheduleControl />
-            <Button
-              variant="secondary"
-              disabled={!anyFinished}
-              onClick={() => void useJobs.getState().clearFinished()}
-            >
-              {t("ledger.clearFinished")}
-            </Button>
-          </>
-        }
-      />
+      <ScreenHeader title={t("nav.queue")} description={t("queue.description")} />
       <ScheduleBanner />
       <PendingNotice />
       <div className={s.bar}>
@@ -61,51 +53,44 @@ export function QueueScreen() {
           label={t("queue.filter")}
           value={filter}
           onChange={setFilter}
-          options={[
-            { value: "all", label: t("queue.filters.all") },
-            { value: "active", label: t("queue.filters.active") },
-            { value: "queued", label: t("queue.filters.queued") },
-            { value: "done", label: t("queue.filters.done") },
-            { value: "failed", label: t("queue.filters.failed") },
-          ]}
+          options={FILTERS.map((value, i) => ({
+            value,
+            label: t(`queue.filters.${value}`),
+            count: counts[i],
+          }))}
         />
-        <QueueTotals />
+        <Button
+          variant="secondary"
+          disabled={!anyFinished}
+          onClick={() => void useJobs.getState().clearFinished()}
+        >
+          {t("ledger.clearFinished")}
+        </Button>
       </div>
-      <JobsLedger ids={shown} caption={t("nav.queue")} empty={anyJobs ? "filtered" : "teach"} />
+      <JobsLedger
+        ids={shown}
+        caption={t("nav.queue")}
+        empty={counts[0] > 0 ? "filtered" : "teach"}
+      />
+      <div className={`glass ${s.float}`} data-testid="queue-bar">
+        <TotalSpeed />
+        <span className={s.divider} aria-hidden="true" />
+        <ScheduleControl />
+      </div>
     </div>
   );
 }
 
-/** Live counts and total speed: the one part of the screen that follows every progress event. */
-function QueueTotals() {
+/** Total speed: the one part of the screen that follows every progress event. */
+function TotalSpeed() {
   const { t } = useTranslation();
-  const totals = useJobs(useShallow((st) => jobTotals(st.jobs)));
+  const speed = useJobs((st) => {
+    const x = jobTotals(st.jobs);
+    return x.active ? x.speed : null;
+  });
   return (
-    <dl className={s.totals} aria-label={t("queue.totals")} data-testid="queue-totals">
-      <div>
-        <dt>{t("queue.filters.active")}</dt>
-        <dd>
-          <Figure value={totals.active} />
-        </dd>
-      </div>
-      <div>
-        <dt>{t("queue.filters.queued")}</dt>
-        <dd>
-          <Figure value={totals.queued} />
-        </dd>
-      </div>
-      <div>
-        <dt>{t("queue.filters.done")}</dt>
-        <dd>
-          <Figure value={totals.done} />
-        </dd>
-      </div>
-      <div>
-        <dt>{t("queue.speed")}</dt>
-        <dd>
-          <SpeedFigure bytesPerSecond={totals.active ? totals.speed : null} />
-        </dd>
-      </div>
-    </dl>
+    <p className={s.speed} data-testid="queue-totals">
+      {t("queue.speed")} <SpeedFigure bytesPerSecond={speed} />
+    </p>
   );
 }

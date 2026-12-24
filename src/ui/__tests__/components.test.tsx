@@ -6,19 +6,19 @@ import { describe, expect, it, vi } from "vitest";
 import { Download } from "lucide-react";
 import { Button, IconButton } from "../Button";
 import { Dialog } from "../Dialog";
-import { LedgerSpan, StageLine, spanFraction } from "../LedgerSpan";
+import { ProgressBar, progressFraction } from "../ProgressBar";
 import { ErrorNotice } from "../Notice";
 import { SegmentedControl } from "../SegmentedControl";
-import { Stamp, STRIKE_CLEAR_MS } from "../Stamp";
+import { LAND_CLEAR_MS, StatusChip } from "../StatusChip";
 import { Checkbox, Switch } from "../Switch";
 import { ThumbCell } from "../ThumbCell";
 import { UrlField } from "../UrlField";
 import { TextField } from "../TextField";
 import { Accession } from "../Figure";
 
-describe("Stamp", () => {
+describe("StatusChip", () => {
   it("renders the stage word and state", () => {
-    const { container } = render(<Stamp stage="done" />);
+    const { container } = render(<StatusChip stage="done" />);
     const el = container.firstElementChild as HTMLElement;
     expect(el).toHaveAttribute("data-stage", "done");
     expect(el).toHaveTextContent("Estado: Archivado");
@@ -33,49 +33,59 @@ describe("Stamp", () => {
     ["error", "Fallido"],
     ["canceled", "Anulado"],
   ] as const)("labels %s as %s", (stage, word) => {
-    render(<Stamp stage={stage} />);
+    render(<StatusChip stage={stage} />);
     expect(screen.getByText(word)).toBeInTheDocument();
   });
 
-  it("strikes only when the stage changes to done", () => {
+  it("always pairs the word with an icon, which a caller can replace", () => {
+    const { container, rerender } = render(<StatusChip stage="done" />);
+    const icon = () => container.querySelector("svg")!;
+    expect(icon()).toHaveAttribute("aria-hidden", "true");
+    const own = icon().innerHTML;
+    rerender(<StatusChip stage="done" label="Del sistema" icon={Download} />);
+    expect(icon().innerHTML).not.toBe(own);
+    expect(screen.getByText("Del sistema")).toBeInTheDocument();
+  });
+
+  it("pops the check only when the stage changes to done", () => {
     vi.useFakeTimers();
     try {
-      const { container, rerender } = render(<Stamp stage="done" />);
+      const { container, rerender } = render(<StatusChip stage="done" />);
       const el = () => container.firstElementChild as HTMLElement;
-      expect(el().className).not.toMatch(/strike/);
-      rerender(<Stamp stage="downloading" />);
-      expect(el().className).not.toMatch(/strike/);
-      rerender(<Stamp stage="done" />);
-      expect(el().className).toMatch(/strike/);
+      expect(el().className).not.toMatch(/landing/);
+      rerender(<StatusChip stage="downloading" />);
+      expect(el().className).not.toMatch(/landing/);
+      rerender(<StatusChip stage="done" />);
+      expect(el().className).toMatch(/landing/);
       act(() => {
-        vi.advanceTimersByTime(STRIKE_CLEAR_MS);
+        vi.advanceTimersByTime(LAND_CLEAR_MS);
       });
-      expect(el().className).not.toMatch(/strike/);
+      expect(el().className).not.toMatch(/landing/);
     } finally {
       vi.useRealTimers();
     }
   });
 });
 
-describe("LedgerSpan", () => {
-  it("inks exactly downloaded/total", () => {
-    render(<LedgerSpan value={375} max={1000} label="Avance" />);
+describe("ProgressBar", () => {
+  it("fills exactly downloaded/total", () => {
+    render(<ProgressBar value={375} max={1000} label="Avance" />);
     const bar = screen.getByRole("progressbar", { name: "Avance" });
     expect(bar).toHaveAttribute("aria-valuenow", "37.5");
     expect(bar).toHaveAttribute("aria-valuemin", "0");
     expect(bar).toHaveAttribute("aria-valuemax", "100");
-    const ink = bar.firstElementChild as HTMLElement;
-    expect(ink.style.width).toBe("37.5%");
+    const fill = bar.firstElementChild as HTMLElement;
+    expect(fill.style.width).toBe("37.5%");
   });
 
   it("does not round odd fractions", () => {
-    render(<LedgerSpan value={1} max={3} />);
-    const ink = screen.getByRole("progressbar").firstElementChild as HTMLElement;
-    expect(parseFloat(ink.style.width)).toBeCloseTo(100 / 3, 10);
+    render(<ProgressBar value={1} max={3} />);
+    const fill = screen.getByRole("progressbar").firstElementChild as HTMLElement;
+    expect(parseFloat(fill.style.width)).toBeCloseTo(100 / 3, 10);
   });
 
-  it("is indeterminate with no ink when the total is unknown", () => {
-    render(<LedgerSpan value={5000} max={null} />);
+  it("is indeterminate with no fill when the total is unknown", () => {
+    render(<ProgressBar value={5000} max={null} />);
     const bar = screen.getByRole("progressbar");
     expect(bar).not.toHaveAttribute("aria-valuenow");
     expect(bar).toHaveAttribute("aria-valuetext", "Tamaño total aún desconocido");
@@ -83,17 +93,10 @@ describe("LedgerSpan", () => {
   });
 
   it("clamps and validates fractions", () => {
-    expect(spanFraction(5, 0)).toBeNull();
-    expect(spanFraction(12, 10)).toBe(1);
-    expect(spanFraction(-1, 10)).toBe(0);
-    expect(spanFraction(null, 10)).toBeNull();
-  });
-
-  it("marks stages on one line", () => {
-    render(<StageLine stage="merging" />);
-    const items = screen.getAllByRole("listitem");
-    expect(items.map((i) => i.dataset.state)).toEqual(["reached", "reached", "current", "todo"]);
-    expect(items[2]).toHaveAttribute("aria-current", "step");
+    expect(progressFraction(5, 0)).toBeNull();
+    expect(progressFraction(12, 10)).toBe(1);
+    expect(progressFraction(-1, 10)).toBe(0);
+    expect(progressFraction(null, 10)).toBeNull();
   });
 });
 
@@ -290,7 +293,7 @@ describe("i18n switch", () => {
     act(() => {
       setLanguage("en");
     });
-    render(<Stamp stage="done" />);
+    render(<StatusChip stage="done" />);
     expect(screen.getByText("Archived")).toBeInTheDocument();
     act(() => {
       setLanguage("es");

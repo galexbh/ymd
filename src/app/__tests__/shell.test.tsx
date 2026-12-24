@@ -87,11 +87,13 @@ describe("shell", () => {
     await be.invoke("enqueue", enqueue("https://www.youtube.com/watch?v=botcheck123"));
     await be.invoke("enqueue", enqueue("https://www.youtube.com/watch?v=okvideo0001"));
     await tick(300);
-    const totals = screen.getByTestId("queue-totals");
-    expect(totals).toHaveTextContent(/En curso\s*1/);
-    await user.click(screen.getByRole("radio", { name: "Fallidas" }));
+    // the counts are part of each filter's name
+    for (const name of [/^Todas\s*2$/, /^En curso\s*1$/, /^En cola\s*0$/, /^Archivadas\s*0$/]) {
+      expect(screen.getByRole("radio", { name })).toBeInTheDocument();
+    }
+    await user.click(screen.getByRole("radio", { name: /^Fallidas\s*1$/ }));
     expect(screen.getAllByTestId(/^queue-item-/)).toHaveLength(1);
-    await user.click(screen.getByRole("radio", { name: "Archivadas" }));
+    await user.click(screen.getByRole("radio", { name: /^Archivadas/ }));
     expect(screen.getByText("Ninguna descarga coincide con este filtro.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Limpiar terminados" }));
     await tick(0);

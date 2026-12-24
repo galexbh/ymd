@@ -8,6 +8,8 @@ export interface SegmentOption<T extends string> {
   value: T;
   label: string;
   icon?: LucideIcon;
+  /** how many items the option holds; part of its accessible name */
+  count?: number;
   disabled?: boolean;
 }
 
@@ -22,7 +24,7 @@ export interface SegmentedControlProps<T extends string> {
   className?: string;
 }
 
-/** Radio group drawn as joined segments; arrows move and select, like native radios. */
+/** Radio group drawn as pills in a well; arrows move and select, like native radios. */
 export function SegmentedControl<T extends string>({
   options,
   value,
@@ -94,6 +96,7 @@ export function SegmentedControl<T extends string>({
         >
           {o.icon && <Icon icon={o.icon} size={16} />}
           {o.label}
+          {o.count !== undefined && <span className={s.segmentCount}>{o.count}</span>}
         </button>
       ))}
     </div>

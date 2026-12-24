@@ -1,5 +1,5 @@
-// Layout across window sizes: data screens use the whole width and no ledger scrolls
-// sideways (hidden tooltips once pushed a phantom horizontal scrollbar onto the ledger).
+// Layout across window sizes: data screens use the whole width and no list scrolls sideways
+// (hidden tooltips once pushed a phantom horizontal scrollbar onto the ledger).
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
@@ -18,10 +18,7 @@ async function busyLedger(page: Page) {
 }
 
 for (const width of WIDTHS) {
-  test(`ledger never scrolls sideways and fills the window at ${width}px`, async ({
-    page,
-    app,
-  }) => {
+  test(`lists never scroll sideways and fill the window at ${width}px`, async ({ page, app }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.clock.install({ time: T0 });
@@ -29,21 +26,26 @@ for (const width of WIDTHS) {
     await page.clock.runFor(500);
     await busyLedger(page);
 
-    const metrics = await page.evaluate(() =>
-      [...document.querySelectorAll("table")].map((t) => {
-        const box = t.parentElement as HTMLElement;
-        return { scroll: box.scrollWidth, client: box.clientWidth };
-      }),
-    );
-    expect(metrics.length).toBeGreaterThan(0);
-    for (const m of metrics) expect(m.scroll).toBeLessThanOrEqual(m.client);
-
-    // the ledger reaches the right edge of the content area (no fixed max width)
-    const gap = await page.evaluate(() => {
-      const table = document.querySelector("table") as HTMLElement;
-      return window.innerWidth - table.getBoundingClientRect().right;
-    });
-    expect(gap).toBeLessThan(64);
+    // the downloads are cards; the catalog is the widest table
+    for (const list of ["jobs-ledger", "catalog-ledger"]) {
+      if (list === "catalog-ledger") {
+        await page.getByTestId("nav-catalog").click();
+        await page.clock.runFor(500);
+      }
+      const box = await page.getByTestId(list).evaluate((el) => {
+        const main = document.getElementById("main")!;
+        const wrap = el instanceof HTMLTableElement ? el.parentElement! : el;
+        return {
+          list: wrap.scrollWidth - wrap.clientWidth,
+          main: main.scrollWidth - main.clientWidth,
+          // the list reaches the right edge of the content area (no fixed max width)
+          gap: window.innerWidth - wrap.getBoundingClientRect().right,
+        };
+      });
+      expect(box.list, list).toBeLessThanOrEqual(0);
+      expect(box.main, list).toBeLessThanOrEqual(0);
+      expect(box.gap, list).toBeLessThan(64);
+    }
   });
 }
 
@@ -59,3 +61,17 @@ for (const width of [1920, 2560]) {
     await expect(page).toHaveScreenshot(`recibir-wide-${width}.png`);
   });
 }
+
+test("a ticked checkbox draws its mark, not only the accent fill", async ({ page, app }) => {
+  await app.open({ scenario: "ready" });
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-tab-presets").click();
+  await page.getByRole("button", { name: "Nuevo preajuste" }).click();
+  const box = page.getByRole("checkbox", { name: "Incrustar miniatura" });
+  await expect(box).toBeChecked();
+  const mark = await box.evaluate((el) => {
+    const { width, height } = getComputedStyle(el, "::before");
+    return [Number.parseFloat(width), Number.parseFloat(height)];
+  });
+  for (const side of mark) expect(side).toBeGreaterThanOrEqual(10);
+});

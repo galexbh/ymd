@@ -1,0 +1,65 @@
+.bar {
+  --fill: var(--accent);
+  width: 100%;
+  min-width: 4rem;
+  height: 0.375rem;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--track);
+}
+.fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--fill);
+}
+.error {
+  --fill: var(--danger);
+}
+.canceled {
+  --fill: var(--text-faint);
+}
+/* total unknown: a hatched track, no fake motion */
+.indeterminate {
+  background: repeating-linear-gradient(
+    115deg,
+    var(--track) 0 5px,
+    color-mix(in srgb, var(--accent) 45%, var(--track)) 5px 10px
+  );
+}
+/* forced colours drop every background, which is all a bar is */
+@media (forced-colors: active) {
+  .bar {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+  .fill {
+    background: Highlight;
+  }
+}
+
+/* ProgressDeterminate */
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.progressHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+.progressLabel {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.progressFigures {
+  color: var(--text-muted);
+  white-space: nowrap;
+}

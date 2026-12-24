@@ -84,8 +84,8 @@ describe("Catálogo", () => {
     expect(screen.getByRole("columnheader", { name: "N.º" })).toBeInTheDocument();
     const newest = rows()[0];
     expect(within(newest).getByText("000025")).toBeInTheDocument();
-    // filing dates use the stamp formatter everywhere ("07 OCT 2026")
-    expect(within(newest).getByText(/^\d{2}\s[A-Z]{3,4}\s\d{4}$/)).toBeInTheDocument();
+    // filing dates use one formatter everywhere ("07 oct 2026")
+    expect(within(newest).getByText(/^\d{2}\s[a-z]{3,4}\s\d{4}$/)).toBeInTheDocument();
     // "Best quality" stored, shown by id in the UI language
     expect(screen.getAllByText("Mejor calidad").length).toBeGreaterThan(0);
     expect(screen.queryByText("Best quality")).toBeNull();
@@ -105,7 +105,7 @@ describe("Catálogo", () => {
     const [row] = screen.getAllByTestId(/^queue-item-/);
     expect(within(row).getByText("000026")).toBeInTheDocument();
     await tick(40_000);
-    // the archive stamp carries the filing date
+    // an archived card carries its filing date
     expect(within(row).getByText(/2026/).tagName).toBe("TIME");
     await user.click(screen.getByTestId("nav-catalog"));
     await tick(0);

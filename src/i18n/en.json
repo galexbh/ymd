@@ -25,15 +25,13 @@
       "clear": "Clear link",
       "pasted": "Link pasted"
     },
-    "stamp": {
+    "status": {
       "prefix": "Status:"
     },
-    "ledgerSpan": {
-      "label": "Progress",
-      "unknownTotal": "Total size not known yet"
-    },
     "progress": {
-      "of": "of"
+      "label": "Progress",
+      "of": "of",
+      "unknownTotal": "Total size not known yet"
     },
     "dialog": {
       "close": "Close dialog"
@@ -341,13 +339,7 @@
     "clip": "Section {{range}}",
     "col": {
       "seq": "No.",
-      "title": "Title",
-      "format": "Format",
-      "size": "Size",
-      "progress": "Progress",
-      "speed": "Speed",
       "eta": "Left",
-      "state": "Status",
       "actions": "Actions"
     },
     "empty": {
@@ -384,7 +376,6 @@
       "done": "Archived",
       "failed": "Failed"
     },
-    "totals": "Ledger totals",
     "speed": "Total speed",
     "schedule": {
       "time": "Start time",

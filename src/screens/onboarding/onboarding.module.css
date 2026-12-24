@@ -18,7 +18,9 @@
   gap: var(--space-4);
   min-height: var(--row-h);
   padding: var(--space-1) 0;
-  border-bottom: 1px solid var(--rule-ledger);
+}
+.folder + .folder {
+  border-top: 1px solid var(--line);
 }
 .folder dt {
   font-weight: var(--weight-medium);
@@ -39,8 +41,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-3) var(--space-4);
-  padding-top: var(--space-4);
-  border-top: 2px solid var(--rule-strong);
+  padding-top: var(--space-2);
 }
 .footNote {
   flex: 1 1 18rem;

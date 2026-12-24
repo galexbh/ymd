@@ -6,14 +6,14 @@ import { Copy, ExternalLink, FolderOpen, Store } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../ipc/commands";
 import type { ExtensionStatus, ExtensionSync } from "../../ipc/types";
-import { Button, Figure, Notice, Stamp, formatStampDate } from "../../ui";
+import { Button, Figure, Notice, StatusChip } from "../../ui";
 import { currentLocale } from "../../i18n";
 import { copyText, osPlatform, showInFolder } from "../../app/native";
 import { useSettings } from "../../store/settings";
 import { BROWSER_NAMES } from "../shared/errorFixes";
 import {
   EXTENSION_POLL_MS,
-  STAMP,
+  STAGE,
   STORE_URL,
   bridgeState,
   cardTarget,
@@ -157,7 +157,6 @@ export function ExtensionCard({ prominent, onSynced, ref }: ExtensionCardProps) 
     : { browser: "brave", name: BROWSER_NAMES.brave, url: "brave://extensions" };
   const targetName = target.name;
   const sync = status?.lastSync ?? null;
-  const locale = currentLocale();
 
   // Chromium won't open brave://extensions for another program: copy it, then bring the
   // browser up so the user pastes it.
@@ -200,7 +199,7 @@ export function ExtensionCard({ prominent, onSynced, ref }: ExtensionCardProps) 
     <section
       ref={ref}
       tabIndex={-1}
-      className={s.card}
+      className={`card ${s.card}`}
       aria-labelledby={titleId}
       data-testid="extension-card"
       data-prominent={prominent || undefined}
@@ -223,11 +222,9 @@ export function ExtensionCard({ prominent, onSynced, ref }: ExtensionCardProps) 
           {t("extension.title")}
         </h3>
         {state && (
-          <Stamp
-            stage={STAMP[state]}
+          <StatusChip
+            stage={STAGE[state]}
             label={t(`extension.state.${state}`)}
-            date={sync ? formatStampDate(sync.at, locale) : undefined}
-            dateTime={sync?.at}
             data-testid="extension-stamp"
           />
         )}

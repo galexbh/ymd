@@ -66,7 +66,7 @@ function Rail() {
   const attention = useDeps((st) => depsNeedAttention(st.report));
 
   return (
-    <nav className={s.rail} aria-label={t("rail.label")}>
+    <nav className={`glass ${s.rail}`} aria-label={t("rail.label")}>
       <div className={s.brand} data-tauri-drag-region="deep">
         <Logotype height={24} className={s.logotype} title="ymd" />
         <Isotype size={24} className={s.isotype} title="ymd" />

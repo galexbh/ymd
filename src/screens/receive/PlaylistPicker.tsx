@@ -5,7 +5,7 @@ import { Button, DurationFigure, Figure, ThumbCell } from "../../ui";
 import { selectedDuration, useReceive } from "../../store/receive";
 import s from "./receive.module.css";
 
-/** Stamp-size grid of playlist entries; selected ones are circled in ink. Memoized: only the
+/** Grid of playlist entries as small thumbnails with a check. Memoized: only the
  * probe or the selection re-render it, and then only the cells whose selection changed. */
 export const PlaylistPicker = memo(function PlaylistPicker({ probe }: { probe: ProbeResult }) {
   const { t } = useTranslation();

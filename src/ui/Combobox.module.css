@@ -16,14 +16,14 @@
   height: calc(var(--control-h) - var(--space-2) * 2);
   padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease-standard);
 }
 .toggle:hover {
-  background: var(--surface-hover);
+  background: var(--control-hover);
   color: var(--text);
 }
 .toggle svg {
@@ -33,7 +33,7 @@
   transform: rotate(180deg);
 }
 
-/* the popup: a short ruled register floating over the form */
+/* the popup: solid, so the list reads the same over anything */
 .list {
   position: absolute;
   inset-inline: -1px;
@@ -41,12 +41,12 @@
   z-index: var(--z-tooltip);
   max-height: min(20rem, 50vh);
   margin: 0;
-  padding: 0;
+  padding: var(--space-1);
   overflow-y: auto;
   overscroll-behavior: contain;
   list-style: none;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
   background: var(--surface-raised);
   box-shadow: var(--shadow-overlay);
 }
@@ -60,11 +60,8 @@
   gap: var(--space-2);
   min-height: var(--row-h);
   padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
-  border-bottom: 1px solid var(--rule-ledger);
+  border-radius: var(--radius-sm);
   cursor: pointer;
-}
-.option:last-child {
-  border-bottom: 0;
 }
 .option[data-active="true"] {
   background: var(--surface-hover);
@@ -72,14 +69,18 @@
   outline-offset: -2px;
 }
 .option[data-current="true"] {
-  background: var(--surface-selected);
+  background: var(--tint);
 }
-/* escape hatches sit under a heavier rule, apart from the matches */
+/* escape hatches sit under a line, apart from the matches */
 .extra {
-  border-top: 1px solid var(--rule-strong);
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--rule);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
 }
 .extra + .extra {
+  margin-top: 0;
   border-top: 0;
+  border-radius: var(--radius-sm);
 }
 
 .check {
@@ -118,12 +119,8 @@
 
 .status {
   padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--rule-ledger);
   font-size: var(--text-sm);
   color: var(--text-muted);
-}
-.status:last-child {
-  border-bottom: 0;
 }
 
 .noteSlot > * {

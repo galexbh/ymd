@@ -104,12 +104,6 @@
   min-height: 0;
   margin: var(--rail-gap) 0 var(--rail-gap) var(--rail-gap);
   padding: var(--space-4) var(--rail-gap) var(--space-3);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-xl);
-  background: var(--glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-shadow);
 }
 .brand {
   display: flex;
@@ -195,6 +189,8 @@
   line-height: 1;
 }
 .flag {
+  /* keeps the longest label whole beside the dot */
+  margin-inline-start: calc(-1 * var(--space-2));
   width: 0.5rem;
   height: 0.5rem;
   border-radius: var(--radius-full);
@@ -247,6 +243,7 @@
   }
   .flag {
     position: absolute;
+    margin: 0;
     top: 6px;
     right: 8px;
   }
@@ -265,6 +262,9 @@
   gap: var(--space-4);
   min-height: var(--row-h);
   border-bottom: 1px solid var(--line);
+}
+.shortcuts > div:last-child {
+  border-bottom: 0;
 }
 .shortcuts dd {
   margin: 0;

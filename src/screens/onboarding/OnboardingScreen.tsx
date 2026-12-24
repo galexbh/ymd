@@ -49,6 +49,7 @@ export function OnboardingScreen() {
       <ScreenHeader title={t("onboarding.title")} description={t("onboarding.lead")} />
 
       <Section
+        plain
         title={t("onboarding.tools.title")}
         description={t("onboarding.tools.body")}
         actions={

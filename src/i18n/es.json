@@ -25,15 +25,13 @@
       "clear": "Borrar enlace",
       "pasted": "Enlace pegado"
     },
-    "stamp": {
+    "status": {
       "prefix": "Estado:"
     },
-    "ledgerSpan": {
-      "label": "Progreso",
-      "unknownTotal": "Tamaño total aún desconocido"
-    },
     "progress": {
-      "of": "de"
+      "label": "Progreso",
+      "of": "de",
+      "unknownTotal": "Tamaño total aún desconocido"
     },
     "dialog": {
       "close": "Cerrar diálogo"
@@ -341,13 +339,7 @@
     "clip": "Tramo {{range}}",
     "col": {
       "seq": "N.º",
-      "title": "Título",
-      "format": "Formato",
-      "size": "Tamaño",
-      "progress": "Avance",
-      "speed": "Velocidad",
       "eta": "Resta",
-      "state": "Estado",
       "actions": "Acciones"
     },
     "empty": {
@@ -384,7 +376,6 @@
       "done": "Archivadas",
       "failed": "Fallidas"
     },
-    "totals": "Totales del registro",
     "speed": "Velocidad total",
     "schedule": {
       "time": "Hora de inicio",
