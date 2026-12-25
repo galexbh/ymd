@@ -16,7 +16,8 @@
 .error {
   --fill: var(--danger);
 }
-.canceled {
+/* nothing is moving it */
+.still {
   --fill: var(--text-faint);
 }
 /* total unknown: a hatched track, no fake motion */

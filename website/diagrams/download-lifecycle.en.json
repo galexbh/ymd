@@ -9,10 +9,14 @@
     "repository": {
       "url": "git@github.com:galexbh/ymd.git",
       "link_mode": "local-only",
-      "revision": "0f2449cdf7beb5eb87d0ea0a660f321eafe161d8"
+      "revision": "a46171947459be4e2e88c8a252e81075ed9599bf"
     }
   },
   "lanes": [
+    {
+      "id": "waiting",
+      "label": "Waiting"
+    },
     {
       "id": "main",
       "label": "In progress"
@@ -35,7 +39,7 @@
       "sources": [
         {
           "path": "src-tauri/src/jobs.rs",
-          "line": 341,
+          "line": 376,
           "label": "enqueue"
         }
       ]
@@ -52,8 +56,8 @@
       "sources": [
         {
           "path": "src-tauri/src/jobs.rs",
-          "line": 513,
-          "end_line": 516,
+          "line": 599,
+          "end_line": 602,
           "label": "pump"
         }
       ]
@@ -104,8 +108,8 @@
       "sources": [
         {
           "path": "src-tauri/src/jobs/run.rs",
-          "line": 339,
-          "end_line": 342,
+          "line": 441,
+          "end_line": 444,
           "label": "finish: Done"
         },
         {
@@ -127,8 +131,8 @@
       "sources": [
         {
           "path": "src-tauri/src/jobs.rs",
-          "line": 544,
-          "end_line": 573,
+          "line": 630,
+          "end_line": 660,
           "label": "cancel"
         }
       ]
@@ -144,14 +148,43 @@
       "sources": [
         {
           "path": "src-tauri/src/jobs/run.rs",
-          "line": 344,
-          "end_line": 348,
+          "line": 446,
+          "end_line": 450,
           "label": "finish: Error"
         },
         {
           "path": "src-tauri/src/ytdlp/errors.rs",
           "line": 1,
           "label": "stderr → ErrorCode"
+        }
+      ]
+    },
+    {
+      "id": "paused",
+      "type": "waiting",
+      "label": "Paused",
+      "sublabel": "keeps its .part files",
+      "lane": "waiting",
+      "col": 0,
+      "tag": "paused",
+      "sources": [
+        {
+          "path": "src-tauri/src/jobs.rs",
+          "line": 430,
+          "end_line": 453,
+          "label": "pause"
+        },
+        {
+          "path": "src-tauri/src/jobs/run.rs",
+          "line": 105,
+          "end_line": 127,
+          "label": "park"
+        },
+        {
+          "path": "src-tauri/src/jobs/tmp.rs",
+          "line": 87,
+          "end_line": 92,
+          "label": "prepare"
         }
       ]
     }
@@ -200,6 +233,17 @@
       "to": "error",
       "label": "fails",
       "variant": "security"
+    },
+    {
+      "from": "downloading",
+      "to": "paused",
+      "label": "pause",
+      "variant": "dashed"
+    },
+    {
+      "from": "paused",
+      "to": "queued",
+      "label": "resume"
     }
   ],
   "cards": [
@@ -217,6 +261,15 @@
       "items": [
         "Merging only shows up when video and audio arrive separately",
         "Processing, when the preset converts or embeds something"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Pause",
+      "items": [
+        "Pause stops yt-dlp and keeps tmp/<id>",
+        "Resume puts the job at the front, with its number",
+        "Resuming deletes whatever was left half written"
       ]
     },
     {

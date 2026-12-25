@@ -2,9 +2,10 @@
 
 use super::output::{forward_lines, LineSplitter};
 use super::run::{panic_error, truncate};
+use super::tmp::{drop_partial_copies, note_saved, prepare};
 use super::*;
 use crate::model::{AudioFormat, AudioOptions, PostProcess, VideoContainer, VideoOptions};
-use crate::ytdlp::progress::{self, Event};
+use crate::ytdlp::progress::{self, Event, SavedFile};
 use tokio::sync::mpsc;
 
 fn preset(kind: MediaKind, dir: Option<&str>) -> Preset {
@@ -169,4 +170,155 @@ fn output_dir_precedence() {
         resolve_output_dir(&req(None), &preset(MediaKind::Audio, Some("")), &s),
         "A"
     );
+}
+
+// ───────────── What a killed yt-dlp leaves behind ─────────────
+
+/// A job's tmp dir and its output folder.
+struct Folders {
+    _root: tempfile::TempDir,
+    tmp: PathBuf,
+    out: PathBuf,
+}
+
+fn folders() -> Folders {
+    let root = tempfile::tempdir().unwrap();
+    let (tmp, out) = (root.path().join("tmp"), root.path().join("out"));
+    for dir in [&tmp, &out] {
+        std::fs::create_dir_all(dir.join("List")).unwrap();
+    }
+    Folders {
+        _root: root,
+        tmp,
+        out,
+    }
+}
+
+fn write(path: PathBuf, bytes: &[u8]) -> PathBuf {
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+/// Not a zero in it, and different in every block.
+fn media(len: usize) -> Vec<u8> {
+    (0..len).map(|i| (i % 251) as u8 + 1).collect()
+}
+
+#[test]
+fn a_half_copied_file_goes_and_its_original_stays() {
+    let whole = media(700_000);
+    // Cut short, or with its whole size reserved and holes still to be written.
+    let short = whole[..300_000].to_vec();
+    let mut zero_tail = whole.clone();
+    zero_tail[300_000..].fill(0);
+    let mut hole = whole.clone();
+    hole[100_000..200_000].fill(0);
+    for half in [short, zero_tail, hole, Vec::new()] {
+        let f = folders();
+        let original = write(f.tmp.join("List").join("a.mp4"), &whole);
+        let copy = write(f.out.join("List").join("a.mp4"), &half);
+        drop_partial_copies(&f.tmp, &f.out).unwrap();
+        assert!(!copy.exists(), "{} bytes", half.len());
+        assert_eq!(std::fs::read(original).unwrap(), whole);
+    }
+}
+
+#[test]
+fn a_file_that_is_not_a_half_copy_is_never_touched() {
+    let whole = media(700_000);
+    let mut other_end = whole.clone();
+    other_end[699_999] = 255;
+    let mut longer = whole.clone();
+    longer.push(0);
+    // The same start and then something else: another download of the same video.
+    let mut other = whole[..400_000].to_vec();
+    other[300_000..].fill(7);
+    for kept in [whole.clone(), other_end, longer, other, b"mine".to_vec()] {
+        let f = folders();
+        write(f.tmp.join("a.mp4"), &whole);
+        let file = write(f.out.join("a.mp4"), &kept);
+        let unrelated = write(f.out.join("b.mp4"), &whole[..10]);
+        drop_partial_copies(&f.tmp, &f.out).unwrap();
+        assert_eq!(std::fs::read(file).unwrap(), kept);
+        assert!(unrelated.exists());
+    }
+    // A folder with the name of the file, and folders that are not there.
+    let f = folders();
+    write(f.tmp.join("a.mp4"), &whole);
+    std::fs::create_dir(f.out.join("a.mp4")).unwrap();
+    drop_partial_copies(&f.tmp, &f.out).unwrap();
+    assert!(f.out.join("a.mp4").is_dir());
+    drop_partial_copies(&f.tmp.join("no"), &f.out.join("no")).unwrap();
+}
+
+#[test]
+fn half_converted_audio_goes_only_while_its_source_is_there() {
+    let left = |format, names: &[&str]| {
+        let f = folders();
+        for name in names {
+            write(f.tmp.join("List").join(name), b"x");
+        }
+        prepare(&f.tmp, &f.out, format, false).unwrap();
+        let mut left: Vec<String> = std::fs::read_dir(f.tmp.join("List"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        left
+    };
+    let mp3 = Some(AudioFormat::Mp3);
+    assert_eq!(left(mp3, &["a.mp3", "a.webm"]), ["a.webm"]);
+    assert_eq!(left(mp3, &["a.mp3", "a.m4a"]), ["a.m4a"]);
+    // Converted already: only its cover is beside it. Another song's source does not count.
+    let done = ["a.jpg", "a.mp3", "a.png", "b.webm"];
+    assert_eq!(left(mp3, &done), done);
+    // A download that has not finished is no source.
+    let part = ["a.mp3", "a.webm.part"];
+    assert_eq!(left(mp3, &part), part);
+    let best = Some(AudioFormat::Best);
+    assert_eq!(left(best, &["a.opus", "a.webm"]), ["a.webm"]);
+    assert_eq!(left(best, &["a.m4a", "a.mp4"]), ["a.mp4"]);
+    assert_eq!(left(Some(AudioFormat::M4a), &["a.m4a", "a.mp4"]), ["a.mp4"]);
+    // The streams of a video are not conversions of one another.
+    let video = ["a.m4a", "a.mp4"];
+    assert_eq!(left(None, &video), video);
+}
+
+#[test]
+fn aria2c_parts_go_when_another_downloader_takes_over() {
+    for (aria2c, kept) in [(false, 1), (true, 3)] {
+        let f = folders();
+        write(f.tmp.join("a.mp4.part"), b"with holes");
+        write(f.tmp.join("a.mp4.part.aria2"), b"where");
+        // yt-dlp's own: it knows how to continue this one.
+        let own = write(f.tmp.join("b.mp4.part"), b"start");
+        prepare(&f.tmp, &f.out, None, aria2c).unwrap();
+        let files = std::fs::read_dir(&f.tmp)
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().path().is_file());
+        assert_eq!(files.count(), kept);
+        assert!(own.exists());
+    }
+}
+
+#[test]
+fn saved_playlist_items_are_listed_for_yt_dlp() {
+    let f = folders();
+    assert_eq!(prepare(&f.tmp, &f.out, None, false).unwrap(), None);
+    let file = |site: Option<&str>, id: Option<&str>| SavedFile {
+        path: "a".into(),
+        site: site.map(String::from),
+        video_id: id.map(String::from),
+        ..SavedFile::default()
+    };
+    note_saved(&f.tmp, &file(Some("Youtube"), Some("dQw4w9WgXcQ"))).unwrap();
+    note_saved(&f.tmp, &file(None, Some("x"))).unwrap();
+    note_saved(&f.tmp, &file(Some("Vimeo"), Some("76979871"))).unwrap();
+    let list = prepare(&f.tmp, &f.out, None, false).unwrap().unwrap();
+    let expected = "youtube dQw4w9WgXcQ\nvimeo 76979871\n";
+    assert_eq!(std::fs::read_to_string(&list).unwrap(), expected);
+    // What yt-dlp adds to its copy does not count until ymd has recorded the file.
+    std::fs::write(&list, "youtube dQw4w9WgXcQ\nyoutube other\n").unwrap();
+    let list = prepare(&f.tmp, &f.out, None, false).unwrap().unwrap();
+    assert_eq!(std::fs::read_to_string(list).unwrap(), expected);
 }

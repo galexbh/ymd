@@ -41,7 +41,7 @@ ymd owns the whole yt-dlp toolchain:
 - **Downloads:**
   - Video (quality and container) or audio extraction (mp3, m4a, opus, flac).
   - Playlists, including picking individual entries.
-  - A concurrent queue with cancel and retry.
+  - A concurrent queue with pause, cancel and retry.
   - Searchable history with "open file" and "open folder".
   - Post-processing: embed thumbnail, metadata and subtitles; SponsorBlock.
   - Editable presets.

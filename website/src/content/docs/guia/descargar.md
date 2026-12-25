@@ -83,7 +83,7 @@ El archivo lleva el tramo al final del nombre, con puntos en lugar de dos puntos
 
 Para que el archivo empiece y termine justo donde se pidió, ffmpeg vuelve a codificar el video alrededor de los cortes, así que tarda más que una descarga completa del mismo tamaño. Mientras se descarga el tramo, el avance no muestra porcentaje. aria2c no se usa en estas descargas aunque esté activado.
 
-El tramo no está disponible para listas ni en el panel **Varios enlaces**. Una descarga sin terminar conserva su tramo al reanudarla.
+El tramo no está disponible para listas ni en el panel **Varios enlaces**. Al reanudar una descarga, ymd conserva su tramo, pero lo vuelve a bajar desde el principio: ffmpeg no puede seguir uno a medias.
 
 ## Varios enlaces a la vez
 
@@ -125,6 +125,20 @@ Mientras ymd está en segundo plano (otra ventana delante, minimizado o en la ba
 
 Con la ventana de ymd en primer plano no hay notificación del sistema; el aviso se muestra dentro de la app. Para no recibirlas, apaga **Ajustes → Descargas → Avisar cuando termine una descarga**.
 
+## Pausar y reanudar
+
+- **Pausar**, en la tarjeta de una descarga en curso o en cola, la deja **En pausa**: su barra se queda donde iba y su turno pasa a la siguiente.
+- **Reanudar** la pone la primera de la cola con el mismo número. yt-dlp sigue desde donde iba, sin bajar de nuevo lo que ya tenía.
+- **Cancelar** una descarga en pausa borra sus archivos parciales.
+
+En la barra inferior del **Registro**, **Pausar todo** detiene lo que está en curso y lo que espera, y **Reanudar todo** lo pone en marcha en el mismo orden. Un enlace que añadas mientras tanto se descarga normalmente. Si hay un inicio programado, lo reanudado espera a esa hora.
+
+- Si pausas mientras ymd une o convierte, al reanudar repite ese paso, no la descarga.
+- En una lista, los archivos ya guardados no se vuelven a procesar.
+- Un [tramo](#descargar-solo-un-tramo) empieza de nuevo.
+- Con descargas en pausa puedes actualizar yt-dlp.
+- Si cierras ymd, las que estaban en pausa aparecen la próxima vez en [Descargas sin terminar](#descargas-sin-terminar).
+
 ## Al cerrar la ventana
 
 Al pulsar la X, ymd no se cierra: se oculta en la bandeja del sistema, junto al reloj (en macOS, en la barra de menús). Las descargas siguen y responde al instante a **Descargar con ymd** desde el navegador. La primera vez lo avisa con una notificación.
@@ -136,7 +150,7 @@ Para que la X cierre ymd, apaga **Ajustes → Avanzado → Al cerrar la ventana 
 
 ## Descargas sin terminar
 
-Si ymd se cierra con descargas en curso o en cola (con **Salir**, al apagar el equipo o por un cierre inesperado), las recuerda. La próxima vez, el **Registro** muestra «Hay N descargas sin terminar» con su número y título:
+Si ymd se cierra con descargas en curso, en cola o en pausa (con **Salir**, al apagar el equipo o por un cierre inesperado), las recuerda. La próxima vez, el **Registro** muestra «Hay N descargas sin terminar» con su número y título:
 
 - **Reanudar** las vuelve a poner en la cola con el mismo número. yt-dlp sigue desde donde iba, sin bajar de nuevo lo que ya tenía.
 - **Descartar** las quita de la lista y borra sus archivos parciales.
@@ -147,12 +161,12 @@ Una descarga sin terminar que nadie reanuda en 14 días se olvida al abrir ymd, 
 
 ## El registro
 
-La pantalla **Registro** lista todas las descargas de la sesión, de la más reciente a la más antigua, cada una en su tarjeta: título, número (**N.º**), preajuste, tamaño, avance exacto en bytes, velocidad, tiempo restante y estado. Los filtros (**En curso**, **En cola**, **Archivadas**, **Fallidas**) indican cuántas hay de cada tipo, y **Limpiar terminados** quita las que ya acabaron. La barra inferior muestra la **Velocidad total** y permite **Programar inicio**. La pantalla **Recibir** muestra el registro de la sesión debajo del mostrador.
+La pantalla **Registro** lista todas las descargas de la sesión, de la más reciente a la más antigua, cada una en su tarjeta: título, número (**N.º**), preajuste, tamaño, avance exacto en bytes, velocidad, tiempo restante y estado. Los filtros (**En curso**, **En cola**, **Archivadas**, **Fallidas**, y **En pausa** cuando hay alguna) indican cuántas hay de cada tipo, y **Limpiar terminados** quita las que ya acabaron. La barra inferior muestra la **Velocidad total**, y permite pausar o reanudar todo y **Programar inicio**. La pantalla **Recibir** muestra el registro de la sesión debajo del mostrador.
 
-Cada descarga tiene sus acciones: **Cancelar**, **Reintentar**, **Abrir archivo**, **Mostrar en la carpeta** y **Quitar del registro**.
+Cada descarga tiene sus acciones: **Pausar**, **Reanudar**, **Cancelar**, **Reintentar**, **Abrir archivo**, **Mostrar en la carpeta** y **Quitar del registro**.
 
 - **Reintentar** no sirve para una descarga que usó una **Contraseña del video** o un **Código de verificación (2FA)**: ymd olvida esos datos en cuanto la descarga termina. Vuelve a pegar el enlace en **Recibir** y escríbelos otra vez.
-- ymd puede quedarse días en la bandeja del sistema: el registro guarda las 200 descargas terminadas más recientes y quita solas las más antiguas. Las que están en curso o en cola nunca se quitan.
+- ymd puede quedarse días en la bandeja del sistema: el registro guarda las 200 descargas terminadas más recientes y quita solas las más antiguas. Las que están en curso, en cola o en pausa nunca se quitan.
 
 ## Los estados
 
@@ -164,6 +178,7 @@ Cada descarga muestra su estado con un icono y una palabra:
 | Descargando | yt-dlp está bajando el archivo.                                                                                     |
 | Uniendo     | ffmpeg une las pistas de video y audio.                                                                             |
 | Procesando  | Post-proceso: miniatura, metadatos, subtítulos, SponsorBlock o conversión.                                          |
+| En pausa    | Detenida por ti. Conserva lo que ya bajó y sigue al pulsar **Reanudar**.                                            |
 | Archivado   | Terminado. El archivo queda anotado en el [Catálogo](/ymd/guia/catalogo/).                                          |
 | Fallido     | La descarga no se completó. El mensaje explica qué hacer; ver [Solución de problemas](/ymd/solucion-de-problemas/). |
 | Anulado     | Cancelado por ti.                                                                                                   |

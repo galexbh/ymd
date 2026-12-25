@@ -68,7 +68,7 @@ export function ProgressBar({
         s.bar,
         indeterminate && s.indeterminate,
         stage === "error" && s.error,
-        stage === "canceled" && s.canceled,
+        (stage === "canceled" || stage === "paused" || stage === "queued") && s.still,
         className,
       )}
     >

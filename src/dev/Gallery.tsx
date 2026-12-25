@@ -70,6 +70,7 @@ const STAGES: JobStage[] = [
   "downloading",
   "merging",
   "postprocessing",
+  "paused",
   "done",
   "error",
   "canceled",
@@ -511,6 +512,9 @@ function Column({ theme }: { theme: ResolvedTheme }) {
           </Cell>
           <Cell name="uniendo">
             <ProgressBar value={1} max={1} stage="merging" />
+          </Cell>
+          <Cell name="en pausa">
+            <ProgressBar value={42} max={100} stage="paused" />
           </Cell>
           <Cell name="fallido">
             <ProgressBar value={14} max={100} stage="error" />

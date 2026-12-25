@@ -6,6 +6,8 @@ import {
   ExternalLink,
   FolderOpen,
   Inbox,
+  Pause,
+  Play,
   RotateCcw,
   Trash2,
   Video,
@@ -35,7 +37,7 @@ import {
   formatPercent,
 } from "../../ui";
 import { currentLocale } from "../../i18n";
-import { isActive, isTerminal, useJobs } from "../../store/jobs";
+import { isActive, isTerminal, pausable, useJobs } from "../../store/jobs";
 import { useSettings } from "../../store/settings";
 import { openItem, showInFolder } from "../../app/native";
 import { useErrorFixes } from "./errorFixes";
@@ -140,6 +142,8 @@ function JobCardView({ job }: { job: Job }) {
   const detailId = useId();
   const failed = job.stage === "error" && job.error;
   const active = isActive(job.stage);
+  // paused, or back in the queue: what it has is still there, and so is its bar
+  const started = !active && !isTerminal(job.stage) && job.downloadedBytes !== null;
   const playlist = job.playlistCount !== null && job.playlistCount > 1;
   const title = job.title ?? job.url;
   const kindIcon = job.kind === "audio" ? AudioLines : Video;
@@ -177,9 +181,11 @@ function JobCardView({ job }: { job: Job }) {
               />
             )}
             {job.clip && <ClipTag clip={job.clip} />}
-            {active && <Figure className={s.pct} value={formatPercent(fraction, locale)} />}
+            {(active || started) && (
+              <Figure className={s.pct} value={formatPercent(fraction, locale)} />
+            )}
           </div>
-          {active && (
+          {(active || started) && (
             <ProgressBar
               fraction={fraction}
               stage={job.stage}
@@ -194,10 +200,10 @@ function JobCardView({ job }: { job: Job }) {
               <Icon icon={kindIcon} size={14} />
               {preset ? presetName(t, preset) : t(`receive.${job.kind}`)}
             </span>
-            {job.stage !== "downloading" && job.totalBytes != null && (
+            {job.stage !== "downloading" && !started && job.totalBytes != null && (
               <BytesFigure bytes={job.totalBytes} />
             )}
-            {job.stage === "downloading" && <LiveFigures job={job} />}
+            {(job.stage === "downloading" || started) && <LiveFigures job={job} />}
             {job.stage === "done" && job.finishedAt && (
               <time className={s.date} dateTime={job.finishedAt}>
                 {formatFiledDate(job.finishedAt, locale)}
@@ -240,7 +246,9 @@ function JobActions({
   detail: { id: string; open: boolean; toggle: () => void } | null;
 }) {
   const { t } = useTranslation();
-  const { cancel, retry, remove } = useJobs.getState();
+  const pausing = useJobs((st) => job.id in st.pausing);
+  const { cancel, pause, resume, retry, remove } = useJobs.getState();
+  const paused = job.stage === "paused";
   return (
     <div className={s.actions}>
       {detail && (
@@ -254,6 +262,19 @@ function JobActions({
             aria-expanded={detail.open}
             aria-controls={detail.id}
             onClick={detail.toggle}
+          />
+        </Tooltip>
+      )}
+      {(paused || pausable(job)) && (
+        // one button for both, so the keyboard focus stays on it
+        <Tooltip align="end" content={t(paused ? "ledger.action.resume" : "ledger.action.pause")}>
+          <IconButton
+            icon={paused ? Play : Pause}
+            aria-label={t(paused ? "ledger.action.resumeNamed" : "ledger.action.pauseNamed", {
+              title,
+            })}
+            loading={pausing}
+            onClick={() => void (paused ? resume : pause)([job.id])}
           />
         </Tooltip>
       )}

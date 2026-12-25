@@ -55,6 +55,14 @@ pub async fn job_cancel(state: State<'_>, id: JobId) -> CmdResult<()> {
     Ok(state.jobs.cancel(&id).await?)
 }
 
+/// Pauses these downloads, all at once so none of them starts when another one stops. Returns
+/// before yt-dlp has gone: each one is announced as paused when it is.
+#[tauri::command]
+pub async fn jobs_pause(state: State<'_>, ids: Vec<JobId>) -> CmdResult<()> {
+    state.jobs.pause(&ids);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn job_retry(state: State<'_>, id: JobId) -> CmdResult<Job> {
     Ok(state.jobs.retry(&id).await?)
@@ -123,14 +131,20 @@ pub async fn jobs_pending(state: State<'_>) -> CmdResult<Vec<PendingJob>> {
         .collect())
 }
 
-/// Re-queues the given unfinished downloads with their id and number (the ones that need a
-/// video password or 2FA code are skipped: those secrets were never stored).
+/// Goes on with the given downloads, with their id and number: the ones paused in this session
+/// and the ones a previous session left unfinished (of these, the ones that need a video
+/// password or 2FA code are skipped: those secrets were never stored).
 #[tauri::command]
 pub async fn jobs_resume(state: State<'_>, ids: Vec<JobId>) -> CmdResult<Vec<Job>> {
+    let mut jobs = state.jobs.unpause(&ids);
+    if jobs.len() == ids.len() {
+        return Ok(jobs);
+    }
     let h = state.core.history.clone();
     let mut rows = blocking(move || h.pending_list()).await?;
     rows.retain(|p| ids.contains(&p.id));
-    Ok(state.jobs.resume(rows).await)
+    jobs.extend(state.jobs.resume(rows).await);
+    Ok(jobs)
 }
 
 /// Forgets unfinished downloads and deletes their partial files in `tmp/<id>`.

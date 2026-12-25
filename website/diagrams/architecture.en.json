@@ -9,7 +9,7 @@
     "repository": {
       "url": "git@github.com:galexbh/ymd.git",
       "link_mode": "local-only",
-      "revision": "0f2449cdf7beb5eb87d0ea0a660f321eafe161d8"
+      "revision": "12d25a0a509a116c6f77444316ac2c4694bc40e8"
     }
   },
   "components": [
@@ -131,8 +131,8 @@
         },
         {
           "path": "src-tauri/src/jobs/run.rs",
-          "line": 141,
-          "end_line": 147,
+          "line": 215,
+          "end_line": 221,
           "label": "spawn yt-dlp"
         }
       ]

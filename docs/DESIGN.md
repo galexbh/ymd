@@ -171,7 +171,7 @@ Nothing is set in capitals or tracked out. All sizes follow the user's text scal
 - **Rail:** a floating glass panel, 11.5rem wide. At 1000px and below it folds to 4.125rem: icons only, with labels kept for screen readers.
 - **Screens** fill the width, and the title column absorbs the extra space. No list or table scrolls sideways from 880px to 2560px (`e2e/layout.spec.ts`).
 - **Recibir:** one glass panel holds the counter and, under a line, what was handed over (the video, a batch or an error). The session's downloads follow as cards. The counter drops the link to its own row at 800px of its own width; on windows 700px tall or less the panel compacts so the list stays in view.
-- **Registro:** filters with their counts, the cards, and a floating bar with the total speed and the scheduled start.
+- **Registro:** filters with their counts, the cards, and a floating bar with the total speed, pause and resume for everything, and the scheduled start.
 - **Ajustes:** the section index on the left, titled cards on the right. In Apariencia each choice is a row: icon and name left, control right.
 - **Spacing** is a 4px grid multiplied by density (1 or 0.78).
 
@@ -184,7 +184,7 @@ Corners follow the user's choice: **Rectas** (all 0), **Suaves** (default, the f
 ## Components
 
 ### Download card
-Thumbnail (or the kind's icon while there is none), title, and the percent while it runs. The bar appears only for running stages. The line below has the state chip, the number and the preset; at its right, the live figures ("33,4 de 90,3 MiB · 9,9 MiB/s · Resta 0:06") or the filing date. Actions close the card. A failure opens its notice inside the card, with the next step.
+Thumbnail (or the kind's icon while there is none), title, and the percent while it runs. The bar appears for running stages, and stays, gray and still, on a download that is paused or back in the queue. The line below has the state chip, the number and the preset; at its right, the live figures ("33,4 de 90,3 MiB · 9,9 MiB/s · Resta 0:06") or the filing date. Actions close the card. A failure opens its notice inside the card, with the next step.
 
 Each card subscribes to its own job: a progress event re-renders that card and nothing else (tested).
 
@@ -193,6 +193,7 @@ Each card subscribes to its own job: a progress event re-renders that card and n
 |---|---|---|
 | queued | clock | well |
 | downloading, merging, postprocessing | download, combine, file-cog | violet wash |
+| paused | pause | well |
 | done | circle-check | no fill, violet icon |
 | error | circle-alert | red wash |
 | canceled | ban | no fill, muted |
@@ -200,7 +201,7 @@ Each card subscribes to its own job: a progress event re-renders that card and n
 Finished states have no fill so that running and failed ones stand out in a long list. When a mounted chip changes to done, its check pops once (180ms); one that mounts already done stays still. A hidden prefix tells screen readers the word is a state.
 
 ### Progress bar
-A 6px track with a violet fill whose width is exactly value ÷ total: no easing, no rounding, no transition. With an unknown total the track is hatched and still. The figures sit beside the bar, never inside it.
+A 6px track with a violet fill (gray when nothing is moving it) whose width is exactly value ÷ total: no easing, no rounding, no transition. With an unknown total the track is hatched and still. The figures sit beside the bar, never inside it.
 
 ### Controls
 - **Buttons** are pills: primary (one per view), secondary (translucent, outlined), ghost, and danger only in the confirmation of something irreversible. Inside an error notice the main action is secondary.

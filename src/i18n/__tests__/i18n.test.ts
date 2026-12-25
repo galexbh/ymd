@@ -43,6 +43,7 @@ const STAGES = {
   downloading: true,
   merging: true,
   postprocessing: true,
+  paused: true,
   done: true,
   error: true,
   canceled: true,

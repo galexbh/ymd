@@ -42,7 +42,7 @@ ymd is a [Tauri 2](https://v2.tauri.app/) app: a Rust backend (`src-tauri/`) and
 
 ## Download lifecycle
 
-Every queued job goes through these stages (`JobStage` in `model.rs`). Merging and Processing only show up when needed.
+Every queued job goes through these stages (`JobStage` in `model.rs`). Merging and Processing only show up when needed. Pausing works at any unfinished stage; resuming puts the job back at the front of the queue.
 
 <figure class="archify-figure">
   <iframe data-archify="/ymd/diagramas/en/download-lifecycle.html" title="Download state diagram" loading="lazy"></iframe>

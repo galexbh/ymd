@@ -17,7 +17,8 @@
   flex: none;
 }
 
-.queued {
+.queued,
+.paused {
   background: var(--well);
   color: var(--text);
 }

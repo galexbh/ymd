@@ -1,7 +1,14 @@
 //! The jobs' folders in `tmp/`, one per job, named by its id.
+//!
+//! yt-dlp takes a file that is already there for a finished one, so what it was writing when it
+//! was killed (paused, or ymd quit) would pass for the download. [`prepare`] removes the three
+//! kinds of half-made files it does not recognize; its own `.part` files stay, to continue them.
 
-use crate::model::JobId;
+use crate::model::{AudioFormat, JobId};
+use crate::ytdlp::progress::SavedFile;
 use std::collections::HashSet;
+use std::fs::File;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -55,4 +62,190 @@ pub(super) async fn remove_dir_retrying(dir: &Path) -> bool {
     }
     log::warn!("could not remove {}; will retry later", dir.display());
     false
+}
+
+/// Items of a playlist this job has saved, in the format of yt-dlp's download archive.
+const SAVED_ITEMS: &str = "saved.txt";
+/// The copy yt-dlp gets. It adds lines to its archive, some before ymd has recorded the file.
+const SKIP_ITEMS: &str = "skip.txt";
+
+/// Notes a saved playlist item, so a resumed job does not go through it again.
+pub(super) fn note_saved(dir: &Path, file: &SavedFile) -> io::Result<()> {
+    let (Some(site), Some(id)) = (&file.site, &file.video_id) else {
+        return Ok(());
+    };
+    let mut list = File::options()
+        .create(true)
+        .append(true)
+        .open(dir.join(SAVED_ITEMS))?;
+    writeln!(list, "{} {id}", site.to_lowercase())
+}
+
+/// Leaves `dir` ready for yt-dlp to go on from where it was killed; nothing to do in a new one.
+/// `audio` is the format of an audio preset and `aria2c` says who downloads this time. Returns
+/// the archive with the playlist items that are already saved, if there are any.
+pub(super) fn prepare(
+    dir: &Path,
+    output_dir: &Path,
+    audio: Option<AudioFormat>,
+    aria2c: bool,
+) -> io::Result<Option<PathBuf>> {
+    drop_partial_copies(dir, output_dir)?;
+    let files = files_under(dir)?;
+    if !aria2c {
+        drop_aria2c_parts(&files)?;
+    }
+    if let Some(format) = audio {
+        drop_half_converted(&files, format)?;
+    }
+    let saved = dir.join(SAVED_ITEMS);
+    if !saved.exists() {
+        return Ok(None);
+    }
+    let skip = dir.join(SKIP_ITEMS);
+    std::fs::copy(saved, &skip)?;
+    Ok(Some(skip))
+}
+
+/// Deletes from `output_dir` the files yt-dlp was still copying there from `dir`, which it does
+/// when they are on different drives. The original is only deleted after the copy.
+pub(super) fn drop_partial_copies(dir: &Path, output_dir: &Path) -> io::Result<()> {
+    for original in files_under(dir)? {
+        let Ok(name) = original.strip_prefix(dir) else {
+            continue;
+        };
+        let copy = output_dir.join(name);
+        if while_in_use(|| is_partial_copy(&copy, &original))? {
+            remove(&copy)?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether `copy` is an unfinished copy of `original`: what it holds is the same, and the rest
+/// is missing or still zeros (Windows reserves the whole size first). Any other content makes
+/// it a file of its own, and so does a complete copy.
+fn is_partial_copy(copy: &Path, original: &Path) -> io::Result<bool> {
+    const CHUNK: u64 = 256 * 1024;
+    let len = match std::fs::metadata(copy) {
+        Ok(m) if m.is_file() => m.len(),
+        Ok(_) => return Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let total = std::fs::metadata(original)?.len();
+    if len > total {
+        return Ok(false);
+    }
+    let (mut copy, mut original) = (File::open(copy)?, File::open(original)?);
+    let (mut copied, mut wanted) = (Vec::new(), Vec::new());
+    let mut missing = len < total;
+    let mut left = len;
+    while left > 0 {
+        let n = left.min(CHUNK);
+        for (file, buf) in [(&mut copy, &mut copied), (&mut original, &mut wanted)] {
+            buf.clear();
+            if file.take(n).read_to_end(buf)? as u64 != n {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+        }
+        if copied != wanted {
+            if copied.iter().zip(&wanted).any(|(c, w)| c != w && *c != 0) {
+                return Ok(false);
+            }
+            missing = true;
+        }
+        left -= n;
+    }
+    Ok(missing)
+}
+
+/// Deletes what aria2c left half-downloaded. It fills a file in several places at once and its
+/// `.aria2` file says where the holes are; yt-dlp's own downloader would continue from the end.
+fn drop_aria2c_parts(files: &[PathBuf]) -> io::Result<()> {
+    for control in files {
+        if control.extension().is_some_and(|ext| ext == "aria2") {
+            remove(&control.with_extension(""))?;
+            remove(control)?;
+        }
+    }
+    Ok(())
+}
+
+/// Deletes the audio FFmpeg was extracting: it writes straight to `X.mp3`, and yt-dlp only
+/// deletes the `X.webm` it comes from when it is complete.
+fn drop_half_converted(files: &[PathBuf], format: AudioFormat) -> io::Result<()> {
+    const COVERS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "avif"];
+    let converted: &[&str] = match format {
+        // The original stream in a file of its own kind, when it did not come in one.
+        AudioFormat::Best => &["m4a", "aac", "mp3", "opus", "ogg", "flac", "wav"],
+        AudioFormat::Mp3 => &["mp3"],
+        AudioFormat::M4a => &["m4a"],
+        AudioFormat::Opus => &["opus"],
+        AudioFormat::Flac => &["flac"],
+    };
+    let is = |file: &Path, exts: &[&str]| {
+        file.extension()
+            .is_some_and(|ext| exts.iter().any(|e| ext.eq_ignore_ascii_case(e)))
+    };
+    for file in files.iter().filter(|f| is(f, converted)) {
+        let has_source = files.iter().any(|other| {
+            other.parent() == file.parent()
+                && other.file_stem() == file.file_stem()
+                && !is(other, converted)
+                && !is(other, COVERS)
+        });
+        if has_source {
+            remove(file)?;
+        }
+    }
+    Ok(())
+}
+
+/// Every file in `dir` and its folders; none when it does not exist.
+fn files_under(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        for entry in entries {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                dirs.push(entry.path());
+            } else if kind.is_file() {
+                files.push(entry.path());
+            }
+        }
+    }
+    Ok(files)
+}
+
+fn remove(file: &Path) -> io::Result<()> {
+    match while_in_use(|| std::fs::remove_file(file)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(io::Error::new(
+            e.kind(),
+            format!("could not delete {}: {e}", file.display()),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Runs `f` again, for up to 2 s, while Windows says that another program has the file open:
+/// a process that was just killed takes a moment to let go of it.
+fn while_in_use<T>(f: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    const SHARING_VIOLATION: i32 = 32;
+    for _ in 0..20 {
+        match f() {
+            Err(e) if cfg!(windows) && e.raw_os_error() == Some(SHARING_VIOLATION) => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            result => return result,
+        }
+    }
+    f()
 }

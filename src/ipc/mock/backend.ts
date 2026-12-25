@@ -252,6 +252,8 @@ interface SimJob {
   baseSpeed: number;
   failure: JobError | null;
   rand: () => number;
+  /** place in the queue: the lowest starts first */
+  turn: number;
 }
 
 export function commandError(code: ErrorCode, detail: string): CommandError {
@@ -354,6 +356,9 @@ export class MockBackend {
   /** downloads a "previous session" left unfinished (`simulateRestart`), by id */
   private pending = new Map<JobId, PendingJob>();
   private seq = 0;
+  /** next place at the back of the queue, and at its front for resumed downloads */
+  private backTurn = 1;
+  private frontTurn = 0;
   /** scheduled queue start (simulated epoch ms), like `JobManager::start_at`; in memory only */
   private startAt: number | null = null;
   private scheduleTimer: TimerId | null = null;
@@ -632,6 +637,8 @@ export class MockBackend {
           .map((s) => clone(s.job));
       case "job_cancel":
         return this.cancel(a.id as JobId);
+      case "jobs_pause":
+        return this.pause((a.ids as JobId[] | undefined) ?? []);
       case "job_retry":
         return this.retry(a.id as JobId);
       case "job_remove":
@@ -983,9 +990,36 @@ export class MockBackend {
     return p;
   }
 
-  /** Like `JobManager::resume`: same id and number; secret-needing rows are skipped. */
+  /** Like `JobManager::pause`, but yt-dlp stops at once. */
+  private pause(ids: JobId[]): null {
+    for (const id of ids) {
+      const sim = this.jobs.get(id);
+      if (!sim || (sim.job.stage !== "queued" && !ACTIVE.includes(sim.job.stage))) continue;
+      this.stopTimer(sim);
+      sim.job.stage = "paused";
+      sim.job.speed = null;
+      sim.job.eta = null;
+      this.emitJob(sim);
+    }
+    this.pump();
+    return null;
+  }
+
+  /**
+   * Like `jobs_resume`: paused downloads go back to the front of the queue, and the ones of a
+   * previous session keep their id and number; secret-needing rows are skipped.
+   */
   private resume(ids: JobId[]): Job[] {
-    const out: Job[] = [];
+    const paused = [...this.jobs.values()]
+      .filter((s) => ids.includes(s.job.id) && s.job.stage === "paused")
+      .sort((a, b) => b.job.seq - a.job.seq);
+    for (const sim of paused) {
+      sim.job.stage = "queued";
+      sim.turn = this.frontTurn--;
+      this.emitJob(sim);
+    }
+    const out = paused.map((s) => clone(s.job)).reverse();
+    this.pump();
     const rows = ids
       .map((id) => this.pending.get(id))
       .filter((p): p is PendingJob => p !== undefined && !p.needsSecret && !this.jobs.has(p.id))
@@ -1104,6 +1138,7 @@ export class MockBackend {
       baseSpeed: 3_500_000 + rand() * 6_500_000,
       failure: rule ? { code: rule.code, detail: rule.detail } : null,
       rand,
+      turn: this.backTurn++,
     };
     this.jobs.set(id, sim);
     this.emitJob(sim);
@@ -1126,7 +1161,7 @@ export class MockBackend {
     let free = this.settings.concurrency - this.activeJobs();
     const queued = [...this.jobs.values()]
       .filter((s) => s.job.stage === "queued")
-      .sort((a, b) => a.job.seq - b.job.seq);
+      .sort((a, b) => a.turn - b.turn);
     for (const sim of queued) {
       if (free <= 0) break;
       free--;
@@ -1137,11 +1172,14 @@ export class MockBackend {
   private start(sim: SimJob): void {
     const j = sim.job;
     j.stage = "downloading";
-    sim.itemIdx = 0;
-    sim.itemBytes = 0;
-    j.totalBytes = sim.items[0]?.total ?? null;
-    j.downloadedBytes = 0;
-    j.progress = 0;
+    // a resumed download goes on from what it has
+    if (j.downloadedBytes === null) {
+      sim.itemIdx = 0;
+      sim.itemBytes = 0;
+      j.totalBytes = sim.items[0]?.total ?? null;
+      j.downloadedBytes = 0;
+      j.progress = 0;
+    }
     this.emitJob(sim);
     this.schedule(sim, TICK_MS, () => this.tick(sim));
   }

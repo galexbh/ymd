@@ -12,9 +12,13 @@
 //!   playlist-item changes and terminal states are always sent;
 //! - cancel kills the process tree (`process::kill_tree`) and removes the job's tmp dir (where
 //!   yt-dlp keeps `*.part` / `*.ytdl` files because of `-P temp:`);
+//! - pause kills it too, but keeps the tmp dir, the pending row and the entry with its secrets;
+//!   `unpause` puts the job back at the front of the queue, and yt-dlp continues from its
+//!   `.part` files. A paused job holds no slot. Before yt-dlp starts again in a folder it was
+//!   killed in, `tmp::prepare` removes what it would take for finished files;
 //! - retry re-enqueues a terminal job with the same request (new id and seq);
 //! - transient secrets in `EnqueueRequest` (video password / 2FA) stay in this in-memory map
-//!   only while the job is queued or running; they are never copied into `Job`, emitted,
+//!   only while the job is queued, running or paused; they are never copied into `Job`, emitted,
 //!   persisted or logged, and they are dropped when the job ends (so a retry of such a job
 //!   fails with `LoginRequired`: the link has to be added again with the secret);
 //! - ymd can stay in the tray for days: only the newest [`MAX_FINISHED_JOBS`] finished jobs
@@ -39,7 +43,7 @@ use crate::model::{
 };
 use crate::ytdlp::progress::SavedFile;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -144,12 +148,20 @@ fn rfc3339(t: chrono::DateTime<chrono::Utc>) -> String {
     t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+/// Why a running job was told to stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    Pause,
+    Cancel,
+}
+
 struct Entry {
     job: Job,
     /// Shared with the running job rather than copied: it can hold a password.
     req: Arc<EnqueueRequest>,
-    cancel: Arc<Notify>,
-    cancel_requested: bool,
+    /// Wakes the running job up when `stop` is set.
+    stopped: Arc<Notify>,
+    stop: Option<Stop>,
     last_emit: Option<Instant>,
     /// When the job left the queue and when its current stage began (for the logs).
     started: Option<Instant>,
@@ -161,6 +173,29 @@ struct Entry {
 }
 
 impl Entry {
+    /// Tells the running job to stop. Canceling wins over pausing.
+    fn request_stop(&mut self, why: Stop) {
+        if self.stop != Some(Stop::Cancel) {
+            self.stop = Some(why);
+        }
+        self.stopped.notify_one();
+    }
+
+    /// The job stops here until it is resumed.
+    fn pause(&mut self) {
+        self.job.stage = JobStage::Paused;
+        self.job.speed = None;
+        self.job.eta = None;
+        self.last_emit = Some(Instant::now());
+    }
+
+    /// Back to the queue, with nothing left of the stop that paused it.
+    fn unpause(&mut self) {
+        self.job.stage = JobStage::Queued;
+        self.stop = None;
+        self.stopped = Arc::default();
+    }
+
     /// The job reached a terminal state: forget its transient secrets.
     fn ended(&mut self, tick: u64) {
         self.finished_tick = tick;
@@ -359,8 +394,8 @@ impl JobManager {
                 Entry {
                     job: job.clone(),
                     req: Arc::new(req),
-                    cancel: Arc::new(Notify::new()),
-                    cancel_requested: false,
+                    stopped: Arc::default(),
+                    stop: None,
                     last_emit: None,
                     started: None,
                     stage_since: None,
@@ -372,24 +407,76 @@ impl JobManager {
         };
         // SQLite I/O outside the jobs lock; the job only becomes startable once its row exists.
         self.env.pending_save(&pending);
+        let stage = {
+            let mut g = self.lock();
+            let stage = g.jobs.get(&job.id).map(|e| e.job.stage);
+            if stage == Some(JobStage::Queued) {
+                g.queue.push_back(job.id);
+            }
+            stage
+        };
+        match stage {
+            Some(JobStage::Queued) => self.env.emit(&job),
+            // Paused while its row was being written: the row stays, to resume it.
+            Some(JobStage::Paused) => {}
+            // Canceled meanwhile: forget the row again.
+            _ => self.env.pending_delete(&job.id),
+        }
+        job
+    }
+
+    /// Pauses these jobs, all at once: a queued one leaves the queue and a running one is told
+    /// to stop (it is `Paused` when yt-dlp has gone). Ended and paused ones are left alone.
+    pub fn pause(&self, ids: &[JobId]) {
+        let paused = {
+            let mut g = self.lock();
+            let Inner { jobs, queue, .. } = &mut *g;
+            let mut paused = Vec::new();
+            for id in ids {
+                let Some(e) = jobs.get_mut(id) else { continue };
+                if e.job.stage == JobStage::Queued {
+                    e.pause();
+                    paused.push(e.job.clone());
+                } else if e.job.stage.is_running() {
+                    e.request_stop(Stop::Pause);
+                }
+            }
+            queue.retain(|id| {
+                jobs.get(id)
+                    .is_some_and(|e| e.job.stage == JobStage::Queued)
+            });
+            paused
+        };
+        for job in paused {
+            self.env.emit(&job);
+        }
+    }
+
+    /// Puts the paused jobs among `ids` back at the front of the queue, in number order.
+    /// They start when a slot is free, and not before a scheduled start.
+    pub fn unpause(&self, ids: &[JobId]) -> Vec<Job> {
         let queued = {
             let mut g = self.lock();
-            let queued = g
-                .jobs
-                .get(&job.id)
-                .is_some_and(|e| e.job.stage == JobStage::Queued);
-            if queued {
-                g.queue.push_back(job.id);
+            let Inner { jobs, queue, .. } = &mut *g;
+            let mut queued = Vec::new();
+            for id in ids {
+                let Some(e) = jobs.get_mut(id) else { continue };
+                if e.job.stage == JobStage::Paused {
+                    e.unpause();
+                    queued.push(e.job.clone());
+                }
+            }
+            queued.sort_by_key(|job| job.seq);
+            for job in queued.iter().rev() {
+                queue.push_front(job.id);
             }
             queued
         };
-        if queued {
-            self.env.emit(&job);
-        } else {
-            // Canceled while its row was being written: forget the row again.
-            self.env.pending_delete(&job.id);
+        for job in &queued {
+            self.env.emit(job);
         }
-        job
+        self.pump();
+        queued
     }
 
     /// Re-queues downloads left unfinished by a previous session, with their id (so yt-dlp
@@ -435,7 +522,7 @@ impl JobManager {
         self.lock().jobs.keys().copied().collect()
     }
 
-    /// Ids of jobs queued or running.
+    /// Ids of jobs queued, running or paused: the ones whose tmp dir is in use.
     pub fn active_ids(&self) -> HashSet<JobId> {
         self.lock()
             .jobs
@@ -472,8 +559,8 @@ impl JobManager {
         self.lock().leftovers.clone()
     }
 
-    /// ymd is quitting: start nothing more and kill the running downloads, keeping their tmp
-    /// dirs and pending rows so they can be resumed. Waits (bounded) for the processes to go.
+    /// ymd is quitting: start nothing more and pause the running downloads, so their tmp dirs
+    /// and pending rows stay to resume them. Waits (bounded) for the processes to go.
     pub async fn shutdown(&self) {
         if self.exiting.swap(true, Ordering::SeqCst) {
             return;
@@ -481,9 +568,8 @@ impl JobManager {
         {
             let mut g = self.lock();
             for e in g.jobs.values_mut() {
-                if !e.job.stage.is_terminal() && e.job.stage != JobStage::Queued {
-                    e.cancel_requested = true;
-                    e.cancel.notify_one();
+                if e.job.stage.is_running() {
+                    e.request_stop(Stop::Pause);
                 }
             }
         }
@@ -542,7 +628,7 @@ impl JobManager {
     }
 
     pub async fn cancel(&self, id: &JobId) -> anyhow::Result<()> {
-        let queued = {
+        let idle = {
             let mut g = self.lock();
             let Inner { jobs, queue, .. } = &mut *g;
             let e = jobs
@@ -551,20 +637,21 @@ impl JobManager {
             if e.job.stage.is_terminal() {
                 return Ok(());
             }
-            if e.job.stage == JobStage::Queued {
+            if e.job.stage.is_running() {
+                e.request_stop(Stop::Cancel);
+                None
+            } else {
                 queue.retain(|q| q != id);
                 e.job.stage = JobStage::Canceled;
                 e.job.finished_at = Some(now());
                 let job = e.job.clone();
                 g.end(id);
                 Some(job)
-            } else {
-                e.cancel_requested = true;
-                e.cancel.notify_one();
-                None
             }
         };
-        if let Some(job) = queued {
+        if let Some(job) = idle {
+            // One that was paused, or left unfinished by another session, has partial files.
+            self.discard_files(id, Path::new(&job.output_dir)).await;
             self.forget(*id).await;
             self.env.emit(&job);
             self.evict();
@@ -661,12 +748,12 @@ impl JobManager {
         }
     }
 
-    /// Jobs not yet finished (queued or running).
+    /// Jobs that use yt-dlp or are about to (queued or running; a paused one does not).
     pub fn active_count(&self) -> usize {
         self.lock()
             .jobs
             .values()
-            .filter(|e| !e.job.stage.is_terminal())
+            .filter(|e| e.job.stage.is_running() || e.job.stage == JobStage::Queued)
             .count()
     }
 

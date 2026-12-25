@@ -20,11 +20,11 @@ description: Which tests exist, where they live and what each workflow runs.
 
 Rust integration tests don't touch the network: they run `src-tauri/tests/support/fake_ytdlp.rs`, built with `--features test-support` and located with `env!("CARGO_BIN_EXE_fake-ytdlp")`. Environment variables control it:
 
-| Variable               | Effect                                                                                                                                                                                           |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `FAKE_YTDLP_SCENARIO`  | Scenario: `success`, `playlist`, `slow`, `error/<fixture>`, `hang`, `sleep`, `orphan`, `probe-video` or `probe-playlist`. The URL `fake://<scenario>` selects it too, which suits parallel tests |
-| `FAKE_YTDLP_SCRIPT`    | A custom script, one directive per line (`out`, `err`, `sleep`, `hang`, `touch`, `cat`, `exit`)                                                                                                  |
-| `FAKE_YTDLP_ARGV_FILE` | File where it records the arguments it received                                                                                                                                                  |
+| Variable               | Effect                                                                                                                                                                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `FAKE_YTDLP_SCENARIO`  | Scenario: `success`, `playlist`, `slow`, `error/<fixture>`, `hang`, `hang-once`, `playlist-hang`, `sleep`, `orphan`, `probe-video` or `probe-playlist`. The URL `fake://<scenario>` selects it too, which suits parallel tests |
+| `FAKE_YTDLP_SCRIPT`    | A custom script, one directive per line (`out`, `err`, `sleep`, `hang`, `touch`, `cat`, `exit`)                                                                                                                                |
+| `FAKE_YTDLP_ARGV_FILE` | File where it records the arguments it received                                                                                                                                                                                |
 
 The header of that file documents the remaining options.
 

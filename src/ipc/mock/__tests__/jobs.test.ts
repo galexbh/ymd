@@ -168,6 +168,45 @@ describe("mock backend — jobs", () => {
     expect(stages).toEqual(["canceled", "downloading", "downloading", "queued"]);
   });
 
+  it("pauses without starting others, and resumes at the front from where it was", async () => {
+    const t = setup({ settings: { concurrency: 1 } });
+    await t.listen();
+    const first = await api.enqueue(req(VIDEO));
+    const second = await api.enqueue(req(`${VIDEO}2`));
+    const third = await api.enqueue(req(`${VIDEO}3`));
+    await t.clock.advanceAsync(1000, 250);
+    await api.jobsPause([first.id, second.id]);
+    const stages = async () => (await api.jobsList()).map((j) => j.stage);
+    expect(await stages()).toEqual(["paused", "paused", "downloading"]);
+    const [paused] = await api.jobsList();
+    expect(paused).toMatchObject({ speed: null, eta: null, finishedAt: null });
+    expect(paused.downloadedBytes).toBeGreaterThan(0);
+
+    const fourth = await api.enqueue(req(`${VIDEO}4`));
+    const back = await api.jobsResume([second.id, first.id]);
+    expect(back.map((j) => j.id)).toEqual([first.id, second.id]);
+    expect(await stages()).toEqual(["queued", "queued", "downloading", "queued"]);
+    await t.clock.advanceAsync(120_000, 250);
+    const done = t.updates.filter((u) => u.stage === "done").map((u) => u.id);
+    expect(done).toEqual([third.id, first.id, second.id, fourth.id]);
+    // it never went back to zero
+    const bytes = t.updates.filter((u) => u.id === first.id).map((u) => u.downloadedBytes ?? 0);
+    expect(bytes).toEqual([...bytes].sort((a, b) => a - b));
+
+    // a paused download is unfinished when ymd closes, and canceling one ends it
+    const last = await api.enqueue(req(`${VIDEO}5`));
+    await api.jobsPause([last.id]);
+    await api.jobCancel(last.id);
+    expect((await stages()).pop()).toBe("canceled");
+    await api.jobsPause([last.id, "missing"]);
+    expect((await stages()).pop()).toBe("canceled");
+    expect(await api.jobsResume([last.id])).toEqual([]);
+    const kept = await api.enqueue(req(`${VIDEO}6`));
+    await api.jobsPause([kept.id]);
+    t.be.simulateRestart();
+    expect((await api.jobsPending()).map((p) => p.id)).toEqual([kept.id]);
+  });
+
   it("playlist job walks through the selected entries", async () => {
     const t = setup();
     await t.listen();

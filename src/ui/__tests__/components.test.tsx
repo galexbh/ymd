@@ -30,6 +30,7 @@ describe("StatusChip", () => {
     ["downloading", "Descargando"],
     ["merging", "Uniendo"],
     ["postprocessing", "Procesando"],
+    ["paused", "En pausa"],
     ["error", "Fallido"],
     ["canceled", "Anulado"],
   ] as const)("labels %s as %s", (stage, word) => {

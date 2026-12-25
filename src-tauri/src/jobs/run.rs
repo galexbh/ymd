@@ -2,10 +2,10 @@
 //! leaves behind.
 
 use super::output::read_lines;
-use super::tmp::{job_dir, remove_dir_retrying};
-use super::{blocking, now, JobManager, EMIT_INTERVAL, STDERR_TAIL};
+use super::tmp::{self, job_dir, remove_dir_retrying};
+use super::{blocking, now, JobManager, Stop, EMIT_INTERVAL, STDERR_TAIL};
 use crate::diagnostics::{elapsed_ms, kind_name, stage_name, wire_name, MSG_JOB, MSG_STAGE};
-use crate::model::{ErrorCode, JobError, JobId, JobStage, Preset};
+use crate::model::{ErrorCode, Job, JobError, JobId, JobStage, MediaKind, Preset};
 use crate::process;
 use crate::ytdlp::progress::{self, Event, SavedFile};
 use crate::ytdlp::{args, errors};
@@ -21,7 +21,8 @@ use tracing::Instrument;
 
 enum Outcome {
     Done,
-    Canceled,
+    /// Told to stop, to pause it or to cancel it (`Entry::stop`).
+    Stopped,
     Failed(JobError),
 }
 
@@ -38,46 +39,106 @@ impl JobManager {
         };
         async move {
             // Frees the slot (and fails the job) even if something below panics.
-            let _guard = RunGuard {
+            let mut guard = RunGuard {
                 mgr: self.clone(),
                 id,
+                settled: false,
             };
             tracing::info!("job started");
             let outcome = AssertUnwindSafe(self.execute(&id))
                 .catch_unwind()
                 .await
                 .unwrap_or_else(|panic| Outcome::Failed(panic_error(panic.as_ref())));
-            // Interrupted by ymd quitting: keep `tmp/<id>` (the `.part` files) and the pending row.
-            let keep = self.is_exiting() && !matches!(outcome, Outcome::Done);
-            if !keep {
-                let dir = job_dir(&self.env.tmp_dir(), &id);
-                if !remove_dir_retrying(&dir).await {
-                    self.lock().leftovers.push(dir);
+            if matches!(outcome, Outcome::Stopped) {
+                if let Some(job) = self.park(&id) {
+                    guard.settled = true;
+                    self.env.emit(&job);
+                    return;
                 }
+            }
+            // Failed because the whole session is ending: keep `tmp/<id>` and the pending row.
+            let keep = self.is_exiting() && matches!(outcome, Outcome::Failed(_));
+            if matches!(outcome, Outcome::Done) {
+                self.discard_tmp(&id).await;
+            } else if !keep {
+                let output_dir = self
+                    .lock()
+                    .jobs
+                    .get(&id)
+                    .map(|e| PathBuf::from(&e.job.output_dir))
+                    .unwrap_or_default();
+                self.discard_files(&id, &output_dir).await;
             }
             let me = Arc::clone(&self);
             let finished = blocking(move || me.finish(&id, outcome, keep));
-            if let Err(panic) = AssertUnwindSafe(finished).catch_unwind().await {
-                tracing::error!(detail = %panic_error(panic.as_ref()).detail, "job finish failed");
+            match AssertUnwindSafe(finished).catch_unwind().await {
+                Ok(()) => guard.settled = true,
+                Err(panic) => {
+                    tracing::error!(detail = %panic_error(panic.as_ref()).detail, "job finish failed");
+                }
             }
         }
         .instrument(span)
         .await
     }
 
+    /// Deletes the job's tmp dir; one that is still in use is left for `sweep_tmp`.
+    async fn discard_tmp(&self, id: &JobId) {
+        let dir = job_dir(&self.env.tmp_dir(), id);
+        if !remove_dir_retrying(&dir).await {
+            self.lock().leftovers.push(dir);
+        }
+    }
+
+    /// Deletes everything a job that will not go on leaves behind: its tmp dir and, in the
+    /// output folder, a file it was still copying there.
+    pub(super) async fn discard_files(&self, id: &JobId, output_dir: &Path) {
+        let (dir, output_dir) = (job_dir(&self.env.tmp_dir(), id), output_dir.to_path_buf());
+        if let Err(e) = blocking(move || tmp::drop_partial_copies(&dir, &output_dir)).await {
+            tracing::warn!(error = %e, "could not check for a half-copied file");
+        }
+        self.discard_tmp(id).await;
+    }
+
+    /// Turns a job that stopped because the user paused it into a paused one. `None` when it
+    /// was canceled, even if that came after the pause.
+    fn park(&self, id: &JobId) -> Option<Job> {
+        let (job, last_stage, stage_ms, total_ms) = {
+            let mut g = self.lock();
+            let e = g.jobs.get_mut(id)?;
+            if e.stop != Some(Stop::Pause) {
+                return None;
+            }
+            let last_stage = e.job.stage;
+            let stage_ms = e.stage_since.take().map_or(0, elapsed_ms);
+            let total_ms = e.started.map_or(0, elapsed_ms);
+            e.pause();
+            (e.job.clone(), last_stage, stage_ms, total_ms)
+        };
+        let outcome = stage_name(job.stage);
+        tracing::info!(
+            stage = stage_name(last_stage),
+            duration_ms = stage_ms,
+            outcome,
+            "{MSG_STAGE}"
+        );
+        tracing::info!(duration_ms = total_ms, outcome, "{MSG_JOB}");
+        Some(job)
+    }
+
     async fn execute(&self, id: &JobId) -> Outcome {
-        let (req, output_dir, cancel) = {
+        let (req, output_dir, stopped) = {
             let g = self.lock();
             let Some(e) = g.jobs.get(id) else {
-                return Outcome::Canceled;
+                return Outcome::Stopped;
             };
-            if e.cancel_requested {
-                return Outcome::Canceled;
+            if e.stop.is_some() {
+                return Outcome::Stopped;
             }
             (
                 Arc::clone(&e.req),
                 PathBuf::from(&e.job.output_dir),
-                Arc::clone(&e.cancel),
+                Arc::clone(&e.stopped),
             )
         };
         let settings = self.env.settings();
@@ -100,9 +161,22 @@ impl JobManager {
                 return Outcome::Failed(io_job_error(&e, dir));
             }
         }
-        let archive_file = settings
-            .use_download_archive
-            .then(|| self.env.archive_file());
+        let use_aria2c = settings.use_aria2c;
+        let resumed = {
+            let (dir, output_dir) = (tmp_dir.clone(), output_dir.clone());
+            let audio = (preset.kind == MediaKind::Audio).then_some(preset.audio.format);
+            let aria2c = use_aria2c && tools.aria2c.is_some() && req.clip.is_none();
+            blocking(move || tmp::prepare(&dir, &output_dir, audio, aria2c)).await
+        };
+        let saved_items = match resumed {
+            Ok(saved_items) => saved_items,
+            Err(e) => return Outcome::Failed(io_job_error(&e, &tmp_dir)),
+        };
+        let archive_file = if settings.use_download_archive {
+            Some(self.env.archive_file())
+        } else {
+            saved_items.filter(|_| req.playlist_items.is_some())
+        };
         // yt-dlp rewrites the `--cookies` jar on exit: give it a copy inside the job's tmp dir
         // (removed with it) so it never clobbers cookies synced while the job ran.
         let auth = {
@@ -127,7 +201,7 @@ impl JobManager {
             filename_template: &settings.filename_template,
             playlist_items: req.playlist_items.as_deref(),
             archive_file,
-            use_aria2c: settings.use_aria2c,
+            use_aria2c,
             limit_rate_mbps: settings.limit_rate_mbps,
             clip: req.clip,
             network: &settings.network,
@@ -135,8 +209,8 @@ impl JobManager {
         });
         drop(req);
 
-        if self.lock().jobs.get(id).is_none_or(|e| e.cancel_requested) {
-            return Outcome::Canceled;
+        if self.lock().jobs.get(id).is_none_or(|e| e.stop.is_some()) {
+            return Outcome::Stopped;
         }
         let mut child = match process::command(ytdlp)
             .args(&argv)
@@ -173,9 +247,10 @@ impl JobManager {
         loop {
             tokio::select! {
                 biased;
-                _ = cancel.notified() => {
+                _ = stopped.notified() => {
                     process::kill_tree(&mut child).await;
-                    return Outcome::Canceled;
+                    self.save_last_files(id, &preset, &mut rx).await;
+                    return Outcome::Stopped;
                 }
                 msg = rx.recv() => match msg {
                     Some((is_stderr, line)) => match progress::parse_line(&line) {
@@ -207,9 +282,10 @@ impl JobManager {
             Some(status) => status,
             None => tokio::select! {
                 biased;
-                _ = cancel.notified() => {
+                _ = stopped.notified() => {
                     process::kill_tree(&mut child).await;
-                    return Outcome::Canceled;
+                    self.save_last_files(id, &preset, &mut rx).await;
+                    return Outcome::Stopped;
                 }
                 status = child.wait() => status,
             },
@@ -231,6 +307,22 @@ impl JobManager {
         }
     }
 
+    /// Records the files yt-dlp had already announced when it was stopped. With the download
+    /// archive on it skips them from then on, so nothing else would put them in the catalog.
+    async fn save_last_files(
+        &self,
+        id: &JobId,
+        preset: &Arc<Preset>,
+        rx: &mut mpsc::UnboundedReceiver<(bool, String)>,
+    ) {
+        let grace = tokio::time::Instant::now() + process::PIPE_GRACE;
+        while let Ok(Some((_, line))) = tokio::time::timeout_at(grace, rx.recv()).await {
+            if let Some(Event::File(file)) = progress::parse_line(&line) {
+                self.file_saved(id, preset, file).await;
+            }
+        }
+    }
+
     /// Notes the file on the job, emits it and records it.
     async fn file_saved(&self, id: &JobId, preset: &Arc<Preset>, file: SavedFile) {
         let job = {
@@ -242,7 +334,17 @@ impl JobManager {
         };
         self.env.emit(&job);
         let (env, preset) = (Arc::clone(&self.env), Arc::clone(preset));
-        blocking(move || env.saved(&job, &preset, &file)).await;
+        blocking(move || {
+            env.saved(&job, &preset, &file);
+            // Only now: an item noted here is skipped when the playlist is resumed.
+            if job.playlist_count.is_some() {
+                let dir = job_dir(&env.tmp_dir(), &job.id);
+                if let Err(e) = tmp::note_saved(&dir, &file) {
+                    tracing::warn!(error = %e, "could not note a saved item");
+                }
+            }
+        })
+        .await;
     }
 
     /// Applies one parsed event and emits (throttled unless the change is significant).
@@ -251,7 +353,7 @@ impl JobManager {
         let emit = {
             let mut g = self.lock();
             let Some(e) = g.jobs.get_mut(id) else { return };
-            if e.cancel_requested || e.job.stage.is_terminal() {
+            if e.stop.is_some() || e.job.stage.is_terminal() {
                 return;
             }
             let before = e.job.stage;
@@ -340,7 +442,7 @@ impl JobManager {
                     job.stage = JobStage::Done;
                     job.progress = 1.0;
                 }
-                Outcome::Canceled => job.stage = JobStage::Canceled,
+                Outcome::Stopped => job.stage = JobStage::Canceled,
                 Outcome::Failed(mut err) => {
                     job.stage = JobStage::Error;
                     err.detail = errors::cap_detail(&err.detail);
@@ -416,10 +518,12 @@ pub(super) fn panic_error(panic: &(dyn std::any::Any + Send)) -> JobError {
 }
 
 /// Held by a running job: when it goes (normally or while unwinding from a panic) the slot is
-/// freed and, if the job never reached a terminal state, it is failed and its row forgotten.
+/// freed and, if the run never settled the job, it is failed and its row forgotten.
 struct RunGuard {
     mgr: Arc<JobManager>,
     id: JobId,
+    /// The job ended or was paused. Its stage says nothing by then: it may be resumed already.
+    settled: bool,
 }
 
 impl Drop for RunGuard {
@@ -429,7 +533,7 @@ impl Drop for RunGuard {
             let mut g = mgr.lock();
             g.running = g.running.saturating_sub(1);
             let job = g.jobs.get_mut(&self.id).and_then(|e| {
-                if e.job.stage.is_terminal() {
+                if self.settled || e.job.stage.is_terminal() {
                     return None;
                 }
                 e.job.stage = JobStage::Error;

@@ -6,6 +6,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ### Novedades
 
+- **Pausar y reanudar**: detén una descarga y síguela después desde donde iba. **Pausar todo** y **Reanudar todo** están en la barra inferior del **Registro**. Un tramo empieza de nuevo al reanudarlo.
 - **Catálogo**: **Limpiar faltantes** quita de una vez las anotaciones cuyo archivo ya no está. Las de un disco sin conectar se conservan.
 - **Recibir** avisa cuando un video **Ya está en tu Catálogo**, con botones para abrirlo o mostrarlo en su carpeta. Al escribir el enlace y pulsar <kbd>Enter</kbd>, la primera vez se detiene en la ficha para que lo veas.
 - Al volver a pegar una lista, vienen elegidas **solo las que faltan** y las demás llevan la marca **Ya la tienes**.
@@ -20,6 +21,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 - Una lista deja una entrada en el **Catálogo** por cada archivo, con su enlace y su miniatura. Antes solo quedaba la del último, y ninguna si algún video fallaba. Las listas descargadas antes no se pueden completar.
 - Lo que se guardó de una lista queda anotado aunque la canceles o falle a medias.
+- Reanudar una descarga interrumpida ya no puede archivar una canción cortada ni un archivo dañado. Pasaba si ymd se cerraba mientras convertía el audio o copiaba el archivo a otro disco, o si se apagaba **aria2c** antes de reanudar.
+- Al cancelar mientras el archivo se copia a otro disco, ya no queda ahí una copia incompleta.
 
 ## [0.11.0] - 2026-12-24
 
