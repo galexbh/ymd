@@ -124,6 +124,31 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 - **Fix:** the `pending_jobs` table keeps each unfinished job with its same id, so **Resume** reuses `tmp/<id>` and yt-dlp continues from its `.part` files. Jobs that used a secret only store `needs_secret` and never resume automatically.
 - **Where it lives:** `src-tauri/src/jobs.rs`, `src-tauri/src/history.rs`.
 
+## Resuming could take a half-made file for a finished one
+
+- **Symptom:** after stopping yt-dlp at a bad moment and resuming, the download ended as **Archived** with a song cut short or a damaged video. Verified with yt-dlp 2026.12.22.
+- **Cause:** yt-dlp takes any file that already has the final name for a finished one, and it leaves three kinds half made:
+  - **Converted audio:** FFmpeg writes straight to `X.mp3`, and its source `X.webm` is only deleted at the end.
+  - **Copy between drives:** when the output folder is on another drive, moving means copying. On Windows a half-made copy already has the full size, with zeros in what is missing, so comparing sizes doesn't catch it.
+  - **aria2c's `.part`:** it fills up in several places at once. If yt-dlp's own downloader takes over, it continues from the end and leaves the holes.
+- **Fix:** before starting yt-dlp again, `prepare` deletes audio that still has its source beside it, the half-made copy, and the `.part` with its `.aria2` when aria2c is no longer used. A copy only counts as half made if every byte equals the original's or is zero: a different file is never touched. The half-made copy is also deleted when canceling and when the download fails.
+- **What needs nothing:** when merging video and audio, FFmpeg writes to a temporary file, and a cut thumbnail is downloaded again.
+- **Where it lives:** `src-tauri/src/jobs/tmp.rs`.
+
+## A resumed playlist went through what it already had
+
+- **Symptom:** when resuming a playlist, yt-dlp extracted and tagged every saved item again.
+- **Cause:** without **Skip what's already downloaded**, yt-dlp doesn't know which items it finished.
+- **Fix:** ymd notes each item in `tmp/<id>/saved.txt` after recording it in the Catalog, and on resume it hands over a copy (`skip.txt`) as `--download-archive`. It is a copy because yt-dlp adds lines before ymd records the file: if it stopped right then, the item would be missing from the Catalog. For the same reason, stopping a download reads the `YMD_FILE` lines yt-dlp had already printed.
+- **Where it lives:** `note_saved` in `src-tauri/src/jobs/tmp.rs`, `save_last_files` in `src-tauri/src/jobs/run.rs`.
+
+## A paused download isn't a finished one
+
+- **Symptom:** none; avoided while designing the pause.
+- **Cause:** `RunGuard` failed any download whose run ended without a final status, and that is how a pause ends. Looking at the status doesn't help either: by the time the guard goes, the download may be resumed and running.
+- **Fix:** each run notes in `settled` that it closed its download properly. Pausing and canceling are decided under the same lock (`park`), and canceling wins.
+- **Where it lives:** `src-tauri/src/jobs/run.rs`.
+
 ## The production minifier rejected a CSS selector
 
 - **Symptom:** the open animation of dropdown lists worked in development, but didn't get through the production CSS minifier.

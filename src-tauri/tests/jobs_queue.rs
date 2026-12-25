@@ -2,7 +2,7 @@
 //! Each test picks its scenario through the URL (`fake://<scenario>`), so tests run in parallel.
 #![cfg(feature = "test-support")]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -1138,6 +1138,301 @@ async fn resumed_number_moves_the_counter_forward_only() {
     for id in [a, b] {
         h.wait_terminal(&id).await;
     }
+}
+
+// ───────────── Pause and resume ─────────────
+
+impl Harness {
+    fn tmp_of(&self, id: &JobId) -> PathBuf {
+        self.root.join("tmp").join(id.to_string())
+    }
+
+    async fn start(&self, url: &str, preset: &str) -> Job {
+        self.jobs.enqueue(req(url, preset)).await.unwrap()
+    }
+
+    async fn wait_stage(&self, id: &JobId, stage: JobStage) -> Job {
+        self.wait(&format!("{stage:?}"), |jobs| {
+            jobs.iter().any(|j| j.id == *id && j.stage == stage)
+        })
+        .await;
+        self.job(id).await
+    }
+
+    fn pending_ids(&self) -> Vec<JobId> {
+        let rows = self.env.history.pending_list().unwrap();
+        rows.into_iter().map(|p| p.id).collect()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_paused_download_goes_on_with_its_files_id_and_number() {
+    // Stopped while it downloads, and while it converts.
+    for (url, stage) in [
+        ("fake://hang-once", JobStage::Downloading),
+        ("fake://hang-once/pp", JobStage::Merging),
+    ] {
+        let h = harness(1);
+        let job = h.start(url, "mp4-1080").await;
+        let tmp = h.tmp_of(&job.id);
+        let pids = hang_pids(&tmp).await;
+        let running = h.wait_stage(&job.id, stage).await;
+        assert!(running.progress > 0.0, "{running:#?}");
+        assert_eq!(h.jobs.active_count(), 1);
+
+        h.jobs.pause(&[job.id]);
+        let paused = h.wait_stage(&job.id, JobStage::Paused).await;
+        assert!(pids.iter().all(|p| !is_alive(*p)), "yt-dlp is still there");
+        assert_eq!(paused.progress, running.progress, "the bar stays");
+        assert_eq!((paused.speed, paused.eta), (None, None));
+        assert!(paused.finished_at.is_none() && paused.error.is_none());
+        assert!(tmp.join("pids.txt").exists(), "its files stay");
+        assert_eq!(h.pending_ids(), [job.id], "its row stays");
+        // yt-dlp can be updated meanwhile, but nobody may sweep its folder.
+        assert_eq!(h.jobs.active_count(), 0);
+        assert!(h.jobs.active_ids().contains(&job.id));
+        assert_eq!(h.jobs.sweep_tmp(HashSet::new), 0);
+        // Neither «clear finished» nor «remove» takes it for an ended one.
+        assert!(h.jobs.clear_finished().is_empty());
+        assert!(h.jobs.remove(&job.id).await.is_err());
+
+        let back = h.jobs.unpause(&[job.id]);
+        assert_eq!(back.len(), 1);
+        assert_eq!((back[0].id, back[0].seq), (job.id, job.seq));
+        assert_eq!(back[0].stage, JobStage::Queued);
+        assert!(h.jobs.unpause(&[job.id]).is_empty(), "only once");
+        assert_eq!(h.wait_terminal(&job.id).await.stage, JobStage::Done);
+        assert_eq!(h.jobs.list().len(), 1);
+        assert!(!tmp.exists());
+        wait_no_pending(&h.env.history).await;
+        assert_eq!(h.catalog().len(), 1);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pausing_everything_starts_nothing_and_resuming_keeps_the_order() {
+    let h = harness(1);
+    let first = h.start("fake://hang-once", "mp4-1080").await;
+    let second = h.start("fake://success", "mp4-1080").await;
+    let third = h.start("fake://success", "mp4-1080").await;
+    hang_pids(&h.tmp_of(&first.id)).await;
+
+    h.jobs.pause(&[first.id, second.id, third.id]);
+    for id in [&second.id, &third.id] {
+        assert_eq!(h.job(id).await.stage, JobStage::Paused, "at once");
+    }
+    h.wait_stage(&first.id, JobStage::Paused).await;
+    // The free slot goes to what is added later, not to a paused one.
+    let later = h.start("fake://success", "mp4-1080").await;
+    assert_eq!(h.wait_terminal(&later.id).await.stage, JobStage::Done);
+    for id in [&first.id, &second.id, &third.id] {
+        assert_eq!(h.job(id).await.stage, JobStage::Paused);
+    }
+
+    // Back in front of what waits, and in their order whatever the order of the request.
+    h.jobs
+        .set_start_at(Some(chrono::Utc::now() + chrono::Duration::hours(1)));
+    let last = h.start("fake://success", "mp4-1080").await;
+    let back = h.jobs.unpause(&[third.id, first.id, second.id]);
+    assert_eq!(
+        back.iter().map(|j| j.id).collect::<Vec<_>>(),
+        [first.id, second.id, third.id]
+    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        back.iter().all(|j| h
+            .jobs
+            .list()
+            .iter()
+            .any(|k| k.id == j.id && k.stage == JobStage::Queued)),
+        "a scheduled start still holds them"
+    );
+    h.jobs.set_start_at(None);
+    h.wait_terminal(&last.id).await;
+    let mut started: Vec<JobId> = Vec::new();
+    for (_, j) in h.env.events.lock().unwrap().iter() {
+        if j.stage == JobStage::Done {
+            started.push(j.id);
+        }
+    }
+    assert_eq!(started, [later.id, first.id, second.id, third.id, last.id]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pausing_one_lets_the_next_one_start() {
+    let h = harness(1);
+    let first = h.start("fake://hang", "mp4-1080").await;
+    let next = h.start("fake://success", "mp4-1080").await;
+    hang_pids(&h.tmp_of(&first.id)).await;
+    h.jobs.pause(&[first.id]);
+    assert_eq!(h.wait_terminal(&next.id).await.stage, JobStage::Done);
+    assert_eq!(h.job(&first.id).await.stage, JobStage::Paused);
+    // Ended and unknown ones are left alone.
+    h.jobs.pause(&[next.id, JobId::new_v4()]);
+    assert_eq!(h.job(&next.id).await.stage, JobStage::Done);
+    assert!(h.jobs.unpause(&[next.id, JobId::new_v4()]).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn canceling_a_paused_download_deletes_its_files() {
+    let h = harness(2);
+    // Paused, then canceled. The half-copied file in the output folder goes too.
+    let job = h.start("fake://hang", "mp4-1080").await;
+    let tmp = h.tmp_of(&job.id);
+    hang_pids(&tmp).await;
+    h.jobs.pause(&[job.id]);
+    h.wait_stage(&job.id, JobStage::Paused).await;
+    std::fs::write(tmp.join("clip.mp4"), b"the whole file").unwrap();
+    let copy = h.root.join("Videos").join("clip.mp4");
+    std::fs::write(&copy, b"the wh").unwrap();
+    h.jobs.cancel(&job.id).await.unwrap();
+    let canceled = h.job(&job.id).await;
+    assert_eq!(canceled.stage, JobStage::Canceled);
+    assert!(canceled.finished_at.is_some());
+    assert!(!tmp.exists() && !copy.exists());
+    assert!(h.pending_ids().is_empty());
+
+    // Canceling wins over a pause that is still on its way, and pausing does not undo it.
+    let job = h.start("fake://hang", "mp4-1080").await;
+    let tmp = h.tmp_of(&job.id);
+    hang_pids(&tmp).await;
+    h.jobs.pause(&[job.id]);
+    h.jobs.cancel(&job.id).await.unwrap();
+    h.jobs.pause(&[job.id]);
+    assert_eq!(h.wait_terminal(&job.id).await.stage, JobStage::Canceled);
+    assert!(!tmp.exists());
+    wait_no_pending(&h.env.history).await;
+
+    // Resumed but still waiting for its turn: it has files as well.
+    let job = h.start("fake://hang", "mp4-1080").await;
+    let tmp = h.tmp_of(&job.id);
+    hang_pids(&tmp).await;
+    h.jobs.pause(&[job.id]);
+    h.wait_stage(&job.id, JobStage::Paused).await;
+    h.jobs
+        .set_start_at(Some(chrono::Utc::now() + chrono::Duration::hours(1)));
+    h.jobs.unpause(&[job.id]);
+    h.jobs.cancel(&job.id).await.unwrap();
+    assert!(!tmp.exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn resuming_the_moment_it_stops_does_not_fail_it() {
+    let h = harness(2);
+    let job = h.start("fake://hang-once", "mp4-1080").await;
+    hang_pids(&h.tmp_of(&job.id)).await;
+    h.jobs.pause(&[job.id]);
+    while h.jobs.unpause(&[job.id]).is_empty() {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(h.wait_terminal(&job.id).await.stage, JobStage::Done);
+    // Its slot was given back exactly once: both are free again.
+    for _ in 0..2 {
+        h.start("fake://slow/20", "mp4-1080").await;
+    }
+    h.wait("both at work", |jobs| {
+        jobs.iter().filter(|j| j.stage.is_running()).count() == 2
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_paused_download_keeps_its_password_until_ymd_quits() {
+    let h = harness(1);
+    let mut r = req("fake://hang-once", "mp4-1080");
+    r.video_password = Some("placeholder-video-pw".into());
+    let job = h.jobs.enqueue(r).await.unwrap();
+    hang_pids(&h.tmp_of(&job.id)).await;
+    h.jobs.pause(&[job.id]);
+    h.wait_stage(&job.id, JobStage::Paused).await;
+    // Only the flag is on disk, so another session has to ask for it.
+    assert!(h.env.history.pending_list().unwrap()[0].needs_secret);
+    h.jobs.unpause(&[job.id]);
+    assert_eq!(h.wait_terminal(&job.id).await.stage, JobStage::Done);
+    // Dropped at the end, as always.
+    assert!(h.jobs.retry(&job.id).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn quitting_keeps_a_paused_download_for_the_next_session() {
+    let h = harness(1);
+    let job = h.start("fake://hang-once", "mp4-1080").await;
+    let tmp = h.tmp_of(&job.id);
+    hang_pids(&tmp).await;
+    h.jobs.pause(&[job.id]);
+    h.wait_stage(&job.id, JobStage::Paused).await;
+    h.jobs.shutdown().await;
+    assert!(tmp.exists());
+    assert_eq!(h.pending_ids(), [job.id]);
+
+    let fresh = JobManager::new(h.env.clone());
+    let rows = h.env.history.pending_list().unwrap();
+    assert_eq!(fresh.resume(rows).await[0].seq, job.seq);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !fresh.list().iter().all(|j| j.stage == JobStage::Done) {
+        assert!(Instant::now() < deadline, "{:#?}", fresh.list());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!tmp.exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_resumed_playlist_skips_the_items_it_saved() {
+    let h = harness(1);
+    let mut r = req("fake://playlist-hang", "mp3-320");
+    r.playlist_items = Some(vec![4, 6, 9]);
+    let job = h.jobs.enqueue(r).await.unwrap();
+    hang_pids(&h.tmp_of(&job.id)).await;
+    h.jobs.pause(&[job.id]);
+    let paused = h.wait_stage(&job.id, JobStage::Paused).await;
+    assert_eq!(
+        (paused.playlist_index, paused.playlist_count),
+        (Some(2), Some(3))
+    );
+    assert_eq!(h.catalog().len(), 1);
+
+    h.jobs.unpause(&[job.id]);
+    assert_eq!(h.wait_terminal(&job.id).await.stage, JobStage::Done);
+    let saved: Vec<Option<String>> = h
+        .env
+        .saved
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, _, file)| file.title.clone())
+        .collect();
+    let title = |n: u32| Some(format!("Fake Item {n}"));
+    assert_eq!(saved, [title(4), title(6), title(9)], "each one once");
+    assert_eq!(h.catalog().len(), 3);
+    assert!(
+        !h.root.join("archive.txt").exists(),
+        "not the user's archive"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn resuming_clears_what_yt_dlp_would_take_for_finished() {
+    let h = harness(1);
+    let job = h.start("fake://hang", "mp3-320").await;
+    let tmp = h.tmp_of(&job.id);
+    hang_pids(&tmp).await;
+    h.jobs.pause(&[job.id]);
+    h.wait_stage(&job.id, JobStage::Paused).await;
+    for name in ["a.webm", "a.mp3", "b.webm.part", "b.webm.part.aria2"] {
+        std::fs::write(tmp.join(name), b"x").unwrap();
+    }
+    std::fs::write(tmp.join("c.mp3"), b"a whole song").unwrap();
+    let copy = h.root.join("Music").join("c.mp3");
+    std::fs::write(&copy, b"a whole \0\0\0\0").unwrap();
+    std::fs::remove_file(tmp.join("pids.txt")).unwrap();
+
+    h.jobs.unpause(&[job.id]);
+    hang_pids(&tmp).await;
+    let there = |name: &str| tmp.join(name).exists();
+    assert!(there("a.webm") && there("c.mp3"));
+    assert!(!there("a.mp3") && !there("b.webm.part") && !there("b.webm.part.aria2"));
+    assert!(!copy.exists());
+    h.jobs.shutdown().await;
 }
 
 #[test]

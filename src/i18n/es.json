@@ -45,6 +45,7 @@
     "downloading": "Descargando",
     "merging": "Uniendo",
     "postprocessing": "Procesando",
+    "paused": "En pausa",
     "done": "Archivado",
     "error": "Fallido",
     "canceled": "Anulado"
@@ -344,6 +345,10 @@
     "progressOf": "Avance de {{title}}",
     "actionFailed": "No se pudo completar la acción",
     "action": {
+      "pause": "Pausar",
+      "pauseNamed": "Pausar {{title}}",
+      "resume": "Reanudar",
+      "resumeNamed": "Reanudar {{title}}",
       "cancel": "Cancelar",
       "cancelNamed": "Cancelar {{title}}",
       "retryNamed": "Reintentar {{title}}",
@@ -364,10 +369,13 @@
       "all": "Todas",
       "active": "En curso",
       "queued": "En cola",
+      "paused": "En pausa",
       "done": "Archivadas",
       "failed": "Fallidas"
     },
     "speed": "Velocidad total",
+    "pauseAll": "Pausar todo",
+    "resumeAll": "Reanudar todo",
     "schedule": {
       "time": "Hora de inicio",
       "action": "Programar inicio",

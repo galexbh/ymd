@@ -1,8 +1,17 @@
 import { useCallback, useState } from "react";
+import { Pause, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { Job } from "../../ipc/types";
-import { Button, SegmentedControl, SpeedFigure } from "../../ui";
-import { isActive, isTerminal, jobTotals, useJobIds, useJobs } from "../../store/jobs";
+import { Button, IconButton, SegmentedControl, SpeedFigure, Tooltip } from "../../ui";
+import {
+  isActive,
+  isTerminal,
+  jobTotals,
+  pausable,
+  sortedJobIds,
+  useJobIds,
+  useJobs,
+} from "../../store/jobs";
 import { useShallow } from "zustand/react/shallow";
 import { JobsLedger } from "../shared/JobsLedger";
 import { ScreenHeader } from "../shared/ScreenHeader";
@@ -11,7 +20,7 @@ import screen from "../shared/screen.module.css";
 import { PendingNotice } from "./PendingNotice";
 import s from "./queue.module.css";
 
-type Filter = "all" | "active" | "queued" | "done" | "failed";
+type Filter = "all" | "active" | "queued" | "paused" | "done" | "failed";
 
 const matches = (f: Filter, j: Job) => {
   switch (f) {
@@ -21,6 +30,8 @@ const matches = (f: Filter, j: Job) => {
       return isActive(j.stage);
     case "queued":
       return j.stage === "queued";
+    case "paused":
+      return j.stage === "paused";
     case "done":
       return j.stage === "done";
     case "failed":
@@ -28,7 +39,7 @@ const matches = (f: Filter, j: Job) => {
   }
 };
 
-const FILTERS: Filter[] = ["all", "active", "queued", "done", "failed"];
+const FILTERS: Filter[] = ["all", "active", "queued", "paused", "done", "failed"];
 
 export function QueueScreen() {
   const { t } = useTranslation();
@@ -53,11 +64,12 @@ export function QueueScreen() {
           label={t("queue.filter")}
           value={filter}
           onChange={setFilter}
+          // pausing is the exception: its filter only takes room while there is something in it
           options={FILTERS.map((value, i) => ({
             value,
             label: t(`queue.filters.${value}`),
             count: counts[i],
-          }))}
+          })).filter((o) => o.value !== "paused" || o.count > 0 || filter === "paused")}
         />
         <Button
           variant="secondary"
@@ -74,9 +86,47 @@ export function QueueScreen() {
       />
       <div className={`glass ${s.float}`} data-testid="queue-bar">
         <TotalSpeed />
+        <PauseControl />
         <span className={s.divider} aria-hidden="true" />
         <ScheduleControl />
       </div>
+    </div>
+  );
+}
+
+/**
+ * «Pausar todo» and «Reanudar todo», each one while it has something to act on. Icons only: with
+ * two labels the bar would not fit in the narrowest window.
+ */
+function PauseControl() {
+  const { t } = useTranslation();
+  const canPause = useJobs((st) =>
+    Object.values(st.jobs).some((j) => pausable(j) && !st.pausing[j.id]),
+  );
+  const canResume = useJobs((st) => Object.values(st.jobs).some((j) => j.stage === "paused"));
+  if (!canPause && !canResume) return null;
+  const { pause, resume } = useJobs.getState();
+  const idsOf = (filter: (j: Job) => boolean) => sortedJobIds(useJobs.getState().jobs, filter);
+  return (
+    <div className={s.pause}>
+      {canPause && (
+        <Tooltip content={t("queue.pauseAll")}>
+          <IconButton
+            icon={Pause}
+            aria-label={t("queue.pauseAll")}
+            onClick={() => void pause(idsOf(pausable))}
+          />
+        </Tooltip>
+      )}
+      {canResume && (
+        <Tooltip content={t("queue.resumeAll")}>
+          <IconButton
+            icon={Play}
+            aria-label={t("queue.resumeAll")}
+            onClick={() => void resume(idsOf((j) => j.stage === "paused"))}
+          />
+        </Tooltip>
+      )}
     </div>
   );
 }

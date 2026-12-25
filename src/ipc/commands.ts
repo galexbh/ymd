@@ -46,6 +46,8 @@ export const api = {
   enqueue: (req: EnqueueRequest) => invoke<Job>("enqueue", { req }),
   jobsList: () => invoke<Job[]>("jobs_list"),
   jobCancel: (id: JobId) => invoke<void>("job_cancel", { id }),
+  /** all at once; a running one is announced as paused when yt-dlp has stopped */
+  jobsPause: (ids: JobId[]) => invoke<void>("jobs_pause", { ids }),
   jobRetry: (id: JobId) => invoke<Job>("job_retry", { id }),
   jobRemove: (id: JobId) => invoke<void>("job_remove", { id }),
   jobsClearFinished: () => invoke<JobId[]>("jobs_clear_finished"),
@@ -55,7 +57,8 @@ export const api = {
   queueScheduleGet: () => invoke<string | null>("queue_schedule_get"),
   /** downloads a previous session left unfinished */
   jobsPending: () => invoke<PendingJob[]>("jobs_pending"),
-  /** re-queues them with their id and number (skips the ones that need a secret) */
+  /** goes on with paused downloads and with the ones a previous session left (of these, not
+   * the ones that need a secret), with their id and number */
   jobsResume: (ids: JobId[]) => invoke<Job[]>("jobs_resume", { ids }),
   /** forgets them and deletes their partial files */
   jobsDiscardPending: (ids: JobId[]) => invoke<void>("jobs_discard_pending", { ids }),

@@ -29,6 +29,11 @@
   color: var(--text);
   font-weight: var(--weight-semibold);
 }
+.pause {
+  display: flex;
+  gap: 2px;
+  margin-inline: calc(-1 * var(--space-2));
+}
 .divider {
   width: 1px;
   height: 1.375rem;

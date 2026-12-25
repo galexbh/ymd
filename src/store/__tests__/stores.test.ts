@@ -56,9 +56,17 @@ describe("jobs selectors", () => {
       c: job({ id: "c", seq: 5, stage: "done" }),
       d: job({ id: "d", seq: 1, stage: "error" }),
       e: job({ id: "e", seq: 2, stage: "merging", speed: null }),
+      f: job({ id: "f", seq: 9, stage: "paused" }),
     };
-    expect(sortedJobs(jobs).map((j) => j.seq)).toEqual([7, 5, 3, 2, 1]);
-    expect(jobTotals(jobs)).toEqual({ active: 2, queued: 1, done: 1, failed: 1, speed: 100 });
+    expect(sortedJobs(jobs).map((j) => j.seq)).toEqual([9, 7, 5, 3, 2, 1]);
+    expect(jobTotals(jobs)).toEqual({
+      active: 2,
+      queued: 1,
+      paused: 1,
+      done: 1,
+      failed: 1,
+      speed: 100,
+    });
   });
 
   it("records a failed row action instead of throwing", async () => {

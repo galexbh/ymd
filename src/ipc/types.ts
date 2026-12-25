@@ -249,6 +249,8 @@ export type JobStage =
   | "downloading"
   | "merging"
   | "postprocessing"
+  /** stopped by the user, to go on later; not a final state */
+  | "paused"
   | "done"
   | "error"
   | "canceled";

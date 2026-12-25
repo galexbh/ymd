@@ -24,6 +24,9 @@
 //!     (`error-bot`, `error-private`, `error-ffmpeg` are aliases);
 //!   - `hang`: starts downloading, spawns a grandchild (`sleep`), writes `<temp>/pids.txt`
 //!     ("<own pid> <grandchild pid>") and a `.part` file, then never exits;
+//!   - `hang-once[/pp]`: like `hang` while there is no `<temp>/pids.txt`, then like `success`, so
+//!     a job can be stopped and resumed; `/pp` hangs in the first postprocessor;
+//!   - `playlist-hang`: like `playlist`, hanging once in the second item;
 //!   - `sleep[/<ms>]`: never exits (or after `<ms>`);
 //!   - `orphan`: like `success`, but leaves a process behind that keeps its output open for up to
 //!     a minute; its pid goes to `<home>/orphan.pid` so the test can end it;
@@ -32,7 +35,8 @@
 //!
 //! Built-in scenarios behave like the real yt-dlp for the argv ymd builds (`ytdlp::args`): they
 //! parse `-P home:/temp:`, `-o`, `--print`, `--progress-template`, `-x`, `--audio-format`,
-//! `--merge-output-format`, `--playlist-items` and `-- <url>`, render the requested marker
+//! `--merge-output-format`, `--playlist-items`, `--download-archive` (items listed there are
+//! skipped, saved ones are added) and `-- <url>`, render the requested marker
 //! templates (`YMD|{json}`, `YMD_META|`, `YMD_ITEM|`, `YMD_FILE|` on stdout; `YMD_PP|` on stderr)
 //! with a subset of yt-dlp's output-template syntax, and write a real file under `home:`. When
 //! the argv carries no templates, ymd's default ones are used and the plain
@@ -266,6 +270,7 @@ struct Args {
     audio_format: Option<String>,
     merge_format: Option<String>,
     playlist_items: Option<Vec<u32>>,
+    archive: Option<PathBuf>,
     url: Option<String>,
 }
 
@@ -297,6 +302,7 @@ fn parse_args(argv: &[String]) -> Args {
             "--progress-template" => a.progress.push(split_when(&value(), "download")),
             "--audio-format" => a.audio_format = Some(value()),
             "--merge-output-format" => a.merge_format = Some(value()),
+            "--download-archive" => a.archive = Some(value().into()),
             "--playlist-items" | "-I" => {
                 a.playlist_items = Some(value().split(',').filter_map(|s| s.parse().ok()).collect())
             }
@@ -421,6 +427,27 @@ fn owned(list: &[(&str, &str)]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Starts a grandchild, notes both pids in `<temp>/pids.txt` and never returns.
+fn hang(temp: &Path) -> ! {
+    // Deliberately never waited: it stands in for ffmpeg/aria2c and must be taken down by ymd's
+    // process-tree kill, not by us.
+    #[allow(clippy::zombie_processes)]
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .env("FAKE_YTDLP_SCENARIO", "sleep")
+        .env_remove("FAKE_YTDLP_SCRIPT")
+        .env_remove("FAKE_YTDLP_ARGV_FILE")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn grandchild");
+    let _ = std::fs::write(
+        temp.join("pids.txt"),
+        format!("{} {}", std::process::id(), child.id()),
+    );
+    sleep_forever();
+}
+
 /// Runs a built-in scenario; returns the exit code.
 fn scenario(argv: &[String]) -> i32 {
     let mut args = parse_args(argv);
@@ -442,7 +469,8 @@ fn scenario(argv: &[String]) -> i32 {
     };
 
     match name.as_str() {
-        "success" | "playlist" | "playlist-fail" | "slow" | "hang" | "orphan" => {}
+        "success" | "playlist" | "playlist-fail" | "playlist-hang" | "slow" | "hang"
+        | "hang-once" | "orphan" => {}
         "sleep" => {
             let Ok(ms) = arg.parse() else { sleep_forever() };
             std::thread::sleep(Duration::from_millis(ms));
@@ -546,8 +574,24 @@ fn scenario(argv: &[String]) -> i32 {
         &["Merger", "MoveFiles"]
     };
 
+    let first_run = !temp.join("pids.txt").exists();
+    let archived = |line: &str| {
+        let list = args.archive.as_ref().map(std::fs::read_to_string);
+        list.is_some_and(|text| text.is_ok_and(|text| text.lines().any(|l| l == line)))
+    };
+
     let mut code = 0;
     for item in &items {
+        let archive_line = format!("youtube {}", item.id);
+        if archived(&archive_line) {
+            continue;
+        }
+        let hangs = match name.as_str() {
+            "hang" => true,
+            "hang-once" => first_run,
+            "playlist-hang" => first_run && item.autonumber == 2,
+            _ => false,
+        };
         if name == "playlist-fail" && item.autonumber == 2 {
             say_err(&format!(
                 "ERROR: [youtube] {}: Video unavailable. This video has been removed by the uploader",
@@ -614,31 +658,15 @@ fn scenario(argv: &[String]) -> i32 {
                         say(&render(t, &pf));
                     }
                 }
-                if name == "hang" && s_i == 0 && step == 1 {
-                    // Deliberately never waited: it stands in for ffmpeg/aria2c and must be
-                    // taken down by ymd's process-tree kill, not by us.
-                    #[allow(clippy::zombie_processes)]
-                    let child = std::process::Command::new(std::env::current_exe().unwrap())
-                        .env("FAKE_YTDLP_SCENARIO", "sleep")
-                        .env_remove("FAKE_YTDLP_SCRIPT")
-                        .env_remove("FAKE_YTDLP_ARGV_FILE")
-                        .stdin(std::process::Stdio::null())
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .spawn()
-                        .expect("spawn grandchild");
-                    let _ = std::fs::write(
-                        temp.join("pids.txt"),
-                        format!("{} {}", std::process::id(), child.id()),
-                    );
-                    sleep_forever();
+                if hangs && arg != "pp" && s_i == 0 && step == 1 {
+                    hang(&temp);
                 }
                 std::thread::sleep(Duration::from_millis(delay));
             }
             let _ = std::fs::remove_file(&part);
         }
 
-        for pp in pps {
+        for (i, pp) in pps.iter().enumerate() {
             for status in ["started", "finished"] {
                 let mut pf = fields.clone();
                 pf.insert("progress.status", status.into());
@@ -647,6 +675,9 @@ fn scenario(argv: &[String]) -> i32 {
                     if when == "postprocess" {
                         say_err(&render(t, &pf));
                     }
+                }
+                if hangs && arg == "pp" && i == 0 {
+                    hang(&temp);
                 }
             }
         }
@@ -669,6 +700,14 @@ fn scenario(argv: &[String]) -> i32 {
             if when == "after_move" {
                 say(&render(t, &fields));
             }
+        }
+        if let Some(file) = &args.archive {
+            let mut list = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(file)
+                .expect("open archive");
+            writeln!(list, "{archive_line}").expect("write archive");
         }
     }
     if name == "orphan" {

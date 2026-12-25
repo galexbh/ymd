@@ -326,6 +326,7 @@ pub fn run() {
             commands::jobs::jobs_next_seq,
             commands::jobs::queue_schedule,
             commands::jobs::queue_schedule_get,
+            commands::jobs::jobs_pause,
             commands::jobs::jobs_pending,
             commands::jobs::jobs_resume,
             commands::jobs::jobs_discard_pending,

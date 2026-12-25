@@ -7,6 +7,7 @@ import {
   Combine,
   Download,
   FileCog,
+  Pause,
   type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -23,6 +24,7 @@ const STAGE_ICON: Record<JobStage, LucideIcon> = {
   downloading: Download,
   merging: Combine,
   postprocessing: FileCog,
+  paused: Pause,
   done: CircleCheck,
   error: CircleAlert,
   canceled: Ban,

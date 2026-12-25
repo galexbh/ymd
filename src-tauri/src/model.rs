@@ -501,6 +501,8 @@ pub enum JobStage {
     Downloading,
     Merging,
     Postprocessing,
+    /// Stopped by the user, to go on later: its partial files and its secrets are kept.
+    Paused,
     Done,
     Error,
     Canceled,
@@ -509,6 +511,14 @@ pub enum JobStage {
 impl JobStage {
     pub fn is_terminal(self) -> bool {
         matches!(self, JobStage::Done | JobStage::Error | JobStage::Canceled)
+    }
+
+    /// Holding a slot: yt-dlp is at work.
+    pub fn is_running(self) -> bool {
+        matches!(
+            self,
+            JobStage::Downloading | JobStage::Merging | JobStage::Postprocessing
+        )
     }
 }
 

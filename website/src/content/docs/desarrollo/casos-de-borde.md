@@ -124,6 +124,31 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Solución:** la tabla `pending_jobs` guarda cada trabajo sin terminar con su mismo id, así **Reanudar** reutiliza `tmp/<id>` y yt-dlp sigue desde sus `.part`. Las que usaron un secreto solo guardan `needs_secret` y no se reanudan automáticamente.
 - **Dónde está:** `src-tauri/src/jobs.rs`, `src-tauri/src/history.rs`.
 
+## Reanudar podía dar por terminado un archivo a medias
+
+- **Síntoma:** al detener yt-dlp en mal momento y reanudar, la descarga acababa como **Archivado** con una canción cortada o un video dañado. Comprobado con yt-dlp 2026.12.22.
+- **Causa:** yt-dlp toma por terminado cualquier archivo que ya exista con el nombre final, y hay tres que deja a medias:
+  - **Audio convertido:** FFmpeg escribe directamente en `X.mp3`, y su original `X.webm` solo se borra al final.
+  - **Copia entre discos:** si la carpeta de salida está en otro disco, mover es copiar. En Windows la copia a medias ya tiene el tamaño completo, con ceros en lo que falta, así que comparar tamaños no la detecta.
+  - **`.part` de aria2c:** se llena por varios sitios a la vez. Si después sigue el descargador de yt-dlp, continúa desde el final y deja los huecos.
+- **Solución:** antes de volver a lanzar yt-dlp, `prepare` borra el audio que aún tiene su original al lado, la copia a medias y el `.part` con su `.aria2` cuando ya no se usa aria2c. Una copia solo cuenta como a medias si cada byte es igual al del original o es cero: un archivo distinto no se toca. La copia a medias también se borra al cancelar y cuando la descarga falla.
+- **Lo que no hace falta tocar:** al unir video y audio, FFmpeg escribe en un archivo temporal, y una miniatura cortada se vuelve a bajar.
+- **Dónde está:** `src-tauri/src/jobs/tmp.rs`.
+
+## Una lista reanudada volvía a procesar lo que ya tenía
+
+- **Síntoma:** al reanudar una lista, yt-dlp analizaba y etiquetaba otra vez cada elemento guardado.
+- **Causa:** sin **Saltar lo ya descargado**, yt-dlp no sabe qué elementos terminó.
+- **Solución:** ymd anota cada elemento en `tmp/<id>/saved.txt` después de registrarlo en el Catálogo, y al reanudar entrega una copia (`skip.txt`) como `--download-archive`. Es una copia porque yt-dlp añade líneas antes de que ymd registre el archivo: si se detuviera en ese instante, el elemento quedaría fuera del Catálogo. Por lo mismo, al detener una descarga se leen los `YMD_FILE` que yt-dlp ya había impreso.
+- **Dónde está:** `note_saved` en `src-tauri/src/jobs/tmp.rs`, `save_last_files` en `src-tauri/src/jobs/run.rs`.
+
+## Una descarga en pausa no está terminada
+
+- **Síntoma:** ninguno; se evitó al diseñar la pausa.
+- **Causa:** `RunGuard` marcaba como fallida cualquier descarga cuya ejecución acabara sin un estado final, y una pausa acaba así. Mirar el estado tampoco sirve: al soltarse el guardián, la descarga puede estar reanudada y en marcha.
+- **Solución:** cada ejecución anota en `settled` que cerró bien su descarga. Pausar y cancelar se deciden bajo el mismo bloqueo (`park`), y cancelar gana.
+- **Dónde está:** `src-tauri/src/jobs/run.rs`.
+
 ## El minificador de producción rechazaba un selector CSS
 
 - **Síntoma:** la animación de apertura de las listas desplegables funcionaba en desarrollo, pero no pasaba por el minificador de CSS de producción.

@@ -45,6 +45,7 @@
     "downloading": "Downloading",
     "merging": "Merging",
     "postprocessing": "Processing",
+    "paused": "Paused",
     "done": "Archived",
     "error": "Failed",
     "canceled": "Canceled"
@@ -344,6 +345,10 @@
     "progressOf": "Progress of {{title}}",
     "actionFailed": "The action could not be completed",
     "action": {
+      "pause": "Pause",
+      "pauseNamed": "Pause {{title}}",
+      "resume": "Resume",
+      "resumeNamed": "Resume {{title}}",
       "cancel": "Cancel",
       "cancelNamed": "Cancel {{title}}",
       "retryNamed": "Retry {{title}}",
@@ -364,10 +369,13 @@
       "all": "All",
       "active": "Running",
       "queued": "Queued",
+      "paused": "Paused",
       "done": "Archived",
       "failed": "Failed"
     },
     "speed": "Total speed",
+    "pauseAll": "Pause all",
+    "resumeAll": "Resume all",
     "schedule": {
       "time": "Start time",
       "action": "Schedule start",

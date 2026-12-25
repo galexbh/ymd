@@ -1,4 +1,4 @@
-// The download card in each of the seven stages: the word, the bar, the figures and the actions.
+// The download card in each of the eight stages: the word, the bar, the figures and the actions.
 import { act } from "react";
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -33,10 +33,11 @@ async function card(stage: JobStage, extra: Partial<Job> = {}) {
 }
 
 const CASES: { stage: JobStage; word: string; active: boolean; extra?: Partial<Job> }[] = [
-  { stage: "queued", word: "En cola", active: false },
+  { stage: "queued", word: "En cola", active: false, extra: { downloadedBytes: null } },
   { stage: "downloading", word: "Descargando", active: true },
   { stage: "merging", word: "Uniendo", active: true },
   { stage: "postprocessing", word: "Procesando", active: true },
+  { stage: "paused", word: "En pausa", active: false, extra: { downloadedBytes: null } },
   { stage: "done", word: "Archivado", active: false, extra: { filepath: "C:\\v\\Preludio.mp4" } },
   {
     stage: "error",
@@ -53,12 +54,14 @@ describe("download card", () => {
     expect(el).toHaveAttribute("data-stage", stage);
     const chip = within(el).getByText(word).parentElement!;
     expect(chip.querySelector("svg")).not.toBeNull();
-    // only running work has a bar
+    // only work that has started has a bar
     expect(within(el).queryAllByRole("progressbar")).toHaveLength(active ? 1 : 0);
 
     const has = (verb: string) => actions.some((a) => a?.startsWith(verb));
     const over = stage === "done" || stage === "error" || stage === "canceled";
     expect(has("Cancelar")).toBe(!over);
+    expect(has("Pausar")).toBe(active || stage === "queued");
+    expect(has("Reanudar")).toBe(stage === "paused");
     expect(has("Reintentar")).toBe(stage === "error" || stage === "canceled");
     expect(has("Quitar")).toBe(over);
     expect(has("Abrir")).toBe(stage === "done");
@@ -79,6 +82,21 @@ describe("download card", () => {
     expect(text).toContain("25,0 de 100,0 MiB");
     expect(text).toContain("5,0 MiB/s");
     expect(text).toMatch(/Resta 0?0:15/);
+  });
+
+  it.each(["paused", "queued"] as const)("%s keeps what it had: a still bar", async (stage) => {
+    const { el } = await card(stage, {
+      progress: 0.25,
+      downloadedBytes: 25 * MiB,
+      totalBytes: 100 * MiB,
+    });
+    const bar = within(el).getByRole("progressbar");
+    expect(bar.firstElementChild).toHaveStyle({ width: "25%" });
+    expect(bar.className).toMatch(/still/);
+    const text = el.textContent!.replace(/\s+/g, " ");
+    expect(text).toContain("25 %");
+    expect(text).toContain("25,0 de 100,0 MiB");
+    expect(text).not.toMatch(/MiB\/s|Resta/);
   });
 
   it("shows a failure with its fix, which folds away", async () => {

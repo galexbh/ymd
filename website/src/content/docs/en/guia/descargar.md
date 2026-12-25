@@ -83,7 +83,7 @@ The file name ends with the section, using dots instead of colons so it's valid 
 
 So the file starts and ends exactly where you asked, ffmpeg re-encodes the video around the cuts, which takes longer than a full download of the same size. While a section downloads, the progress shows no percentage. aria2c isn't used for these downloads even when it's turned on.
 
-Sections aren't available for playlists or in the **Several links** panel. An unfinished download keeps its section when resumed.
+Sections aren't available for playlists or in the **Several links** panel. When a download is resumed, ymd keeps its section but downloads it again from the start: ffmpeg can't continue one halfway.
 
 ## Several links at once
 
@@ -125,6 +125,20 @@ While ymd is in the background (another window in front, minimized or in the tra
 
 With ymd's window in front there is no system notification; the notice appears inside the app. To stop them, turn off **Settings → Downloads → Notify me when a download ends**.
 
+## Pausing and resuming
+
+- **Pause**, on the card of a running or queued download, leaves it **Paused**: its bar stays where it was and its turn goes to the next one.
+- **Resume** puts it first in the queue with the same number. yt-dlp picks up where it left off, without downloading again what it already had.
+- **Cancel** on a paused download deletes its partial files.
+
+In the bar at the bottom of the **Ledger**, **Pause all** stops what is running and what is waiting, and **Resume all** sets it going again in the same order. A link you add meanwhile downloads as usual. If a start is scheduled, what you resume waits until then.
+
+- If you pause while ymd is merging or converting, resuming repeats that step, not the download.
+- In a playlist, the files already saved aren't processed again.
+- A [section](#download-only-a-section) starts over.
+- You can update yt-dlp while downloads are paused.
+- If you quit ymd, the paused ones show up next time under [Unfinished downloads](#unfinished-downloads).
+
 ## When closing the window
 
 Clicking the X doesn't quit ymd: it hides in the system tray, next to the clock (on macOS, in the menu bar). Downloads keep going and it answers **Download with ymd** from the browser instantly. The first time, a notification tells you.
@@ -136,7 +150,7 @@ To make the X quit ymd, turn off **Settings → Advanced → When closing the wi
 
 ## Unfinished downloads
 
-If ymd closes with downloads running or queued (with **Quit**, when the computer shuts down or after a crash), it remembers them. Next time, the **Ledger** shows “N downloads didn’t finish” with their number and title:
+If ymd closes with downloads running, queued or paused (with **Quit**, when the computer shuts down or after a crash), it remembers them. Next time, the **Ledger** shows “N downloads didn’t finish” with their number and title:
 
 - **Resume** puts them back in the queue with the same number. yt-dlp picks up where it left off, without downloading again what it already had.
 - **Discard** removes them from the list and deletes their partial files.
@@ -147,12 +161,12 @@ An unfinished download nobody resumes within 14 days is forgotten when ymd start
 
 ## The ledger
 
-The **Ledger** screen lists every download in the session, newest first, each in its own card: title, number (**No.**), preset, size, exact progress in bytes, speed, time left and status. The filters (**Running**, **Queued**, **Archived**, **Failed**) show how many there are of each, and **Clear finished** removes the ones that are over. The bar at the bottom shows the **Total speed** and lets you **Schedule start**. The **Receive** screen shows this session's ledger under the counter.
+The **Ledger** screen lists every download in the session, newest first, each in its own card: title, number (**No.**), preset, size, exact progress in bytes, speed, time left and status. The filters (**Running**, **Queued**, **Archived**, **Failed**, and **Paused** when there are any) show how many there are of each, and **Clear finished** removes the ones that are over. The bar at the bottom shows the **Total speed**, and lets you pause or resume everything and **Schedule start**. The **Receive** screen shows this session's ledger under the counter.
 
-Each download has its actions: **Cancel**, **Retry**, **Open file**, **Show in folder** and **Remove from ledger**.
+Each download has its actions: **Pause**, **Resume**, **Cancel**, **Retry**, **Open file**, **Show in folder** and **Remove from ledger**.
 
 - **Retry** doesn't work for a download that used a **Video password** or a **Verification code (2FA)**: ymd forgets them as soon as the download ends. Paste the link again in **Receive** and enter them again.
-- ymd can stay in the system tray for days: the ledger keeps the 200 most recent finished downloads and removes older ones by itself. Running and queued downloads are never removed.
+- ymd can stay in the system tray for days: the ledger keeps the 200 most recent finished downloads and removes older ones by itself. Running, queued and paused downloads are never removed.
 
 ## Statuses
 
@@ -164,6 +178,7 @@ Each download shows its status as an icon and a word:
 | Downloading | yt-dlp is fetching the file.                                                                                      |
 | Merging     | ffmpeg joins the video and audio tracks.                                                                          |
 | Processing  | Post-processing: thumbnail, metadata, subtitles, SponsorBlock or conversion.                                      |
+| Paused      | You stopped it. It keeps what it had and goes on when you press **Resume**.                                       |
 | Archived    | Done. The file is noted in the [Catalog](/ymd/en/guia/catalogo/).                                                 |
 | Failed      | The download didn't complete. The message says what to do; see [Troubleshooting](/ymd/en/solucion-de-problemas/). |
 | Canceled    | You canceled it.                                                                                                  |
