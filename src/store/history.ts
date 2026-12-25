@@ -11,6 +11,8 @@ interface HistoryState {
   page: number;
   items: HistoryItem[];
   total: number;
+  /** entries in the whole catalog whose file was moved or deleted */
+  missing: number;
   status: "idle" | "loading" | "ready" | "error";
   error: CommandError | null;
   setSearch: (s: string) => void;
@@ -19,6 +21,7 @@ interface HistoryState {
   refresh: () => Promise<void>;
   remove: (id: number) => Promise<void>;
   clearAll: () => Promise<void>;
+  clearMissing: () => Promise<void>;
 }
 
 let token = 0;
@@ -29,6 +32,7 @@ export const useHistory = create<HistoryState>((set, get) => ({
   page: 0,
   items: [],
   total: 0,
+  missing: 0,
   status: "idle",
   error: null,
 
@@ -63,6 +67,9 @@ export const useHistory = create<HistoryState>((set, get) => ({
         return get().refresh();
       }
       set({ items: res.items, total: res.total, status: "ready", error: null });
+      // after the page, not with it: this one checks every file in the catalog
+      const missing = await api.historyMissing();
+      if (t === token) set({ missing });
     } catch (e) {
       if (t !== token) return;
       set({ status: "error", error: toCommandError(e) });
@@ -79,6 +86,12 @@ export const useHistory = create<HistoryState>((set, get) => ({
     set({ page: 0 });
     await get().refresh();
   },
+
+  clearMissing: async () => {
+    await api.historyClearMissing();
+    set({ page: 0 });
+    await get().refresh();
+  },
 }));
 
 export function resetHistoryStore() {
@@ -89,6 +102,7 @@ export function resetHistoryStore() {
     page: 0,
     items: [],
     total: 0,
+    missing: 0,
     status: "idle",
     error: null,
   });

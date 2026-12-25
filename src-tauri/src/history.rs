@@ -367,6 +367,67 @@ impl History {
         self.conn().execute("DELETE FROM downloads", [])?;
         Ok(())
     }
+
+    /// How many recorded downloads [`clear_missing`](Self::clear_missing) would forget.
+    pub fn missing(&self) -> anyhow::Result<u64> {
+        Ok(self.missing_ids()?.len() as u64)
+    }
+
+    /// Forgets the downloads whose file was moved or deleted. Looks at the disk again, so a
+    /// file that came back since the last count is kept.
+    pub fn clear_missing(&self) -> anyhow::Result<()> {
+        let ids = self.missing_ids()?;
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for id in ids {
+            tx.execute("DELETE FROM downloads WHERE id = ?1", [id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Downloads whose file is gone for sure. One on a drive that is not connected, or that
+    /// can't be checked, is left out: the file may still be there.
+    fn missing_ids(&self) -> anyhow::Result<Vec<i64>> {
+        let files = {
+            let conn = self.conn();
+            let mut stmt = conn.prepare("SELECT id, filepath FROM downloads")?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<Result<Vec<(i64, String)>, _>>()?
+        };
+        // Each drive is checked once: a network one that is off takes seconds to answer.
+        let mut connected = std::collections::HashMap::new();
+        Ok(files
+            .iter()
+            .filter_map(|(id, file)| {
+                let file = Path::new(file);
+                let drive = drive_of(file);
+                let gone = *connected.entry(drive).or_insert_with(|| drive.exists())
+                    && matches!(file.try_exists(), Ok(false));
+                gone.then_some(*id)
+            })
+            .collect())
+    }
+}
+
+/// The folder that is only there while the drive holding `path` is connected: `D:\` or
+/// `\\server\share\` on Windows, the mount folder of a removable drive on macOS and Linux.
+fn drive_of(path: &Path) -> &Path {
+    // Where they are mounted, and how many folders below it name the drive.
+    const MOUNTS: [(&str, usize); 4] = [
+        ("/Volumes", 1),
+        ("/run/media", 2),
+        ("/media", 2),
+        ("/mnt", 1),
+    ];
+    MOUNTS
+        .iter()
+        .find_map(|(base, names)| {
+            let below = path.strip_prefix(base).ok()?.components().count();
+            path.ancestors().nth(below.saturating_sub(*names))
+        })
+        .or_else(|| path.ancestors().last())
+        .unwrap_or(path)
 }
 
 fn migrate(conn: &mut Connection) -> anyhow::Result<()> {
@@ -437,6 +498,30 @@ mod tests {
             .query_row("PRAGMA journal_size_limit", [], |r| r.get(0))
             .unwrap();
         assert_eq!(limit, JOURNAL_SIZE_LIMIT);
+    }
+
+    #[test]
+    fn drive_of_removable_mounts_and_the_root() {
+        for (path, drive) in [
+            ("/Volumes/USB/videos/a.mp4", "/Volumes/USB"),
+            ("/run/media/me/USB/a.mp4", "/run/media/me/USB"),
+            ("/media/me/USB/videos/a.mp4", "/media/me/USB"),
+            ("/mnt/nas/a.mp4", "/mnt/nas"),
+            ("/home/me/Videos/a.mp4", "/"),
+        ] {
+            assert_eq!(drive_of(Path::new(path)), Path::new(drive), "{path}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn drive_of_windows_letters_and_shares() {
+        for (path, drive) in [
+            (r"D:\Videos\a.mp4", r"D:\"),
+            (r"\\nas\media\Videos\a.mp4", r"\\nas\media\"),
+        ] {
+            assert_eq!(drive_of(Path::new(path)), Path::new(drive), "{path}");
+        }
     }
 
     #[test]

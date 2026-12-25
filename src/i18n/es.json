@@ -401,6 +401,7 @@
     "delete": "Borrar del catálogo",
     "deleteNamed": "Borrar {{title}} del catálogo",
     "clearAll": "Vaciar catálogo",
+    "clearMissing": "Limpiar faltantes ({{count}})",
     "pages": "Páginas del catálogo",
     "of": "de",
     "prev": "Página anterior",
@@ -418,6 +419,12 @@
       "title": "¿Vaciar el catálogo?",
       "body": "Se borran todas las anotaciones del catálogo. Los archivos descargados se quedan en tus carpetas.",
       "action": "Vaciar catálogo"
+    },
+    "confirmMissing": {
+      "title": "¿Limpiar los faltantes?",
+      "body_one": "Se quita del catálogo {{count}} anotación cuyo archivo ya no está donde ymd lo guardó. Si un archivo está en un disco sin conectar, su anotación se conserva.",
+      "body_other": "Se quitan del catálogo {{count}} anotaciones cuyo archivo ya no está donde ymd lo guardó. Si un archivo está en un disco sin conectar, su anotación se conserva.",
+      "action": "Limpiar"
     }
   },
   "deps": {

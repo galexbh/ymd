@@ -658,6 +658,11 @@ export class MockBackend {
       case "history_clear":
         this.history = [];
         return null;
+      case "history_missing":
+        return this.history.filter((h) => !h.exists).length;
+      case "history_clear_missing":
+        this.history = this.history.filter((h) => h.exists);
+        return null;
       // settings
       case "settings_get":
         return clone(this.settings);

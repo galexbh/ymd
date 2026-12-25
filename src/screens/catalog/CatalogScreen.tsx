@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   AudioLines,
+  BrushCleaning,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -55,7 +56,7 @@ export function CatalogScreen() {
   const { t } = useTranslation();
   const h = useHistory();
   const [query, setQuery] = useState(h.search);
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<"all" | "missing" | null>(null);
   const [clearing, setClearing] = useState(false);
 
   useEffect(() => {
@@ -69,6 +70,7 @@ export function CatalogScreen() {
     return () => clearTimeout(id);
   }, [query]);
 
+  const missingOnly = confirm === "missing";
   const filtered = !!h.search.trim() || h.kind !== null;
   const first = h.page * PAGE_SIZE;
   const last = Math.min(h.total, first + h.items.length);
@@ -79,14 +81,25 @@ export function CatalogScreen() {
         title={t("nav.catalog")}
         description={t("catalog.description")}
         actions={
-          <Button
-            variant="ghost"
-            leadingIcon={Trash2}
-            disabled={h.total === 0 && !filtered}
-            onClick={() => setConfirm(true)}
-          >
-            {t("catalog.clearAll")}
-          </Button>
+          <>
+            {h.missing > 0 && (
+              <Button
+                variant="ghost"
+                leadingIcon={BrushCleaning}
+                onClick={() => setConfirm("missing")}
+              >
+                {t("catalog.clearMissing", { count: h.missing })}
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              leadingIcon={Trash2}
+              disabled={h.total === 0 && !filtered}
+              onClick={() => setConfirm("all")}
+            >
+              {t("catalog.clearAll")}
+            </Button>
+          </>
         }
       />
 
@@ -197,12 +210,12 @@ export function CatalogScreen() {
       )}
 
       <Dialog
-        open={confirm}
-        onClose={() => setConfirm(false)}
-        title={t("catalog.confirm.title")}
+        open={confirm !== null}
+        onClose={() => setConfirm(null)}
+        title={t(missingOnly ? "catalog.confirmMissing.title" : "catalog.confirm.title")}
         footer={
           <>
-            <Button variant="ghost" onClick={() => setConfirm(false)}>
+            <Button variant="ghost" onClick={() => setConfirm(null)}>
               {t("common.cancel")}
             </Button>
             <Button
@@ -211,19 +224,24 @@ export function CatalogScreen() {
               onClick={async () => {
                 setClearing(true);
                 try {
-                  await useHistory.getState().clearAll();
+                  const store = useHistory.getState();
+                  await (missingOnly ? store.clearMissing() : store.clearAll());
                 } finally {
                   setClearing(false);
-                  setConfirm(false);
+                  setConfirm(null);
                 }
               }}
             >
-              {t("catalog.confirm.action")}
+              {t(missingOnly ? "catalog.confirmMissing.action" : "catalog.confirm.action")}
             </Button>
           </>
         }
       >
-        <p>{t("catalog.confirm.body")}</p>
+        <p>
+          {missingOnly
+            ? t("catalog.confirmMissing.body", { count: h.missing })
+            : t("catalog.confirm.body")}
+        </p>
       </Dialog>
     </div>
   );
