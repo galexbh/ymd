@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use ymd_lib::model::{ErrorCode, JobStage, ProbeKind};
 use ymd_lib::ytdlp::errors;
 use ymd_lib::ytdlp::probe;
-use ymd_lib::ytdlp::progress::{parse_line, Event};
+use ymd_lib::ytdlp::progress::{parse_line, Event, SavedFile};
 
 fn fixture(rel: &str) -> String {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -69,9 +69,14 @@ fn real_video_download() {
     }
     assert_eq!(
         out.last(),
-        Some(&Event::File(
-            r"C:\Users\user\Videos\Big Buck Bunny [YE7VzlLtp-4].mp4".into()
-        ))
+        Some(&Event::File(SavedFile {
+            path: r"C:\Users\user\Videos\Big Buck Bunny [YE7VzlLtp-4].mp4".into(),
+            video_id: Some("YE7VzlLtp-4".into()),
+            site: Some("Youtube".into()),
+            title: Some("Big Buck Bunny".into()),
+            url: Some("https://www.youtube.com/watch?v=YE7VzlLtp-4".into()),
+            thumbnail: Some("https://i.ytimg.com/vi/YE7VzlLtp-4/maxresdefault.jpg".into()),
+        }))
     );
     assert_eq!(err[0], Event::Stage(JobStage::Merging));
     assert!(err[1..]
@@ -89,7 +94,7 @@ fn real_clip_download() {
     assert_eq!(out[0], Event::Title("Me at the zoo".into()));
     assert_eq!(fractions(&out), [1.0]);
     assert!(
-        matches!(out.last(), Some(Event::File(p)) if p.ends_with("Me at the zoo [jNQXAC9IVRw] [0.03-0.10].mp4"))
+        matches!(out.last(), Some(Event::File(p)) if p.path.ends_with("Me at the zoo [jNQXAC9IVRw] [0.03-0.10].mp4"))
     );
     assert_eq!(err.len(), 3, "Metadata, EmbedThumbnail, MoveFiles");
     assert!(err
@@ -102,7 +107,7 @@ fn real_audio_extraction() {
     let (out, err, n) = events("download_audio_mp3");
     assert_eq!(fractions(&out).len(), n);
     assert_eq!(fractions(&out).last(), Some(&1.0));
-    assert!(matches!(out.last(), Some(Event::File(p)) if p.ends_with(".mp3")));
+    assert!(matches!(out.last(), Some(Event::File(p)) if p.path.ends_with(".mp3")));
     assert_eq!(
         err.len(),
         4,
@@ -131,13 +136,37 @@ fn real_playlist_items() {
     let files: Vec<_> = out
         .iter()
         .filter_map(|e| match e {
-            Event::File(p) => Some(p.as_str()),
+            Event::File(f) => Some(f),
             _ => None,
         })
         .collect();
     assert_eq!(files.len(), 2);
-    assert!(files[0].contains(r"Official Blender Open Movies\08 - The Daily Dweebs"));
-    assert!(files[1].contains(r"Official Blender Open Movies\10 - Caminandes 3： Llamigos"));
+    assert!(files[0]
+        .path
+        .contains(r"Official Blender Open Movies\08 - The Daily Dweebs"));
+    assert!(files[1]
+        .path
+        .contains(r"Official Blender Open Movies\10 - Caminandes 3： Llamigos"));
+    // Each file says which video it is: not the playlist's link.
+    let videos: Vec<_> = files
+        .iter()
+        .map(|f| (f.video_id.as_deref(), f.url.as_deref(), f.title.as_deref()))
+        .collect();
+    assert_eq!(
+        videos,
+        [
+            (
+                Some("apiu3pTIwuY"),
+                Some("https://www.youtube.com/watch?v=apiu3pTIwuY"),
+                Some("The Daily Dweebs - 8K UHD Stereoscopic 3D")
+            ),
+            (
+                Some("SkVqJ1SGeL0"),
+                Some("https://www.youtube.com/watch?v=SkVqJ1SGeL0"),
+                Some("Caminandes 3: Llamigos")
+            )
+        ]
+    );
     assert!(!err.is_empty());
 }
 

@@ -4,7 +4,7 @@ import type { MediaKind, Preset, Settings } from "../../ipc/types";
 import { pickFolder } from "../../app/native";
 import i18n from "../../i18n";
 import { useJobs } from "../../store/jobs";
-import { useReceive } from "../../store/receive";
+import { ownedVideo, useReceive } from "../../store/receive";
 import { presetsOfKind, useSettings } from "../../store/settings";
 import { useToasts } from "../../ui";
 
@@ -65,8 +65,9 @@ export async function ingest(): Promise<boolean> {
   if (!probe) {
     if (rx.status === "loading") return false;
     probe = await rx.runProbe();
-    // a playlist stops at the picker so entries can be chosen first
-    if (!probe || probe.kind === "playlist") return false;
+    // a playlist stops at the picker so entries can be chosen first, and a video already in the
+    // catalog at the card that says so: Descargar again files it
+    if (!probe || probe.kind === "playlist" || ownedVideo(useReceive.getState())) return false;
   }
 
   const kind = useReceive.getState().kind;

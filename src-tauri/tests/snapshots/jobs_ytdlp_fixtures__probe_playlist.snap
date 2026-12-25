@@ -6,6 +6,7 @@ expression: r
   "kind": "playlist",
   "url": "https://www.youtube.com/playlist?list=PL6B3937A5D230E335",
   "id": "PL6B3937A5D230E335",
+  "site": "YoutubeTab",
   "title": "Official Blender Open Movies",
   "uploader": "Blender",
   "duration": 6800.0,
@@ -17,6 +18,7 @@ expression: r
     {
       "index": 1,
       "id": "l5OZu-IrXpw",
+      "site": "Youtube",
       "title": "SINGULARITY - Painterly Space Adventure",
       "duration": 391.0,
       "thumbnail": "https://i.ytimg.com/vi/l5OZu-IrXpw/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLBmuYyT41Irbhyhvy0YTx_4NYmZ-w",
@@ -25,6 +27,7 @@ expression: r
     {
       "index": 2,
       "id": "u9lj-c29dxI",
+      "site": "Youtube",
       "title": "WING IT! - Blender Open Movie",
       "duration": 238.0,
       "thumbnail": "https://i.ytimg.com/vi/u9lj-c29dxI/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLBLlx29mSp4M7Np3brCqHVy9cGlMg",
@@ -33,6 +36,7 @@ expression: r
     {
       "index": 3,
       "id": "UXqq0ZvbOnk",
+      "site": "Youtube",
       "title": "CHARGE - Blender Open Movie",
       "duration": 263.0,
       "thumbnail": "https://i.ytimg.com/vi/UXqq0ZvbOnk/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLCQzYhr0LWGE9SjUAuXqaKib9VfsA",
@@ -41,6 +45,7 @@ expression: r
     {
       "index": 4,
       "id": "_cMxraX_5RE",
+      "site": "Youtube",
       "title": "Sprite Fright - Blender Open Movie",
       "duration": 630.0,
       "thumbnail": "https://i.ytimg.com/vi/_cMxraX_5RE/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLCXFJ-H4S6TXHdUeA4VSNqOaygylA",
@@ -49,6 +54,7 @@ expression: r
     {
       "index": 5,
       "id": "PVGeM40dABA",
+      "site": "Youtube",
       "title": "Coffee Run - Blender Open Movie",
       "duration": 185.0,
       "thumbnail": "https://i.ytimg.com/vi/PVGeM40dABA/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLBtpaNIQTjswcv63aRSS4wivGNWdg",
@@ -57,6 +63,7 @@ expression: r
     {
       "index": 6,
       "id": "WhWc3b3KhnY",
+      "site": "Youtube",
       "title": "Spring - Blender Open Movie",
       "duration": 465.0,
       "thumbnail": "https://i.ytimg.com/vi/WhWc3b3KhnY/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLDcJzC61Jo7WuOHvHNU7_wuatiC_w",
@@ -65,6 +72,7 @@ expression: r
     {
       "index": 7,
       "id": "pKmSdY56VtY",
+      "site": "Youtube",
       "title": "HERO – Blender Grease Pencil Showcase",
       "duration": 237.0,
       "thumbnail": "https://i.ytimg.com/vi/pKmSdY56VtY/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLCtY3kLxJDYprTcLSsheK0sTFrZzw",
@@ -73,6 +81,7 @@ expression: r
     {
       "index": 8,
       "id": "apiu3pTIwuY",
+      "site": "Youtube",
       "title": "The Daily Dweebs - 8K UHD Stereoscopic 3D",
       "duration": 61.0,
       "thumbnail": "https://i.ytimg.com/vi/apiu3pTIwuY/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLA5USqT6xmRysfgN3wnj357E3NpjQ",
@@ -81,6 +90,7 @@ expression: r
     {
       "index": 9,
       "id": "mN0zPOpADL4",
+      "site": "Youtube",
       "title": "Agent 327: Operation Barbershop",
       "duration": 232.0,
       "thumbnail": "https://i.ytimg.com/vi/mN0zPOpADL4/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLBAhU3bKZPXBe6z2fOPC3Kq5vDWKQ",
@@ -89,6 +99,7 @@ expression: r
     {
       "index": 10,
       "id": "SkVqJ1SGeL0",
+      "site": "Youtube",
       "title": "Caminandes 3: Llamigos",
       "duration": 151.0,
       "thumbnail": "https://i.ytimg.com/vi/SkVqJ1SGeL0/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLBZjnLzLRlfdFVI7KK57OR_rExYng",
@@ -97,6 +108,7 @@ expression: r
     {
       "index": 11,
       "id": "lqiN98z6Dak",
+      "site": "Youtube",
       "title": "Glass Half - Blender animated cartoon",
       "duration": 194.0,
       "thumbnail": "https://i.ytimg.com/vi/lqiN98z6Dak/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLDiUy3NiFC4rfaDtJUMTQ0aNJNfJg",
@@ -105,6 +117,7 @@ expression: r
     {
       "index": 12,
       "id": "Y-rmzh0PI3c",
+      "site": "Youtube",
       "title": "Cosmos Laundromat - First Cycle. Official Blender Foundation release.",
       "duration": 731.0,
       "thumbnail": "https://i.ytimg.com/vi/Y-rmzh0PI3c/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLAAoA3I39Ee215ODcTJQZV8ODLk4w",
@@ -113,6 +126,7 @@ expression: r
     {
       "index": 13,
       "id": "Z4C82eyhwgU",
+      "site": "Youtube",
       "title": "\"Caminandes 2: Gran Dillama\" - Blender Animated Short",
       "duration": 147.0,
       "thumbnail": "https://i.ytimg.com/vi/Z4C82eyhwgU/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLClg3FPXt6lBGYVECSLOYXCDp7xuw",
@@ -121,6 +135,7 @@ expression: r
     {
       "index": 14,
       "id": "R6MlUcmOul8",
+      "site": "Youtube",
       "title": "Tears of Steel - Blender VFX Open Movie",
       "duration": 735.0,
       "thumbnail": "https://i.ytimg.com/vi/R6MlUcmOul8/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLDRNruDgfpHiizmhR1iXJvX3CkcBw",
@@ -129,6 +144,7 @@ expression: r
     {
       "index": 15,
       "id": "eRsGyueVLvQ",
+      "site": "Youtube",
       "title": "Sintel - Open Movie by Blender Foundation",
       "duration": 888.0,
       "thumbnail": "https://i.ytimg.com/vi/eRsGyueVLvQ/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLB2qqvrDCJDt3VrOWbESqL3fuyjww",
@@ -137,6 +153,7 @@ expression: r
     {
       "index": 16,
       "id": "YE7VzlLtp-4",
+      "site": "Youtube",
       "title": "Big Buck Bunny",
       "duration": 597.0,
       "thumbnail": "https://i.ytimg.com/vi/YE7VzlLtp-4/hqdefault.jpg?sqp=-oaymwE2CNACELwBSFXyq4qpAygIARUAAIhCGAFwAcABBvABAfgB_gmAAtAFigIMCAAQARhlIFsoUjAP&rs=AOn4CLCqasxQdgKhaYcQTM-zXUKdahe4mA",
@@ -145,6 +162,7 @@ expression: r
     {
       "index": 17,
       "id": "TLkA0RELQ1g",
+      "site": "Youtube",
       "title": "Elephants Dream",
       "duration": 655.0,
       "thumbnail": "https://i.ytimg.com/vi/TLkA0RELQ1g/hqdefault.jpg?sqp=-oaymwE2CNACELwBSFXyq4qpAygIARUAAIhCGAFwAcABBvABAfgB_gmAAtAFigIMCAAQARhyIFkoOTAP&rs=AOn4CLBFs4mWpDeI8wALF2MlYfVHLIUrSg",

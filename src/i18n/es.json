@@ -274,6 +274,7 @@
       "selected": "Seleccionadas",
       "all": "Todas",
       "none": "Ninguna",
+      "missing": "Solo las que faltan",
       "from": "Del",
       "to": "al",
       "fromLabel": "Primera entrada del rango",
@@ -281,6 +282,13 @@
       "applyRange": "Seleccionar rango",
       "shiftHint": "Mayús + clic marca todas las entradas entre dos clics.",
       "noneWarn": "Elige al menos una entrada para ingresar la lista."
+    },
+    "owned": {
+      "title": "Ya está en tu Catálogo",
+      "mark": "Ya la tienes",
+      "some_one": "{{count}} ya está en tu Catálogo.",
+      "some_other": "{{count}} ya están en tu Catálogo.",
+      "all": "Ya tienes toda la lista en tu Catálogo. Elige las que quieras volver a descargar."
     },
     "clipboard": {
       "filled": "Enlace de {{provider}} detectado en el portapapeles",

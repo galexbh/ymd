@@ -64,6 +64,8 @@ export interface PlaylistEntry {
   /** 1-based index for --playlist-items */
   index: number;
   id: string | null;
+  /** yt-dlp's name for the entry's site ("Youtube"); with `id`, what `historyOwned` asks for */
+  site: string | null;
   title: string | null;
   duration: number | null;
   thumbnail: string | null;
@@ -74,6 +76,8 @@ export interface ProbeResult {
   kind: ProbeKind;
   url: string;
   id: string | null;
+  /** yt-dlp's name for the site ("Youtube"), without the variant `extractor` carries */
+  site: string | null;
   title: string;
   uploader: string | null;
   duration: number | null;
@@ -353,6 +357,19 @@ export interface HistoryQuery {
 export interface HistoryPage {
   items: HistoryItem[];
   total: number;
+}
+
+/** A video as yt-dlp names it: its id is only unique within its site. */
+export interface MediaRef {
+  site: string | null;
+  id: string;
+}
+
+/** A download that already holds one of the videos asked for; its file is on disk. */
+export interface OwnedItem {
+  /** the `MediaRef.id` it answers */
+  videoId: string;
+  item: HistoryItem;
 }
 
 // ───────────── Auth ─────────────

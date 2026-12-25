@@ -2,7 +2,7 @@ import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PlaylistEntry, ProbeResult } from "../../ipc/types";
 import { Button, DurationFigure, Figure, ThumbCell } from "../../ui";
-import { selectedDuration, useReceive } from "../../store/receive";
+import { ownedByVideo, selectedDuration, useReceive } from "../../store/receive";
 import s from "./receive.module.css";
 
 /** Grid of playlist entries as small thumbnails with a check. Memoized: only the
@@ -10,12 +10,17 @@ import s from "./receive.module.css";
 export const PlaylistPicker = memo(function PlaylistPicker({ probe }: { probe: ProbeResult }) {
   const { t } = useTranslation();
   const selected = useReceive((st) => st.selected);
-  const { toggle, selectAll, selectNone, selectRange } = useReceive.getState();
+  const kind = useReceive((st) => st.kind);
+  const owned = useReceive((st) => st.owned);
+  const { toggle, selectAll, selectNone, selectMissing, selectRange } = useReceive.getState();
   const shift = useRef(false);
   const count = probe.entries.length;
   const [from, setFrom] = useState("1");
   const [to, setTo] = useState(String(count));
   const sel = useMemo(() => new Set(selected), [selected]);
+  const have = useMemo(() => ownedByVideo(owned, kind), [owned, kind]);
+  const isOwned = (e: PlaylistEntry) => e.id !== null && have.has(e.id);
+  const ownedCount = probe.entries.filter(isOwned).length;
   const onToggle = useCallback(
     (index: number, on: boolean) => {
       toggle(index, on, shift.current);
@@ -47,6 +52,11 @@ export const PlaylistPicker = memo(function PlaylistPicker({ probe }: { probe: P
           <Button size="sm" variant="ghost" onClick={selectNone}>
             {t("receive.picker.none")}
           </Button>
+          {ownedCount > 0 && ownedCount < count && (
+            <Button size="sm" variant="ghost" onClick={selectMissing}>
+              {t("receive.picker.missing")}
+            </Button>
+          )}
           <span className={s.range}>
             <label>
               <span className={s.rangeLabel}>{t("receive.picker.from")}</span>
@@ -74,6 +84,13 @@ export const PlaylistPicker = memo(function PlaylistPicker({ probe }: { probe: P
           </span>
         </div>
       </div>
+      {ownedCount > 0 && (
+        <p className={s.pickerOwned} data-testid="picker-owned">
+          {ownedCount === count
+            ? t("receive.owned.all")
+            : t("receive.owned.some", { count: ownedCount })}
+        </p>
+      )}
       <p className={s.pickerHint}>{t("receive.picker.shiftHint")}</p>
       <div
         className={s.grid}
@@ -85,10 +102,18 @@ export const PlaylistPicker = memo(function PlaylistPicker({ probe }: { probe: P
         }}
       >
         {probe.entries.map((e) => (
-          <PickerCell key={e.index} entry={e} selected={sel.has(e.index)} onToggle={onToggle} />
+          <PickerCell
+            key={e.index}
+            entry={e}
+            selected={sel.has(e.index)}
+            owned={isOwned(e)}
+            onToggle={onToggle}
+          />
         ))}
       </div>
-      {selected.length === 0 && <p className={s.pickerWarn}>{t("receive.picker.noneWarn")}</p>}
+      {selected.length === 0 && ownedCount < count && (
+        <p className={s.pickerWarn}>{t("receive.picker.noneWarn")}</p>
+      )}
     </section>
   );
 });
@@ -96,18 +121,22 @@ export const PlaylistPicker = memo(function PlaylistPicker({ probe }: { probe: P
 const PickerCell = memo(function PickerCell({
   entry,
   selected,
+  owned,
   onToggle,
 }: {
   entry: PlaylistEntry;
   selected: boolean;
+  owned: boolean;
   onToggle: (index: number, on: boolean) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <ThumbCell
       seq={entry.index}
       title={entry.title}
       thumbnail={entry.thumbnail}
       duration={entry.duration}
+      mark={owned ? t("receive.owned.mark") : undefined}
       selected={selected}
       onSelectedChange={(on) => onToggle(entry.index, on)}
     />

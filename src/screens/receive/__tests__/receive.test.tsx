@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { EnqueueRequest } from "../../../ipc/types";
 import { calls, pasteLink, renderApp } from "../../../app/__tests__/harness";
 
@@ -109,6 +109,138 @@ describe("Recibir", () => {
     await user.click(screen.getByRole("button", { name: "Descargar" }));
     await tick(0);
     expect((calls(be, "enqueue")[0].args!.req as EnqueueRequest).playlistItems).toEqual([]);
+  });
+
+  /** Files the pasted link as it is shown and lets it finish. */
+  async function file({ user, tick }: Awaited<ReturnType<typeof renderApp>>, url: string) {
+    pasteLink(url);
+    await tick(0);
+    await screen.findByTestId("accession-card");
+    await user.click(screen.getByRole("button", { name: "Descargar" }));
+    await tick(120_000);
+    await waitFor(() => expect(screen.queryByTestId("accession-card")).toBeNull());
+  }
+
+  it("says when a video is already in the catalog, for the kind chosen", async () => {
+    const h = await renderApp();
+    const { be, user, tick } = h;
+    await file(h, VIDEO);
+    pasteLink(VIDEO);
+    await tick(0);
+    const card = await screen.findByTestId("accession-card");
+    expect(within(card).getByText("Ya está en tu Catálogo")).toBeInTheDocument();
+    expect(within(card).getByText(/Mejor calidad · \d{2}\s[a-z]{3,4}\s\d{4}/)).toHaveTextContent(
+      "N.º 000026",
+    );
+    await user.click(within(card).getByRole("button", { name: "Abrir archivo" }));
+    await user.click(within(card).getByRole("button", { name: "Mostrar en la carpeta" }));
+    const [filed] = be.snapshot().history;
+    expect(calls(be, "open_item").map((c) => c.args)).toEqual([
+      { target: { kind: "history", id: filed.id } },
+    ]);
+    expect(calls(be, "plugin:opener|reveal_item_in_dir")).toHaveLength(1);
+
+    // having the video is not having its audio
+    await user.click(screen.getByRole("radio", { name: "Audio" }));
+    expect(within(card).queryByText("Ya está en tu Catálogo")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Video" }));
+    expect(within(card).getByText("Ya está en tu Catálogo")).toBeInTheDocument();
+
+    // it only tells: the download can go on
+    await user.click(screen.getByRole("button", { name: "Descargar" }));
+    await tick(0);
+    expect(calls(be, "enqueue")).toHaveLength(2);
+  });
+
+  it("a typed link already in the catalog stops at the card; Enter again files it", async () => {
+    const h = await renderApp();
+    const { be, user, tick } = h;
+    await file(h, VIDEO);
+    const input = screen.getByRole("textbox", { name: "Enlace" });
+    await user.type(input, `${VIDEO}{Enter}`);
+    await tick(0);
+    expect(await screen.findByText("Ya está en tu Catálogo")).toBeInTheDocument();
+    expect(calls(be, "enqueue")).toHaveLength(1);
+    await user.type(input, "{Enter}");
+    await tick(0);
+    expect(calls(be, "enqueue")).toHaveLength(2);
+  });
+
+  it("a playlist seen before comes with only what is missing chosen", async () => {
+    const h = await renderApp();
+    const { be, user, tick } = h;
+    pasteLink(PLAYLIST);
+    await tick(0);
+    await screen.findByTestId("accession-card");
+    await user.click(screen.getByRole("button", { name: "Ninguna" }));
+    await user.click(screen.getByRole("checkbox", { name: /Northern Lights/ }));
+    await user.click(screen.getByRole("checkbox", { name: /Slow Motion/ }));
+    await user.click(screen.getByRole("button", { name: "Descargar" }));
+    await tick(120_000);
+
+    pasteLink(PLAYLIST);
+    await tick(0);
+    await screen.findByTestId("accession-card");
+    expect(screen.getByTestId("picker-count")).toHaveTextContent("10/12");
+    expect(screen.getByTestId("picker-owned")).toHaveTextContent("2 ya están en tu Catálogo.");
+    const mine = screen.getByRole("checkbox", { name: /Northern Lights/ });
+    expect(mine).not.toBeChecked();
+    expect(mine).toHaveAccessibleName(/Ya la tienes/);
+    // a kind it was not saved in: everything is missing
+    await user.click(screen.getByRole("radio", { name: "Audio" }));
+    expect(screen.getByTestId("picker-count")).toHaveTextContent("12/12");
+    expect(screen.queryByTestId("picker-owned")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Video" }));
+    expect(screen.getByTestId("picker-count")).toHaveTextContent("10/12");
+
+    // a choice made by hand is left alone, and «Solo las que faltan» goes back
+    await user.click(screen.getByRole("button", { name: "Todas" }));
+    await user.click(screen.getByRole("radio", { name: "Audio" }));
+    await user.click(screen.getByRole("radio", { name: "Video" }));
+    expect(screen.getByTestId("picker-count")).toHaveTextContent("12/12");
+    await user.click(screen.getByRole("button", { name: "Solo las que faltan" }));
+    expect(screen.getByTestId("picker-count")).toHaveTextContent("10/12");
+
+    await user.click(screen.getByRole("button", { name: "Descargar" }));
+    await tick(0);
+    const req = calls(be, "enqueue")[1].args!.req as EnqueueRequest;
+    expect(req.playlistItems).toEqual([1, 2, 4, 5, 6, 8, 9, 10, 11, 12]);
+  });
+
+  it("a playlist that is all in the catalog says so and chooses nothing", async () => {
+    const h = await renderApp();
+    const { user, tick } = h;
+    await file(h, PLAYLIST);
+    pasteLink(PLAYLIST);
+    await tick(0);
+    await screen.findByTestId("accession-card");
+    expect(screen.getByTestId("picker-count")).toHaveTextContent("0/12");
+    expect(screen.getByTestId("picker-owned")).toHaveTextContent(/^Ya tienes toda la lista/);
+    expect(screen.queryByText(/^Elige al menos una entrada/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Solo las que faltan" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Descargar" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Todas" }));
+    expect(screen.getByRole("button", { name: "Descargar" })).toBeEnabled();
+  });
+
+  it("downloads as usual when the catalog cannot be checked", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { be, user, tick } = await renderApp();
+    const invoke = be.invoke.bind(be);
+    vi.spyOn(be, "invoke").mockImplementation((cmd, args) =>
+      cmd === "history_owned"
+        ? Promise.reject({ code: "unknown", detail: "database is locked" })
+        : invoke(cmd, args),
+    );
+    pasteLink(PLAYLIST);
+    await tick(0);
+    await screen.findByTestId("accession-card");
+    expect(screen.getByTestId("picker-count")).toHaveTextContent("12/12");
+    expect(log).toHaveBeenCalledWith("ymd: could not check the catalog", expect.anything());
+    await user.click(screen.getByRole("button", { name: "Descargar" }));
+    await tick(0);
+    expect(calls(be, "enqueue")).toHaveLength(1);
+    log.mockRestore();
   });
 
   it("passes one-off video password and 2FA without persisting them", async () => {

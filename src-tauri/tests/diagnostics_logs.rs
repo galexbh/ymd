@@ -12,6 +12,7 @@ use ymd_lib::deps::Tools;
 use ymd_lib::diagnostics::logging::json_layer;
 use ymd_lib::jobs::{JobEnv, JobManager};
 use ymd_lib::model::{EnqueueRequest, Job, JobId, Preset, Settings};
+use ymd_lib::ytdlp::progress::SavedFile;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 const PASSWORD: &str = "hunter2-video-pass";
@@ -64,7 +65,7 @@ impl JobEnv for Env {
         self.tmp.join("archive.txt")
     }
     fn emit(&self, _job: &Job) {}
-    fn completed(&self, _job: &Job, _preset: &Preset) {}
+    fn saved(&self, _job: &Job, _preset: &Preset, _file: &SavedFile) {}
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -19,7 +19,7 @@ expression: download_args(&s)
 - "--print"
 - "before_dl:YMD_ITEM|%(playlist_autonumber)s|%(n_entries)s"
 - "--print"
-- "after_move:YMD_FILE|%(filepath)j"
+- "after_move:YMD_FILE|%(.{filepath,id,title,webpage_url,thumbnail,extractor_key})j"
 - "-P"
 - "home:C:\\Users\\user\\Videos"
 - "-P"

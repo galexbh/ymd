@@ -450,6 +450,12 @@ export function extractorFor(url: string): string {
   return "generic";
 }
 
+/** yt-dlp's `extractor_key` for the site: what the catalog keeps. */
+export function siteFor(url: string): string {
+  const site = extractorFor(url);
+  return site[0].toUpperCase() + site.slice(1);
+}
+
 export function videoIdFor(url: string): string {
   const m = /[?&]v=([\w-]{6,})|youtu\.be\/([\w-]{6,})/.exec(url);
   if (m) return m[1] ?? m[2];
@@ -469,6 +475,7 @@ export function probeVideo(url: string): ProbeResult {
     kind: "video",
     url,
     id,
+    site: siteFor(url),
     title: pick.title,
     uploader: pick.uploader,
     duration: 120 + (h % 1500),
@@ -503,6 +510,7 @@ export function probePlaylist(url: string): ProbeResult {
     return {
       index: i + 1,
       id,
+      site: siteFor(url),
       title,
       duration: 150 + ((h >>> i) % 160),
       thumbnail: thumbnail(`${url}#${i}`, "video"),
@@ -513,6 +521,7 @@ export function probePlaylist(url: string): ProbeResult {
     kind: "playlist",
     url,
     id: listId,
+    site: `${siteFor(url)}Tab`,
     title: "Mix de estudio — Study Session Vol. 2",
     uploader: "Night Owl Radio",
     duration: entries.reduce((s, e) => s + (e.duration ?? 0), 0),

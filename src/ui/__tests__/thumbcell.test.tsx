@@ -22,6 +22,20 @@ describe("ThumbCell", () => {
     expect(onChange).toHaveBeenCalledWith(true);
   });
 
+  it("reads its mark with the name", () => {
+    render(
+      <ThumbCell
+        seq={2}
+        title="Preludio"
+        thumbnail={null}
+        mark="Ya la tienes"
+        selected={false}
+        onSelectedChange={() => {}}
+      />,
+    );
+    expect(screen.getByRole("checkbox", { name: /Ya la tienes.*000002.*Preludio/ })).toBeVisible();
+  });
+
   it("shows the selection with a check, not with colour alone", () => {
     const { container, rerender } = render(
       <ThumbCell seq={1} title="t" thumbnail={null} selected onSelectedChange={() => {}} />,

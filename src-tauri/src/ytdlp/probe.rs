@@ -204,7 +204,8 @@ pub fn parse(json: &Value, url: &str) -> anyhow::Result<ProbeResult> {
         .or_else(|| id.clone())
         .unwrap_or_else(|| url.to_string());
     let uploader = str_of(json, "uploader").or_else(|| str_of(json, "channel"));
-    let extractor = str_of(json, "extractor").or_else(|| str_of(json, "extractor_key"));
+    let site = str_of(json, "extractor_key");
+    let extractor = str_of(json, "extractor").or_else(|| site.clone());
 
     if is_playlist(json) {
         let entries: Vec<PlaylistEntry> = json
@@ -217,6 +218,7 @@ pub fn parse(json: &Value, url: &str) -> anyhow::Result<ProbeResult> {
                     .map(|(e, index)| PlaylistEntry {
                         index,
                         id: str_of(e, "id"),
+                        site: str_of(e, "ie_key").or_else(|| str_of(e, "extractor_key")),
                         title: str_of(e, "title"),
                         duration: f64_of(e, "duration"),
                         thumbnail: best_thumbnail(e),
@@ -235,6 +237,7 @@ pub fn parse(json: &Value, url: &str) -> anyhow::Result<ProbeResult> {
             kind: ProbeKind::Playlist,
             url: url.to_string(),
             id,
+            site,
             title,
             uploader,
             duration,
@@ -265,6 +268,7 @@ pub fn parse(json: &Value, url: &str) -> anyhow::Result<ProbeResult> {
         kind: ProbeKind::Video,
         url: url.to_string(),
         id,
+        site,
         title,
         uploader,
         duration: f64_of(json, "duration"),
@@ -287,6 +291,18 @@ mod tests {
         assert_eq!(r.kind, ProbeKind::Video);
         assert_eq!(r.title, "x");
         assert_eq!(r.max_height, None);
+    }
+
+    /// The site is the plain name both a video and a playlist entry give, not the variant.
+    #[test]
+    fn site_of_a_video_and_of_playlist_entries() {
+        let v = json!({"id": "v", "extractor": "youtube", "extractor_key": "Youtube"});
+        assert_eq!(parse(&v, "u").unwrap().site.as_deref(), Some("Youtube"));
+        let list = json!({"id": "l", "extractor": "youtube:tab", "extractor_key": "YoutubeTab",
+            "entries": [{"id": "a", "ie_key": "Youtube"}, {"id": "b"}]});
+        let r = parse(&list, "u").unwrap();
+        let sites: Vec<_> = r.entries.iter().map(|e| e.site.as_deref()).collect();
+        assert_eq!(sites, [Some("Youtube"), None]);
     }
 
     /// A height past `u32` is dropped, not turned into another one.

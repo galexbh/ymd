@@ -5,6 +5,7 @@ use std::path::Path;
 use ymd_lib::history::{History, SCHEMA_VERSION};
 use ymd_lib::model::*;
 use ymd_lib::settings::builtin_presets;
+use ymd_lib::ytdlp::progress::SavedFile;
 
 fn job(n: u64, title: Option<&str>, filepath: Option<&str>, kind: MediaKind) -> Job {
     Job {
@@ -50,6 +51,15 @@ fn preset() -> Preset {
     builtin_presets().remove(0)
 }
 
+/// Records the file the job points at, with nothing else known about it.
+fn record(h: &History, job: &Job, preset: &Preset) -> anyhow::Result<()> {
+    let file = SavedFile {
+        path: job.filepath.clone().unwrap_or_default(),
+        ..SavedFile::default()
+    };
+    h.record(job, preset, &file)
+}
+
 fn seeded() -> History {
     let h = History::open_in_memory().unwrap();
     let p = preset();
@@ -63,8 +73,7 @@ fn seeded() -> History {
         ("snakeXcase", "/out/snakex.mp4", MediaKind::Video),
     ];
     for (i, (t, f, k)) in rows.iter().enumerate() {
-        h.record(&job(i as u64 + 1, Some(t), Some(f), *k), &p)
-            .unwrap();
+        record(&h, &job(i as u64 + 1, Some(t), Some(f), *k), &p).unwrap();
     }
     h
 }
@@ -195,8 +204,14 @@ fn limit_is_clamped() {
     assert_eq!(h.query(&q(None, None, 0, 0)).unwrap().items.len(), 1);
     let big = History::open_in_memory().unwrap();
     for i in 0..510 {
-        big.record(
-            &job(i, Some("x"), Some("/nope/x.mp4"), MediaKind::Video),
+        record(
+            &big,
+            &job(
+                i,
+                Some("x"),
+                Some(&format!("/nope/{i}.mp4")),
+                MediaKind::Video,
+            ),
             &preset(),
         )
         .unwrap();
@@ -216,7 +231,8 @@ fn exists_flag_and_size_from_filesystem() {
     let h = History::open_in_memory().unwrap();
     for (n, title, path) in [(1, "present", &present), (2, "gone", &gone)] {
         let path = path.to_str().unwrap();
-        h.record(
+        record(
+            &h,
             &job(n, Some(title), Some(path), MediaKind::Video),
             &preset(),
         )
@@ -239,12 +255,13 @@ fn exists_flag_and_size_from_filesystem() {
 #[test]
 fn record_without_filepath_errors() {
     let h = History::open_in_memory().unwrap();
-    assert!(h
-        .record(&job(1, Some("t"), None, MediaKind::Video), &preset())
-        .is_err());
-    assert!(h
-        .record(&job(2, Some("t"), Some("  "), MediaKind::Video), &preset())
-        .is_err());
+    assert!(record(&h, &job(1, Some("t"), None, MediaKind::Video), &preset()).is_err());
+    assert!(record(
+        &h,
+        &job(2, Some("t"), Some("  "), MediaKind::Video),
+        &preset()
+    )
+    .is_err());
     assert_eq!(h.query(&q(None, None, 10, 0)).unwrap().total, 0);
 }
 
@@ -252,7 +269,8 @@ fn record_without_filepath_errors() {
 fn title_falls_back_to_url() {
     let h = History::open_in_memory().unwrap();
     for (n, title) in [(1, None), (2, Some("  "))] {
-        h.record(
+        record(
+            &h,
             &job(n, title, Some("/x/a.mp4"), MediaKind::Video),
             &preset(),
         )
@@ -267,7 +285,7 @@ fn missing_finished_at_uses_now() {
     let h = History::open_in_memory().unwrap();
     let mut j = job(1, Some("t"), Some("/x/a.mp4"), MediaKind::Video);
     j.finished_at = None;
-    h.record(&j, &preset()).unwrap();
+    record(&h, &j, &preset()).unwrap();
     let it = &h.query(&q(None, None, 1, 0)).unwrap().items[0];
     assert!(chrono::DateTime::parse_from_rfc3339(&it.completed_at).is_ok());
     assert!(it.completed_at.as_str() > "2024-01-01");
@@ -315,7 +333,8 @@ fn clear_missing_forgets_only_the_files_that_are_gone() {
         ("unplugged", "/Volumes/ymd-test-unplugged/a.mp4"),
     ];
     for (n, (title, path)) in (1..).zip(files) {
-        h.record(
+        record(
+            &h,
             &job(n, Some(title), Some(path), MediaKind::Video),
             &preset(),
         )
@@ -337,7 +356,8 @@ fn max_seq_hint_never_decreases() {
     let h = History::open_in_memory().unwrap();
     assert_eq!(h.max_seq_hint(), 0);
     for i in 1..=3 {
-        h.record(
+        record(
+            &h,
             &job(i, Some("t"), Some("/x/a.mp4"), MediaKind::Video),
             &preset(),
         )
@@ -354,7 +374,8 @@ fn open_creates_dirs_persists_and_uses_wal() {
     let path = dir.path().join("a/b/history.sqlite3");
     {
         let h = History::open(&path).unwrap();
-        h.record(
+        record(
+            &h,
             &job(1, Some("persisted"), Some("/x/a.mp4"), MediaKind::Audio),
             &preset(),
         )
@@ -393,7 +414,8 @@ fn migrates_existing_v0_database() {
     assert!(Path::new(&path).exists());
     let h = History::open(&path).unwrap();
     assert_eq!(h.schema_version().unwrap(), SCHEMA_VERSION);
-    h.record(
+    record(
+        &h,
         &job(
             1,
             Some("after migration"),
@@ -433,8 +455,14 @@ fn concurrent_records_from_threads() {
             let h = h.clone();
             std::thread::spawn(move || {
                 for i in 0..10 {
-                    h.record(
-                        &job(t * 100 + i, Some("t"), Some("/x/a.mp4"), MediaKind::Video),
+                    record(
+                        &h,
+                        &job(
+                            t * 100 + i,
+                            Some("t"),
+                            Some(&format!("/x/{t}-{i}.mp4")),
+                            MediaKind::Video,
+                        ),
                         &preset(),
                     )
                     .unwrap();
@@ -453,7 +481,7 @@ fn v2_keeps_accession_number_and_preset_id() {
     let h = History::open_in_memory().unwrap();
     let mut j = job(42, Some("Numbered"), Some("/out/n.mp4"), MediaKind::Video);
     j.seq = 4242;
-    h.record(&j, &preset()).unwrap();
+    record(&h, &j, &preset()).unwrap();
     for needle in ["4242", "004242"] {
         let page = h.query(&q(Some(needle), None, 10, 0)).unwrap();
         assert_eq!(page.items.len(), 1, "search by {needle}");
@@ -590,7 +618,7 @@ fn next_number_also_counts_pending_jobs() {
     assert_eq!(h.max_seq_hint(), 50);
     let mut j = job(1, Some("t"), Some("/x/a.mp4"), MediaKind::Video);
     j.seq = 70;
-    h.record(&j, &preset()).unwrap();
+    record(&h, &j, &preset()).unwrap();
     assert_eq!(h.max_seq_hint(), 70);
     h.pending_delete(&id_of("a")).unwrap();
     assert_eq!(h.max_seq_hint(), 70);
@@ -636,8 +664,7 @@ fn migrates_a_v3_database_and_keeps_its_pending_rows() {
         .unwrap();
     }
     let h = History::open(&path).unwrap();
-    assert_eq!(SCHEMA_VERSION, 4);
-    assert_eq!(h.schema_version().unwrap(), 4);
+    assert_eq!(h.schema_version().unwrap(), SCHEMA_VERSION);
     assert_eq!(h.pending_list().unwrap(), vec![pending("old", 4)]);
     let mut clipped = pending("new", 5);
     clipped.clip = Some(Clip {
@@ -646,4 +673,228 @@ fn migrates_a_v3_database_and_keeps_its_pending_rows() {
     });
     h.pending_save(&clipped).unwrap();
     assert_eq!(h.pending_list().unwrap()[1].clip, clipped.clip);
+}
+
+// ───────────── one entry per file, and what is already here ─────────────
+
+/// A job for a playlist: its own link and thumbnail are the list's.
+fn playlist_job(n: u64, kind: MediaKind) -> Job {
+    let mut j = job(n, Some("Last title seen"), None, kind);
+    j.url = "https://www.youtube.com/playlist?list=PLlist".into();
+    j.playlist_index = Some(1);
+    j.playlist_count = Some(3);
+    j
+}
+
+fn saved(path: &Path, id: &str) -> SavedFile {
+    SavedFile {
+        path: path.to_string_lossy().into_owned(),
+        video_id: Some(id.into()),
+        site: Some("Youtube".into()),
+        title: Some(format!("Title {id}")),
+        url: Some(format!("https://www.youtube.com/watch?v={id}")),
+        thumbnail: Some(format!("https://i.ytimg.com/vi/{id}/default.jpg")),
+    }
+}
+
+fn video(site: Option<&str>, id: &str) -> MediaRef {
+    MediaRef {
+        site: site.map(Into::into),
+        id: id.into(),
+    }
+}
+
+/// `(video id, title)` of what is already here.
+fn owned(h: &History, videos: &[MediaRef]) -> Vec<(String, String)> {
+    h.owned(videos)
+        .unwrap()
+        .into_iter()
+        .map(|o| (o.video_id, o.item.title))
+        .collect()
+}
+
+#[test]
+fn each_file_of_a_playlist_has_its_own_entry() {
+    let h = History::open_in_memory().unwrap();
+    let j = playlist_job(7, MediaKind::Audio);
+    for id in ["aaaaaaaaaaa", "bbbbbbbbbbb"] {
+        h.record(
+            &j,
+            &preset(),
+            &saved(Path::new(&format!("/m/{id}.mp3")), id),
+        )
+        .unwrap();
+    }
+    let page = h.query(&q(Some("000007"), None, 10, 0)).unwrap();
+    assert_eq!(titles(&page), ["Title bbbbbbbbbbb", "Title aaaaaaaaaaa"]);
+    let first = &page.items[1];
+    assert_eq!(first.url, "https://www.youtube.com/watch?v=aaaaaaaaaaa");
+    assert_eq!(
+        first.thumbnail.as_deref(),
+        Some("https://i.ytimg.com/vi/aaaaaaaaaaa/default.jpg")
+    );
+    assert_eq!(first.extractor.as_deref(), Some("Youtube"));
+
+    // One video keeps the link it was asked with.
+    let mut single = job(8, Some("One"), None, MediaKind::Audio);
+    single.url = "https://youtu.be/ccccccccccc".into();
+    h.record(
+        &single,
+        &preset(),
+        &saved(Path::new("/m/c.mp3"), "ccccccccccc"),
+    )
+    .unwrap();
+    let newest = &h.query(&q(Some("000008"), None, 1, 0)).unwrap().items[0];
+    assert_eq!(newest.url, "https://youtu.be/ccccccccccc");
+}
+
+#[test]
+fn saving_the_same_file_again_replaces_its_entry() {
+    let h = History::open_in_memory().unwrap();
+    let file = saved(Path::new("/m/a.mp3"), "aaaaaaaaaaa");
+    h.record(&playlist_job(7, MediaKind::Audio), &preset(), &file)
+        .unwrap();
+    h.record(&playlist_job(9, MediaKind::Audio), &preset(), &file)
+        .unwrap();
+    let page = h.query(&q(None, None, 10, 0)).unwrap();
+    assert_eq!(page.total, 1);
+    assert_eq!(page.items[0].seq, Some(9));
+}
+
+/// A playlist takes one number, however many files it saves.
+#[test]
+fn a_playlist_does_not_skip_numbers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.sqlite3");
+    {
+        let h = History::open(&path).unwrap();
+        for i in 0..50 {
+            let file = saved(Path::new(&format!("/m/{i}.mp3")), &format!("id{i:09}"));
+            h.record(&playlist_job(14, MediaKind::Audio), &preset(), &file)
+                .unwrap();
+        }
+        assert_eq!(h.max_seq_hint(), 14);
+        h.clear().unwrap();
+    }
+    assert_eq!(History::open(&path).unwrap().max_seq_hint(), 14);
+}
+
+#[test]
+fn owned_finds_whole_videos_whose_file_is_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    let h = History::open_in_memory().unwrap();
+    let add = |n: u64, id: &str, name: &str, kind: MediaKind, clip: Option<Clip>| {
+        std::fs::write(at(name), b"x").unwrap();
+        let mut j = job(n, None, None, kind);
+        j.clip = clip;
+        h.record(&j, &preset(), &saved(&at(name), id)).unwrap();
+    };
+    let clip = Some(Clip {
+        start: 1.0,
+        end: 2.0,
+    });
+    add(1, "aaaaaaaaaaa", "a.mp3", MediaKind::Audio, None);
+    add(2, "aaaaaaaaaaa", "a.mp4", MediaKind::Video, None);
+    add(3, "bbbbbbbbbbb", "b.mp4", MediaKind::Video, None);
+    add(4, "ccccccccccc", "c.mp4", MediaKind::Video, clip);
+    std::fs::remove_file(at("b.mp4")).unwrap();
+
+    let youtube = Some("Youtube");
+    let all =
+        ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc", "ddddddddddd"].map(|id| video(youtube, id));
+    let found = h.owned(&all).unwrap();
+    // Both kinds of the first; not the deleted file, the section or the one never saved.
+    let kinds: Vec<_> = found
+        .iter()
+        .map(|o| (o.video_id.as_str(), o.item.kind, o.item.exists))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("aaaaaaaaaaa", MediaKind::Video, true),
+            ("aaaaaaaaaaa", MediaKind::Audio, true)
+        ]
+    );
+    // The same id on another site is another video; without a site, the id is enough.
+    assert_eq!(owned(&h, &[video(Some("Vimeo"), "aaaaaaaaaaa")]), []);
+    assert_eq!(owned(&h, &[video(None, "aaaaaaaaaaa")]).len(), 2);
+    assert_eq!(owned(&h, &[]), []);
+
+    // The newest copy answers, and an older one does when the newest is gone.
+    add(5, "aaaaaaaaaaa", "newer.mp4", MediaKind::Video, None);
+    let number = |h: &History| {
+        h.owned(&[video(youtube, "aaaaaaaaaaa")]).unwrap()[0]
+            .item
+            .seq
+    };
+    assert_eq!(number(&h), Some(5));
+    std::fs::remove_file(at("newer.mp4")).unwrap();
+    assert_eq!(number(&h), Some(2));
+}
+
+/// Entries of ymd 0.11 and earlier: no video id, and numbers that follow the row ids.
+#[test]
+fn migrates_a_v4_database_and_recognizes_its_videos() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.sqlite3");
+    let named = dir.path().join("Song [YE7VzlLtp-4].mp3");
+    let linked = dir.path().join("my own name.mp3");
+    let section = dir.path().join("Song [jNQXAC9IVRw] [0.03-0.10].mp3");
+    let short = dir.path().join("Track 12345.mp3");
+    for f in [&named, &linked, &section, &short] {
+        std::fs::write(f, b"x").unwrap();
+    }
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE downloads (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, title TEXT NOT NULL,
+                filepath TEXT NOT NULL, kind TEXT NOT NULL, preset_name TEXT NOT NULL,
+                size INTEGER, thumbnail TEXT, extractor TEXT, completed_at TEXT NOT NULL,
+                haystack TEXT NOT NULL DEFAULT '', seq INTEGER, preset_id TEXT);
+            CREATE TABLE pending_jobs (
+                id TEXT PRIMARY KEY, seq INTEGER NOT NULL, url TEXT NOT NULL,
+                preset_id TEXT NOT NULL, playlist_items TEXT, output_dir TEXT NOT NULL,
+                title TEXT, thumbnail TEXT, kind TEXT NOT NULL, created_at TEXT NOT NULL,
+                needs_secret INTEGER NOT NULL DEFAULT 0, clip_start REAL, clip_end REAL);
+            PRAGMA user_version = 4;",
+        )
+        .unwrap();
+        let rows = [
+            ("https://youtu.be/x", &named),
+            ("https://www.youtube.com/watch?v=u9lj-c29dxI&t=5", &linked),
+            ("https://example.com/section", &section),
+            ("https://example.com/12345", &short),
+        ];
+        for (n, (url, file)) in (1..).zip(rows) {
+            conn.execute(
+                "INSERT INTO downloads (url, title, filepath, kind, preset_name, completed_at, seq)
+                 VALUES (?1, ?2, ?3, 'audio', 'MP3', ?4, ?5)",
+                rusqlite::params![
+                    url,
+                    format!("row {n}"),
+                    file.to_str().unwrap(),
+                    format!("2026-12-0{n}T10:00:00.000Z"),
+                    n + 20
+                ],
+            )
+            .unwrap();
+        }
+    }
+    let h = History::open(&path).unwrap();
+    assert_eq!(h.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(h.query(&q(None, None, 10, 0)).unwrap().total, 4);
+    assert_eq!(h.max_seq_hint(), 24, "numbers go on from the last one");
+
+    let youtube = Some("Youtube");
+    let asked = ["YE7VzlLtp-4", "u9lj-c29dxI", "jNQXAC9IVRw", "12345"].map(|id| video(youtube, id));
+    // By file name and by link; not the section, nor a short id that could be any number.
+    assert_eq!(
+        owned(&h, &asked),
+        [
+            ("u9lj-c29dxI".to_string(), "row 2".to_string()),
+            ("YE7VzlLtp-4".to_string(), "row 1".to_string())
+        ]
+    );
 }

@@ -7,6 +7,19 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 ### Novedades
 
 - **Catálogo**: **Limpiar faltantes** quita de una vez las anotaciones cuyo archivo ya no está. Las de un disco sin conectar se conservan.
+- **Recibir** avisa cuando un video **Ya está en tu Catálogo**, con botones para abrirlo o mostrarlo en su carpeta. Al escribir el enlace y pulsar <kbd>Enter</kbd>, la primera vez se detiene en la ficha para que lo veas.
+- Al volver a pegar una lista, vienen elegidas **solo las que faltan** y las demás llevan la marca **Ya la tienes**.
+
+### Cambios
+
+- **Volver a descargar** un video que vino de una lista baja solo ese video, no la lista entera.
+- Al volver a descargar en el mismo archivo, su entrada del Catálogo se reemplaza en lugar de repetirse.
+- El Catálogo cambia de formato al abrir esta versión: ymd 0.11.0 ya no podrá abrirlo.
+
+### Correcciones
+
+- Una lista deja una entrada en el **Catálogo** por cada archivo, con su enlace y su miniatura. Antes solo quedaba la del último, y ninguna si algún video fallaba. Las listas descargadas antes no se pueden completar.
+- Lo que se guardó de una lista queda anotado aunque la canceles o falle a medias.
 
 ## [0.11.0] - 2026-12-24
 

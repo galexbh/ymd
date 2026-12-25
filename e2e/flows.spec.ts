@@ -40,6 +40,30 @@ test.describe("flows", () => {
     expect(errors).toEqual([]);
   });
 
+  test("a playlist pasted again only brings what is missing", async ({ page, app }) => {
+    await app.open({ scenario: "ready", speed: 16 });
+    const list = "https://www.youtube.com/playlist?list=PLe2eOwned01";
+    const url = page.getByTestId("home-url-input");
+    const count = page.getByTestId("picker-count");
+    await url.fill(list);
+    await url.press("Enter");
+    await expect(count).toContainText("12/12", { timeout: 10_000 });
+    await page.getByRole("button", { name: "Ninguna" }).click();
+    await page.getByRole("textbox", { name: "Primera entrada del rango" }).fill("1");
+    await page.getByRole("textbox", { name: "Última entrada del rango" }).fill("2");
+    await page.getByRole("button", { name: "Seleccionar rango" }).click();
+    await page.getByTestId("home-ingest").click();
+    const row = page.getByTestId(/^queue-item-/).first();
+    await expect(row).toHaveAttribute("data-stage", "done", { timeout: 60_000 });
+
+    await url.fill(list);
+    await url.press("Enter");
+    await expect(count).toContainText("10/12", { timeout: 10_000 });
+    await expect(page.getByTestId("picker-owned")).toHaveText("2 ya están en tu Catálogo.");
+    const picker = page.getByRole("region", { name: "Entradas de la lista" });
+    await expect(picker.getByRole("checkbox", { name: /Ya la tienes/ })).toHaveCount(2);
+  });
+
   test("a failed row explains the fix and routes to it", async ({ page, app }) => {
     await app.open({ scenario: "ready" });
     const url = page.getByTestId("home-url-input");

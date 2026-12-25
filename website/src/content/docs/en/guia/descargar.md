@@ -16,6 +16,12 @@ The **Receive** screen has an intake counter:
 
 For protected videos, **Options for this download** takes a **Video password** and a **Verification code (2FA)**. They aren't saved: they're only used for that download.
 
+### What you already have
+
+If the video is already in the [Catalog](/ymd/en/guia/catalogo/) and its file is still in place, the card says so with **Already in your Catalog**: number, preset and date, with **Open file** and **Show in folder**. It is only a notice, and **Download** stays available. If you type the link and press <kbd>Enter</kbd>, ymd stops at the card so you can see it; another <kbd>Enter</kbd> downloads it.
+
+Video and audio count separately: having the MP3 isn't having the video. A [section](#download-only-a-section) doesn't count as the whole video either.
+
 ## Presets
 
 A preset sets the format, the quality and what gets embedded. ymd ships six:
@@ -60,7 +66,9 @@ When the link is a playlist, the card shows a thumbnail grid with every entry:
 - **From** … **to** and **Select range** pick a stretch.
 - <kbd>Shift</kbd> + click marks every entry between two clicks.
 
-Each selected entry goes into the ledger as its own download (“Entry 3 of 12”).
+Entries already in your Catalog are marked **Have it** and start unselected, so pasting a playlist again only downloads what is new. **Only the missing ones** brings that selection back if you changed it. If you already have the whole playlist, nothing starts selected; **All** downloads it again.
+
+In the ledger the playlist is a single card that shows which entry it is on (“Entry 3 of 12”). In the Catalog, each file gets its own entry as soon as it is saved: if the playlist fails or you cancel it halfway, what was already saved stays recorded.
 
 ## Download only a section
 

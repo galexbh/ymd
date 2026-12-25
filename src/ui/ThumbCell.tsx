@@ -13,6 +13,8 @@ export interface ThumbCellProps {
   title: string | null;
   thumbnail: string | null;
   duration?: number | null;
+  /** short note over the thumbnail, e.g. that it is already in the catalog */
+  mark?: string;
   selected: boolean;
   onSelectedChange: (selected: boolean) => void;
   disabled?: boolean;
@@ -26,6 +28,7 @@ export function ThumbCell({
   title,
   thumbnail,
   duration,
+  mark,
   selected,
   onSelectedChange,
   disabled,
@@ -65,6 +68,7 @@ export function ThumbCell({
         <span className={s.check} aria-hidden="true">
           <Icon icon={Check} size={12} strokeWidth={3} />
         </span>
+        {mark && <span className={s.mark}>{mark}</span>}
         {duration != null && <Figure value={formatDuration(duration)} className={s.duration} />}
       </span>
       <span className={s.code}>

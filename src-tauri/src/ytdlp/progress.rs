@@ -4,7 +4,7 @@
 //! - `YMD|{json}`: the download progress dict (`%(progress)j`), on stdout;
 //! - `YMD_PP|started|Merger`: postprocessor progress, on **stderr** (quiet mode);
 //! - `YMD_META|<title as JSON>`, `YMD_ITEM|<n>|<count>`: before each item is downloaded;
-//! - `YMD_FILE|<path as JSON>`: final path after all post-processing.
+//! - `YMD_FILE|{json}`: a saved file, after all post-processing (see [`SavedFile`]).
 //!
 //! Plain yt-dlp log lines (`[download] Downloading item 3 of 12`, `[Merger] …`) are also
 //! understood so the parser stays useful if quiet mode is ever turned off.
@@ -13,6 +13,19 @@
 use super::args::{FILE_PREFIX, ITEM_PREFIX, META_PREFIX, PP_PREFIX, PROGRESS_PREFIX};
 use crate::model::JobStage;
 use serde_json::Value;
+
+/// A file yt-dlp finished and what the page says about it (`args::FILE_PRINT`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SavedFile {
+    pub path: String,
+    pub video_id: Option<String>,
+    /// yt-dlp's name for the site (`Youtube`), the same as `ProbeResult::site`.
+    pub site: Option<String>,
+    pub title: Option<String>,
+    /// Page of this video; in a playlist, not the playlist's.
+    pub url: Option<String>,
+    pub thumbnail: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -29,8 +42,8 @@ pub enum Event {
     PlaylistItem { index: u32, count: u32 },
     /// `[Merger]` / `[ExtractAudio]` / `[EmbedThumbnail]` ...
     Stage(JobStage),
-    /// Final file path after all post-processing.
-    File(String),
+    /// A file is in its final place, after all post-processing.
+    File(SavedFile),
     /// Title known (from `--print before_dl:YMD_META|...`).
     Title(String),
 }
@@ -57,7 +70,7 @@ pub fn parse_line(line: &str) -> Option<Event> {
         return playlist_item(a, b);
     }
     if let Some(rest) = line.strip_prefix(FILE_PREFIX) {
-        return json_text(rest).map(Event::File);
+        return saved_file(rest).map(Event::File);
     }
     parse_log_line(line)
 }
@@ -72,6 +85,20 @@ fn present(v: &str) -> Option<&str> {
 fn json_text(v: &str) -> Option<String> {
     let text: String = serde_json::from_str(v.trim()).ok()?;
     present(&text).map(str::to_string)
+}
+
+/// `None` without a path. The other fields are optional: a site may not give them.
+fn saved_file(json: &str) -> Option<SavedFile> {
+    let v: Value = serde_json::from_str(json.trim()).ok()?;
+    let text = |key: &str| v.get(key)?.as_str().and_then(present).map(str::to_string);
+    Some(SavedFile {
+        path: text("filepath")?,
+        video_id: text("id"),
+        site: text("extractor_key"),
+        title: text("title"),
+        url: text("webpage_url"),
+        thumbnail: text("thumbnail"),
+    })
 }
 
 fn playlist_item(index: &str, count: &str) -> Option<Event> {
@@ -262,6 +289,8 @@ mod tests {
             "YMD_FILE|",
             "YMD_FILE|NA",
             r"YMD_FILE|C:\not\json.mp4",
+            r#"YMD_FILE|{"id": "no path", "title": "t"}"#,
+            r#"YMD_FILE|{"filepath": null}"#,
             "WARNING: something",
             "[youtube] Extracting URL",
             "[download] Destination: x.mp4",
@@ -295,11 +324,24 @@ mod tests {
         );
         assert_eq!(
             parse_line(
-                r#"YMD_FILE|"C:\\Users\\user\\Videos\\Caminandes 3\uff1a Llamigos [SkVqJ1SGeL0].mp4""#
+                r#"YMD_FILE|{"filepath": "C:\\Users\\user\\Videos\\Caminandes 3\uff1a Llamigos [SkVqJ1SGeL0].mp4", "id": "SkVqJ1SGeL0", "title": "Caminandes 3: Llamigos", "webpage_url": "https://www.youtube.com/watch?v=SkVqJ1SGeL0", "thumbnail": null, "extractor_key": "Youtube"}"#
             ),
-            Some(Event::File(
-                r"C:\Users\user\Videos\Caminandes 3： Llamigos [SkVqJ1SGeL0].mp4".into()
-            ))
+            Some(Event::File(SavedFile {
+                path: r"C:\Users\user\Videos\Caminandes 3： Llamigos [SkVqJ1SGeL0].mp4".into(),
+                video_id: Some("SkVqJ1SGeL0".into()),
+                site: Some("Youtube".into()),
+                title: Some("Caminandes 3: Llamigos".into()),
+                url: Some("https://www.youtube.com/watch?v=SkVqJ1SGeL0".into()),
+                thumbnail: None,
+            }))
+        );
+        // Only the path is needed.
+        assert_eq!(
+            parse_line(r#"YMD_FILE|{"filepath": "/v/a.mp4"}"#),
+            Some(Event::File(SavedFile {
+                path: "/v/a.mp4".into(),
+                ..SavedFile::default()
+            }))
         );
     }
 

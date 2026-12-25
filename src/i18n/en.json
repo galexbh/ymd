@@ -274,6 +274,7 @@
       "selected": "Selected",
       "all": "All",
       "none": "None",
+      "missing": "Only the missing ones",
       "from": "From",
       "to": "to",
       "fromLabel": "First entry of the range",
@@ -281,6 +282,13 @@
       "applyRange": "Select range",
       "shiftHint": "Shift + click marks every entry between two clicks.",
       "noneWarn": "Pick at least one entry to file the playlist."
+    },
+    "owned": {
+      "title": "Already in your Catalog",
+      "mark": "Have it",
+      "some_one": "{{count}} is already in your Catalog.",
+      "some_other": "{{count}} are already in your Catalog.",
+      "all": "The whole playlist is already in your Catalog. Pick the ones to download again."
     },
     "clipboard": {
       "filled": "{{provider}} link found on the clipboard",

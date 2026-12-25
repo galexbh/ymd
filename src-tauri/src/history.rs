@@ -6,11 +6,14 @@
 //! lowercased, escaped query, so `%` and `_` in user input are literal.
 
 use crate::model::{
-    Clip, HistoryItem, HistoryPage, HistoryQuery, Job, JobId, MediaKind, PendingJob, Preset,
+    Clip, HistoryItem, HistoryPage, HistoryQuery, Job, JobId, MediaKind, MediaRef, OwnedItem,
+    PendingJob, Preset,
 };
+use crate::ytdlp::progress::SavedFile;
 use anyhow::{bail, Context};
-use rusqlite::{params, Connection, OptionalExtension};
-use std::path::Path;
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 pub const LIMIT_MIN: u32 = 1;
@@ -59,9 +62,26 @@ const MIGRATIONS: &[&str] = &[
     // v4: the time range (seconds) of a download that cuts a section of the video.
     "ALTER TABLE pending_jobs ADD COLUMN clip_start REAL;
     ALTER TABLE pending_jobs ADD COLUMN clip_end REAL;",
+    // v5: one row per saved file. `video_id` (with the site in `extractor`) tells whether a link
+    // is already here; `clip` marks a section, which is not the whole video (older ones are
+    // known by the ` [1.30-2.45]` their name ends with). A playlist takes one number and many
+    // rows, so the last number no longer follows the row ids and has its own counter.
+    "ALTER TABLE downloads ADD COLUMN video_id TEXT;
+    ALTER TABLE downloads ADD COLUMN clip INTEGER NOT NULL DEFAULT 0;
+    UPDATE downloads SET clip = 1
+        WHERE filepath GLOB '* [[][0-9]*.[0-9][0-9]-[0-9]*.[0-9][0-9]].*';
+    CREATE INDEX IF NOT EXISTS idx_downloads_filepath ON downloads(filepath);
+    CREATE TABLE last_number (seq INTEGER NOT NULL);
+    INSERT INTO last_number SELECT MAX(
+        COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'downloads'), 0),
+        COALESCE((SELECT MAX(seq) FROM downloads), 0));",
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
+
+/// What [`history_item`] reads, in its order.
+const ITEM_COLUMNS: &str = "id, url, title, filepath, kind, preset_name, size, thumbnail, \
+                            extractor, completed_at, seq, preset_id";
 
 pub struct History {
     conn: Mutex<Connection>,
@@ -109,26 +129,12 @@ impl History {
             .query_row("PRAGMA user_version", [], |r| r.get(0))?)
     }
 
-    /// Highest id ever recorded (0 when empty). Used to keep job accession numbers
-    /// increasing across sessions. `AUTOINCREMENT` means ids never go back down, even
-    /// after deletes or `clear`.
+    /// Highest accession number ever recorded (0 when none), so the next session goes on from
+    /// it. It never goes back down, even after deletes or `clear`.
     pub fn max_seq_hint(&self) -> u64 {
         let conn = self.conn();
-        let from_seq: Option<i64> = conn
-            .query_row(
-                "SELECT seq FROM sqlite_sequence WHERE name = 'downloads'",
-                [],
-                |r| r.get(0),
-            )
-            .optional()
-            .ok()
-            .flatten();
-        let from_max: Option<i64> = conn
-            .query_row("SELECT MAX(id) FROM downloads", [], |r| r.get(0))
-            .ok()
-            .flatten();
-        let from_job_seq: Option<i64> = conn
-            .query_row("SELECT MAX(seq) FROM downloads", [], |r| r.get(0))
+        let recorded: Option<i64> = conn
+            .query_row("SELECT MAX(seq) FROM last_number", [], |r| r.get(0))
             .ok()
             .flatten();
         // Unfinished downloads keep their number: the next one must come after them too.
@@ -136,12 +142,7 @@ impl History {
             .query_row("SELECT MAX(seq) FROM pending_jobs", [], |r| r.get(0))
             .ok()
             .flatten();
-        from_seq
-            .max(from_max)
-            .max(from_job_seq)
-            .max(from_pending)
-            .unwrap_or(0)
-            .max(0) as u64
+        recorded.max(from_pending).unwrap_or(0).max(0) as u64
     }
 
     /// Remember a queued download (replaces the row with the same id).
@@ -246,18 +247,24 @@ impl History {
             .collect::<Result<_, _>>()?)
     }
 
-    /// Record a completed job (needs `filepath`).
-    pub fn record(&self, job: &Job, preset: &Preset) -> anyhow::Result<()> {
-        let filepath = match job.filepath.as_deref().map(str::trim) {
-            Some(p) if !p.is_empty() => p,
-            _ => bail!("job {} has no filepath; cannot record history", job.id),
-        };
-        let title = job
-            .title
-            .as_deref()
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
-            .unwrap_or(&job.url);
+    /// Records a file `job` saved. A file has one entry: saving it again (a retry, the same
+    /// link twice) replaces the old one.
+    pub fn record(&self, job: &Job, preset: &Preset, file: &SavedFile) -> anyhow::Result<()> {
+        let filepath = file.path.trim();
+        if filepath.is_empty() {
+            bail!("job {} saved a file without a path", job.id);
+        }
+        // In a playlist the job's link and thumbnail are the list's; each file has its own.
+        let listed = job.playlist_count.is_some().then_some(file);
+        let url = listed.and_then(|f| f.url.as_deref()).unwrap_or(&job.url);
+        let thumbnail = listed
+            .and_then(|f| f.thumbnail.as_deref())
+            .or(job.thumbnail.as_deref());
+        let title = [&file.title, &job.title]
+            .into_iter()
+            .filter_map(|t| t.as_deref().map(str::trim))
+            .find(|t| !t.is_empty())
+            .unwrap_or(url);
         let size = std::fs::metadata(filepath)
             .ok()
             .filter(|m| m.is_file())
@@ -265,27 +272,37 @@ impl History {
             .or(job.total_bytes);
         let completed_at = normalize_time(job.finished_at.as_deref());
         let kind = kind_str(job.kind);
-        let haystack = haystack(title, &job.url, filepath, job.seq);
+        let haystack = haystack(title, url, filepath, job.seq);
 
-        let conn = self.conn();
-        conn.execute(
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM downloads WHERE filepath = ?1", [filepath])?;
+        tx.execute(
             "INSERT INTO downloads
-                (url, title, filepath, kind, preset_name, size, thumbnail, completed_at, haystack, seq, preset_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                (url, title, filepath, kind, preset_name, size, thumbnail, completed_at, haystack, seq, preset_id, extractor, video_id, clip)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
-                job.url,
+                url,
                 title,
                 filepath,
                 kind,
                 preset.name,
                 size.map(|s| s as i64),
-                job.thumbnail,
+                thumbnail,
                 completed_at,
                 haystack,
                 job.seq as i64,
                 preset.id,
+                file.site,
+                file.video_id,
+                job.clip.is_some(),
             ],
         )?;
+        tx.execute(
+            "UPDATE last_number SET seq = MAX(seq, ?1)",
+            [job.seq as i64],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -310,31 +327,11 @@ impl History {
             |r| r.get(0),
         )?;
         let mut stmt = conn.prepare(&format!(
-            "SELECT id, url, title, filepath, kind, preset_name, size, thumbnail, extractor, completed_at, seq, preset_id
-             FROM downloads {WHERE}
+            "SELECT {ITEM_COLUMNS} FROM downloads {WHERE}
              ORDER BY completed_at DESC, id DESC
              LIMIT ?3 OFFSET ?4"
         ))?;
-        let rows = stmt.query_map(params![pattern, kind, limit, offset], |r| {
-            let kind: String = r.get(4)?;
-            let size: Option<i64> = r.get(6)?;
-            let seq: Option<i64> = r.get(10)?;
-            Ok(HistoryItem {
-                id: r.get(0)?,
-                seq: seq.and_then(|s| u64::try_from(s).ok()),
-                preset_id: r.get(11)?,
-                url: r.get(1)?,
-                title: r.get(2)?,
-                filepath: r.get(3)?,
-                kind: parse_kind(&kind),
-                preset_name: r.get(5)?,
-                size: size.and_then(|s| u64::try_from(s).ok()),
-                thumbnail: r.get(7)?,
-                extractor: r.get(8)?,
-                completed_at: r.get(9)?,
-                exists: false,
-            })
-        })?;
+        let rows = stmt.query_map(params![pattern, kind, limit, offset], history_item)?;
         let mut items = rows.collect::<Result<Vec<_>, _>>()?;
         drop(stmt);
         drop(conn);
@@ -345,6 +342,55 @@ impl History {
             items,
             total: total.max(0) as u64,
         })
+    }
+
+    /// The newest entry of each kind that holds each of these videos whole, with its file still
+    /// on disk. Entries from before v5 have no id: they count when the video's id is in their
+    /// link or file name, where ymd's default template puts it.
+    pub fn owned(&self, videos: &[MediaRef]) -> anyhow::Result<Vec<OwnedItem>> {
+        let wanted: HashMap<&str, &MediaRef> = videos.iter().map(|v| (v.id.as_str(), v)).collect();
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let found = {
+            let conn = self.conn();
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {ITEM_COLUMNS}, video_id FROM downloads
+                 WHERE clip = 0 ORDER BY completed_at DESC, id DESC"
+            ))?;
+            let rows = stmt.query_map([], |r| {
+                let item = history_item(r)?;
+                let own_id: Option<String> = r.get(12)?;
+                let video = match &own_id {
+                    Some(id) => wanted
+                        .get(id.as_str())
+                        .copied()
+                        .filter(|v| same_site(v.site.as_deref(), item.extractor.as_deref())),
+                    None => mentioned(&item, &wanted),
+                };
+                Ok(video.map(|v| (v.id.as_str(), item)))
+            })?;
+            rows.filter_map(Result::transpose)
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        // Newest first: an older copy only counts when the newer one's file is gone.
+        let mut drives = Drives::default();
+        let mut seen = HashSet::new();
+        let mut owned = Vec::new();
+        for (video_id, mut item) in found {
+            let key = (video_id, kind_str(item.kind));
+            let file = Path::new(&item.filepath);
+            if seen.contains(&key) || !drives.connected(file) || !file.exists() {
+                continue;
+            }
+            seen.insert(key);
+            item.exists = true;
+            owned.push(OwnedItem {
+                video_id: video_id.to_string(),
+                item,
+            });
+        }
+        Ok(owned)
     }
 
     /// Path of the file a recorded download saved.
@@ -395,18 +441,70 @@ impl History {
             let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
             rows.collect::<Result<Vec<(i64, String)>, _>>()?
         };
-        // Each drive is checked once: a network one that is off takes seconds to answer.
-        let mut connected = std::collections::HashMap::new();
+        let mut drives = Drives::default();
         Ok(files
             .iter()
             .filter_map(|(id, file)| {
                 let file = Path::new(file);
-                let drive = drive_of(file);
-                let gone = *connected.entry(drive).or_insert_with(|| drive.exists())
-                    && matches!(file.try_exists(), Ok(false));
+                let gone = drives.connected(file) && matches!(file.try_exists(), Ok(false));
                 gone.then_some(*id)
             })
             .collect())
+    }
+}
+
+fn history_item(r: &Row) -> rusqlite::Result<HistoryItem> {
+    let kind: String = r.get(4)?;
+    let size: Option<i64> = r.get(6)?;
+    let seq: Option<i64> = r.get(10)?;
+    Ok(HistoryItem {
+        id: r.get(0)?,
+        seq: seq.and_then(|s| u64::try_from(s).ok()),
+        preset_id: r.get(11)?,
+        url: r.get(1)?,
+        title: r.get(2)?,
+        filepath: r.get(3)?,
+        kind: parse_kind(&kind),
+        preset_name: r.get(5)?,
+        size: size.and_then(|s| u64::try_from(s).ok()),
+        thumbnail: r.get(7)?,
+        extractor: r.get(8)?,
+        completed_at: r.get(9)?,
+        exists: false,
+    })
+}
+
+/// Ids repeat between sites, so both must agree when both are known.
+fn same_site(a: Option<&str>, b: Option<&str>) -> bool {
+    a.zip(b).is_none_or(|(a, b)| a.eq_ignore_ascii_case(b))
+}
+
+/// The wanted video whose id appears whole in the item's link or file name. Short ids are left
+/// out: they could be any word or number of a title.
+fn mentioned<'v>(item: &HistoryItem, wanted: &HashMap<&str, &'v MediaRef>) -> Option<&'v MediaRef> {
+    const MIN_ID: usize = 8;
+    let name = Path::new(&item.filepath).file_name()?.to_str()?;
+    [item.url.as_str(), name]
+        .into_iter()
+        .flat_map(|text| text.split(|c: char| !(c.is_ascii_alphanumeric() || "-_".contains(c))))
+        .filter(|word| word.len() >= MIN_ID)
+        .find_map(|word| wanted.get(word).copied())
+}
+
+/// Which drives are connected, asking each one once: a network one that is off takes seconds to
+/// answer.
+#[derive(Default)]
+struct Drives(HashMap<PathBuf, bool>);
+
+impl Drives {
+    fn connected(&mut self, file: &Path) -> bool {
+        let drive = drive_of(file);
+        if let Some(known) = self.0.get(drive) {
+            return *known;
+        }
+        let there = drive.exists();
+        self.0.insert(drive.to_path_buf(), there);
+        there
     }
 }
 
@@ -511,6 +609,18 @@ mod tests {
         ] {
             assert_eq!(drive_of(Path::new(path)), Path::new(drive), "{path}");
         }
+    }
+
+    #[test]
+    fn each_drive_is_asked_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.mp4");
+        let mut drives = Drives::default();
+        assert!(drives.connected(&file));
+        // A known answer is not asked again.
+        drives.0.values_mut().for_each(|there| *there = false);
+        assert!(!drives.connected(&dir.path().join("b.mp4")));
+        assert_eq!(drives.0.len(), 1);
     }
 
     #[cfg(windows)]
