@@ -419,7 +419,9 @@ fn default_true() -> bool {
 
 // ───────────────────────────── Jobs ─────────────────────────────
 
-pub type JobId = String;
+/// A UUID, so an id coming from the UI can be nothing else (it names the job's folder in
+/// `tmp/`). A string on the wire.
+pub type JobId = uuid::Uuid;
 
 /// A time range of a single video to download (`--download-sections`), in seconds from the
 /// start. Valid when both are finite and `0 <= start < end`.
@@ -560,6 +562,21 @@ pub struct PendingJob {
     /// The time range of the download, kept so a resumed job cuts the same section.
     #[serde(default)]
     pub clip: Option<Clip>,
+}
+
+/// What the UI may ask the system to open. Never a path: the backend looks it up, so the web
+/// view has no way to open (or run) a file of its choice.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum OpenTarget {
+    /// The file of a finished download in the list.
+    Job { id: JobId },
+    /// The file of a download in the history.
+    History { id: i64 },
+    /// The folder with the managed tools.
+    BinDir,
+    /// ymd's own data folder: history, logs, encrypted cookies.
+    DataDir,
 }
 
 // ───────────────────────────── History ─────────────────────────────

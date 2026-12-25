@@ -38,7 +38,7 @@ import {
   formatFiledDate,
 } from "../../ui";
 import { currentLocale } from "../../i18n";
-import { openFile, showInFolder } from "../../app/native";
+import { openItem, showInFolder } from "../../app/native";
 import { PAGE_SIZE, useHistory } from "../../store/history";
 import { useNav } from "../../store/nav";
 import { useReceive } from "../../store/receive";
@@ -287,7 +287,7 @@ function CatalogRow({ item }: { item: HistoryItem }) {
                   icon={ExternalLink}
                   size="sm"
                   aria-label={t("ledger.action.openNamed", { title: item.title })}
-                  onClick={() => void openFile(item.filepath).catch(() => {})}
+                  onClick={() => void openItem({ kind: "history", id: item.id }).catch(() => {})}
                 />
               </Tooltip>
               <Tooltip align="end" content={t("ledger.action.reveal")}>

@@ -22,7 +22,7 @@ ymd es una aplicación [Tauri 2](https://v2.tauri.app/): un backend en Rust (`sr
 ## Backend (`src-tauri/src/`)
 
 - **`model.rs`**: todos los tipos del IPC (serde, camelCase). Es la fuente de verdad del contrato.
-- **`commands/`**: capa fina de `#[tauri::command]` (dependencias, trabajos, historial, ajustes, autenticación, diagnóstico).
+- **`commands/`**: capa fina de `#[tauri::command]` (dependencias, trabajos, historial, ajustes, autenticación, diagnóstico). La interfaz nunca pasa rutas para abrir: `open_item` recibe un id o una carpeta conocida y busca la ruta en Rust.
 - **`deps/`**: herramientas gestionadas.
   - `catalog.rs`: datos puros; qué archivo descargar por sistema y arquitectura, y cómo verificarlo.
   - `manager.rs`: descarga, verificación SHA-256 y reemplazo atómico.

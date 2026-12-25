@@ -33,6 +33,27 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Solución:** el archivo se sella con ChaCha20-Poly1305 y una clave aleatoria guardada en el llavero del sistema. Si no hay llavero (Linux sin Secret Service), queda como archivo legible solo por su dueño y el registro lo avisa.
 - **Dónde está:** `src-tauri/src/auth/jar.rs`.
 
+## Un fallo del llavero dejaba las cookies sin cifrar
+
+- **Síntoma:** si el llavero fallaba un momento (bloqueado, aviso descartado), la siguiente sincronización reemplazaba el archivo cifrado por uno en texto plano.
+- **Causa:** no poder leer la clave se trataba igual que no tener llavero.
+- **Solución:** un archivo ya cifrado nunca se reemplaza por uno plano: la sincronización falla, la extensión muestra el error y la siguiente vuelve a intentarlo. Borrar las cookies en **Ajustes** empieza de cero.
+- **Dónde está:** `write_jar_with` en `src-tauri/src/auth/cookies.rs`.
+
+## ymd borraba archivos ajenos en la carpeta de herramientas
+
+- **Síntoma:** con una carpeta ya en uso (por ejemplo, Descargas) como **Carpeta de herramientas**, desaparecían los `.old` y `.part` de otros programas.
+- **Causa:** la limpieza de restos de instalación borraba por extensión, sin mirar de quién era cada archivo.
+- **Solución:** solo se borran los nombres que deja ymd: `<herramienta>.old`, `<herramienta>.<uuid>.old` y `<herramienta>.part`.
+- **Dónde está:** `leftover_of` en `src-tauri/src/deps/manager.rs`.
+
+## Un título podía hacerse pasar por una línea de ymd
+
+- **Síntoma:** ninguno conocido; se encontró en una revisión de seguridad.
+- **Causa:** yt-dlp imprimía el título tal cual, y un salto de línea seguido de `YMD_FILE|…` se leía como la ruta del archivo final.
+- **Solución:** el título y la ruta se piden como JSON (`%(title)j`, `%(filepath)j`), que escapa los saltos de línea.
+- **Dónde está:** `src-tauri/src/ytdlp/args.rs`, `src-tauri/src/ytdlp/progress.rs`.
+
 ## El navegador nunca cerraba el canal con ymd
 
 - **Síntoma:** tras **Descargar con ymd**, el navegador se quedaba esperando a que el puente cerrara un canal que nunca se cerraba.

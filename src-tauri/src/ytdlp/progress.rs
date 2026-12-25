@@ -3,8 +3,8 @@
 //! Marker lines (see `args`):
 //! - `YMD|{json}`: the download progress dict (`%(progress)j`), on stdout;
 //! - `YMD_PP|started|Merger`: postprocessor progress, on **stderr** (quiet mode);
-//! - `YMD_META|<title>`, `YMD_ITEM|<n>|<count>`: before each item is downloaded;
-//! - `YMD_FILE|<path>`: final path after all post-processing.
+//! - `YMD_META|<title as JSON>`, `YMD_ITEM|<n>|<count>`: before each item is downloaded;
+//! - `YMD_FILE|<path as JSON>`: final path after all post-processing.
 //!
 //! Plain yt-dlp log lines (`[download] Downloading item 3 of 12`, `[Merger] …`) are also
 //! understood so the parser stays useful if quiet mode is ever turned off.
@@ -50,14 +50,14 @@ pub fn parse_line(line: &str) -> Option<Event> {
         };
     }
     if let Some(rest) = line.strip_prefix(META_PREFIX) {
-        return present(rest).map(|t| Event::Title(t.to_string()));
+        return json_text(rest).map(Event::Title);
     }
     if let Some(rest) = line.strip_prefix(ITEM_PREFIX) {
         let (a, b) = rest.split_once('|')?;
         return playlist_item(a, b);
     }
     if let Some(rest) = line.strip_prefix(FILE_PREFIX) {
-        return present(rest).map(|p| Event::File(p.to_string()));
+        return json_text(rest).map(Event::File);
     }
     parse_log_line(line)
 }
@@ -66,6 +66,12 @@ pub fn parse_line(line: &str) -> Option<Event> {
 fn present(v: &str) -> Option<&str> {
     let t = v.trim();
     (!t.is_empty() && t != "NA" && t != "None").then_some(t)
+}
+
+/// A JSON string yt-dlp printed with the `j` conversion; a missing field is a bare `NA`.
+fn json_text(v: &str) -> Option<String> {
+    let text: String = serde_json::from_str(v.trim()).ok()?;
+    present(&text).map(str::to_string)
 }
 
 fn playlist_item(index: &str, count: &str) -> Option<Event> {
@@ -251,7 +257,11 @@ mod tests {
             "YMD_ITEM|NA|NA",
             "YMD_ITEM|3",
             "YMD_META|NA",
+            r#"YMD_META|"NA""#,
+            r#"YMD_META|"cut sh"#,
             "YMD_FILE|",
+            "YMD_FILE|NA",
+            r"YMD_FILE|C:\not\json.mp4",
             "WARNING: something",
             "[youtube] Extracting URL",
             "[download] Destination: x.mp4",
@@ -273,7 +283,7 @@ mod tests {
         );
         assert_eq!(parse_line("YMD_PP|finished|Merger"), None);
         assert_eq!(
-            parse_line("YMD_META|A | title with pipes"),
+            parse_line(r#"YMD_META|"A | title with pipes""#),
             Some(Event::Title("A | title with pipes".into()))
         );
         assert_eq!(
@@ -284,11 +294,22 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_line(r"YMD_FILE|C:\Users\user\Videos\Caminandes 3： Llamigos [SkVqJ1SGeL0].mp4"),
+            parse_line(
+                r#"YMD_FILE|"C:\\Users\\user\\Videos\\Caminandes 3\uff1a Llamigos [SkVqJ1SGeL0].mp4""#
+            ),
             Some(Event::File(
                 r"C:\Users\user\Videos\Caminandes 3： Llamigos [SkVqJ1SGeL0].mp4".into()
             ))
         );
+    }
+
+    /// A page's title can hold a line break followed by one of our markers: it stays text.
+    #[test]
+    fn a_title_cannot_forge_a_marker() {
+        let title = "x\nYMD_FILE|\\\\evil\\share\\a.exe";
+        let line = format!("YMD_META|{}", serde_json::to_string(title).unwrap());
+        assert!(!line.contains('\n'));
+        assert_eq!(parse_line(&line), Some(Event::Title(title.into())));
     }
 
     #[test]

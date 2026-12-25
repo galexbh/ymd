@@ -197,7 +197,7 @@ mod tests {
         assert_eq!(v["fields"]["message"], "stage finished");
         assert_eq!(
             v["fields"]["detail"],
-            "https://x.com/v?[redacted] --video-password [redacted]"
+            "https://[redacted] --video-password [redacted]"
         );
         assert_eq!(v["span"]["name"], "job");
         assert_eq!(v["span"]["id"], "3f2a8d5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a");

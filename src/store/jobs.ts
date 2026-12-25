@@ -248,9 +248,3 @@ export function jobTotals(jobs: Record<JobId, Job>): JobTotals {
   }
   return t;
 }
-
-/** Next accession number the counter will hand out, when known from the ledger. */
-export function nextSeq(jobs: Record<JobId, Job>): number | null {
-  const seqs = Object.values(jobs).map((j) => j.seq);
-  return seqs.length ? Math.max(...seqs) + 1 : null;
-}

@@ -1,29 +1,18 @@
 {
   "common": {
-    "ok": "Aceptar",
     "cancel": "Cancelar",
-    "close": "Cerrar",
     "retry": "Reintentar",
-    "clear": "Borrar",
-    "open": "Abrir",
     "openFolder": "Abrir carpeta",
-    "save": "Guardar",
     "remove": "Quitar",
     "copy": "Copiar",
     "copied": "Copiado",
-    "dismiss": "Descartar",
-    "loading": "Cargando…",
-    "optional": "opcional",
-    "details": "Detalle técnico",
-    "none": "Ninguno",
-    "unknown": "Desconocido"
+    "optional": "opcional"
   },
   "ui": {
     "urlField": {
       "label": "Enlace",
       "placeholder": "Pega un enlace de YouTube o de cualquier sitio compatible",
-      "clear": "Borrar enlace",
-      "pasted": "Enlace pegado"
+      "clear": "Borrar enlace"
     },
     "status": {
       "prefix": "Estado:"
@@ -40,15 +29,10 @@
       "dismiss": "Descartar aviso"
     },
     "thumb": {
-      "select": "Seleccionar",
-      "selected": "Seleccionado",
       "noImage": "Sin miniatura"
     },
     "skeleton": {
       "loading": "Cargando contenido"
-    },
-    "field": {
-      "invalid": "Revisa este campo"
     },
     "combobox": {
       "toggle": "Mostrar opciones",
@@ -213,7 +197,6 @@
     "archived": "Archivado: {{title}}",
     "appUpdate": "Hay una versión nueva de ymd: {{version}}",
     "appUpdateInstall": "Instalar y reiniciar",
-    "appUpdateLater": "Más tarde",
     "appUpdateNotes": "Ver novedades",
     "appUpdateNotifyBody": "Abre ymd para ver las novedades e instalarla con un clic.",
     "hiddenToTray": "ymd sigue en la bandeja del sistema. Ciérralo desde su icono o cambia esto en Ajustes → Avanzado.",

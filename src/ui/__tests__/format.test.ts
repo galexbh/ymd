@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   bytesParts,
-  formatAccession,
+  accessionDigits,
+  accessionPrefix,
   formatBytes,
   formatCount,
+  formatDate,
   formatDuration,
   formatEta,
+  formatFiledDate,
   formatPercent,
-  formatRelativeDate,
-  formatSpeed,
   speedParts,
 } from "../format";
 
@@ -43,8 +44,8 @@ describe("bytes", () => {
 
 describe("speed", () => {
   it("appends /s", () => {
-    expect(formatSpeed(8.4 * 1024 * 1024, "en")).toBe(`8.4${NB}MiB/s`);
-    expect(formatSpeed(8.4 * 1024 * 1024, "es")).toBe(`8,4${NB}MiB/s`);
+    expect(speedParts(8.4 * 1024 * 1024, "en")).toEqual({ value: "8.4", unit: "MiB/s" });
+    expect(speedParts(8.4 * 1024 * 1024, "es")).toEqual({ value: "8,4", unit: "MiB/s" });
     expect(speedParts(null, "es")).toEqual({ value: "—", unit: "" });
   });
 });
@@ -68,10 +69,11 @@ describe("eta and duration", () => {
 
 describe("accession", () => {
   it("zero-pads to six digits with a localized prefix", () => {
-    expect(formatAccession(123, "es")).toBe(`N.º${NB}000123`);
-    expect(formatAccession(123, "en")).toBe(`No.${NB}000123`);
-    expect(formatAccession(1234567, "es")).toBe(`N.º${NB}1234567`);
-    expect(formatAccession(-4, "en")).toBe(`No.${NB}000000`);
+    expect(accessionPrefix("es")).toBe("N.º");
+    expect(accessionPrefix("en")).toBe("No.");
+    expect(accessionDigits(123)).toBe("000123");
+    expect(accessionDigits(1234567)).toBe("1234567");
+    expect(accessionDigits(-4)).toBe("000000");
   });
 });
 
@@ -83,17 +85,19 @@ describe("percent", () => {
   });
 });
 
-describe("relative dates", () => {
-  const now = new Date("2026-10-09T12:00:00Z");
-  it("uses relative words within a week", () => {
-    expect(formatRelativeDate("2026-10-09T11:55:00Z", "en", now)).toBe("5 minutes ago");
-    expect(formatRelativeDate("2026-10-09T11:55:00Z", "es", now)).toBe("hace 5 minutos");
-    expect(formatRelativeDate("2026-10-08T12:00:00Z", "en", now)).toBe("yesterday");
-    expect(formatRelativeDate("2026-10-08T12:00:00Z", "es", now)).toBe("ayer");
+describe("dates", () => {
+  it("follows the language asked for, whichever came before", () => {
+    const day = new Date(2026, 9, 1);
+    for (let round = 0; round < 2; round++) {
+      expect(formatDate(day, "en")).toBe("Oct 1, 2026");
+      expect(formatDate(day, "es")).toBe("1 oct 2026");
+      expect(formatFiledDate(day, "en")).toBe(`01${NB}Oct${NB}2026`);
+      expect(formatFiledDate(day, "es")).toBe(`01${NB}oct${NB}2026`);
+    }
   });
-  it("falls back to a calendar date beyond a week", () => {
-    expect(formatRelativeDate("2026-09-01T12:00:00Z", "en", now)).toMatch(/Sep 1, 2026/);
-    expect(formatRelativeDate("2026-09-01T12:00:00Z", "es", now)).toMatch(/1 sept? 2026/);
-    expect(formatRelativeDate("not a date", "es", now)).toBe("—");
+
+  it("renders an invalid date as a dash", () => {
+    expect(formatDate("not a date", "es")).toBe("—");
+    expect(formatFiledDate("not a date", "en")).toBe("—");
   });
 });

@@ -91,12 +91,6 @@
   flex: 1 1 16rem;
   min-width: 0;
 }
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-}
 .inline {
   display: flex;
   align-items: center;

@@ -30,6 +30,7 @@ import {
   type Job,
   type JobError,
   type JobId,
+  type OpenTarget,
   type JsRuntimeInfo,
   type PendingJob,
   type Preset,
@@ -646,6 +647,8 @@ export class MockBackend {
       case "jobs_discard_pending":
         for (const id of (a.ids as JobId[] | undefined) ?? []) this.pending.delete(id);
         return null;
+      case "open_item":
+        return this.openItem(a.target as OpenTarget);
       // history
       case "history_query":
         return this.historyQuery(a.query as HistoryQuery);
@@ -693,8 +696,6 @@ export class MockBackend {
         if (typeof a.store !== "boolean") throw commandError("unknown", "missing store");
         return this.extensionOpenPage((a.browser as Browser | null | undefined) ?? null);
       // diagnostics
-      case "app_data_dir":
-        return this.paths.dataDir;
       case "diagnostics_export":
         return this.diagnosticsExport();
       default:
@@ -1377,6 +1378,18 @@ export class MockBackend {
   }
 
   // ───────────── Settings ─────────────
+
+  /** Like the backend: opens what it knows about, by id, and rejects anything else. */
+  private openItem(target: OpenTarget): null {
+    const known =
+      target.kind === "job"
+        ? this.jobs.get(target.id)?.job.stage === "done"
+        : target.kind === "history"
+          ? this.history.some((h) => h.id === target.id)
+          : target.kind === "binDir" || target.kind === "dataDir";
+    if (!known) throw commandError("unknown", "there is nothing to open for this item");
+    return null;
+  }
 
   private setSettings(next: Settings): Settings {
     if (!next || typeof next !== "object") throw commandError("unknown", "invalid settings");

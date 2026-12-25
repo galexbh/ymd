@@ -6,11 +6,14 @@
 //! quotes or backslashes (so a JSON line stays valid), and is idempotent.
 //!
 //! What goes: the value after secret-bearing yt-dlp flags (`--video-password`, `--twofactor`,
-//! `--netrc-cmd`, `--cookies`, `--password`, `--username`, `--proxy`, …), URL credentials,
-//! query strings and fragments, the user's home folder (→ `~`), `Bearer`/`Basic` credentials and cookie / auth
-//! headers, cookie- or token-named values (`SID=…`, `access_token=…`), Netscape cookie-jar
-//! values, and long base64/hex runs (≥ 32 characters with a digit; UUIDs are kept so job ids
-//! still correlate).
+//! `--netrc-cmd`, `--cookies`, `--password`, `--username`, `--proxy`, …), every link except its
+//! scheme (the servers ymd itself downloads tools from keep host and path), the video ids, server
+//! names and file names yt-dlp quotes in its errors, the user's home folder (→ `~`),
+//! `Bearer`/`Basic` credentials and cookie / auth headers, cookie- or token-named values
+//! (`SID=…`, `access_token=…`), Netscape cookie-jar values, and long base64/hex runs (≥ 32
+//! characters with a digit; UUIDs are kept so job ids still correlate).
+//!
+//! It fails closed: if a pattern ever did not compile, the whole text would be redacted.
 
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
@@ -22,67 +25,81 @@ const SECRET_FLAGS: &str = "--video-password|--twofactor|--netrc-cmd|--netrc-loc
 --cookies-from-browser|--cookies|--password|--username|--ap-password|--ap-username|\
 --client-certificate-password|--client-certificate-key|--add-headers?|--proxy|-p|-u|-2";
 
-fn re(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("valid redaction pattern")
+/// Servers ymd talks to for its own needs (tools and updates): their links say nothing about
+/// what the user downloads, and a failed update is hard to diagnose without them.
+const OWN_HOSTS: &[&str] = &["github.com", "api.github.com", "nodejs.org"];
+
+/// `None` for an invalid pattern, which makes [`redact`] drop the text instead of leaking it.
+fn re(pattern: &str) -> Option<Regex> {
+    Regex::new(pattern).ok()
 }
 
 /// `--flag "value"` / `["--flag", "value"]` (also JSON-escaped quotes).
-static FLAG_DQUOTED: LazyLock<Regex> = LazyLock::new(|| {
+static FLAG_DQUOTED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     re(&format!(
         r#"(?P<pre>^|[^\w-])(?P<flag>{SECRET_FLAGS})(?P<sep>(?:\\?["'])?(?:\s*[,=]\s*|\s+))(?P<q>\\?")(?:[^"\\]|\\[^"])*(?P<q2>\\?")"#
     ))
 });
 /// `--flag 'value'`.
-static FLAG_SQUOTED: LazyLock<Regex> = LazyLock::new(|| {
+static FLAG_SQUOTED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     re(&format!(
         r#"(?P<pre>^|[^\w-])(?P<flag>{SECRET_FLAGS})(?P<sep>(?:\\?["'])?(?:\s*[,=]\s*|\s+))'[^'\\]*'"#
     ))
 });
 /// `--flag value` / `--flag=value`.
-static FLAG_BARE: LazyLock<Regex> = LazyLock::new(|| {
+static FLAG_BARE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     re(&format!(
         r#"(?P<pre>^|[^\w-])(?P<flag>{SECRET_FLAGS})(?P<sep>(?:\\?["'])?(?:\s*[,=]\s*|\s+))(?P<val>[^\s"',\]\\]+)"#
     ))
 });
-/// `scheme://user:pass@host`.
-static URL_USERINFO: LazyLock<Regex> =
-    LazyLock::new(|| re(r#"(?P<scheme>\b[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s"'<>@\\]+@"#));
-/// Everything from the first `?` or `#` of a URL.
-static URL_QUERY: LazyLock<Regex> =
-    LazyLock::new(|| re(r#"(?P<base>\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>?#\\]*)[?#][^\s"'<>\\]*"#));
+/// `scheme://…`, see [`redact_url`].
+static URL: LazyLock<Option<Regex>> =
+    LazyLock::new(|| re(r#"(?P<scheme>\b[a-zA-Z][a-zA-Z0-9+.-]*://)(?P<rest>[^\s"'<>\\]+)"#));
+/// The video id in yt-dlp's `ERROR: [site] <id>: …` (the generic extractor's may have spaces).
+static VIDEO_ID: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    re(r#"(?P<pre>\b(?:ERROR|WARNING): \[(?:generic\] [^"\r\n]+?|[\w:.+-]+\] [^\s"]+?)): "#)
+});
+/// `HTTPSConnection(host='…'`, `Failed to resolve '…'`: the site's server in network errors.
+static SERVER_NAME: LazyLock<Option<Regex>> =
+    LazyLock::new(|| re(r#"(?i)(?P<pre>(?:\bhost=|\bresolve )\\?['"])[^'"\\]+"#));
+/// `[Errno 13] Permission denied: '<path>'`: the file is named after the video. The closing
+/// quote is not needed, since long details are cut.
+static OS_ERROR_PATH: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    re(r#"(?P<pre>\[(?:Errno|WinError) \d+\][^'"\r\n]*['"])(?:[^'"\\\r\n]|\\\\|\\[^"'\\])+"#)
+});
 /// `C:\Users\<name>` in any form: `\`, `\\` (JSON) or `/`.
-static WIN_HOME: LazyLock<Regex> = LazyLock::new(|| {
+static WIN_HOME: LazyLock<Option<Regex>> = LazyLock::new(|| {
     re(
         r#"(?i)\b[a-z]:(?:\\\\|\\|/)(?:users|documents and settings)(?:\\\\|\\|/)[^\\/"'<>|:*?\r\n]+"#,
     )
 });
 /// `/home/<name>`, `/Users/<name>`, `/var/home/<name>`.
-static UNIX_HOME: LazyLock<Regex> =
+static UNIX_HOME: LazyLock<Option<Regex>> =
     LazyLock::new(|| re(r#"(?P<pre>^|[\s"'=(\[:,;])(?:/var)?/(?:home|Users)/[^/\s"'<>\\]+"#));
 /// `Bearer xyz`, `Basic xyz`.
-static AUTH_SCHEME: LazyLock<Regex> =
+static AUTH_SCHEME: LazyLock<Option<Regex>> =
     LazyLock::new(|| re(r#"(?i)\b(?P<k>bearer|basic)\s+[A-Za-z0-9._~+/=-]+"#));
 /// `Cookie: …`, `Authorization: …` headers (up to the end of the line / string).
-static HEADERS: LazyLock<Regex> = LazyLock::new(|| {
+static HEADERS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     re(
         r#"(?i)\b(?P<k>set-cookie|cookie|authorization|proxy-authorization|x-youtube-identity-token)(?P<sep>\\?"?\s*:\s*\\?"?)[^\r\n"\\]+"#,
     )
 });
 /// Cookie- and token-named values: `SID=…`, `"access_token":"…"`, `password: …`.
-static NAMED: LazyLock<Regex> = LazyLock::new(|| {
+static NAMED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     re(
         r#"(?i)\b(?P<k>SID|HSID|SSID|APISID|SAPISID|__Secure-[\w-]+|__Host-[\w-]+|LOGIN_INFO|VISITOR_INFO1_LIVE|VISITOR_PRIVACY_METADATA|NID|sessionid|session_id|session_token|sessid|csrftoken|xsrf[\w-]*|access_token|refresh_token|id_token|auth_token|token|api_?key|client_secret|secret|password|passwd|pwd|sig|signature)(?P<sep>\\?"?\s*[=:]\s*\\?"?)[^\s;&"',\\]+"#,
     )
 });
 /// Netscape cookie-jar line: 6 tab-separated fields, then the value (raw tabs).
-static JAR_LINE_RAW: LazyLock<Regex> =
+static JAR_LINE_RAW: LazyLock<Option<Regex>> =
     LazyLock::new(|| re(r"(?m)(?P<head>^(?:[^\t\r\n]*\t){6})[^\t\r\n]+"));
 /// The same line JSON-escaped (`\t`).
-static JAR_LINE_ESCAPED: LazyLock<Regex> =
+static JAR_LINE_ESCAPED: LazyLock<Option<Regex>> =
     LazyLock::new(|| re(r#"(?P<head>(?:[^\s"\\]*\\t){6})(?:[^\s"\\]|\\[^tn"])+"#));
 /// Candidate secret runs; filtered in code (needs a digit, ≥ 32, not a UUID).
-static LONG_RUN: LazyLock<Regex> = LazyLock::new(|| re(r"[A-Za-z0-9+_=-]{32,}"));
-static UUID: LazyLock<Regex> = LazyLock::new(|| {
+static LONG_RUN: LazyLock<Option<Regex>> = LazyLock::new(|| re(r"[A-Za-z0-9+_=-]{32,}"));
+static UUID: LazyLock<Option<Regex>> = LazyLock::new(|| {
     re(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 });
 
@@ -102,9 +119,29 @@ pub fn redact(text: &str) -> String {
 
 /// [`redact`] with an explicit home folder (tests; `None` = generic patterns only).
 pub fn redact_with_home(text: &str, home: Option<&str>) -> String {
+    apply(text, home).unwrap_or_else(|| REDACTED.to_string())
+}
+
+/// A link reduced to its scheme; one of [`OWN_HOSTS`] only loses its query and fragment.
+fn redact_url(scheme: &str, rest: &str) -> String {
+    let base = rest.split(['?', '#']).next().unwrap_or_default();
+    let authority = base.split('/').next().unwrap_or_default();
+    if !OWN_HOSTS.contains(&authority) {
+        return format!("{scheme}{REDACTED}");
+    }
+    if base.len() == rest.len() {
+        format!("{scheme}{rest}")
+    } else {
+        format!("{scheme}{base}?{REDACTED}")
+    }
+}
+
+/// Every rule in order; `None` when a pattern is not available.
+fn apply(text: &str, home: Option<&str>) -> Option<String> {
     let mut s = text.to_string();
     // Flags first: their values may be paths or URLs the later rules would only half-clean.
     s = FLAG_DQUOTED
+        .as_ref()?
         .replace_all(&s, |c: &Captures| {
             format!(
                 "{}{}{}{}{REDACTED}{}",
@@ -113,11 +150,13 @@ pub fn redact_with_home(text: &str, home: Option<&str>) -> String {
         })
         .into_owned();
     s = FLAG_SQUOTED
+        .as_ref()?
         .replace_all(&s, |c: &Captures| {
             format!("{}{}{}'{REDACTED}'", &c["pre"], &c["flag"], &c["sep"])
         })
         .into_owned();
     s = FLAG_BARE
+        .as_ref()?
         .replace_all(&s, |c: &Captures| {
             if c["val"].starts_with("[redacted") {
                 return c[0].to_string();
@@ -125,11 +164,24 @@ pub fn redact_with_home(text: &str, home: Option<&str>) -> String {
             format!("{}{}{}{REDACTED}", &c["pre"], &c["flag"], &c["sep"])
         })
         .into_owned();
-    s = URL_USERINFO
-        .replace_all(&s, |c: &Captures| format!("{}{REDACTED}@", &c["scheme"]))
+    s = URL
+        .as_ref()?
+        .replace_all(&s, |c: &Captures| redact_url(&c["scheme"], &c["rest"]))
         .into_owned();
-    s = URL_QUERY
-        .replace_all(&s, |c: &Captures| format!("{}?{REDACTED}", &c["base"]))
+    s = VIDEO_ID
+        .as_ref()?
+        .replace_all(&s, |c: &Captures| {
+            let site = c["pre"].split_inclusive("] ").next().unwrap_or_default();
+            format!("{site}{REDACTED}: ")
+        })
+        .into_owned();
+    s = SERVER_NAME
+        .as_ref()?
+        .replace_all(&s, |c: &Captures| format!("{}{REDACTED}", &c["pre"]))
+        .into_owned();
+    s = OS_ERROR_PATH
+        .as_ref()?
+        .replace_all(&s, |c: &Captures| format!("{}{REDACTED}", &c["pre"]))
         .into_owned();
     if let Some(home) = home.filter(|h| !h.is_empty()) {
         s = s.replace(home, "~");
@@ -138,40 +190,48 @@ pub fn redact_with_home(text: &str, home: Option<&str>) -> String {
             s = s.replace(&escaped, "~");
         }
     }
-    s = WIN_HOME.replace_all(&s, "~").into_owned();
+    s = WIN_HOME.as_ref()?.replace_all(&s, "~").into_owned();
     s = UNIX_HOME
+        .as_ref()?
         .replace_all(&s, |c: &Captures| format!("{}~", &c["pre"]))
         .into_owned();
     s = AUTH_SCHEME
+        .as_ref()?
         .replace_all(&s, |c: &Captures| format!("{} {REDACTED}", &c["k"]))
         .into_owned();
     s = HEADERS
+        .as_ref()?
         .replace_all(&s, |c: &Captures| {
             format!("{}{}{REDACTED}", &c["k"], &c["sep"])
         })
         .into_owned();
     s = NAMED
+        .as_ref()?
         .replace_all(&s, |c: &Captures| {
             format!("{}{}{REDACTED}", &c["k"], &c["sep"])
         })
         .into_owned();
     s = JAR_LINE_RAW
+        .as_ref()?
         .replace_all(&s, |c: &Captures| format!("{}{REDACTED}", &c["head"]))
         .into_owned();
     s = JAR_LINE_ESCAPED
+        .as_ref()?
         .replace_all(&s, |c: &Captures| format!("{}{REDACTED}", &c["head"]))
         .into_owned();
+    let uuid = UUID.as_ref()?;
     s = LONG_RUN
+        .as_ref()?
         .replace_all(&s, |c: &Captures| {
             let run = &c[0];
-            if UUID.is_match(run) || !run.bytes().any(|b| b.is_ascii_digit()) {
+            if uuid.is_match(run) || !run.bytes().any(|b| b.is_ascii_digit()) {
                 run.to_string()
             } else {
                 REDACTED.to_string()
             }
         })
         .into_owned();
-    s
+    Some(s)
 }
 
 #[cfg(test)]
@@ -187,7 +247,7 @@ mod tests {
     fn secret_flag_values_go() {
         assert_eq!(
             r("yt-dlp --video-password hunter2 https://x.com/v"),
-            "yt-dlp --video-password [redacted] https://x.com/v"
+            "yt-dlp --video-password [redacted] https://[redacted]"
         );
         assert_eq!(r("--twofactor=123456"), "--twofactor=[redacted]");
         assert_eq!(
@@ -246,25 +306,66 @@ mod tests {
         assert_eq!(r("set-up value"), "set-up value");
     }
 
+    /// The docs promise that logs don't store links: only the scheme is left.
     #[test]
-    fn url_queries_fragments_and_credentials_go() {
-        assert_eq!(
-            r("https://www.youtube.com/watch?v=abc&token=zzz done"),
-            "https://www.youtube.com/watch?[redacted] done"
-        );
-        assert_eq!(
-            r("http://example.com/a#access_token=xyz"),
-            "http://example.com/a?[redacted]"
-        );
-        assert_eq!(
-            r("https://ana:pw@example.com/x"),
-            "https://[redacted]@example.com/x"
-        );
+    fn links_go() {
+        for url in [
+            "https://www.youtube.com/watch?v=abc&token=zzz",
+            "https://youtu.be/abc",
+            "https://ana:pw@example.com/x",
+            "https://ana@github.com/x",
+            "https://github.com.example.org/x",
+        ] {
+            assert_eq!(r(&format!("{url} done")), "https://[redacted] done");
+        }
         assert_eq!(
             r(r#"{"detail":"ERROR: https://x.com/v?sig=1\" end"}"#),
-            r#"{"detail":"ERROR: https://x.com/v?[redacted]\" end"}"#
+            r#"{"detail":"ERROR: https://[redacted]\" end"}"#
         );
-        assert_eq!(r("https://youtu.be/abc"), "https://youtu.be/abc");
+    }
+
+    /// Where ymd gets its tools from is not private and explains a failed update.
+    #[test]
+    fn links_of_the_tool_servers_keep_host_and_path() {
+        let api = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
+        assert_eq!(r(api), api);
+        assert_eq!(
+            r("https://github.com/yt-dlp/x.exe?sig=1#frag"),
+            "https://github.com/yt-dlp/x.exe?[redacted]"
+        );
+    }
+
+    /// What yt-dlp's own errors say about the video: id, site server, file named after it.
+    #[test]
+    fn ytdlp_errors_do_not_name_the_video() {
+        assert_eq!(
+            r("ERROR: [youtube] dQw4w9WgXcQ: Private video. Sign in: see below"),
+            "ERROR: [youtube] [redacted]: Private video. Sign in: see below"
+        );
+        assert_eq!(
+            r("ERROR: [generic] my holiday clip: Unable to download webpage"),
+            "ERROR: [generic] [redacted]: Unable to download webpage"
+        );
+        assert_eq!(
+            r("HTTPSConnection(host='site.example', port=443): Failed to resolve 'site.example' ([Errno 11001] getaddrinfo failed)"),
+            "HTTPSConnection(host='[redacted]', port=443): Failed to resolve '[redacted]' ([Errno 11001] getaddrinfo failed)"
+        );
+        let raw = r"ERROR: unable to open for writing: [Errno 13] Permission denied: 'D:\\clips\\My Holiday [abc].mp4.part'";
+        let want = "ERROR: unable to open for writing: [Errno 13] Permission denied: '[redacted]'";
+        assert_eq!(r(raw), want);
+        // cut short, and inside a JSON line (backslashes doubled again, `\"` as the quote)
+        assert_eq!(r(&raw[..raw.len() - 12]), want.trim_end_matches('\''));
+        let json = serde_json::json!({ "d": raw.replace('\'', "\"") }).to_string();
+        let back: serde_json::Value = serde_json::from_str(&r(&json)).unwrap();
+        assert_eq!(back["d"], want.replace('\'', "\""));
+        // A message without an id keeps its text.
+        let plain = "ERROR: [youtube] No supported JavaScript runtime could be found";
+        assert_eq!(r(plain), plain);
+    }
+
+    #[test]
+    fn every_pattern_compiles() {
+        assert!(apply("x", None).is_some());
     }
 
     #[test]

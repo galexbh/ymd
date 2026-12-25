@@ -27,7 +27,7 @@ Acciones: **Instalar todo lo recomendado**, **Buscar actualizaciones**, y por he
 | macOS   | `~/Library/Application Support/com.ymd.app/bin`                 |
 | Linux   | `$XDG_DATA_HOME/com.ymd.app/bin` (normalmente `~/.local/share`) |
 
-Las herramientas se guardan aquí, fuera de la instalación de ymd; borrarlas no afecta tus descargas. La ubicación se cambia en **Ajustes → Avanzado → Carpeta de herramientas** (**Volver a la predeterminada** la restablece). **Abrir carpeta de datos** abre la carpeta donde ymd guarda su historial, su copia de cookies y sus [registros](/ymd/solucion-de-problemas/#registros-de-ymd).
+Las herramientas se guardan aquí, fuera de la instalación de ymd; borrarlas no afecta tus descargas. La ubicación se cambia en **Ajustes → Avanzado → Carpeta de herramientas** (**Volver a la predeterminada** la restablece). Tiene que ser una carpeta de tu equipo: como ymd ejecuta los programas que hay en ella, una ubicación de red (`\\equipo\carpeta`) no se acepta y se usa la predeterminada; una unidad asignada (`Z:\`) sí sirve. **Abrir carpeta de datos** abre la carpeta donde ymd guarda su historial, su copia de cookies y sus [registros](/ymd/solucion-de-problemas/#registros-de-ymd).
 
 ## Verificación
 

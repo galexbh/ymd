@@ -31,9 +31,11 @@ pub const PP_PREFIX: &str = "YMD_PP|";
 
 pub const PROGRESS_TEMPLATE: &str = "download:YMD|%(progress)j";
 pub const PP_TEMPLATE: &str = "postprocess:YMD_PP|%(progress.status)s|%(progress.postprocessor)s";
-pub const META_PRINT: &str = "before_dl:YMD_META|%(title)s";
+/// Titles and paths are printed as JSON strings (`j`): a page picks its own title, and a raw
+/// line break in it could otherwise start a line that looks like another marker.
+pub const META_PRINT: &str = "before_dl:YMD_META|%(title)j";
 pub const ITEM_PRINT: &str = "before_dl:YMD_ITEM|%(playlist_autonumber)s|%(n_entries)s";
-pub const FILE_PRINT: &str = "after_move:YMD_FILE|%(filepath)s";
+pub const FILE_PRINT: &str = "after_move:YMD_FILE|%(filepath)j";
 
 /// Prefix added to the filename template for playlist downloads: one folder per playlist,
 /// items numbered by their playlist position.

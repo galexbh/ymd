@@ -85,17 +85,16 @@ pub async fn kill_tree(child: &mut Child) {
     }
     #[cfg(unix)]
     {
-        // Negative pid = the whole process group created by `process_group(0)`.
-        unsafe {
-            libc::kill(-(pid as i32), libc::SIGTERM);
-        }
+        use rustix::process::{kill_process_group, Pid, Signal};
+        // The group `command` created with `process_group(0)`: its id is the child's pid.
+        let group = i32::try_from(pid).ok().and_then(Pid::from_raw);
+        let signal = |s: Signal| group.map(|g| kill_process_group(g, s));
+        let _ = signal(Signal::TERM);
         if tokio::time::timeout(std::time::Duration::from_secs(3), child.wait())
             .await
             .is_err()
         {
-            unsafe {
-                libc::kill(-(pid as i32), libc::SIGKILL);
-            }
+            let _ = signal(Signal::KILL);
         }
     }
     let _ = child.kill().await;

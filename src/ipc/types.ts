@@ -152,6 +152,13 @@ export type Browser =
   | "vivaldi"
   | "whale";
 
+/** What the backend may open for the UI. Never a path: it looks the file up itself. */
+export type OpenTarget =
+  | { kind: "job"; id: JobId }
+  | { kind: "history"; id: number }
+  | { kind: "binDir" }
+  | { kind: "dataDir" };
+
 export type CookieSource =
   | { kind: "none" }
   | { kind: "browser"; browser: Browser; profile: string | null }

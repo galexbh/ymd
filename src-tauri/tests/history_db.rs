@@ -8,7 +8,7 @@ use ymd_lib::settings::builtin_presets;
 
 fn job(n: u64, title: Option<&str>, filepath: Option<&str>, kind: MediaKind) -> Job {
     Job {
-        id: format!("job-{n}"),
+        id: JobId::from_u128(n.into()),
         seq: n,
         url: format!("https://example.com/watch?v={n}"),
         title: title.map(Into::into),
@@ -214,37 +214,21 @@ fn exists_flag_and_size_from_filesystem() {
     let gone = dir.path().join("gone.mp4");
 
     let h = History::open_in_memory().unwrap();
-    let a = h
-        .record(
-            &job(
-                1,
-                Some("present"),
-                Some(present.to_str().unwrap()),
-                MediaKind::Video,
-            ),
+    for (n, title, path) in [(1, "present", &present), (2, "gone", &gone)] {
+        let path = path.to_str().unwrap();
+        h.record(
+            &job(n, Some(title), Some(path), MediaKind::Video),
             &preset(),
         )
         .unwrap();
-    let b = h
-        .record(
-            &job(
-                2,
-                Some("gone"),
-                Some(gone.to_str().unwrap()),
-                MediaKind::Video,
-            ),
-            &preset(),
-        )
-        .unwrap();
-    assert!(a.exists);
-    assert_eq!(a.size, Some(4321));
-    assert!(!b.exists);
-    assert_eq!(b.size, Some(1002));
+    }
 
     let page = h.query(&q(None, None, 10, 0)).unwrap();
-    let by_title = |t: &str| page.items.iter().find(|i| i.title == t).unwrap().exists;
-    assert!(by_title("present"));
-    assert!(!by_title("gone"));
+    let by_title = |t: &str| page.items.iter().find(|i| i.title == t).unwrap();
+    assert!(by_title("present").exists);
+    assert_eq!(by_title("present").size, Some(4321));
+    assert!(!by_title("gone").exists);
+    assert_eq!(by_title("gone").size, Some(1002), "the job's own count");
 
     // Deleting the file flips the flag on the next query.
     std::fs::remove_file(&present).unwrap();
@@ -267,17 +251,15 @@ fn record_without_filepath_errors() {
 #[test]
 fn title_falls_back_to_url() {
     let h = History::open_in_memory().unwrap();
-    let a = h
-        .record(&job(1, None, Some("/x/a.mp4"), MediaKind::Video), &preset())
-        .unwrap();
-    let b = h
-        .record(
-            &job(2, Some("  "), Some("/x/b.mp4"), MediaKind::Video),
+    for (n, title) in [(1, None), (2, Some("  "))] {
+        h.record(
+            &job(n, title, Some("/x/a.mp4"), MediaKind::Video),
             &preset(),
         )
         .unwrap();
-    assert_eq!(a.title, "https://example.com/watch?v=1");
-    assert_eq!(b.title, "https://example.com/watch?v=2");
+        let newest = &h.query(&q(None, None, 1, 0)).unwrap().items[0];
+        assert_eq!(newest.title, format!("https://example.com/watch?v={n}"));
+    }
 }
 
 #[test]
@@ -285,9 +267,22 @@ fn missing_finished_at_uses_now() {
     let h = History::open_in_memory().unwrap();
     let mut j = job(1, Some("t"), Some("/x/a.mp4"), MediaKind::Video);
     j.finished_at = None;
-    let it = h.record(&j, &preset()).unwrap();
+    h.record(&j, &preset()).unwrap();
+    let it = &h.query(&q(None, None, 1, 0)).unwrap().items[0];
     assert!(chrono::DateTime::parse_from_rfc3339(&it.completed_at).is_ok());
     assert!(it.completed_at.as_str() > "2024-01-01");
+}
+
+/// What «Abrir» opens: looked up by id, never given by the UI.
+#[test]
+fn file_of_a_recorded_download() {
+    let h = seeded();
+    let page = h.query(&q(Some("plain"), None, 1, 0)).unwrap();
+    let id = page.items[0].id;
+    assert_eq!(h.file_of(id).unwrap().as_deref(), Some("/out/plain.mp4"));
+    assert_eq!(h.file_of(-1).unwrap(), None);
+    h.delete(id).unwrap();
+    assert_eq!(h.file_of(id).unwrap(), None);
 }
 
 #[test]
@@ -424,9 +419,7 @@ fn v2_keeps_accession_number_and_preset_id() {
     let h = History::open_in_memory().unwrap();
     let mut j = job(42, Some("Numbered"), Some("/out/n.mp4"), MediaKind::Video);
     j.seq = 4242;
-    let item = h.record(&j, &preset()).unwrap();
-    assert_eq!(item.seq, Some(4242));
-    assert_eq!(item.preset_id.as_deref(), Some("best"));
+    h.record(&j, &preset()).unwrap();
     for needle in ["4242", "004242"] {
         let page = h.query(&q(Some(needle), None, 10, 0)).unwrap();
         assert_eq!(page.items.len(), 1, "search by {needle}");
@@ -438,9 +431,14 @@ fn v2_keeps_accession_number_and_preset_id() {
 
 // ───────────── pending jobs ─────────────
 
+/// A fixed id for a short readable name.
+fn id_of(name: &str) -> JobId {
+    JobId::from_u128(name.bytes().fold(0, |n, b| (n << 8) | u128::from(b)))
+}
+
 fn pending(id: &str, seq: u64) -> PendingJob {
     PendingJob {
-        id: id.into(),
+        id: id_of(id),
         seq,
         url: format!("https://example.com/{id}"),
         preset_id: "best".into(),
@@ -494,15 +492,15 @@ fn pending_rows_round_trip_replace_and_delete() {
     assert_eq!(h.pending_list().unwrap().len(), 3);
     assert_eq!(h.pending_list().unwrap()[1].url, b2.url);
 
-    h.pending_delete("b").unwrap();
-    h.pending_delete("missing").unwrap();
+    h.pending_delete(&id_of("b")).unwrap();
+    h.pending_delete(&id_of("missing")).unwrap();
     let ids: Vec<_> = h
         .pending_list()
         .unwrap()
         .into_iter()
         .map(|p| p.id)
         .collect();
-    assert_eq!(ids, ["a", "c"]);
+    assert_eq!(ids, ["a", "c"].map(id_of));
 }
 
 #[test]
@@ -524,15 +522,30 @@ fn old_pending_rows_expire() {
         .with_timezone(&chrono::Utc);
     let mut expired = h.pending_expire(cutoff).unwrap();
     expired.sort();
-    assert_eq!(expired, ["offset", "old"]);
+    assert_eq!(expired, ["old", "offset"].map(id_of));
     let left: Vec<_> = h
         .pending_list()
         .unwrap()
         .into_iter()
         .map(|p| p.id)
         .collect();
-    assert_eq!(left, ["recent", "odd"]);
+    assert_eq!(left, ["recent", "odd"].map(id_of));
     assert!(h.pending_expire(cutoff).unwrap().is_empty());
+}
+
+/// The id names a folder in `tmp/`: a row edited by hand must not point anywhere else.
+#[test]
+fn a_pending_row_with_a_foreign_id_is_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("h.sqlite3");
+    let h = History::open(&path).unwrap();
+    h.pending_save(&pending("a", 1)).unwrap();
+    h.pending_save(&pending("b", 2)).unwrap();
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE pending_jobs SET id = '../../x' WHERE seq = 1", [])
+        .unwrap();
+    assert_eq!(h.pending_list().unwrap(), vec![pending("b", 2)]);
 }
 
 #[test]
@@ -545,7 +558,7 @@ fn next_number_also_counts_pending_jobs() {
     j.seq = 70;
     h.record(&j, &preset()).unwrap();
     assert_eq!(h.max_seq_hint(), 70);
-    h.pending_delete("a").unwrap();
+    h.pending_delete(&id_of("a")).unwrap();
     assert_eq!(h.max_seq_hint(), 70);
 }
 
@@ -569,7 +582,7 @@ fn migrates_a_v3_database_and_keeps_its_pending_rows() {
     {
         // The v3 schema as ymd 0.7 left it, with one unfinished download.
         let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute_batch(
+        conn.execute_batch(&format!(
             "CREATE TABLE downloads (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, title TEXT NOT NULL,
                 filepath TEXT NOT NULL, kind TEXT NOT NULL, preset_name TEXT NOT NULL,
@@ -581,10 +594,11 @@ fn migrates_a_v3_database_and_keeps_its_pending_rows() {
                 title TEXT, thumbnail TEXT, kind TEXT NOT NULL, created_at TEXT NOT NULL,
                 needs_secret INTEGER NOT NULL DEFAULT 0);
             INSERT INTO pending_jobs (id, seq, url, preset_id, output_dir, title, kind, created_at)
-                VALUES ('old', 4, 'https://example.com/old', 'best', '/out', 'Title old',
+                VALUES ('{}', 4, 'https://example.com/old', 'best', '/out', 'Title old',
                         'video', '2026-10-01T10:00:00Z');
             PRAGMA user_version = 3;",
-        )
+            id_of("old")
+        ))
         .unwrap();
     }
     let h = History::open(&path).unwrap();

@@ -184,24 +184,65 @@ fn any_install_running(bin_dir: &Path) -> bool {
         .any(|((dir, _), l)| dir == bin_dir && l.try_lock().is_err())
 }
 
-/// Best-effort removal of `*.old` leftovers from previous swaps and, when no install is
-/// running, of `*.part` downloads and `.ymd-work-*` dirs an interrupted install left behind.
-fn clean_old_files(bin_dir: &Path) {
+/// A file an install of ours can leave next to a managed executable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Leftover {
+    /// `<exe>.old` or `<exe>.<uuid>.old`: the binary a swap replaced (see [`move_aside`]).
+    Replaced,
+    /// `<exe>.part`: an interrupted download.
+    Partial,
+}
+
+/// Which leftover of `exes` the file `name` is, if any. The bin dir can be any folder the user
+/// picked (Downloads, `C:\tools`…), so a stranger's `backup.old` or `video.mp4.part` is not ours.
+fn leftover_of(name: &str, exes: &[String]) -> Option<Leftover> {
+    exes.iter().find_map(|exe| {
+        let rest = name.strip_prefix(exe.as_str())?.strip_prefix('.')?;
+        if rest == "part" {
+            return Some(Leftover::Partial);
+        }
+        let ours = rest == "old"
+            || rest
+                .strip_suffix(".old")
+                .is_some_and(|id| id.len() == 32 && uuid::Uuid::try_parse(id).is_ok());
+        ours.then_some(Leftover::Replaced)
+    })
+}
+
+/// File names of every executable ymd can install on this platform.
+fn managed_exe_names(channel: UpdateChannel) -> Vec<String> {
+    DepId::ALL
+        .into_iter()
+        .flat_map(|id| {
+            catalog::spec(id, Platform::current(), catalog::channel_repo(channel)).binaries()
+        })
+        .map(|b| exe_name(&b))
+        .collect()
+}
+
+/// Best-effort removal of what previous swaps left next to `exes` and, when no install is
+/// running, of the downloads and `.ymd-work-*` dirs an interrupted install left behind. Every
+/// other file in the folder belongs to the user and stays.
+fn clean_old_files(bin_dir: &Path, exes: &[String]) {
     let Ok(entries) = std::fs::read_dir(bin_dir) else {
         return;
     };
     let installing = any_install_running(bin_dir);
     for e in entries.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
-        if name.ends_with(".old") && !is_dir {
-            let _ = std::fs::remove_file(e.path());
-        } else if installing {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            if !installing && name.starts_with(".ymd-work-") {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
             continue;
-        } else if name.starts_with(".ymd-work-") && is_dir {
-            let _ = std::fs::remove_dir_all(e.path());
-        } else if name.ends_with(".part") && !is_dir {
-            let _ = std::fs::remove_file(e.path());
+        }
+        match leftover_of(&name, exes) {
+            Some(Leftover::Partial) if installing => {}
+            Some(_) => {
+                let _ = std::fs::remove_file(e.path());
+            }
+            None => {}
         }
     }
 }
@@ -283,7 +324,7 @@ impl DepsManager {
             .read_timeout(Duration::from_secs(60))
             .build()
             .unwrap_or_default();
-        clean_old_files(&paths.bin_dir);
+        clean_old_files(&paths.bin_dir, &managed_exe_names(channel));
         Self {
             paths,
             channel,
@@ -494,7 +535,7 @@ impl DepsManager {
 
     async fn install_locked(&self, id: DepId, progress: &ProgressFn) -> anyhow::Result<()> {
         let spec = self.spec(id);
-        let Some(source) = spec.source.clone() else {
+        let Some(source) = &spec.source else {
             let hint = spec
                 .manual_hint
                 .map(|h| format!("; install it with `{h}`"))
@@ -505,13 +546,13 @@ impl DepsManager {
             );
         };
         emit(progress, id, DepPhase::Resolving, 0, None, None);
-        let (release, asset) = self.resolve_release(&source).await?;
-        let (expected, verified) = self.expected_digest(&release, &asset, &source).await?;
+        let (release, asset) = self.resolve_release(source).await?;
+        let (expected, verified) = self.expected_digest(&release, &asset, source).await?;
 
         let bin_dir = &self.paths.bin_dir;
         std::fs::create_dir_all(bin_dir)
             .with_context(|| format!("create {}", bin_dir.display()))?;
-        self.clean_leftovers(id, &source);
+        self.clean_leftovers(id, source);
         let work = bin_dir.join(format!(
             ".ymd-work-{}-{}",
             manifest::key(id),
@@ -523,7 +564,7 @@ impl DepsManager {
 
         let result = self
             .download_verify_swap(
-                id, &source, &asset, expected, &work, &raw_part, &finals, progress,
+                id, source, &asset, expected, &work, &raw_part, &finals, progress,
             )
             .await;
         let _ = std::fs::remove_dir_all(&work);
@@ -531,9 +572,9 @@ impl DepsManager {
         result?;
 
         let entry = manifest::Entry {
-            tag: release.tag_name.clone(),
-            revision: release.revision(&source, &asset),
-            asset: asset.name.clone(),
+            revision: release.revision(source, &asset),
+            tag: release.tag_name,
+            asset: asset.name,
             verified,
             installed_at: chrono::Utc::now().to_rfc3339(),
             files: source.binaries.iter().map(|b| exe_name(b)).collect(),
@@ -839,10 +880,11 @@ mod tests {
         // While an install runs nothing of it is touched.
         let lock = install_lock(&bin, DepId::Ffmpeg);
         let guard = lock.try_lock().unwrap();
-        clean_old_files(&bin);
+        let exes = ["yt-dlp.exe".to_string()];
+        clean_old_files(&bin, &exes);
         assert!(work.exists() && bin.join("yt-dlp.exe.part").exists());
         drop(guard);
-        clean_old_files(&bin);
+        clean_old_files(&bin, &exes);
         assert!(!work.exists());
         assert!(!bin.join("yt-dlp.exe.part").exists());
         assert!(bin.join("yt-dlp.exe").exists());
@@ -853,16 +895,38 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("bin");
         std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("yt-dlp.old"), b"x").unwrap();
-        std::fs::write(bin.join("keep"), b"x").unwrap();
+        let exe = exe_name("yt-dlp");
+        let mut ours = vec![
+            format!("{exe}.0123456789abcdef0123456789abcdef.old"),
+            format!("{exe}.part"),
+        ];
+        // Every tool ymd installs here, which depends on the platform (no FFmpeg on macOS).
+        let tools = managed_exe_names(UpdateChannel::Stable);
+        assert!(tools.contains(&exe));
+        ours.extend(tools.iter().map(|tool| format!("{tool}.old")));
+        // The bin dir may be a folder the user already had things in.
+        let theirs = [
+            exe.clone(),
+            "backup.old".into(),
+            "video.mp4.part".into(),
+            format!("{exe}.mine.old"),
+            "my-yt-dlp.old".into(),
+        ];
+        for f in ours.iter().chain(&theirs) {
+            std::fs::write(bin.join(f), b"x").unwrap();
+        }
         let paths = AppPaths::new(
             dir.path().into(),
             dir.path().into(),
             Some(bin.to_str().unwrap()),
         );
         let _m = DepsManager::new(paths, UpdateChannel::Stable);
-        assert!(!bin.join("yt-dlp.old").exists());
-        assert!(bin.join("keep").exists());
+        for f in &ours {
+            assert!(!bin.join(f).exists(), "{f} is a leftover of ymd");
+        }
+        for f in &theirs {
+            assert!(bin.join(f).exists(), "{f} is not ymd's to delete");
+        }
     }
 
     #[test]

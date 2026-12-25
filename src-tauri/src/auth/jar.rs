@@ -55,12 +55,13 @@ pub fn open(key: &JarKey, data: &[u8]) -> anyhow::Result<Vec<u8>> {
     let rest = data
         .strip_prefix(MAGIC)
         .ok_or_else(|| anyhow::anyhow!("not a sealed cookie jar"))?;
-    anyhow::ensure!(rest.len() > NONCE_LEN, "sealed cookie jar is truncated");
-    let (nonce, body) = rest.split_at(NONCE_LEN);
-    let nonce: [u8; NONCE_LEN] = nonce.try_into().expect("split at NONCE_LEN");
+    let (nonce, body) = rest
+        .split_first_chunk::<NONCE_LEN>()
+        .filter(|(_, body)| !body.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("sealed cookie jar is truncated"))?;
     ChaCha20Poly1305::new(&Key::from(*key))
         .decrypt(
-            &Nonce::from(nonce),
+            &Nonce::from(*nonce),
             Payload {
                 msg: body,
                 aad: AAD,

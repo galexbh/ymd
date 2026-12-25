@@ -10,7 +10,7 @@ import {
   useDeps,
 } from "../deps";
 import { PAGE_SIZE, resetHistoryStore, useHistory } from "../history";
-import { jobTotals, nextSeq, resetJobsStore, sortedJobs, useJobs } from "../jobs";
+import { jobTotals, resetJobsStore, sortedJobs, useJobs } from "../jobs";
 import { parseHash, toHash } from "../nav";
 import { looksLikeUrl, resetReceiveStore, selectedDuration, useReceive } from "../receive";
 
@@ -49,7 +49,7 @@ describe("nav", () => {
 });
 
 describe("jobs selectors", () => {
-  it("sorts newest first, totals and predicts the next number", () => {
+  it("sorts newest first and totals", () => {
     const jobs = {
       a: job({ id: "a", seq: 3, stage: "downloading", speed: 100 }),
       b: job({ id: "b", seq: 7, stage: "queued" }),
@@ -59,8 +59,6 @@ describe("jobs selectors", () => {
     };
     expect(sortedJobs(jobs).map((j) => j.seq)).toEqual([7, 5, 3, 2, 1]);
     expect(jobTotals(jobs)).toEqual({ active: 2, queued: 1, done: 1, failed: 1, speed: 100 });
-    expect(nextSeq(jobs)).toBe(8);
-    expect(nextSeq({})).toBeNull();
   });
 
   it("records a failed row action instead of throwing", async () => {

@@ -6,6 +6,7 @@ pub mod deps;
 pub mod diagnostics;
 pub mod history;
 pub mod jobs;
+pub mod open;
 pub mod settings;
 
 use crate::state::AppState;

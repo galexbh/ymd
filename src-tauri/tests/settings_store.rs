@@ -589,6 +589,41 @@ fn sanitize_audio_quality_accepts_valid_forms() {
     }
 }
 
+/// ymd runs what it finds in the tools folder: relative and network paths are dropped.
+#[test]
+fn sanitize_keeps_only_a_local_bin_dir() {
+    let kept = |dir: &str| {
+        sanitize(Settings {
+            bin_dir: Some(dir.into()),
+            ..defs()
+        })
+        .bin_dir
+    };
+    let (good, bad): (&[&str], &[&str]) = if cfg!(windows) {
+        (
+            &[r"C:\tools", "D:/ymd bin", r"Z:\share\bin", r"\\?\C:\tools"],
+            &[
+                "tools",
+                r"..\bin",
+                r"C:tools",
+                r"\tools",
+                r"\\server\share\bin",
+                "//server/share",
+                r"\\?\UNC\server\share",
+                r"\\.\pipe\x",
+            ],
+        )
+    } else {
+        (&["/opt/ymd bin"], &["bin", "../bin", "./x"])
+    };
+    for dir in good {
+        assert_eq!(kept(&format!(" {dir} ")).as_deref(), Some(*dir));
+    }
+    for dir in bad {
+        assert_eq!(kept(dir), None, "{dir}");
+    }
+}
+
 #[test]
 fn sanitize_trims_dirs_and_bin_dir() {
     let out = sanitize(Settings {

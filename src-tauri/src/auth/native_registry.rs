@@ -58,7 +58,7 @@ fn host_manifest_json_named(name: &str, exe_path: &Path) -> String {
         "type": "stdio",
         "allowed_origins": allowed_origins(),
     });
-    serde_json::to_string_pretty(&v).expect("static JSON") + "\n"
+    format!("{v:#}\n")
 }
 
 /// Pure (Windows): HKCU subkeys holding the host registration, one per browser.
@@ -147,11 +147,6 @@ pub fn register(app_data_dir: &Path, exe: &Path) -> Vec<BridgeTarget> {
         Os::current(),
         &Env::from_process(),
     )
-}
-
-/// Remove every registration ymd may have written (all browsers, installed or not).
-pub fn unregister(app_data_dir: &Path) {
-    unregister_named(HOST_NAME, app_data_dir, Os::current(), &Env::from_process())
 }
 
 /// Current state without writing anything.
@@ -265,6 +260,8 @@ fn is_registered(name: &str, browser: Browser, own: &Path, os: Os, env: &Env) ->
     unix_manifest_file(name, browser, os, env).is_some_and(|f| f.is_file())
 }
 
+/// Removes every registration `register_named` may have written.
+#[cfg(test)]
 fn unregister_named(name: &str, app_data_dir: &Path, os: Os, env: &Env) {
     for browser in BROWSERS {
         if os == Os::Windows {
@@ -300,6 +297,7 @@ mod win {
             .ok()
     }
 
+    #[cfg(test)]
     pub fn delete(key: &str) -> std::io::Result<()> {
         match RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(key) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -319,6 +317,7 @@ mod win {
     pub fn get_default(_key: &str) -> Option<String> {
         None
     }
+    #[cfg(test)]
     pub fn delete(_key: &str) -> std::io::Result<()> {
         Ok(())
     }

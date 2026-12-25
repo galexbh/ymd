@@ -1,7 +1,7 @@
 import { Download, FolderOpen, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button, ErrorNotice, Figure, Notice, Section, Skeleton, Tag } from "../../ui";
-import { openFile } from "../../app/native";
+import { openItem } from "../../app/native";
 import { recommendedMissing, useDeps } from "../../store/deps";
 import { useNav } from "../../store/nav";
 import { JS_RUNTIME_NAMES } from "../shared/labels";
@@ -142,7 +142,7 @@ export function DepsScreen() {
                   size="sm"
                   variant="secondary"
                   leadingIcon={FolderOpen}
-                  onClick={() => void openFile(report.binDir).catch(() => {})}
+                  onClick={() => void openItem({ kind: "binDir" }).catch(() => {})}
                 >
                   {t("common.openFolder")}
                 </Button>

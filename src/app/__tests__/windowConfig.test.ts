@@ -8,6 +8,9 @@ import { describe, expect, it } from "vitest";
 const tauri = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "src-tauri");
 const read = (name: string) => JSON.parse(readFileSync(join(tauri, name), "utf8"));
 const base = read("tauri.conf.json").app.windows;
+const { permissions } = read("capabilities/default.json") as {
+  permissions: (string | { identifier: string; allow: unknown[] })[];
+};
 
 describe("window configuration", () => {
   it.each([
@@ -23,14 +26,27 @@ describe("window configuration", () => {
   });
 
   it("allows just the window commands the title bar uses", () => {
-    const { permissions } = read("capabilities/default.json") as { permissions: unknown[] };
     const own = permissions.filter((p) => typeof p === "string" && p.startsWith("core:window:"));
     expect(own).toEqual([
       "core:window:allow-set-theme",
       "core:window:allow-start-dragging",
+      // a double click on the drag region
+      "core:window:allow-internal-toggle-maximize",
+      "core:window:allow-is-maximized",
       "core:window:allow-minimize",
       "core:window:allow-toggle-maximize",
       "core:window:allow-close",
     ]);
+  });
+
+  it("grants no bundled permission sets and no way to open a path", () => {
+    const ids = permissions.map((p) => (typeof p === "string" ? p : p.identifier));
+    expect(ids.filter((id) => id.endsWith(":default"))).toEqual([]);
+    // files and folders open through `open_item`, which looks the path up itself
+    expect(ids).not.toContain("opener:allow-open-path");
+    expect(permissions).toContainEqual({
+      identifier: "opener:allow-open-url",
+      allow: [{ url: "https://*" }, { url: "http://*" }],
+    });
   });
 });

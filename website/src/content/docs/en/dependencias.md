@@ -27,7 +27,7 @@ Actions: **Install everything recommended**, **Check for updates**, and per tool
 | macOS   | `~/Library/Application Support/com.ymd.app/bin`             |
 | Linux   | `$XDG_DATA_HOME/com.ymd.app/bin` (usually `~/.local/share`) |
 
-The tools are stored here, outside ymd's installation; removing them doesn't affect your downloads. Change the location in **Settings → Advanced → Tools folder** (**Back to the default** restores it). **Open data folder** opens the folder where ymd keeps its history, its cookie copy and its [logs](/ymd/en/solucion-de-problemas/#ymds-logs).
+The tools are stored here, outside ymd's installation; removing them doesn't affect your downloads. Change the location in **Settings → Advanced → Tools folder** (**Back to the default** restores it). It has to be a folder on your computer: since ymd runs the programs in it, a network location (`\\server\share`) isn't accepted and the default is used instead; a mapped drive (`Z:\`) does work. **Open data folder** opens the folder where ymd keeps its history, its cookie copy and its [logs](/ymd/en/solucion-de-problemas/#ymds-logs).
 
 ## Verification
 

@@ -12,7 +12,6 @@ rust-version = "1.90"
 [lib]
 # The `_lib` suffix keeps the lib name distinct from the bin on Windows (cargo#8519).
 name = "ymd_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
 name = "ymd"
@@ -43,11 +42,12 @@ tauri-plugin-os = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
 tauri-plugin-process = "2"
 tauri-plugin-clipboard-manager = "2"
-serde = { version = "1", features = ["derive"] }
+# "rc": the settings commands answer with the shared snapshot (`Arc<Settings>`).
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 anyhow = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "json"] }
 futures-util = "0.3"
 sha2 = "0.11"
@@ -74,10 +74,10 @@ getrandom = "0.4"
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+rustix = { version = "1", features = ["process"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Console"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation"] }
 winreg = "0.56"
 
 [dev-dependencies]
@@ -86,3 +86,11 @@ insta = { version = "1", features = ["yaml", "json"] }
 httpmock = "0.9"
 tempfile = "3"
 pretty_assertions = "1"
+
+# Optimized for size: a third off the executable and a fifth off the installer, for a few
+# milliseconds more hashing a download. Unwinding stays on: the job queue catches panics.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

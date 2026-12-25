@@ -32,13 +32,13 @@ pub async fn cookies_test(state: State<'_>, source: CookieSource) -> CmdResult<C
         &source,
         &paths,
         false,
-        &crate::state::AppState::helper_exe(),
+        &crate::state::Core::helper_exe(),
         None,
     );
     // yt-dlp gets a throwaway copy of the jar (deleted when `_jar` drops).
     let (args, _jar) = crate::auth::cookies::ephemeral_args(&args, &paths.tmp_dir())?;
-    let network = state.settings().network;
-    Ok(crate::auth::cookies::test(&tools, &network, &args).await)
+    let settings = state.settings();
+    Ok(crate::auth::cookies::test(&tools, &settings.network, &args).await)
 }
 
 #[tauri::command]

@@ -33,6 +33,27 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 - **Fix:** the file is sealed with ChaCha20-Poly1305 and a random key kept in the system keychain. Without a keychain (Linux with no Secret Service), it stays an owner-only file and the log says so.
 - **Where it lives:** `src-tauri/src/auth/jar.rs`.
 
+## A keychain hiccup left the cookies unencrypted
+
+- **Symptom:** if the keychain failed for a moment (locked, prompt dismissed), the next sync replaced the encrypted file with a plain-text one.
+- **Cause:** not being able to read the key was treated the same as having no keychain.
+- **Fix:** a file that is already encrypted is never replaced by a plain one: the sync fails, the extension shows the error and the next one tries again. Deleting the cookies in **Settings** starts over.
+- **Where it lives:** `write_jar_with` in `src-tauri/src/auth/cookies.rs`.
+
+## ymd deleted other programs' files in the tools folder
+
+- **Symptom:** with a folder already in use (Downloads, for example) as the **Tools folder**, other programs' `.old` and `.part` files disappeared.
+- **Cause:** the clean-up of installation leftovers went by extension, without checking whose file it was.
+- **Fix:** only the names ymd leaves are deleted: `<tool>.old`, `<tool>.<uuid>.old` and `<tool>.part`.
+- **Where it lives:** `leftover_of` in `src-tauri/src/deps/manager.rs`.
+
+## A title could pass itself off as one of ymd's lines
+
+- **Symptom:** none known; found in a security review.
+- **Cause:** yt-dlp printed the title as is, and a line break followed by `YMD_FILE|…` read as the path of the final file.
+- **Fix:** the title and the path are requested as JSON (`%(title)j`, `%(filepath)j`), which escapes line breaks.
+- **Where it lives:** `src-tauri/src/ytdlp/args.rs`, `src-tauri/src/ytdlp/progress.rs`.
+
 ## The browser never closed the pipe to ymd
 
 - **Symptom:** after **Download with ymd**, the browser kept waiting for the bridge to close a pipe that never closed.

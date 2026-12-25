@@ -474,15 +474,11 @@ describe("Ajustes → Avanzado: yt-dlp", () => {
 });
 
 describe("Ajustes → Avanzado: carpeta de datos y diagnóstico", () => {
-  it("«Abrir carpeta de datos» opens the backend's data dir (Roaming on Windows)", async () => {
+  it("«Abrir carpeta de datos» asks the backend to open its data dir", async () => {
     const { be, user, tick } = await renderApp({ route: "settings", section: "advanced" });
     await user.click(screen.getByRole("button", { name: "Abrir carpeta de datos" }));
     await tick(0);
-    await waitFor(() => expect(calls(be, "plugin:opener|open_path")).toHaveLength(1));
-    expect(calls(be, "app_data_dir")).toHaveLength(1);
-    expect(calls(be, "plugin:opener|open_path")[0].args?.path).toBe(
-      "C:\\Users\\ana\\AppData\\Roaming\\com.ymd.app",
-    );
+    expect(calls(be, "open_item").map((c) => c.args)).toEqual([{ target: { kind: "dataDir" } }]);
   });
 
   it("«Exportar diagnóstico» saves a zip and offers «Mostrar en la carpeta»", async () => {

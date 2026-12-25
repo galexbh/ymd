@@ -1,29 +1,18 @@
 {
   "common": {
-    "ok": "OK",
     "cancel": "Cancel",
-    "close": "Close",
     "retry": "Retry",
-    "clear": "Clear",
-    "open": "Open",
     "openFolder": "Open folder",
-    "save": "Save",
     "remove": "Remove",
     "copy": "Copy",
     "copied": "Copied",
-    "dismiss": "Dismiss",
-    "loading": "Loading…",
-    "optional": "optional",
-    "details": "Technical detail",
-    "none": "None",
-    "unknown": "Unknown"
+    "optional": "optional"
   },
   "ui": {
     "urlField": {
       "label": "Link",
       "placeholder": "Paste a link from YouTube or any supported site",
-      "clear": "Clear link",
-      "pasted": "Link pasted"
+      "clear": "Clear link"
     },
     "status": {
       "prefix": "Status:"
@@ -40,15 +29,10 @@
       "dismiss": "Dismiss notice"
     },
     "thumb": {
-      "select": "Select",
-      "selected": "Selected",
       "noImage": "No thumbnail"
     },
     "skeleton": {
       "loading": "Loading content"
-    },
-    "field": {
-      "invalid": "Check this field"
     },
     "combobox": {
       "toggle": "Show options",
@@ -213,7 +197,6 @@
     "archived": "Archived: {{title}}",
     "appUpdate": "A new version of ymd is available: {{version}}",
     "appUpdateInstall": "Install and restart",
-    "appUpdateLater": "Later",
     "appUpdateNotes": "What’s new",
     "appUpdateNotifyBody": "Open ymd to see what’s new and install it in one click.",
     "hiddenToTray": "ymd is still in the system tray. Quit it from its icon or change this in Settings → Advanced.",

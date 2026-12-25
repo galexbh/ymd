@@ -67,14 +67,15 @@ describe("Catálogo", () => {
     expect(await screen.findByTestId("accession-card")).toBeInTheDocument();
   });
 
-  it("opens the file and its folder through the opener plugin", async () => {
+  it("opens the file by its record and its folder through the opener plugin", async () => {
     const { be, user, tick } = await renderApp({ route: "catalog" });
     await waitFor(() => expect(rows().length).toBe(20));
     const first = rows()[0];
     await user.click(within(first).getByRole("button", { name: /^Abrir / }));
     await user.click(within(first).getByRole("button", { name: /en la carpeta$/ }));
     await tick(0);
-    expect(calls(be, "plugin:opener|open_path")).toHaveLength(1);
+    const target = { kind: "history", id: be.snapshot().history[0].id };
+    expect(calls(be, "open_item").map((c) => c.args)).toEqual([{ target }]);
     expect(calls(be, "plugin:opener|reveal_item_in_dir")).toHaveLength(1);
   });
 

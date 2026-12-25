@@ -1,3 +1,6 @@
+#![deny(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
+
 pub mod auth;
 pub mod commands;
 pub mod deps;
@@ -15,12 +18,10 @@ pub mod tray;
 pub mod ytdlp;
 
 use crate::auth::keychain::OsKeychain;
-use crate::deps::manager::DepsManager;
 use crate::history::History;
-use crate::jobs::JobManager;
 use crate::paths::AppPaths;
-use crate::state::{AppState, TauriJobEnv};
-use std::sync::{Arc, RwLock};
+use crate::state::{AppState, Core};
+use std::sync::Arc;
 use tauri::Manager;
 
 /// Runs `ymd --netrc-helper <extractor>` and returns its exit code, or `None` for a normal launch.
@@ -46,11 +47,7 @@ pub fn maybe_run_native_host() -> Option<i32> {
     {
         return None;
     }
-    // `YMD_DATA_DIR` exists for the integration tests (tests/native_host.rs).
-    let data_dir = std::env::var_os("YMD_DATA_DIR")
-        .filter(|v| !v.is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(helper_data_dir);
+    let data_dir = test_data_dir().unwrap_or_else(helper_data_dir);
     // File-only logs (stdout is the native-messaging channel), and only for an allowed
     // caller: a rejected origin writes nothing at all.
     if args
@@ -65,6 +62,16 @@ pub fn maybe_run_native_host() -> Option<i32> {
         std::io::stdin().lock(),
         std::io::stdout().lock(),
     ))
+}
+
+/// `YMD_DATA_DIR`, for the integration tests (tests/native_host.rs). A released ymd ignores it.
+fn test_data_dir() -> Option<std::path::PathBuf> {
+    if !cfg!(any(debug_assertions, feature = "test-support")) {
+        return None;
+    }
+    std::env::var_os("YMD_DATA_DIR")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
 }
 
 fn helper_index_file() -> std::path::PathBuf {
@@ -176,25 +183,15 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let keychain = Arc::new(OsKeychain {
         index_file: paths.auth_dir().join("accounts.json"),
     });
-    let deps = Arc::new(DepsManager::new(paths.clone(), settings.ytdlp_channel));
-
-    let env = Arc::new(TauriJobEnv {
-        app: handle.clone(),
-        inner: std::sync::OnceLock::new(),
-    });
-    let jobs = JobManager::new(env.clone());
 
     let language = settings.language;
-    let state = Arc::new(AppState {
-        app: handle.clone(),
-        paths: RwLock::new(paths),
-        settings: RwLock::new(settings),
-        deps: tokio::sync::RwLock::new(deps),
+    let state = Arc::new(AppState::new(Core::new(
+        handle.clone(),
+        paths,
+        settings,
         history,
         keychain,
-        jobs,
-    });
-    let _ = env.inner.set(state.clone());
+    )));
     app.manage(state.clone());
     tray::create(&handle, language);
 
@@ -206,10 +203,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(pending);
 
     // Cookie bridge: (re)register the native-messaging host so it points at this executable.
-    let bridge_dir = state.paths().data_dir;
+    let bridge_paths = state.paths();
     std::thread::spawn(move || match std::env::current_exe() {
         Ok(exe) => {
-            let targets = auth::native_registry::register(&bridge_dir, &exe);
+            let targets = auth::native_registry::register(&bridge_paths.data_dir, &exe);
             let n = targets.iter().filter(|t| t.registered).count();
             log::info!("cookie bridge: host registered for {n} browser(s)");
         }
@@ -258,14 +255,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 /// no probe, cookie test or running job can still be using.
 fn sweep_temporaries(state: &AppState) -> (usize, usize) {
     let tmp = state.paths().tmp_dir();
-    let history = state.history.clone();
-    let dirs = state.jobs.sweep_tmp(move || match history.pending_list() {
+    let dirs = state.jobs.sweep_tmp(|| match state.history.pending_list() {
         Ok(rows) => rows.into_iter().map(|p| p.id).collect(),
         // Unknown rows: keep every job dir this time.
         Err(_) => std::fs::read_dir(&tmp)
             .map(|it| {
                 it.flatten()
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .filter_map(|e| model::JobId::try_parse(&e.file_name().to_string_lossy()).ok())
                     .collect()
             })
             .unwrap_or_default(),
@@ -278,9 +274,8 @@ fn sweep_temporaries(state: &AppState) -> (usize, usize) {
     (dirs, copies)
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         // First: a second `ymd` (e.g. `ymd --open-url` from the cookie-bridge host) hands its
         // argv to this one and exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -318,6 +313,7 @@ pub fn run() {
             commands::jobs::jobs_pending,
             commands::jobs::jobs_resume,
             commands::jobs::jobs_discard_pending,
+            commands::open::open_item,
             commands::history::history_query,
             commands::history::history_delete,
             commands::history::history_clear,
@@ -333,31 +329,36 @@ pub fn run() {
             commands::auth::credentials_delete,
             commands::auth::extension_status,
             commands::auth::extension_open_page,
-            commands::diagnostics::app_data_dir,
             commands::diagnostics::diagnostics_export,
         ])
-        .build(tauri::generate_context!())
-        .expect("error while building ymd")
-        .run(|app, event| {
-            match &event {
-                // «Salir» in the tray (`app.exit(0)`) or the last window closing: kill the
-                // downloads now, but keep their `.part` files and rows so they can be resumed.
-                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
-                    if let Some(state) = app.try_state::<Arc<AppState>>() {
-                        let jobs = state.jobs.clone();
-                        tauri::async_runtime::block_on(async move { jobs.shutdown().await });
-                    }
-                    if matches!(event, tauri::RunEvent::Exit) {
-                        tracing::info!("ymd exiting");
-                        if let Some(guard) = app.try_state::<diagnostics::logging::LogGuard>() {
-                            guard.flush();
-                        }
+        .build(tauri::generate_context!());
+    let app = match app {
+        Ok(app) => app,
+        Err(e) => {
+            log::error!("ymd cannot start: {e}");
+            eprintln!("ymd cannot start: {e}");
+            std::process::exit(1);
+        }
+    };
+    app.run(|app, event| {
+        match &event {
+            // «Salir» in the tray (`app.exit(0)`) or the last window closing: kill the
+            // downloads now, but keep their `.part` files and rows so they can be resumed.
+            tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+                if let Some(state) = app.try_state::<Arc<AppState>>() {
+                    tauri::async_runtime::block_on(state.jobs.shutdown());
+                }
+                if matches!(event, tauri::RunEvent::Exit) {
+                    tracing::info!("ymd exiting");
+                    if let Some(guard) = app.try_state::<diagnostics::logging::LogGuard>() {
+                        guard.flush();
                     }
                 }
-                // macOS: clicking the Dock icon brings back a window hidden to the menu bar.
-                #[cfg(target_os = "macos")]
-                tauri::RunEvent::Reopen { .. } => open_url::focus_main(app),
-                _ => {}
             }
-        });
+            // macOS: clicking the Dock icon brings back a window hidden to the menu bar.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => open_url::focus_main(app),
+            _ => {}
+        }
+    });
 }

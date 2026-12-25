@@ -59,25 +59,8 @@ pub fn close_action(settings: &Settings, tray_ready: bool) -> CloseAction {
     }
 }
 
-fn system_locale() -> Option<String> {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
-        let mut buf = [0u16; 85];
-        // SAFETY: the buffer is LOCALE_NAME_MAX_LENGTH wide, as the API requires.
-        let n = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
-        if n > 1 {
-            return Some(String::from_utf16_lossy(&buf[..(n - 1) as usize]));
-        }
-    }
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .filter_map(|k| std::env::var(k).ok())
-        .find(|v| !v.is_empty())
-}
-
 fn build_menu<R: Runtime>(app: &AppHandle<R>, lang: Language) -> tauri::Result<Menu<R>> {
-    let labels = tray_labels(lang, system_locale().as_deref());
+    let labels = tray_labels(lang, tauri_plugin_os::locale().as_deref());
     let open = MenuItem::with_id(app, MENU_OPEN, labels.open, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, MENU_QUIT, labels.quit, true, None::<&str>)?;
     Menu::with_items(app, &[&open, &quit])
@@ -151,11 +134,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             api.prevent_close();
             let _ = window.hide();
             if first_time {
-                let saved = {
-                    let mut s = state.settings.write().expect("settings lock");
-                    s.tray_hint_shown = true;
-                    s.clone()
-                };
+                let saved = state.update_settings(|s| s.tray_hint_shown = true);
                 if let Err(e) = crate::settings::save(&state.paths().settings_file(), &saved) {
                     log::warn!("tray: cannot save the notice flag: {e:#}");
                 }

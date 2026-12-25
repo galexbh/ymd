@@ -4,12 +4,6 @@ use crate::model::{CmdResult, CommandError};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
-/// ymd's data folder (history, logs, cookie copy): what «Abrir carpeta de datos» opens.
-#[tauri::command]
-pub fn app_data_dir(state: State<'_>) -> String {
-    state.paths().data_dir.to_string_lossy().into_owned()
-}
-
 /// «Exportar diagnóstico»: asks where to save, writes the zip and returns its path; `None`
 /// when the save dialog is cancelled. Built locally; nothing is uploaded.
 #[tauri::command]
@@ -50,9 +44,8 @@ pub async fn diagnostics_export(app: AppHandle, state: State<'_>) -> CmdResult<O
         deps: report.as_ref(),
     });
     let logs = state.paths().logs_dir();
-    let target = out.clone();
-    tokio::task::spawn_blocking(move || {
-        export::write_zip(&target, &info, &logs, std::time::SystemTime::now())
+    let out = tokio::task::spawn_blocking(move || {
+        export::write_zip(&out, &info, &logs, std::time::SystemTime::now()).map(|_| out)
     })
     .await
     .map_err(|e| CommandError::unknown(e.to_string()))??;
