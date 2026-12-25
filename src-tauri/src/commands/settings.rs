@@ -1,4 +1,4 @@
-use super::State;
+use super::{blocking, State};
 use crate::deps::manager::DepsManager;
 use crate::model::{CmdResult, Settings};
 use crate::paths::AppPaths;
@@ -13,11 +13,17 @@ pub async fn settings_get(state: State<'_>) -> CmdResult<Arc<Settings>> {
 /// Returns what was actually stored.
 #[tauri::command]
 pub async fn settings_set(state: State<'_>, settings: Settings) -> CmdResult<Arc<Settings>> {
+    // One save at a time and in order: the file and the settings in memory must not end up
+    // coming from different calls.
+    let _saving = state.saving_settings.lock().await;
     let old = state.settings();
     let new = crate::settings::keep_backend_fields(&old, crate::settings::sanitize(settings));
     let new = Arc::new(new);
     let paths = state.paths();
-    crate::settings::save(&paths.settings_file(), &new)?;
+    {
+        let (file, new) = (paths.settings_file(), Arc::clone(&new));
+        blocking(move || crate::settings::save(&file, &new)).await?;
+    }
     state.set_settings(new.clone());
 
     if new.concurrency != old.concurrency {
@@ -29,7 +35,10 @@ pub async fn settings_set(state: State<'_>, settings: Settings) -> CmdResult<Arc
             paths.config_dir.clone(),
             new.bin_dir.as_deref(),
         );
-        *state.deps.write().await = Arc::new(DepsManager::new(paths.clone(), new.ytdlp_channel));
+        // Cleans the folder up first, so off the async threads as well.
+        let (at, channel) = (paths.clone(), new.ytdlp_channel);
+        let deps = blocking(move || anyhow::Ok(DepsManager::new(at, channel))).await?;
+        *state.deps.write().await = Arc::new(deps);
         state.set_paths(Arc::new(paths));
     } else {
         // Saving settings is also the user's way to make ymd look at the tools again.

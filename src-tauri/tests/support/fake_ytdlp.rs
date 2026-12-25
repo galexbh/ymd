@@ -22,7 +22,9 @@
 //!     (`error-bot`, `error-private`, `error-ffmpeg` are aliases);
 //!   - `hang`: starts downloading, spawns a grandchild (`sleep`), writes `<temp>/pids.txt`
 //!     ("<own pid> <grandchild pid>") and a `.part` file, then never exits;
-//!   - `sleep`: never exits;
+//!   - `sleep[/<ms>]`: never exits (or after `<ms>`);
+//!   - `orphan`: like `success`, but leaves a process behind that keeps its output open for up to
+//!     a minute; its pid goes to `<home>/orphan.pid` so the test can end it;
 //!   - `probe-video` / `probe-playlist`, or any scenario with `-J`: prints the recorded real
 //!     `-J` fixture (`playlist` scenarios print the playlist one).
 //!
@@ -425,8 +427,12 @@ fn scenario(argv: &[String]) -> i32 {
     };
 
     match name.as_str() {
-        "success" | "playlist" | "slow" | "hang" => {}
-        "sleep" => sleep_forever(),
+        "success" | "playlist" | "slow" | "hang" | "orphan" => {}
+        "sleep" => {
+            let Ok(ms) = arg.parse() else { sleep_forever() };
+            std::thread::sleep(Duration::from_millis(ms));
+            return 0;
+        }
         "probe-video" => {
             say(PROBE_VIDEO.trim());
             return 0;
@@ -631,6 +637,18 @@ fn scenario(argv: &[String]) -> i32 {
                 say(&render(t, &fields));
             }
         }
+    }
+    if name == "orphan" {
+        // Inherits stdout and stderr, like an ffmpeg that outlives yt-dlp.
+        #[allow(clippy::zombie_processes)]
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .env("FAKE_YTDLP_SCENARIO", "sleep/60000")
+            .env_remove("FAKE_YTDLP_SCRIPT")
+            .env_remove("FAKE_YTDLP_ARGV_FILE")
+            .stdin(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn orphan");
+        std::fs::write(home.join("orphan.pid"), child.id().to_string()).expect("write pid");
     }
     0
 }

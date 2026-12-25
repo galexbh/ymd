@@ -143,7 +143,9 @@ fn move_aside(final_: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// `existing -> .old`, `staged -> final`, delete `.old` (best effort: a locked exe on
-/// Windows stays until the next start). Restores the old file if the final rename fails.
+/// Windows stays until the next start). Restores the old file if the final rename fails; when
+/// not even that works, the error says where it is and the next start puts it back
+/// ([`restore_replaced`]).
 pub(crate) fn swap_into_place(staged: &Path, final_: &Path) -> std::io::Result<()> {
     let old = if final_.exists() {
         Some(move_aside(final_)?)
@@ -151,15 +153,29 @@ pub(crate) fn swap_into_place(staged: &Path, final_: &Path) -> std::io::Result<(
         None
     };
     if let Err(e) = std::fs::rename(staged, final_) {
-        if let Some(old) = &old {
-            let _ = std::fs::rename(old, final_);
-        }
-        return Err(e);
+        return Err(match &old {
+            Some(old) => restore(old, final_, e),
+            None => e,
+        });
     }
     if let Some(old) = old {
         let _ = std::fs::remove_file(old);
     }
     Ok(())
+}
+
+/// Puts `old` back after `cause` stopped its replacement. Returns the error to report.
+fn restore(old: &Path, final_: &Path, cause: std::io::Error) -> std::io::Error {
+    match std::fs::rename(old, final_) {
+        Ok(()) => cause,
+        Err(e) => std::io::Error::new(
+            cause.kind(),
+            format!(
+                "{cause}; the previous copy could not be put back ({e}) and is kept as {}",
+                old.display()
+            ),
+        ),
+    }
 }
 
 /// Delete a managed file; if it is locked (running exe on Windows), rename it aside instead.
@@ -220,14 +236,46 @@ fn managed_exe_names(channel: UpdateChannel) -> Vec<String> {
         .collect()
 }
 
+/// Puts back the tools a failed swap left only as `.old`: the manifest still lists them (a
+/// removed tool is not listed) but their file is gone. With several copies, the newest one.
+fn restore_replaced(bin_dir: &Path) {
+    let manifest = Manifest::load(bin_dir);
+    for name in manifest.deps.values().flat_map(|entry| &entry.files) {
+        let exe = bin_dir.join(name);
+        if exe.exists() {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(bin_dir) else {
+            return;
+        };
+        let newest = entries
+            .flatten()
+            .filter(|e| {
+                leftover_of(&e.file_name().to_string_lossy(), std::slice::from_ref(name))
+                    == Some(Leftover::Replaced)
+            })
+            .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok());
+        let Some(old) = newest else { continue };
+        match std::fs::rename(old.path(), &exe) {
+            Ok(()) => {
+                log::warn!("{name} was missing after a failed update; previous copy restored")
+            }
+            Err(e) => log::warn!("{name} is missing and its previous copy can't be restored: {e}"),
+        }
+    }
+}
+
 /// Best-effort removal of what previous swaps left next to `exes` and, when no install is
 /// running, of the downloads and `.ymd-work-*` dirs an interrupted install left behind. Every
 /// other file in the folder belongs to the user and stays.
 fn clean_old_files(bin_dir: &Path, exes: &[String]) {
+    let installing = any_install_running(bin_dir);
+    if !installing {
+        restore_replaced(bin_dir);
+    }
     let Ok(entries) = std::fs::read_dir(bin_dir) else {
         return;
     };
-    let installing = any_install_running(bin_dir);
     for e in entries.flatten() {
         let name = e.file_name();
         let name = name.to_string_lossy();
@@ -927,6 +975,59 @@ mod tests {
         for f in &theirs {
             assert!(bin.join(f).exists(), "{f} is not ymd's to delete");
         }
+    }
+
+    /// An update that failed half-way, and could not be undone, left only the `.old` copy.
+    #[test]
+    fn a_tool_left_only_as_old_is_put_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let exes = ["yt-dlp.exe".to_string(), "aria2c.exe".to_string()];
+        manifest::update(&bin, |m| {
+            m.deps.insert(
+                "ytdlp".into(),
+                manifest::Entry {
+                    tag: "1".into(),
+                    revision: "1".into(),
+                    asset: "yt-dlp.exe".into(),
+                    verified: true,
+                    installed_at: "2026-12-24T00:00:00Z".into(),
+                    files: vec!["yt-dlp.exe".into()],
+                },
+            );
+        })
+        .unwrap();
+        std::fs::write(bin.join("yt-dlp.exe.old"), b"v1").unwrap();
+        // The user removed this one: the manifest no longer lists it.
+        std::fs::write(bin.join("aria2c.exe.old"), b"v1").unwrap();
+        clean_old_files(&bin, &exes);
+        assert_eq!(std::fs::read(bin.join("yt-dlp.exe")).unwrap(), b"v1");
+        assert!(!bin.join("yt-dlp.exe.old").exists());
+        assert!(!bin.join("aria2c.exe").exists() && !bin.join("aria2c.exe.old").exists());
+        // With the tool in place, a leftover is only a leftover.
+        std::fs::write(bin.join("yt-dlp.exe.old"), b"v0").unwrap();
+        clean_old_files(&bin, &exes);
+        assert_eq!(std::fs::read(bin.join("yt-dlp.exe")).unwrap(), b"v1");
+        assert!(!bin.join("yt-dlp.exe.old").exists());
+    }
+
+    #[test]
+    fn failed_restore_says_where_the_copy_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, final_) = (dir.path().join("tool.old"), dir.path().join("tool"));
+        let cause = || std::io::Error::new(std::io::ErrorKind::PermissionDenied, "in use");
+        let e = restore(&old, &final_, cause());
+        assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied);
+        let text = e.to_string();
+        assert!(
+            text.starts_with("in use") && text.contains("tool.old"),
+            "{text}"
+        );
+        // When it can be put back, only the cause is reported.
+        std::fs::write(&old, b"v1").unwrap();
+        assert_eq!(restore(&old, &final_, cause()).to_string(), "in use");
+        assert_eq!(std::fs::read(&final_).unwrap(), b"v1");
     }
 
     #[test]

@@ -32,6 +32,10 @@ struct FakeEnv {
     history: Arc<History>,
     /// Ids reported through `JobEnv::removed` (evicted finished jobs).
     removed: Mutex<Vec<JobId>>,
+    /// How long `auth_args` takes (a keychain waiting to be unlocked).
+    slow_auth: Mutex<Option<Duration>>,
+    /// When the last slow `auth_args` began and ended.
+    auth_call: Mutex<Option<(Instant, Instant)>>,
 }
 
 impl JobEnv for FakeEnv {
@@ -44,6 +48,11 @@ impl JobEnv for FakeEnv {
     fn auth_args(&self, req: &EnqueueRequest) -> Vec<String> {
         // Lets a test crash the job runner mid-job (panic safety).
         assert!(req.url != "fake://panic", "fake env panics on purpose");
+        if let Some(wait) = *self.slow_auth.lock().unwrap() {
+            let from = Instant::now();
+            std::thread::sleep(wait);
+            *self.auth_call.lock().unwrap() = Some((from, Instant::now()));
+        }
         let mut args: Vec<String> = match &req.video_password {
             Some(p) => vec!["--video-password".into(), p.clone()],
             None => vec![],
@@ -151,6 +160,8 @@ fn harness_with(concurrency: u32, ytdlp: Option<PathBuf>) -> Harness {
         schedules: Mutex::new(vec![]),
         history: Arc::new(History::open(&root.join("history.sqlite3")).unwrap()),
         removed: Mutex::new(vec![]),
+        slow_auth: Mutex::new(None),
+        auth_call: Mutex::new(None),
     });
     let jobs = JobManager::new(env.clone());
     Harness {
@@ -237,6 +248,17 @@ impl Harness {
         }
         max
     }
+}
+
+fn kill(pid: u32) {
+    let pid = pid.to_string();
+    let (tool, args) = if cfg!(windows) {
+        ("taskkill", vec!["/F", "/PID", &pid])
+    } else {
+        ("kill", vec!["-9", &pid])
+    };
+    let out = std::process::Command::new(tool).args(args).output();
+    assert!(out.unwrap().status.success(), "could not end {pid}");
 }
 
 fn is_alive(pid: u32) -> bool {
@@ -1139,6 +1161,56 @@ async fn only_the_newest_finished_jobs_are_kept() {
     h.jobs.cancel(&active.id).await.unwrap();
     h.jobs.cancel(&still_queued.id).await.unwrap();
     h.wait_terminal(&active.id).await;
+}
+
+/// yt-dlp exits, but something it started keeps its output open: the job must not wait for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_process_left_behind_does_not_hold_the_job() {
+    let h = harness(1);
+    let started = Instant::now();
+    let job = h
+        .jobs
+        .enqueue(req("fake://orphan", "mp4-1080"))
+        .await
+        .unwrap();
+    let job = h.wait_terminal(&job.id).await;
+    let waited = started.elapsed();
+    let pid = std::fs::read_to_string(h.root.join("Videos").join("orphan.pid")).unwrap();
+    let pid: u32 = pid.parse().unwrap();
+    assert!(is_alive(pid), "nothing was left behind");
+    kill(pid);
+    assert!(waited < Duration::from_secs(20), "waited {waited:?} for it");
+    assert_eq!(job.stage, JobStage::Done, "{:?}", job.error);
+    assert!(Path::new(&job.filepath.unwrap()).is_file());
+}
+
+/// The keychain can wait for the user to unlock it: the tasks that move downloads along must go
+/// on meanwhile. One worker thread, so a call that held it would stop the ticker.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_slow_keychain_does_not_stop_other_tasks() {
+    let h = harness(1);
+    *h.env.slow_auth.lock().unwrap() = Some(Duration::from_millis(500));
+    let ticks = Arc::new(Mutex::new(Vec::new()));
+    let ticker = tokio::spawn({
+        let ticks = ticks.clone();
+        async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                ticks.lock().unwrap().push(Instant::now());
+            }
+        }
+    });
+    let job = h
+        .jobs
+        .enqueue(req("fake://success", "mp4-1080"))
+        .await
+        .unwrap();
+    assert_eq!(h.wait_terminal(&job.id).await.stage, JobStage::Done);
+    ticker.abort();
+    let (from, to) = h.env.auth_call.lock().unwrap().expect("auth_args ran");
+    let ticks = ticks.lock().unwrap();
+    let during = ticks.iter().filter(|t| (from..to).contains(*t)).count();
+    assert!(during >= 5, "only {during} ticks in {:?}", to - from);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

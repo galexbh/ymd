@@ -14,6 +14,7 @@ use crate::model::{
     CmdResult, CommandError, CookieFileInfo, CookieTestResult, ErrorCode, JobError, NetworkSettings,
 };
 use crate::paths::AppPaths;
+use crate::process::PIPE_GRACE;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -21,8 +22,6 @@ use std::time::Duration;
 
 const HEADER: &str = "# Netscape HTTP Cookie File";
 const TEST_TIMEOUT: Duration = Duration::from_secs(90);
-/// How long stderr may stay open after yt-dlp exited.
-const PIPE_GRACE: Duration = Duration::from_secs(5);
 /// Public, long-lived video used by "Test cookies".
 pub const TEST_URL: &str = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
 
@@ -237,18 +236,34 @@ impl EphemeralJar {
 }
 
 impl Drop for EphemeralJar {
-    /// Windows can hold the file a moment after yt-dlp exits: retry briefly, then leave it to
-    /// the periodic / start-up sweep (`sweep_stale_copies*`).
+    /// Windows can hold the file a moment after yt-dlp exits: a thread of its own then retries
+    /// briefly (this runs in async code, which must not sleep) and leaves the rest to the
+    /// periodic / start-up sweep (`sweep_stale_copies*`).
     fn drop(&mut self) {
-        let Some(p) = &self.0 else { return };
-        for attempt in 0..5 {
-            match std::fs::remove_file(p) {
-                Ok(()) => return,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-                Err(_) if attempt < 4 => std::thread::sleep(Duration::from_millis(40)),
-                Err(e) => log::warn!("cookie copy not deleted yet ({e}); the sweep will retry"),
-            }
+        let Some(p) = self.0.take() else { return };
+        if removed(&p).is_ok() {
+            return;
         }
+        let retry = move || {
+            for _ in 0..4 {
+                std::thread::sleep(Duration::from_millis(40));
+                if removed(&p).is_ok() {
+                    return;
+                }
+            }
+            log::warn!("cookie copy not deleted yet; the sweep will retry");
+        };
+        if let Err(e) = std::thread::Builder::new().spawn(retry) {
+            log::warn!("cookie copy not deleted yet ({e}); the sweep will retry");
+        }
+    }
+}
+
+/// Deletes `file`; one that is already gone counts as deleted.
+fn removed(file: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
     }
 }
 
@@ -368,18 +383,15 @@ pub fn extension_from_store(paths: &AppPaths) -> bool {
     read_meta(paths).is_some_and(|m| m.from_store)
 }
 
+/// Deletes the jar and its meta, under the lock a sync takes: one that arrives meanwhile is
+/// either deleted whole or kept whole. Waits for a sync in progress.
 pub fn clear(paths: &AppPaths) -> CmdResult<()> {
+    if !paths.auth_dir().is_dir() {
+        return Ok(());
+    }
+    let _lock = lock_jar(paths, false)?;
     for f in [paths.cookies_file(), meta_file(paths)] {
-        match std::fs::remove_file(&f) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(CommandError::new(
-                    ErrorCode::PermissionDenied,
-                    e.to_string(),
-                ))
-            }
-        }
+        removed(&f).map_err(|e| CommandError::new(ErrorCode::PermissionDenied, e.to_string()))?;
     }
     Ok(())
 }
@@ -995,6 +1007,54 @@ sub.test.org\tFALSE\t/path\tFALSE\t1999999999\tempty_value\t\n";
             .filter(|n| n.ends_with(".tmp"))
             .collect();
         assert!(leftovers.is_empty(), "{leftovers:?}");
+    }
+
+    #[test]
+    fn clear_waits_for_a_sync_in_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = AppPaths {
+            bin_dir: dir.path().join("bin"),
+            data_dir: dir.path().join("data"),
+            config_dir: dir.path().join("config"),
+        };
+        clear(&p).unwrap(); // nothing stored yet
+        let jar = ".example.com\tTRUE\t/\tTRUE\t0\tc\tv\n";
+        store_from_extension(&p, jar, "extension:brave", None, false).unwrap();
+        let sync = lock_jar(&p, false).unwrap().unwrap();
+        std::thread::scope(|s| {
+            let clearing = s.spawn(|| clear(&p));
+            std::thread::sleep(Duration::from_millis(200));
+            assert!(!clearing.is_finished(), "it did not wait");
+            assert!(p.cookies_file().exists() && meta_file(&p).exists());
+            drop(sync);
+            clearing.join().unwrap().unwrap();
+        });
+        assert!(!p.cookies_file().exists() && !meta_file(&p).exists());
+    }
+
+    /// Windows refuses to delete a file another process has open.
+    #[cfg(windows)]
+    #[test]
+    fn dropping_a_copy_in_use_retries_without_blocking() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("copy.txt");
+        std::fs::write(&copy, "x").unwrap();
+        let in_use = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&copy)
+            .unwrap();
+        let start = std::time::Instant::now();
+        drop(EphemeralJar(Some(copy.clone())));
+        assert!(start.elapsed() < Duration::from_millis(40), "it slept");
+        assert!(copy.exists());
+        drop(in_use);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while copy.exists() {
+            assert!(std::time::Instant::now() < deadline, "never deleted");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]
