@@ -10,9 +10,10 @@ use ymd_lib::deps::Tools;
 use ymd_lib::history::History;
 use ymd_lib::jobs::{self, JobEnv, JobManager, EMIT_INTERVAL};
 use ymd_lib::model::{
-    Clip, CommandError, EnqueueRequest, ErrorCode, Job, JobId, JobStage, PendingJob, Preset,
-    Settings,
+    Clip, CommandError, EnqueueRequest, ErrorCode, HistoryItem, HistoryQuery, Job, JobId, JobStage,
+    PendingJob, Preset, Settings,
 };
+use ymd_lib::ytdlp::progress::SavedFile;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 
@@ -23,7 +24,8 @@ struct FakeEnv {
     archive: PathBuf,
     first_seq: u64,
     events: Mutex<Vec<(Instant, Job)>>,
-    completed: Mutex<Vec<(Job, String)>>,
+    /// Every `saved` call: the job, the preset id and the file.
+    saved: Mutex<Vec<(Job, String, SavedFile)>>,
     /// Canonical cookies.txt handed over as `--cookies` (cookie source "file").
     cookies: Mutex<Option<PathBuf>>,
     /// Every `schedule_changed` payload, in order.
@@ -75,11 +77,12 @@ impl JobEnv for FakeEnv {
             .unwrap()
             .push((Instant::now(), job.clone()));
     }
-    fn completed(&self, job: &Job, preset: &Preset) {
-        self.completed
+    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) {
+        self.saved
             .lock()
             .unwrap()
-            .push((job.clone(), preset.id.clone()));
+            .push((job.clone(), preset.id.clone(), file.clone()));
+        self.history.record(job, preset, file).unwrap();
     }
     fn first_seq(&self) -> u64 {
         self.first_seq
@@ -155,7 +158,7 @@ fn harness_with(concurrency: u32, ytdlp: Option<PathBuf>) -> Harness {
         archive: root.join("archive.txt"),
         first_seq: 41,
         events: Mutex::new(vec![]),
-        completed: Mutex::new(vec![]),
+        saved: Mutex::new(vec![]),
         cookies: Mutex::new(None),
         schedules: Mutex::new(vec![]),
         history: Arc::new(History::open(&root.join("history.sqlite3")).unwrap()),
@@ -191,6 +194,19 @@ fn req(url: &str, preset: &str) -> EnqueueRequest {
 }
 
 impl Harness {
+    /// The catalog, oldest entry first.
+    fn catalog(&self) -> Vec<HistoryItem> {
+        let all = HistoryQuery {
+            search: None,
+            kind: None,
+            limit: 500,
+            offset: 0,
+        };
+        let mut items = self.env.history.query(&all).unwrap().items;
+        items.sort_by_key(|i| i.id);
+        items
+    }
+
     async fn job(&self, id: &JobId) -> Job {
         self.jobs
             .list()
@@ -309,10 +325,14 @@ async fn success_video_reaches_done_with_file() {
         "tmp dir removed"
     );
 
-    let completed = h.env.completed.lock().unwrap().clone();
-    assert_eq!(completed.len(), 1);
-    assert_eq!(completed[0].0.id, job.id);
-    assert_eq!(completed[0].1, "mp4-1080");
+    let saved = h.env.saved.lock().unwrap().clone();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].0.id, job.id);
+    assert_eq!(saved[0].1, "mp4-1080");
+    assert_eq!(Some(&saved[0].2.path), done.filepath.as_ref());
+    assert_eq!(saved[0].2.video_id.as_deref(), Some("dQw4w9WgXcQ"));
+    // One video keeps the link the user gave.
+    assert_eq!(h.catalog()[0].url, "fake://success");
 
     let stages: Vec<JobStage> = h.events_of(&job.id).iter().map(|(_, j)| j.stage).collect();
     assert_eq!(stages.first(), Some(&JobStage::Queued));
@@ -375,6 +395,57 @@ async fn playlist_goes_to_its_folder() {
         .filter_map(|(_, j)| j.playlist_index)
         .collect();
     assert!(items.contains(&1) && items.contains(&2) && items.contains(&3));
+
+    // Each file has its own entry, with its own link and the playlist's number.
+    let entries: Vec<_> = h
+        .catalog()
+        .into_iter()
+        .map(|i| (i.title, i.url, i.seq, i.exists))
+        .collect();
+    let entry = |n: u32| {
+        (
+            format!("Fake Item {n}"),
+            format!("https://www.youtube.com/watch?v=fakeid{n:05}"),
+            Some(done.seq),
+            true,
+        )
+    };
+    assert_eq!(entries, [entry(2), entry(5), entry(9)]);
+}
+
+/// One unavailable video fails the job, but what was saved is in the catalog; trying again does
+/// not repeat it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_playlist_that_fails_keeps_the_files_it_saved() {
+    let h = harness(1);
+    let mut r = req("fake://playlist-fail", "mp3-320");
+    r.playlist_items = Some(vec![]);
+    let job = h.jobs.enqueue(r).await.unwrap();
+    let failed = h.wait_terminal(&job.id).await;
+    assert_eq!(failed.stage, JobStage::Error, "{failed:#?}");
+    let titles = || -> Vec<String> { h.catalog().into_iter().map(|i| i.title).collect() };
+    assert_eq!(titles(), ["Fake Item 1", "Fake Item 3"]);
+
+    let again = h.jobs.retry(&job.id).await.unwrap();
+    h.wait_terminal(&again.id).await;
+    assert_eq!(titles(), ["Fake Item 1", "Fake Item 3"]);
+    assert!(h.catalog().iter().all(|i| i.seq == Some(again.seq)));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_playlist_canceled_halfway_keeps_the_files_it_saved() {
+    let h = harness(1);
+    let mut r = req("fake://playlist/100", "mp3-320");
+    r.playlist_items = Some(vec![]);
+    let job = h.jobs.enqueue(r).await.unwrap();
+    h.wait("the second item", |jobs| {
+        jobs.iter().any(|j| j.playlist_index == Some(2))
+    })
+    .await;
+    h.jobs.cancel(&job.id).await.unwrap();
+    assert_eq!(h.wait_terminal(&job.id).await.stage, JobStage::Canceled);
+    let titles: Vec<_> = h.catalog().into_iter().map(|i| i.title).collect();
+    assert_eq!(titles, ["Fake Item 1"]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -395,7 +466,7 @@ async fn concurrency_limit_is_respected() {
         assert_eq!(h.wait_terminal(id).await.stage, JobStage::Done);
     }
     assert_eq!(h.max_running(), 2);
-    assert_eq!(h.env.completed.lock().unwrap().len(), 5);
+    assert_eq!(h.env.saved.lock().unwrap().len(), 5);
     assert_eq!(h.jobs.active_count(), 0);
     // FIFO: jobs start in enqueue order.
     let starts: Vec<JobId> = {
@@ -483,7 +554,7 @@ async fn cancel_kills_tree_and_cleans_tmp() {
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert!(h.env.completed.lock().unwrap().is_empty());
+    assert!(h.env.saved.lock().unwrap().is_empty());
     assert_eq!(h.jobs.file_of(&job.id), None, "nothing was saved");
     // Cancelling again is a no-op; unknown ids are errors.
     h.jobs.cancel(&job.id).await.unwrap();
@@ -538,7 +609,7 @@ async fn errors_are_classified() {
         assert!(err.detail.starts_with("ERROR:"), "{}", err.detail);
         assert!(!h.root.join("tmp").join(id.to_string()).exists());
     }
-    assert!(h.env.completed.lock().unwrap().is_empty());
+    assert!(h.env.saved.lock().unwrap().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

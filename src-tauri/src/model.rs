@@ -149,6 +149,8 @@ pub struct PlaylistEntry {
     /// 1-based index as understood by `--playlist-items`.
     pub index: u32,
     pub id: Option<String>,
+    /// yt-dlp's name for the entry's site (`Youtube`); with `id`, what `history_owned` asks for.
+    pub site: Option<String>,
     pub title: Option<String>,
     pub duration: Option<f64>,
     pub thumbnail: Option<String>,
@@ -161,6 +163,8 @@ pub struct ProbeResult {
     pub kind: ProbeKind,
     pub url: String,
     pub id: Option<String>,
+    /// yt-dlp's name for the site (`Youtube`), without the variant `extractor` carries.
+    pub site: Option<String>,
     pub title: String,
     pub uploader: Option<String>,
     pub duration: Option<f64>,
@@ -647,6 +651,23 @@ pub struct HistoryQuery {
 pub struct HistoryPage {
     pub items: Vec<HistoryItem>,
     pub total: u64,
+}
+
+/// A video as yt-dlp names it: its id is only unique within its site.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaRef {
+    pub site: Option<String>,
+    pub id: String,
+}
+
+/// A download that already holds one of the videos asked for; its file is on disk.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnedItem {
+    /// `MediaRef::id` it answers.
+    pub video_id: String,
+    pub item: HistoryItem,
 }
 
 // ───────────────────────────── Auth ─────────────────────────────

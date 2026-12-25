@@ -74,6 +74,7 @@ describe("receive store", () => {
     kind: "playlist",
     url: "https://x.test/playlist?list=1",
     id: "1",
+    site: "YoutubeTab",
     title: "L",
     uploader: null,
     duration: 60,
@@ -84,6 +85,7 @@ describe("receive store", () => {
     entries: [1, 2, 3, 4, 5].map((index) => ({
       index,
       id: null,
+      site: null,
       title: `t${index}`,
       duration: index * 10,
       thumbnail: null,

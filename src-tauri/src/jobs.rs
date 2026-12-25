@@ -37,6 +37,7 @@ use crate::model::{
     CommandError, EnqueueRequest, ErrorCode, Job, JobId, JobStage, MediaKind, PendingJob, Preset,
     Settings,
 };
+use crate::ytdlp::progress::SavedFile;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -70,8 +71,9 @@ pub trait JobEnv: Send + Sync + 'static {
     fn archive_file(&self) -> PathBuf;
     /// Every state change (throttled for progress).
     fn emit(&self, job: &Job);
-    /// Job reached `Done`: record history.
-    fn completed(&self, job: &Job, preset: &Preset);
+    /// A file is in its final place: record it. Once per file, so a playlist that fails or is
+    /// canceled halfway keeps the ones it saved. May block (SQLite).
+    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile);
     /// First accession number of this session (numbers continue across sessions).
     fn first_seq(&self) -> u64 {
         1

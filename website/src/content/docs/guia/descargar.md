@@ -16,6 +16,12 @@ La pantalla **Recibir** tiene un mostrador de ingreso:
 
 Para videos protegidos, **Opciones de esta descarga** acepta una **Contraseña del video** y un **Código de verificación (2FA)**. No se guardan: solo se usan en esa descarga.
 
+### Lo que ya tienes
+
+Si el video ya está en el [Catálogo](/ymd/guia/catalogo/) y su archivo sigue en su sitio, la ficha lo avisa con **Ya está en tu Catálogo**: número, preajuste y fecha, con **Abrir archivo** y **Mostrar en la carpeta**. Es solo un aviso y **Descargar** sigue disponible. Si escribes el enlace y pulsas <kbd>Enter</kbd>, ymd se detiene en la ficha para que lo veas; otro <kbd>Enter</kbd> lo descarga.
+
+Video y audio se cuentan por separado: tener el MP3 no es tener el video. Un [tramo](#descargar-solo-un-tramo) tampoco cuenta como el video completo.
+
 ## Preajustes
 
 Un preajuste fija el formato, la calidad y lo que se incrusta. ymd trae seis:
@@ -60,7 +66,9 @@ Cuando el enlace es una lista, la ficha muestra una cuadrícula de miniaturas co
 - **Del** … **al** y **Seleccionar rango** marcan un tramo.
 - <kbd>Mayús</kbd> + clic marca todas las entradas entre dos clics.
 
-Cada entrada elegida entra al registro como una descarga propia («Entrada 3 de 12»).
+Las entradas que ya están en tu Catálogo llevan la marca **Ya la tienes** y vienen sin elegir, así que al volver a pegar una lista solo se descarga lo nuevo. **Solo las que faltan** recupera esa selección si la cambiaste. Si ya tienes la lista entera, no viene nada elegido; **Todas** la vuelve a descargar.
+
+En el registro la lista es una sola tarjeta, que indica por cuál va («Entrada 3 de 12»). En el Catálogo, cada archivo tiene su propia entrada en cuanto se guarda: si la lista falla o la cancelas a medias, lo que ya se guardó queda anotado.
 
 ## Descargar solo un tramo
 

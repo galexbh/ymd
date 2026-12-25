@@ -41,15 +41,22 @@
   height: 100%;
   color: var(--text-faint);
 }
-.duration {
+.duration,
+.mark {
   position: absolute;
   right: 3px;
-  bottom: 3px;
   padding: 1px 5px;
   border-radius: var(--radius-xs);
   background: var(--surface-raised);
   color: var(--text);
   font-size: var(--text-2xs);
+}
+.duration {
+  bottom: 3px;
+}
+.mark {
+  top: 3px;
+  white-space: nowrap;
 }
 .cell[data-selected="true"] .frame {
   outline: 2px solid var(--accent);

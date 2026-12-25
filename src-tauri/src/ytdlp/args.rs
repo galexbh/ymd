@@ -35,7 +35,9 @@ pub const PP_TEMPLATE: &str = "postprocess:YMD_PP|%(progress.status)s|%(progress
 /// line break in it could otherwise start a line that looks like another marker.
 pub const META_PRINT: &str = "before_dl:YMD_META|%(title)j";
 pub const ITEM_PRINT: &str = "before_dl:YMD_ITEM|%(playlist_autonumber)s|%(n_entries)s";
-pub const FILE_PRINT: &str = "after_move:YMD_FILE|%(filepath)j";
+/// The final path and what the page says about that file: in a playlist each one has its own link.
+pub const FILE_PRINT: &str =
+    "after_move:YMD_FILE|%(.{filepath,id,title,webpage_url,thumbnail,extractor_key})j";
 
 /// Prefix added to the filename template for playlist downloads: one folder per playlist,
 /// items numbered by their playlist position.

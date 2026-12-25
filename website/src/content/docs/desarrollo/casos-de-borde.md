@@ -79,7 +79,7 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 
 - **Síntoma:** ninguno conocido; se encontró en una revisión de seguridad.
 - **Causa:** yt-dlp imprimía el título tal cual, y un salto de línea seguido de `YMD_FILE|…` se leía como la ruta del archivo final.
-- **Solución:** el título y la ruta se piden como JSON (`%(title)j`, `%(filepath)j`), que escapa los saltos de línea.
+- **Solución:** el título y los datos del archivo se piden como JSON (`%(title)j`, `%(.{filepath,id,…})j`), que escapa los saltos de línea.
 - **Dónde está:** `src-tauri/src/ytdlp/args.rs`, `src-tauri/src/ytdlp/progress.rs`.
 
 ## El navegador nunca cerraba el canal con ymd

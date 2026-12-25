@@ -16,7 +16,9 @@
 //! - Otherwise a built-in scenario, from `FAKE_YTDLP_SCENARIO` or else from the URL
 //!   (`fake://<scenario>[/<arg>]`, so tests running in parallel can each pick their own):
 //!   - `success` (default): one item; video (merge) or audio (`-x`) depending on argv;
-//!   - `playlist`: three items (or the `--playlist-items` given);
+//!   - `playlist[/<ms>]`: three items (or the `--playlist-items` given), `<ms>` per step;
+//!   - `playlist-fail`: the same, but the second item is unavailable: like yt-dlp, it goes on
+//!     with the rest and exits 1;
 //!   - `slow[/<ms>]`: like `success` with 20 steps of 100 ms (or `<ms>`) each;
 //!   - `error/<fixture>`: prints `tests/fixtures/stderr/<fixture>.txt` to stderr, exits 1
 //!     (`error-bot`, `error-private`, `error-ffmpeg` are aliases);
@@ -190,7 +192,10 @@ const DEFAULT_PRINTS: &[(&str, &str)] = &[
         "before_dl",
         "YMD_ITEM|%(playlist_autonumber)s|%(n_entries)s",
     ),
-    ("after_move", "YMD_FILE|%(filepath)j"),
+    (
+        "after_move",
+        "YMD_FILE|%(.{filepath,id,title,webpage_url,thumbnail,extractor_key})j",
+    ),
 ];
 const DEFAULT_PROGRESS: &[(&str, &str)] = &[
     ("download", "YMD|%(progress)j"),
@@ -331,7 +336,8 @@ fn split_when(v: &str, default: &str) -> (String, String) {
     }
 }
 
-/// Minimal output-template renderer: `%(a,b|default)s`, `%(x.y)s`, `%(x)j`, `%(n)03d`.
+/// Minimal output-template renderer: `%(a,b|default)s`, `%(x.y)s`, `%(x)j`, `%(n)03d` and
+/// `%(.{a,b})j` (an object with those fields; one that is not known is left out).
 fn render(tmpl: &str, fields: &HashMap<&str, String>) -> String {
     let mut out = String::new();
     let mut rest = tmpl;
@@ -353,6 +359,15 @@ fn render(tmpl: &str, fields: &HashMap<&str, String>) -> String {
             None => (key, None),
         };
         let json = spec_and_more.starts_with('j');
+        if let Some(keys) = key.strip_prefix(".{").and_then(|k| k.strip_suffix('}')) {
+            let object: serde_json::Map<String, serde_json::Value> = keys
+                .split(',')
+                .filter_map(|k| Some((k.to_string(), fields.get(k)?.as_str().into())))
+                .collect();
+            out.push_str(&serde_json::Value::from(object).to_string());
+            rest = &spec_and_more[conv_len..];
+            continue;
+        }
         let value = names
             .split(',')
             .map(str::trim)
@@ -427,7 +442,7 @@ fn scenario(argv: &[String]) -> i32 {
     };
 
     match name.as_str() {
-        "success" | "playlist" | "slow" | "hang" | "orphan" => {}
+        "success" | "playlist" | "playlist-fail" | "slow" | "hang" | "orphan" => {}
         "sleep" => {
             let Ok(ms) = arg.parse() else { sleep_forever() };
             std::thread::sleep(Duration::from_millis(ms));
@@ -460,7 +475,7 @@ fn scenario(argv: &[String]) -> i32 {
     }
 
     if args.json {
-        say(if name == "playlist" {
+        say(if name.starts_with("playlist") {
             PROBE_PLAYLIST.trim()
         } else {
             PROBE_VIDEO.trim()
@@ -479,12 +494,12 @@ fn scenario(argv: &[String]) -> i32 {
 
     let delay = std::env::var("FAKE_YTDLP_DELAY_MS")
         .ok()
-        .or_else(|| (name == "slow").then(|| arg.clone()))
+        .or_else(|| matches!(name.as_str(), "slow" | "playlist").then(|| arg.clone()))
         .and_then(|v| v.parse().ok())
         .unwrap_or(if name == "slow" { 100 } else { 5 });
     let steps = if name == "slow" { 20 } else { 5 };
 
-    let items: Vec<Item> = if name == "playlist" {
+    let items: Vec<Item> = if name.starts_with("playlist") {
         let indices = args
             .playlist_items
             .clone()
@@ -531,8 +546,26 @@ fn scenario(argv: &[String]) -> i32 {
         &["Merger", "MoveFiles"]
     };
 
+    let mut code = 0;
     for item in &items {
+        if name == "playlist-fail" && item.autonumber == 2 {
+            say_err(&format!(
+                "ERROR: [youtube] {}: Video unavailable. This video has been removed by the uploader",
+                item.id
+            ));
+            code = 1;
+            continue;
+        }
         let mut fields: HashMap<&str, String> = HashMap::new();
+        fields.insert(
+            "webpage_url",
+            format!("https://www.youtube.com/watch?v={}", item.id),
+        );
+        fields.insert(
+            "thumbnail",
+            format!("https://i.ytimg.com/vi/{}/default.jpg", item.id),
+        );
+        fields.insert("extractor_key", "Youtube".into());
         fields.insert("title", item.title.clone());
         fields.insert("id", item.id.clone());
         fields.insert("ext", ext.clone());
@@ -650,5 +683,5 @@ fn scenario(argv: &[String]) -> i32 {
             .expect("spawn orphan");
         std::fs::write(home.join("orphan.pid"), child.id().to_string()).expect("write pid");
     }
-    0
+    code
 }

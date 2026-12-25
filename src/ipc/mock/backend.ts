@@ -27,6 +27,9 @@ import {
   type HistoryItem,
   type HistoryPage,
   type HistoryQuery,
+  type MediaRef,
+  type OwnedItem,
+  type MediaKind,
   type Job,
   type JobError,
   type JobId,
@@ -72,6 +75,7 @@ import {
   safeFileName,
   clipNameSuffix,
   seedHistory,
+  siteFor,
   thumbnail,
   videoIdFor,
   type MockPlatform,
@@ -663,6 +667,8 @@ export class MockBackend {
       case "history_clear_missing":
         this.history = this.history.filter((h) => h.exists);
         return null;
+      case "history_owned":
+        return this.owned(a.videos as MediaRef[]);
       // settings
       case "settings_get":
         return clone(this.settings);
@@ -1178,6 +1184,7 @@ export class MockBackend {
 
     if (sim.itemBytes >= item.total) {
       if (sim.itemIdx + 1 < count) {
+        this.fileItem(sim);
         sim.itemIdx++;
         sim.itemBytes = 0;
         this.emitJob(sim);
@@ -1213,38 +1220,40 @@ export class MockBackend {
     j.finishedAt = now;
     if (stage === "done") {
       j.progress = 1;
-      const ext = this.extFor(sim.preset);
-      // a section carries the ` [1.30-2.45]` suffix `ytdlp::args::clip_suffix` adds
-      const suffix = j.clip ? clipNameSuffix(j.clip) : "";
-      const files = sim.items.map((it) =>
-        joinPath(
-          this.paths.sep,
-          j.outputDir,
-          `${safeFileName(it.title)} [${it.id}]${suffix}.${ext}`,
-        ),
-      );
-      j.filepath = files[files.length - 1] ?? null;
-      sim.items.forEach((it, i) => {
-        this.history.unshift({
-          id: this.nextHistoryId++,
-          seq: j.seq,
-          presetId: sim.preset.id,
-          url: sim.items.length > 1 ? `https://www.youtube.com/watch?v=${it.id}` : j.url,
-          title: it.title,
-          filepath: files[i],
-          kind: j.kind,
-          presetName: sim.preset.name,
-          size: it.total,
-          thumbnail: sim.items.length > 1 ? thumbnail(it.id, j.kind) : j.thumbnail,
-          extractor: j.url.includes("youtu") ? "youtube" : "generic",
-          completedAt: now,
-          exists: true,
-        });
-      });
+      this.fileItem(sim);
     }
     this.emitJob(sim);
     this.evictFinished();
     this.pump();
+  }
+
+  /** The item being downloaded is saved: it enters the catalog now, not when the job ends. */
+  private fileItem(sim: SimJob): void {
+    const j = sim.job;
+    const it = sim.items[sim.itemIdx];
+    const listed = j.playlistCount !== null;
+    // a section carries the ` [1.30-2.45]` suffix `ytdlp::args::clip_suffix` adds
+    const suffix = j.clip ? clipNameSuffix(j.clip) : "";
+    const name = `${safeFileName(it.title)} [${it.id}]${suffix}.${this.extFor(sim.preset)}`;
+    const filepath = joinPath(this.paths.sep, j.outputDir, name);
+    j.filepath = filepath;
+    // one entry per file
+    this.history = this.history.filter((h) => h.filepath !== filepath);
+    this.history.unshift({
+      id: this.nextHistoryId++,
+      seq: j.seq,
+      presetId: sim.preset.id,
+      url: listed ? `https://www.youtube.com/watch?v=${it.id}` : j.url,
+      title: it.title,
+      filepath,
+      kind: j.kind,
+      presetName: sim.preset.name,
+      size: it.total,
+      thumbnail: listed ? thumbnail(it.id, j.kind) : j.thumbnail,
+      extractor: siteFor(j.url),
+      completedAt: new Date(this.clock.now()).toISOString(),
+      exists: true,
+    });
   }
 
   /** Like `JobManager`: keep only the newest MAX_FINISHED_JOBS finished rows in memory. */
@@ -1380,6 +1389,25 @@ export class MockBackend {
       )
       .sort((a, b) => b.completedAt.localeCompare(a.completedAt) || b.id - a.id);
     return { items: clone(rows.slice(offset, offset + limit)), total: rows.length };
+  }
+
+  /** Like `History::owned`; the simulated files always carry their id, `… [id].ext`. */
+  private owned(videos: MediaRef[]): OwnedItem[] {
+    const newest = [...this.history].sort((a, b) => b.id - a.id);
+    const kinds: MediaKind[] = ["video", "audio"];
+    return videos.flatMap(({ id, site }) =>
+      kinds.flatMap((kind) => {
+        const item = newest.find(
+          (h) =>
+            h.exists &&
+            h.kind === kind &&
+            (!site || h.extractor?.toLowerCase() === site.toLowerCase()) &&
+            // a section carries its range after the id: it is not the whole video
+            h.filepath.includes(`[${id}].`),
+        );
+        return item ? [{ videoId: id, item: clone(item) }] : [];
+      }),
+    );
   }
 
   // ───────────── Settings ─────────────

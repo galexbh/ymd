@@ -7,7 +7,7 @@ use super::{blocking, now, JobManager, EMIT_INTERVAL, STDERR_TAIL};
 use crate::diagnostics::{elapsed_ms, kind_name, stage_name, wire_name, MSG_JOB, MSG_STAGE};
 use crate::model::{ErrorCode, JobError, JobId, JobStage, Preset};
 use crate::process;
-use crate::ytdlp::progress::{self, Event};
+use crate::ytdlp::progress::{self, Event, SavedFile};
 use crate::ytdlp::{args, errors};
 use futures_util::FutureExt;
 use std::collections::VecDeque;
@@ -20,7 +20,7 @@ use tokio::sync::mpsc;
 use tracing::Instrument;
 
 enum Outcome {
-    Done(Box<Preset>),
+    Done,
     Canceled,
     Failed(JobError),
 }
@@ -48,7 +48,7 @@ impl JobManager {
                 .await
                 .unwrap_or_else(|panic| Outcome::Failed(panic_error(panic.as_ref())));
             // Interrupted by ymd quitting: keep `tmp/<id>` (the `.part` files) and the pending row.
-            let keep = self.is_exiting() && !matches!(outcome, Outcome::Done(_));
+            let keep = self.is_exiting() && !matches!(outcome, Outcome::Done);
             if !keep {
                 let dir = job_dir(&self.env.tmp_dir(), &id);
                 if !remove_dir_retrying(&dir).await {
@@ -164,6 +164,7 @@ impl JobManager {
             read_lines(err, true, tx);
         }
 
+        let preset = Arc::new(preset.clone());
         let mut tail: VecDeque<String> = VecDeque::with_capacity(STDERR_TAIL);
         // The output normally ends with yt-dlp. If something it started outlives it and keeps
         // the pipes open, only `PIPE_GRACE` is waited after the exit.
@@ -178,6 +179,7 @@ impl JobManager {
                 }
                 msg = rx.recv() => match msg {
                     Some((is_stderr, line)) => match progress::parse_line(&line) {
+                        Some(Event::File(file)) => self.file_saved(id, &preset, file).await,
                         Some(ev) => self.apply(id, ev),
                         None if is_stderr && !line.trim().is_empty() => {
                             if tail.len() == STDERR_TAIL {
@@ -213,7 +215,7 @@ impl JobManager {
             },
         };
         match status {
-            Ok(s) if s.success() => Outcome::Done(Box::new(preset.clone())),
+            Ok(s) if s.success() => Outcome::Done,
             Ok(s) => {
                 let stderr = tail.into_iter().collect::<Vec<_>>().join("\n");
                 let mut err = errors::to_job_error(&stderr);
@@ -227,6 +229,20 @@ impl JobManager {
                 detail: e.to_string(),
             }),
         }
+    }
+
+    /// Notes the file on the job, emits it and records it.
+    async fn file_saved(&self, id: &JobId, preset: &Arc<Preset>, file: SavedFile) {
+        let job = {
+            let mut g = self.lock();
+            let Some(e) = g.jobs.get_mut(id) else { return };
+            e.job.filepath = Some(file.path.clone());
+            e.last_emit = Some(Instant::now());
+            e.job.clone()
+        };
+        self.env.emit(&job);
+        let (env, preset) = (Arc::clone(&self.env), Arc::clone(preset));
+        blocking(move || env.saved(&job, &preset, &file)).await;
     }
 
     /// Applies one parsed event and emits (throttled unless the change is significant).
@@ -266,10 +282,8 @@ impl JobManager {
                     job.speed = None;
                     job.eta = None;
                 }
-                Event::File(path) => {
-                    force = true;
-                    job.filepath = Some(path);
-                }
+                // Handled by `file_saved`, which also records it.
+                Event::File(_) => return,
                 Event::Title(title) => {
                     force |= job.title.as_deref() != Some(title.as_str());
                     job.title = Some(title);
@@ -311,7 +325,7 @@ impl JobManager {
     }
 
     fn finish(&self, id: &JobId, outcome: Outcome, keep_pending: bool) {
-        let (job, preset, last_stage, stage_ms, total_ms) = {
+        let (job, last_stage, stage_ms, total_ms) = {
             let mut g = self.lock();
             let Some(e) = g.jobs.get_mut(id) else { return };
             let last_stage = e.job.stage;
@@ -321,25 +335,20 @@ impl JobManager {
             job.speed = None;
             job.eta = None;
             job.finished_at = Some(now());
-            let preset = match outcome {
-                Outcome::Done(p) => {
+            match outcome {
+                Outcome::Done => {
                     job.stage = JobStage::Done;
                     job.progress = 1.0;
-                    Some(p)
                 }
-                Outcome::Canceled => {
-                    job.stage = JobStage::Canceled;
-                    None
-                }
+                Outcome::Canceled => job.stage = JobStage::Canceled,
                 Outcome::Failed(mut err) => {
                     job.stage = JobStage::Error;
                     err.detail = errors::cap_detail(&err.detail);
                     job.error = Some(err);
-                    None
                 }
-            };
+            }
             e.last_emit = Some(Instant::now());
-            let snapshot = (e.job.clone(), preset, last_stage, stage_ms, total_ms);
+            let snapshot = (e.job.clone(), last_stage, stage_ms, total_ms);
             g.end(id);
             snapshot
         };
@@ -363,9 +372,6 @@ impl JobManager {
                 "{MSG_JOB}"
             ),
             None => tracing::info!(duration_ms = total_ms, outcome, "{MSG_JOB}"),
-        }
-        if let Some(p) = preset {
-            self.env.completed(&job, &p);
         }
         self.env.emit(&job);
         if !keep_pending {

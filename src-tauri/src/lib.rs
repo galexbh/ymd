@@ -335,6 +335,7 @@ pub fn run() {
             commands::history::history_clear,
             commands::history::history_missing,
             commands::history::history_clear_missing,
+            commands::history::history_owned,
             commands::settings::settings_get,
             commands::settings::settings_set,
             commands::settings::take_pending_url,

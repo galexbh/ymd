@@ -79,7 +79,7 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 
 - **Symptom:** none known; found in a security review.
 - **Cause:** yt-dlp printed the title as is, and a line break followed by `YMD_FILE|…` read as the path of the final file.
-- **Fix:** the title and the path are requested as JSON (`%(title)j`, `%(filepath)j`), which escapes line breaks.
+- **Fix:** the title and the file's details are requested as JSON (`%(title)j`, `%(.{filepath,id,…})j`), which escapes line breaks.
 - **Where it lives:** `src-tauri/src/ytdlp/args.rs`, `src-tauri/src/ytdlp/progress.rs`.
 
 ## The browser never closed the pipe to ymd

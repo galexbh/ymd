@@ -389,6 +389,10 @@
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
+.pickerOwned {
+  font-size: var(--text-sm);
+  color: var(--text);
+}
 .pickerWarn {
   font-size: var(--text-sm);
   color: var(--warning);

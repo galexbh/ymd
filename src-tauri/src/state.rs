@@ -10,6 +10,7 @@ use crate::model::{
     EVT_JOB_UPDATE, EVT_QUEUE_SCHEDULE,
 };
 use crate::paths::AppPaths;
+use crate::ytdlp::progress::SavedFile;
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 use tauri::{AppHandle, Emitter};
@@ -143,8 +144,8 @@ impl JobEnv for Core {
     }
     /// Records history only: the UI decides whether a system notification is worth it
     /// (`src/app/jobNotice.ts`: in the background, with «notifyDownloads» on, bursts grouped).
-    fn completed(&self, job: &Job, preset: &Preset) {
-        if let Err(e) = self.history.record(job, preset) {
+    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) {
+        if let Err(e) = self.history.record(job, preset, file) {
             log::warn!("history record failed: {e:#}");
         }
     }

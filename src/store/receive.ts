@@ -2,7 +2,14 @@
 // one-off options. Video passwords and 2FA codes live here only until the job is filed.
 import { create } from "zustand";
 import { api, toCommandError } from "../ipc/commands";
-import type { CommandError, EnqueueRequest, MediaKind, ProbeResult } from "../ipc/types";
+import type {
+  CommandError,
+  EnqueueRequest,
+  HistoryItem,
+  MediaKind,
+  OwnedItem,
+  ProbeResult,
+} from "../ipc/types";
 import { validateClip, type ClipCheck } from "../screens/receive/clip";
 
 export type ProbeStatus = "idle" | "loading" | "ready" | "error";
@@ -23,8 +30,12 @@ interface ReceiveState {
   status: ProbeStatus;
   probe: ProbeResult | null;
   probeError: CommandError | null;
-  /** selected 1-based playlist indexes */
+  /** catalog entries, of both kinds, that already hold what was probed */
+  owned: OwnedItem[];
+  /** selected 1-based playlist indexes; at first, the entries not in the catalog */
   selected: number[];
+  /** the selection was changed by hand: switching video/audio leaves it alone */
+  picked: boolean;
   /** anchor for shift-click ranges */
   anchor: number | null;
   videoPassword: string;
@@ -45,6 +56,7 @@ interface ReceiveState {
   toggle: (index: number, on: boolean, extend?: boolean) => void;
   selectAll: () => void;
   selectNone: () => void;
+  selectMissing: () => void;
   selectRange: (from: number, to: number) => void;
   setSecret: (field: "videoPassword" | "twofactor", value: string) => void;
   setClip: (field: "clipStart" | "clipEnd", value: string) => void;
@@ -66,7 +78,9 @@ const blank = {
   status: "idle" as ProbeStatus,
   probe: null,
   probeError: null,
+  owned: [] as OwnedItem[],
   selected: [] as number[],
+  picked: false,
   anchor: null,
   videoPassword: "",
   twofactor: "",
@@ -80,6 +94,37 @@ const blank = {
 
 export const looksLikeUrl = (s: string) => /^https?:\/\/\S+\.\S+/i.test(s.trim());
 
+/** What the catalog already holds of a link. Not knowing never stops a download. */
+async function findOwned(probe: ProbeResult): Promise<OwnedItem[]> {
+  const videos = probe.kind === "playlist" ? probe.entries : [probe];
+  const refs = videos.flatMap(({ id, site }) => (id ? [{ id, site }] : []));
+  if (refs.length === 0) return [];
+  try {
+    return await api.historyOwned(refs);
+  } catch (e) {
+    console.error("ymd: could not check the catalog", e);
+    return [];
+  }
+}
+
+/** The catalog entry of each video, for one kind: an MP3 is not the video. */
+export function ownedByVideo(owned: OwnedItem[], kind: MediaKind): Map<string, HistoryItem> {
+  return new Map(owned.filter((o) => o.item.kind === kind).map((o) => [o.videoId, o.item]));
+}
+
+/** The probed video's catalog entry for the chosen kind; null for a playlist. */
+export function ownedVideo(st: Pick<ReceiveState, "probe" | "owned" | "kind">): HistoryItem | null {
+  if (st.probe?.kind !== "video" || !st.probe.id) return null;
+  return ownedByVideo(st.owned, st.kind).get(st.probe.id) ?? null;
+}
+
+/** Indexes of the playlist entries that are not in the catalog. */
+function missingEntries(st: Pick<ReceiveState, "probe" | "owned" | "kind">): number[] {
+  const have = ownedByVideo(st.owned, st.kind);
+  const entries = st.probe?.entries ?? [];
+  return entries.filter((e) => !e.id || !have.has(e.id)).map((e) => e.index);
+}
+
 export const useReceive = create<ReceiveState>((set, get) => ({
   ...blank,
   kind: "video",
@@ -90,11 +135,22 @@ export const useReceive = create<ReceiveState>((set, get) => ({
     set({ url, enqueueError: null });
     if (changed && get().status !== "idle") {
       probeToken++;
-      set({ status: "idle", probe: null, probeError: null, selected: [], anchor: null });
+      set({
+        status: "idle",
+        probe: null,
+        probeError: null,
+        owned: [],
+        selected: [],
+        picked: false,
+        anchor: null,
+      });
     }
   },
 
-  setKind: (kind) => set({ kind }),
+  setKind: (kind) => {
+    const { probe, owned, picked, selected } = get();
+    set({ kind, selected: picked ? selected : missingEntries({ probe, owned, kind }) });
+  },
   setPreset: (kind, id) => set({ presetByKind: { ...get().presetByKind, [kind]: id } }),
 
   runProbe: async (input) => {
@@ -107,7 +163,9 @@ export const useReceive = create<ReceiveState>((set, get) => ({
       status: "loading",
       probe: null,
       probeError: null,
+      owned: [],
       selected: [],
+      picked: false,
       anchor: null,
       batch: null,
       clipStart: "",
@@ -115,11 +173,13 @@ export const useReceive = create<ReceiveState>((set, get) => ({
     });
     try {
       const probe = await api.probe(url);
+      const owned = await findOwned(probe);
       if (token !== probeToken) return null;
       set({
         status: "ready",
         probe,
-        selected: probe.kind === "playlist" ? probe.entries.map((e) => e.index) : [],
+        owned,
+        selected: missingEntries({ probe, owned, kind: get().kind }),
       });
       return probe;
     } catch (e) {
@@ -138,19 +198,23 @@ export const useReceive = create<ReceiveState>((set, get) => ({
         if (on) range.add(i);
         else range.delete(i);
       }
-      set({ selected: [...range].sort((x, y) => x - y), anchor: index });
+      set({ selected: [...range].sort((x, y) => x - y), anchor: index, picked: true });
       return;
     }
     const next = on ? [...new Set([...selected, index])] : selected.filter((i) => i !== index);
-    set({ selected: next.sort((x, y) => x - y), anchor: index });
+    set({ selected: next.sort((x, y) => x - y), anchor: index, picked: true });
   },
 
-  selectAll: () => set({ selected: get().probe?.entries.map((e) => e.index) ?? [] }),
-  selectNone: () => set({ selected: [], anchor: null }),
+  selectAll: () => set({ selected: get().probe?.entries.map((e) => e.index) ?? [], picked: true }),
+  selectNone: () => set({ selected: [], anchor: null, picked: true }),
+  selectMissing: () => set({ selected: missingEntries(get()), anchor: null, picked: false }),
   selectRange: (from, to) => {
     const entries = get().probe?.entries ?? [];
     const [a, b] = from <= to ? [from, to] : [to, from];
-    set({ selected: entries.map((e) => e.index).filter((i) => i >= a && i <= b) });
+    set({
+      selected: entries.map((e) => e.index).filter((i) => i >= a && i <= b),
+      picked: true,
+    });
   },
 
   setSecret: (field, value) => set({ [field]: value } as Pick<ReceiveState, typeof field>),

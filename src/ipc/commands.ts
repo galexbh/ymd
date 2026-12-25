@@ -15,7 +15,9 @@ import type {
   HistoryQuery,
   Job,
   JobId,
+  MediaRef,
   OpenTarget,
+  OwnedItem,
   PendingJob,
   ProbeResult,
   Settings,
@@ -69,6 +71,8 @@ export const api = {
   historyMissing: () => invoke<number>("history_missing"),
   /** forgets the entries whose file was moved or deleted; keeps those on an unplugged drive */
   historyClearMissing: () => invoke<void>("history_clear_missing"),
+  /** the newest entry of each kind that holds each video whole, with its file still there */
+  historyOwned: (videos: MediaRef[]) => invoke<OwnedItem[]>("history_owned", { videos }),
 
   // settings
   settingsGet: () => invoke<Settings>("settings_get"),

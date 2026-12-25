@@ -1,13 +1,25 @@
 import { memo, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ProbeResult } from "../../ipc/types";
+import type { HistoryItem, ProbeResult } from "../../ipc/types";
 import { ChevronRight } from "lucide-react";
-import { Accession, DurationFigure, Figure, Icon, TextField, Thumb } from "../../ui";
+import {
+  Accession,
+  DurationFigure,
+  Figure,
+  Icon,
+  Notice,
+  TextField,
+  Thumb,
+  formatFiledDate,
+} from "../../ui";
+import { openItem, showInFolder } from "../../app/native";
+import { currentLocale } from "../../i18n";
 import { api } from "../../ipc/commands";
 import { useJobs } from "../../store/jobs";
-import { clipAvailable, useReceive } from "../../store/receive";
+import { clipAvailable, ownedVideo, useReceive } from "../../store/receive";
 import { useSettings } from "../../store/settings";
-import { presetName } from "../shared/labels";
+import { historyPresetName, presetName } from "../shared/labels";
+import { SeqFigure } from "../shared/SeqFigure";
 import { formatClipRange, formatClock, validateClip } from "./clip";
 import { activePreset, destinationFor } from "./ingest";
 import { PlaylistPicker } from "./PlaylistPicker";
@@ -21,6 +33,7 @@ export const AccessionCard = memo(function AccessionCard({ probe }: { probe: Pro
   const settings = useSettings((st) => st.settings);
   const kind = useReceive((st) => st.kind);
   const chosen = useReceive((st) => st.presetByKind[kind]);
+  const owned = useReceive(ownedVideo);
   // the backend hands out accession numbers (continuing from the archive); re-ask whenever
   // the ledger gains a row
   const filed = useJobs((st) => Object.keys(st.jobs).length);
@@ -105,10 +118,36 @@ export const AccessionCard = memo(function AccessionCard({ probe }: { probe: Pro
           </div>
         </div>
       </div>
+      {owned && <OwnedNotice item={owned} />}
       {playlist && <PlaylistPicker probe={probe} />}
     </article>
   );
 });
+
+/** This video is already in the catalog, with its file in place. Descargar stays available. */
+function OwnedNotice({ item }: { item: HistoryItem }) {
+  const { t } = useTranslation();
+  return (
+    <Notice
+      // the card's own live region announces it
+      live={false}
+      title={t("receive.owned.title")}
+      actions={[
+        {
+          label: t("ledger.action.open"),
+          onClick: () => void openItem({ kind: "history", id: item.id }).catch(() => {}),
+        },
+        {
+          label: t("ledger.action.reveal"),
+          onClick: () => void showInFolder(item.filepath).catch(() => {}),
+        },
+      ]}
+    >
+      <SeqFigure seq={item.seq} prefixed /> · {historyPresetName(t, item)} ·{" "}
+      {formatFiledDate(item.completedAt, currentLocale())}
+    </Notice>
+  );
+}
 
 /**
  * «Tramo»: download only a time range of the video (empty = the whole video). A disclosure,
