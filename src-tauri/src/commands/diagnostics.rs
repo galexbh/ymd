@@ -31,9 +31,9 @@ pub async fn diagnostics_export(app: AppHandle, state: State<'_>) -> CmdResult<O
         out.set_extension("zip");
     }
 
-    let deps = state.deps.read().await.clone();
+    let deps = state.core.deps.read().await.clone();
     let report = deps.report(false).await.ok();
-    let settings = state.settings();
+    let settings = state.core.settings();
     let info = export::info_text(&InfoInput {
         app_version: env!("CARGO_PKG_VERSION"),
         os: std::env::consts::OS,
@@ -43,7 +43,7 @@ pub async fn diagnostics_export(app: AppHandle, state: State<'_>) -> CmdResult<O
         settings: &settings,
         deps: report.as_ref(),
     });
-    let logs = state.paths().logs_dir();
+    let logs = state.core.paths().logs_dir();
     let out = tokio::task::spawn_blocking(move || {
         export::write_zip(&out, &info, &logs, std::time::SystemTime::now()).map(|_| out)
     })

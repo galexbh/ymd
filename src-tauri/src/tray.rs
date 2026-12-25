@@ -128,14 +128,14 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         return;
     };
     let tray_ready = app.tray_by_id(TRAY_ID).is_some();
-    match close_action(&state.settings(), tray_ready) {
+    match close_action(&state.core.settings(), tray_ready) {
         CloseAction::Close => {}
         CloseAction::Hide { first_time } => {
             api.prevent_close();
             let _ = window.hide();
             if first_time {
-                let saved = state.update_settings(|s| s.tray_hint_shown = true);
-                if let Err(e) = crate::settings::save(&state.paths().settings_file(), &saved) {
+                let saved = state.core.update_settings(|s| s.tray_hint_shown = true);
+                if let Err(e) = crate::settings::save(&state.core.paths().settings_file(), &saved) {
                     log::warn!("tray: cannot save the notice flag: {e:#}");
                 }
                 let _ = app.emit(crate::model::EVT_HIDDEN_TO_TRAY, ());

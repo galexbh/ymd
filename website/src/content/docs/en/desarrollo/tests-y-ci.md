@@ -7,7 +7,7 @@ description: Which tests exist, where they live and what each workflow runs.
 
 | Layer             | Where                                                 | Tooling                                                                             |
 | ----------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Rust, unit        | next to the code (`#[cfg(test)] mod tests`)           | `cargo test`, `insta` for argv snapshots                                            |
+| Rust, unit        | next to the code (`mod tests` or `<module>/tests.rs`) | `cargo test`, `insta` for argv snapshots                                            |
 | Rust, integration | `src-tauri/tests/*.rs`                                | fake yt-dlp, `httpmock`, `tempfile`                                                 |
 | Rust, real smoke  | `#[ignore]` tests named `smoke_*`                     | only in `nightly-smoke.yml`                                                         |
 | Frontend          | `src/**/__tests__/*.test.ts(x)` or next to the module | Vitest + Testing Library + mock backend                                             |

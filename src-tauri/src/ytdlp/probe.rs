@@ -135,6 +135,11 @@ fn u64_of(v: &Value, key: &str) -> Option<u64> {
         .and_then(|n| n.as_u64().or_else(|| n.as_f64().map(|f| f.max(0.0) as u64)))
 }
 
+/// `None` as well for a number that does not fit, rather than a different one.
+fn u32_of(v: &Value, key: &str) -> Option<u32> {
+    u32::try_from(u64_of(v, key)?).ok()
+}
+
 /// Codec field: `None` when absent, `null` or `"none"`.
 fn codec(v: &Value, key: &str) -> Option<String> {
     str_of(v, key)
@@ -174,11 +179,7 @@ fn format_info(f: &Value) -> Option<FormatInfo> {
     Some(FormatInfo {
         format_id: str_of(f, "format_id")?,
         ext: str_of(f, "ext").unwrap_or_default(),
-        height: if has_video {
-            u64_of(f, "height").map(|h| h as u32)
-        } else {
-            None
-        },
+        height: if has_video { u32_of(f, "height") } else { None },
         fps: f64_of(f, "fps").filter(|_| has_video),
         vcodec: codec(f, "vcodec"),
         acodec: codec(f, "acodec"),
@@ -211,10 +212,10 @@ pub fn parse(json: &Value, url: &str) -> anyhow::Result<ProbeResult> {
             .and_then(Value::as_array)
             .map(|list| {
                 list.iter()
-                    .enumerate()
-                    .filter(|(_, e)| e.is_object())
-                    .map(|(i, e)| PlaylistEntry {
-                        index: (i + 1) as u32,
+                    .zip(1u32..)
+                    .filter(|(e, _)| e.is_object())
+                    .map(|(e, index)| PlaylistEntry {
+                        index,
                         id: str_of(e, "id"),
                         title: str_of(e, "title"),
                         duration: f64_of(e, "duration"),
@@ -255,11 +256,11 @@ pub fn parse(json: &Value, url: &str) -> anyhow::Result<ProbeResult> {
                 .collect()
         })
         .unwrap_or_default();
-    let max_height = formats.iter().filter_map(|f| f.height).max().or_else(|| {
-        codec(json, "vcodec")
-            .and(u64_of(json, "height"))
-            .map(|h| h as u32)
-    });
+    let max_height = formats
+        .iter()
+        .filter_map(|f| f.height)
+        .max()
+        .or_else(|| codec(json, "vcodec").and(u32_of(json, "height")));
     Ok(ProbeResult {
         kind: ProbeKind::Video,
         url: url.to_string(),
@@ -286,6 +287,16 @@ mod tests {
         assert_eq!(r.kind, ProbeKind::Video);
         assert_eq!(r.title, "x");
         assert_eq!(r.max_height, None);
+    }
+
+    /// A height past `u32` is dropped, not turned into another one.
+    #[test]
+    fn a_number_that_does_not_fit_is_left_out() {
+        let huge = u64::from(u32::MAX) + 721;
+        let v = json!({"title": "t", "vcodec": "avc1", "height": huge,
+            "formats": [{"format_id": "1", "vcodec": "avc1", "height": huge}]});
+        let r = parse(&v, "u").unwrap();
+        assert_eq!((r.formats[0].height, r.max_height), (None, None));
     }
 
     #[test]

@@ -1,31 +1,35 @@
-//! `report` / `tools` / `remove` with a tool found on PATH. Lives in its own test binary
-//! because it replaces the process-wide PATH.
+//! `report` / `tools` / `remove` with a tool found on PATH. The test proper runs in a process of
+//! its own, with a PATH that holds only that tool.
 
 use ymd_lib::deps::manager::DepsManager;
 use ymd_lib::model::{DepId, DepState, UpdateChannel};
 use ymd_lib::paths::AppPaths;
 
-#[tokio::test]
-async fn system_tools_are_detected_and_never_removed() {
+#[path = "support/child.rs"]
+mod child;
+
+const FAKE: &str = if cfg!(windows) {
+    "aria2c.cmd"
+} else {
+    "aria2c"
+};
+
+#[test]
+fn system_tools_are_detected_and_never_removed() {
     let dir = tempfile::tempdir().unwrap();
     let sys = dir.path().join("system-bin");
     std::fs::create_dir_all(&sys).unwrap();
 
     // A fake aria2c that prints a real-looking banner.
+    let fake = sys.join(FAKE);
     #[cfg(windows)]
-    let fake = {
-        let p = sys.join("aria2c.cmd");
-        std::fs::write(&p, "@echo aria2 version 1.36.0\r\n").unwrap();
-        p
-    };
+    std::fs::write(&fake, "@echo aria2 version 1.36.0\r\n").unwrap();
     #[cfg(unix)]
-    let fake = {
+    {
         use std::os::unix::fs::PermissionsExt;
-        let p = sys.join("aria2c");
-        std::fs::write(&p, "#!/bin/sh\necho 'aria2 version 1.36.0'\n").unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        p
-    };
+        std::fs::write(&fake, "#!/bin/sh\necho 'aria2 version 1.36.0'\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     // Only our directory on PATH (plus the Windows system dir so `.cmd` files can run).
     let mut path_dirs = vec![sys.clone()];
     if cfg!(windows) {
@@ -33,8 +37,22 @@ async fn system_tools_are_detected_and_never_removed() {
             path_dirs.push(std::path::PathBuf::from(root).join("System32"));
         }
     }
-    std::env::set_var("PATH", std::env::join_paths(path_dirs).unwrap());
+    let path = std::env::join_paths(path_dirs).unwrap();
+    child::run_test_with_env("with_only_a_system_aria2c", &[("PATH", &path)]);
+}
 
+#[tokio::test]
+#[ignore = "system_tools_are_detected_and_never_removed runs it with its environment"]
+async fn with_only_a_system_aria2c() {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let Some(fake) = std::env::split_paths(&path)
+        .next()
+        .filter(|dir| dir.ends_with("system-bin"))
+        .map(|dir| dir.join(FAKE))
+    else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
     let paths = AppPaths::new(
         dir.path().join("data"),
@@ -75,4 +93,5 @@ async fn system_tools_are_detected_and_never_removed() {
     assert!(!managed.exists());
     assert!(fake.exists());
     assert_eq!(tools.aria2c.as_deref(), Some(fake.as_path()));
+    println!("{}", child::DONE);
 }

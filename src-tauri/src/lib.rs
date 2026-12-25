@@ -32,8 +32,13 @@ pub fn maybe_run_netrc_helper() -> Option<i32> {
     }
     // No logging here: stdout is yt-dlp's answer channel and the helper must stay minimal.
     // The helper has no Tauri context: resolve the same data dir Tauri would use.
-    let index = helper_index_file();
-    let store = OsKeychain { index_file: index };
+    let Some(data_dir) = helper_data_dir() else {
+        eprintln!("{NO_DATA_DIR}");
+        return Some(1);
+    };
+    let store = OsKeychain {
+        index_file: data_dir.join("auth").join("accounts.json"),
+    };
     Some(auth::netrc::helper_main(&args[1..], &store))
 }
 
@@ -47,7 +52,10 @@ pub fn maybe_run_native_host() -> Option<i32> {
     {
         return None;
     }
-    let data_dir = test_data_dir().unwrap_or_else(helper_data_dir);
+    let Some(data_dir) = test_data_dir().or_else(helper_data_dir) else {
+        eprintln!("{NO_DATA_DIR}");
+        return Some(1);
+    };
     // File-only logs (stdout is the native-messaging channel), and only for an allowed
     // caller: a rejected origin writes nothing at all.
     if args
@@ -74,27 +82,31 @@ fn test_data_dir() -> Option<std::path::PathBuf> {
         .map(std::path::PathBuf::from)
 }
 
-fn helper_index_file() -> std::path::PathBuf {
-    helper_data_dir().join("auth").join("accounts.json")
-}
-
 /// The app data dir Tauri would resolve (`%APPDATA%\com.ymd.app` and equivalents), for the
 /// helper modes that run without a Tauri context.
-fn helper_data_dir() -> std::path::PathBuf {
-    let base = if cfg!(windows) {
-        std::env::var_os("APPDATA").map(std::path::PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        std::env::var_os("HOME")
-            .map(|h| std::path::PathBuf::from(h).join("Library/Application Support"))
-    } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share"))
-            })
-    };
-    base.unwrap_or_default().join(IDENTIFIER)
+fn helper_data_dir() -> Option<std::path::PathBuf> {
+    data_dir_from(|name| std::env::var_os(name))
 }
+
+/// [`helper_data_dir`] from the variables `var` gives. `None` when none of them names an absolute
+/// folder: a relative one would put the cookies wherever the browser happened to start ymd.
+fn data_dir_from(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
+    let folder = |name| {
+        var(name)
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_absolute())
+    };
+    let base = if cfg!(windows) {
+        folder("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        folder("HOME").map(|h| h.join("Library/Application Support"))
+    } else {
+        folder("XDG_DATA_HOME").or_else(|| folder("HOME").map(|h| h.join(".local/share")))
+    };
+    base.map(|b| b.join(IDENTIFIER))
+}
+
+const NO_DATA_DIR: &str = "ymd: cannot tell where its data folder is";
 
 pub const IDENTIFIER: &str = "com.ymd.app";
 
@@ -203,7 +215,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(pending);
 
     // Cookie bridge: (re)register the native-messaging host so it points at this executable.
-    let bridge_paths = state.paths();
+    let bridge_paths = state.core.paths();
     std::thread::spawn(move || match std::env::current_exe() {
         Ok(exe) => {
             let targets = auth::native_registry::register(&bridge_paths.data_dir, &exe);
@@ -254,20 +266,24 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 /// One periodic clean-up of `tmp/`: job dirs of no active or resumable job, and cookie copies
 /// no probe, cookie test or running job can still be using.
 fn sweep_temporaries(state: &AppState) -> (usize, usize) {
-    let tmp = state.paths().tmp_dir();
-    let dirs = state.jobs.sweep_tmp(|| match state.history.pending_list() {
-        Ok(rows) => rows.into_iter().map(|p| p.id).collect(),
-        // Unknown rows: keep every job dir this time.
-        Err(_) => std::fs::read_dir(&tmp)
-            .map(|it| {
-                it.flatten()
-                    .filter_map(|e| model::JobId::try_parse(&e.file_name().to_string_lossy()).ok())
-                    .collect()
-            })
-            .unwrap_or_default(),
-    });
+    let tmp = state.core.paths().tmp_dir();
+    let dirs = state
+        .jobs
+        .sweep_tmp(|| match state.core.history.pending_list() {
+            Ok(rows) => rows.into_iter().map(|p| p.id).collect(),
+            // Unknown rows: keep every job dir this time.
+            Err(_) => std::fs::read_dir(&tmp)
+                .map(|it| {
+                    it.flatten()
+                        .filter_map(|e| {
+                            model::JobId::try_parse(&e.file_name().to_string_lossy()).ok()
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+        });
     let copies = auth::cookies::sweep_stale_copies_while_running(
-        &state.paths().tmp_dir(),
+        &state.core.paths().tmp_dir(),
         auth::cookies::STALE_COPY_AGE,
         &state.jobs.active_ids(),
     );
@@ -361,4 +377,32 @@ pub fn run() {
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+
+    #[test]
+    fn data_dir_is_never_relative() {
+        let root = if cfg!(windows) { "C:\\data" } else { "/data" };
+        let all = |_: &str| Some(OsString::from(root));
+        let dir = data_dir_from(all).unwrap();
+        assert!(dir.starts_with(root) && dir.ends_with(IDENTIFIER));
+        assert_eq!(data_dir_from(|_| None), None);
+        assert_eq!(data_dir_from(|_| Some(OsString::new())), None);
+        assert_eq!(data_dir_from(|_| Some("data".into())), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_relative_xdg_data_home_is_ignored() {
+        let dir = data_dir_from(|name| match name {
+            "XDG_DATA_HOME" => Some("data".into()),
+            _ => Some("/home/me".into()),
+        });
+        let expected = std::path::Path::new("/home/me/.local/share").join(IDENTIFIER);
+        assert_eq!(dir.as_deref(), Some(expected.as_path()));
+    }
 }

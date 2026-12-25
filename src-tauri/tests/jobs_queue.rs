@@ -194,7 +194,6 @@ impl Harness {
     async fn job(&self, id: &JobId) -> Job {
         self.jobs
             .list()
-            .await
             .into_iter()
             .find(|j| j.id == *id)
             .expect("job listed")
@@ -203,7 +202,7 @@ impl Harness {
     async fn wait<F: Fn(&[Job]) -> bool>(&self, what: &str, pred: F) {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            let jobs = self.jobs.list().await;
+            let jobs = self.jobs.list();
             if pred(&jobs) {
                 return;
             }
@@ -391,13 +390,13 @@ async fn concurrency_limit_is_respected() {
                 .id,
         );
     }
-    assert_eq!(h.jobs.active_count().await, 5);
+    assert_eq!(h.jobs.active_count(), 5);
     for id in &ids {
         assert_eq!(h.wait_terminal(id).await.stage, JobStage::Done);
     }
     assert_eq!(h.max_running(), 2);
     assert_eq!(h.env.completed.lock().unwrap().len(), 5);
-    assert_eq!(h.jobs.active_count().await, 0);
+    assert_eq!(h.jobs.active_count(), 0);
     // FIFO: jobs start in enqueue order.
     let starts: Vec<JobId> = {
         let ev = h.env.events.lock().unwrap();
@@ -430,7 +429,7 @@ async fn raising_concurrency_starts_queued_jobs() {
             && jobs.iter().any(|j| j.stage == JobStage::Downloading)
     })
     .await;
-    h.jobs.set_concurrency(3).await;
+    h.jobs.set_concurrency(3);
     h.wait("all running", |jobs| {
         jobs.iter().all(|j| j.stage != JobStage::Queued)
     })
@@ -598,7 +597,7 @@ async fn retry_remove_and_clear() {
     assert_eq!(retried.url, failed.url);
     assert_eq!(retried.stage, JobStage::Queued);
     assert_eq!(h.wait_terminal(&retried.id).await.stage, JobStage::Error);
-    assert_eq!(h.jobs.list().await.len(), 2);
+    assert_eq!(h.jobs.list().len(), 2);
 
     // Secrets never reach emitted jobs.
     for (_, j) in h.env.events.lock().unwrap().iter() {
@@ -615,9 +614,9 @@ async fn retry_remove_and_clear() {
 
     h.jobs.remove(&failed.id).await.unwrap();
     assert!(h.jobs.remove(&failed.id).await.is_err());
-    let cleared = h.jobs.clear_finished().await;
+    let cleared = h.jobs.clear_finished();
     assert_eq!(cleared, vec![retried.id]);
-    let left: Vec<_> = h.jobs.list().await.into_iter().map(|j| j.id).collect();
+    let left: Vec<_> = h.jobs.list().into_iter().map(|j| j.id).collect();
     assert_eq!(left, vec![hanging.id]);
     h.jobs.cancel(&hanging.id).await.unwrap();
     h.wait_terminal(&hanging.id).await;
@@ -962,7 +961,7 @@ async fn quitting_keeps_partial_files_but_cancel_deletes_them() {
     assert!(!canceled_tmp.exists(), "user cancel removes tmp");
 
     // A third job waits in the queue behind the running one.
-    h.jobs.set_concurrency(1).await;
+    h.jobs.set_concurrency(1);
     let waiting = h
         .jobs
         .enqueue(req("fake://success", "mp4-1080"))
@@ -1023,12 +1022,7 @@ async fn resume_reuses_the_id_tmp_dir_and_number() {
 
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        let j = fresh
-            .list()
-            .await
-            .into_iter()
-            .find(|j| j.id == first.id)
-            .unwrap();
+        let j = fresh.list().into_iter().find(|j| j.id == first.id).unwrap();
         if j.stage.is_terminal() {
             assert_eq!(j.stage, JobStage::Done, "{j:#?}");
             break;
@@ -1144,7 +1138,7 @@ async fn only_the_newest_finished_jobs_are_kept() {
 
     let removed = h.env.removed.lock().unwrap().clone();
     assert_eq!(removed, ended[..extra].to_vec(), "oldest finished first");
-    let listed: Vec<JobId> = h.jobs.list().await.into_iter().map(|j| j.id).collect();
+    let listed: Vec<JobId> = h.jobs.list().into_iter().map(|j| j.id).collect();
     assert_eq!(listed.len(), jobs::MAX_FINISHED_JOBS + 2);
     assert!(
         listed.contains(&active.id),
@@ -1235,7 +1229,7 @@ async fn a_panic_in_a_job_fails_it_and_frees_the_slot() {
     assert_eq!(h.wait_terminal(&next.id).await.stage, JobStage::Done);
     wait_no_pending(&h.env.history).await;
     assert!(!h.root.join("tmp").join(crashed.id.to_string()).exists());
-    assert_eq!(h.jobs.active_count().await, 0);
+    assert_eq!(h.jobs.active_count(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1298,7 +1292,7 @@ async fn clip_is_validated_at_enqueue() {
             assert!(ce.detail.contains("invalid time range"), "{}", ce.detail);
         }
     }
-    assert!(h.jobs.list().await.is_empty());
+    assert!(h.jobs.list().is_empty());
     assert!(h.env.history.pending_list().unwrap().is_empty());
 }
 
@@ -1341,12 +1335,7 @@ async fn resumed_job_keeps_its_clip() {
     assert_eq!(resumed[0].clip, clip(1.5, 7.25));
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        let j = fresh
-            .list()
-            .await
-            .into_iter()
-            .find(|j| j.id == first.id)
-            .unwrap();
+        let j = fresh.list().into_iter().find(|j| j.id == first.id).unwrap();
         if j.stage.is_terminal() {
             assert_eq!(j.stage, JobStage::Done, "{j:#?}");
             assert!(j.filepath.unwrap().contains(" [0.01-0.07]."));

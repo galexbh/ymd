@@ -104,7 +104,7 @@ async fn downloads_log_stages_and_outcomes_without_secrets() {
             .unwrap();
     }
     let deadline = Instant::now() + Duration::from_secs(30);
-    while jobs.list().await.iter().any(|j| !j.stage.is_terminal()) {
+    while jobs.list().iter().any(|j| !j.stage.is_terminal()) {
         assert!(Instant::now() < deadline, "jobs did not finish");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }

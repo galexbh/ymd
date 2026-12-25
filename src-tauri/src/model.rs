@@ -432,7 +432,7 @@ pub struct Clip {
     pub end: f64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnqueueRequest {
     pub url: String,
@@ -450,6 +450,36 @@ pub struct EnqueueRequest {
     /// `playlist_items`.
     #[serde(default)]
     pub clip: Option<Clip>,
+}
+
+/// By hand so that printing a request never shows its secrets. Naming every field makes a new
+/// one a compile error here until someone decides whether it can be shown.
+impl std::fmt::Debug for EnqueueRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            url,
+            preset_id,
+            playlist_items,
+            output_dir,
+            video_password,
+            twofactor,
+            title,
+            thumbnail,
+            clip,
+        } = self;
+        let hidden = |s: &Option<String>| s.as_ref().map(|_| "[hidden]");
+        f.debug_struct("EnqueueRequest")
+            .field("url", url)
+            .field("preset_id", preset_id)
+            .field("playlist_items", playlist_items)
+            .field("output_dir", output_dir)
+            .field("video_password", &hidden(video_password))
+            .field("twofactor", &hidden(twofactor))
+            .field("title", title)
+            .field("thumbnail", thumbnail)
+            .field("clip", clip)
+            .finish()
+    }
 }
 
 /// Payload of `EVT_QUEUE_SCHEDULE`: when the queue starts (RFC 3339, UTC), or `None` when it

@@ -26,9 +26,9 @@ pub struct Core {
     settings: RwLock<Arc<Settings>>,
 }
 
-/// What the commands get. The fields and methods of [`Core`] are reached through it.
+/// What the commands get.
 pub struct AppState {
-    core: Arc<Core>,
+    pub core: Arc<Core>,
     pub jobs: Arc<JobManager>,
 }
 
@@ -39,13 +39,6 @@ impl AppState {
             jobs: JobManager::new(core.clone()),
             core,
         }
-    }
-}
-
-impl std::ops::Deref for AppState {
-    type Target = Core;
-    fn deref(&self) -> &Core {
-        &self.core
     }
 }
 
