@@ -40,10 +40,8 @@ test-results
 src-tauri/bin/
 *.netrc
 
-# Impeccable machine-local state
-.impeccable/config.local.json
-.impeccable/questions/
-.impeccable/build/
+# Impeccable (design tool) working files
+.impeccable/
 .claude/worktrees/
 
 # ymd Cookies extension package (built by `pnpm ext:zip`)

@@ -76,7 +76,7 @@ Scenarios: `first-run`, `ready`, `outdated`, `complete`.
 2. **Testing**: every change adds or updates tests. Never finish a task with red tests, lint
    errors or type errors. Run `pnpm check` (+ `pnpm test:rust` for Rust changes) before saying
    done. Don't skip/disable tests to get green.
-3. **Design**: follow `docs/PRODUCT.md`, `docs/DESIGN.md` and `.impeccable/`. UI uses
+3. **Design**: follow `docs/PRODUCT.md` and `docs/DESIGN.md`. UI uses
    design tokens only (no raw hex/rgb in components); verify light and dark themes; es/en i18n
    keys must be identical; no hard-coded user-facing strings.
 4. **Security**: spawn tools with an argv list only, never a shell. No secrets on disk in

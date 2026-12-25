@@ -17,7 +17,6 @@
     ".claude",
     "src-tauri/gen",
     "node_modules",
-    ".impeccable",
     "extension/dist",
     "website/dist",
     "website/.astro"

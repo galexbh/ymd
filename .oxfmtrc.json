@@ -23,7 +23,6 @@
     "scripts/__fixtures__",
     "src-tauri/**/snapshots",
     "*.snap",
-    ".impeccable",
     "docs/DESIGN.md",
     "src/data/supported-sites.json",
     "website/**/*.astro",
