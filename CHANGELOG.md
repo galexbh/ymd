@@ -18,7 +18,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 ### Cambios
 
 - La versión de yt-dlp ya no aparece en la barra lateral; está en **Dependencias**.
-- ymd ocupa un tercio menos una vez instalado y su instalador pesa menos.
+- ymd ocupa más de una cuarta parte menos una vez instalado y su instalador pesa menos.
 
 ### Correcciones
 

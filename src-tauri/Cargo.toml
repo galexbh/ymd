@@ -87,10 +87,19 @@ httpmock = "0.9"
 tempfile = "3"
 pretty_assertions = "1"
 
-# Optimized for size: a third off the executable and a fifth off the installer, for a few
-# milliseconds more hashing a download. Unwinding stays on: the job queue catches panics.
+# File and line in every backtrace, but no variables in a debugger: far less to link and to keep
+# on disk. The test profile inherits both.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# Optimized for size: over a quarter off the executable, for a few milliseconds more hashing a
+# download. Fat LTO in a single unit takes off another 7 %, but doubles the build time.
+# Unwinding stays on: the job queue catches panics.
 [profile.release]
 opt-level = "s"
-lto = true
-codegen-units = 1
+lto = "thin"
+codegen-units = 4
 strip = true
