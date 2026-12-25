@@ -16,6 +16,18 @@ description: Which tests exist, where they live and what each workflow runs.
 | Extension         | `extension/src/**/__tests__`, `extension/e2e`         | Vitest with a fake `chrome.*`; Playwright with real Chromium and a fake native host |
 | Documentation     | `website/`                                            | `pnpm docs:build` with internal link validation                                     |
 
+## The fake yt-dlp
+
+Rust integration tests don't touch the network: they run `src-tauri/tests/support/fake_ytdlp.rs`, built with `--features test-support` and located with `env!("CARGO_BIN_EXE_fake-ytdlp")`. Environment variables control it:
+
+| Variable               | Effect                                                                                                                                                                                 |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FAKE_YTDLP_SCENARIO`  | Scenario: `success`, `playlist`, `slow`, `error/<fixture>`, `hang`, `sleep`, `probe-video` or `probe-playlist`. The URL `fake://<scenario>` selects it too, which suits parallel tests |
+| `FAKE_YTDLP_SCRIPT`    | A custom script, one directive per line (`out`, `err`, `sleep`, `hang`, `touch`, `cat`, `exit`)                                                                                        |
+| `FAKE_YTDLP_ARGV_FILE` | File where it records the arguments it received                                                                                                                                        |
+
+The header of that file documents the remaining options.
+
 ## CI (`ci.yml`)
 
 `ci.yml` validates every change; merging requires every job to pass. A `changes` job decides which areas a change touches with path filters:
@@ -42,7 +54,7 @@ Skipped jobs count as passing for branch protection.
 
 GitHub limits cache to 10 GB per repository. Rust caches are saved from `main` only (PRs read them without overwriting) and there is one per purpose and OS: `debug` (the `rust` job), `build` (`build-check`) and `release-<os>` (installers).
 
-A cache saved from a tag can only be read by that tag, so `release.yml` does not save its own: `warm-release-cache.yml` prepares it by building the same release binaries on `main` (same runners, targets and environment variables).
+A cache saved from a tag can only be read by that tag, so `release.yml` does not save its own: `warm-release-cache.yml` prepares it by building the same release binaries on `main` (same runners, targets and environment variables). A change to the matrix or environment of `release.yml` is repeated in `warm-release-cache.yml`, in the same PR.
 
 ## Other workflows
 

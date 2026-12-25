@@ -1,92 +1,78 @@
 # CLAUDE.md
 
-Guidance for AI coding sessions in this repo. Product context: `docs/PRODUCT.md`. Human guide:
-`.github/CONTRIBUTING.md`.
+ymd is a desktop GUI for yt-dlp: Tauri v2 (Rust, `src-tauri/`), React 19 + TypeScript + Vite
+(`src/`), a Chromium extension that hands over cookies (`extension/`) and a docs site (`website/`).
 
-## Stack
+## Read when the task needs it
 
-ymd = desktop GUI for yt-dlp. Tauri v2 (Rust, `src-tauri/`) + React 18 + TypeScript + Vite,
-zustand, i18next. pnpm via corepack (`corepack pnpm …`; set `COREPACK_ENABLE_DOWNLOAD_PROMPT=0`
-in non-interactive shells). Node 24+.
+Developer docs live in `website/src/content/docs/en/desarrollo/` (Spanish originals one level up,
+without `en/`):
+
+- `arquitectura.md`: modules, IPC contract, mock backend.
+- `tests-y-ci.md`: test layers, the fake yt-dlp, CI jobs, caches, every workflow.
+- `casos-de-borde.md`: real traps with cause and fix. Check it before touching cookies, the
+  extension or the job queue.
+- `puente-de-cookies.md`: cookie bridge protocol. `releases.md`: publishing and signing.
+
+Also: `docs/PRODUCT.md` (product), `docs/DESIGN.md` (UI), `e2e/README.md` (Playwright conventions),
+`website/diagrams/README.md` (diagrams). Rust modules open with a `//!` header: read it first.
 
 ## Commands
 
 ```sh
-corepack pnpm install
-corepack pnpm dev:mock          # browser-only, fake backend (src/ipc/mock), port 1420
-corepack pnpm tauri dev         # full app
-corepack pnpm check             # lint + format:check + typecheck + vitest
-corepack pnpm test:coverage     # vitest + v8 coverage (80% lines on pure modules)
-corepack pnpm e2e               # Playwright vs dev:mock (e2e:install once)
-corepack pnpm test:rust         # cargo test --features test-support
-corepack pnpm lint              # Oxlint (lint:fix to autofix); format / format:check = oxfmt
-corepack pnpm lint:rust         # cargo fmt --check + clippy -D warnings
-corepack pnpm docs:dev          # docs site (website/, Astro Starlight)
-corepack pnpm docs:build        # build docs + validate internal links
+pnpm install
+pnpm dev:mock                 # UI in the browser with a fake backend, port 1420
+pnpm tauri dev                # full app
+pnpm check                    # lint + format:check + typecheck + vitest
+pnpm exec vitest run <file>   # one frontend test file
+pnpm test:coverage            # 80% lines on the pure modules listed in vite.config.ts
+pnpm e2e                      # Playwright vs dev:mock (pnpm e2e:install once)
+pnpm test:rust                # cargo test --features test-support
+pnpm lint:rust                # cargo fmt --check + clippy -D warnings
+pnpm ext:lint && pnpm ext:test && pnpm ext:build && pnpm ext:e2e
+pnpm docs:build               # site + internal link check
 ```
 
-Rust needs `dist/` to exist (`generate_context!`): run `pnpm build` or create `dist/index.html`.
+- No `pnpm` on PATH: use `corepack pnpm …` with `COREPACK_ENABLE_DOWNLOAD_PROMPT=0`. Node 25+ no
+  longer ships corepack.
+- Outside CI, `pnpm e2e` starts its server through corepack. Without it, run
+  `pnpm dev:mock --port 1437` in the background and then `E2E_PORT=1437 E2E_REUSE=1 pnpm e2e`.
+- Rust needs `dist/` to exist (`generate_context!`): run `pnpm build` or create `dist/index.html`.
 
-## Architecture map
+## Not obvious from the code
 
-- `src-tauri/src/`
-  - `model.rs` — every IPC type (serde, camelCase). **Source of truth of the contract.**
-  - `commands/` — thin `#[tauri::command]` layer (deps, jobs, history, settings, auth).
-  - `deps/` — managed binaries: `catalog.rs` (pure: assets per OS/arch), `manager.rs`
-    (download, SHA-256 verify, atomic swap), `jsruntime.rs` (node/deno/bun/quickjs detection),
-    `nodejs.rs` (latest Node LTS from nodejs.org).
-  - `ytdlp/` — `args.rs` (pure argv builder, insta snapshots), `progress.rs` (stdout marker
-    parser), `errors.rs` (stderr → `ErrorCode`), `probe.rs` (`-J` → `ProbeResult`).
-  - `jobs.rs` (queue, semaphore, cancel = kill tree), `history.rs` (SQLite),
-    `settings.rs` (JSON + sanitize), `auth/` (browsers, cookies, keychain, netrc helper),
-    `paths.rs`, `process.rs` (spawn without console / process group), `state.rs`.
-  - `tests/` — integration tests; `tests/support/fake_ytdlp.rs` = fake yt-dlp bin
-    (`test-support` feature; env `FAKE_YTDLP_SCENARIO` / `FAKE_YTDLP_SCRIPT` / `FAKE_YTDLP_ARGV_FILE`).
-- `src/`
-  - `ipc/types.ts` (mirror of `model.rs`), `ipc/commands.ts` (only place calling `invoke`),
-    `ipc/events.ts` (typed `listen`), `ipc/mock/` (stateful fake backend, see below).
-  - `screens/`, `ui/`, `store/`, `theme/`, `styles/`, `i18n/` — UI layers.
-  - `test/setup.ts` — Vitest setup (jest-dom, jsdom polyfills, Tauri mock reset).
-- `e2e/` — Playwright specs + `fixtures.ts`; conventions in `e2e/README.md`.
-- `website/` — user and developer docs (Astro Starlight, GitHub Pages at
-  `https://galexbh.github.io/ymd/`). Spanish pages at the root of `src/content/docs/`, English
-  under `en/` with the same file names. The cookie bridge contract lives in
-  `src/content/docs/{,en/}desarrollo/puente-de-cookies.md` (its key block is read by
-  `extension/src/__tests__/manifest.test.ts`). The changelog page renders the root `CHANGELOG.md`.
-  `docs/` holds `PRODUCT.md`, `DESIGN.md`, the English README and README images (`docs/assets/`). Diagrams: Archify sources in `website/diagrams/` (see its README),
-  published HTML in `website/public/diagramas/`; regenerate both when the code they cite changes.
-- `.github/workflows/` — `ci.yml` (gate), `release.yml` (tags `v*`), `docs.yml` (Pages deploy),
-  `nightly-smoke.yml`, `warm-release-cache.yml` (saves on main the Rust cache release.yml
-  restores; keep its matrix/env in sync), `cache-cleanup.yml` (PR caches on close, daily prune
-  of superseded main caches).
-
-### Mock backend
-
-`installMockBackend({ scenario, clock: "manual" | "real", speed, delays, failDeps, braveRunning,
-platform, settings, seedHistory })` installs `mockIPC` + event mocking and returns a
-`MockBackend` (`manualClock.advance/advanceAsync`, `setScenario`, `setBrowserRunning`,
-`setDepFails`, `simulateRestart()` (unfinished jobs → `jobs_pending` rows), `snapshot()`,
-`calls`, `events`). `resetMockBackend()` runs after every test.
-Scenarios: `first-run`, `ready`, `outdated`, `complete`.
+- `src-tauri/src/model.rs` is the source of truth of the IPC contract. `src/ipc/commands.ts` is the
+  only place that calls `invoke`.
+- Frontend tests use `installMockBackend({ scenario, clock: "manual" })` from `src/ipc/mock`, not
+  hand-written mocks. Scenarios: `first-run`, `ready`, `outdated`, `complete`, `system-outdated`.
+  `src/test/setup.ts` resets it after every test.
+- Rust integration tests run a fake yt-dlp (`src-tauri/tests/support/fake_ytdlp.rs`; its header
+  lists the scenarios and env vars).
+- `src/data/supported-sites.json` is generated by `scripts/gen-supported-sites.mjs`; don't edit it.
+- `src/shared/` is built into both the app and the extension: no imports there.
 
 ## Rules
 
 1. **Contract sync**: changing an IPC type/command/event means updating, in the same commit,
    `model.rs`, `types.ts`, `commands.ts`/`events.ts`, `src/ipc/mock/backend.ts`, and tests.
-2. **Testing**: every change adds or updates tests. Never finish a task with red tests, lint
-   errors or type errors. Run `pnpm check` (+ `pnpm test:rust` for Rust changes) before saying
-   done. Don't skip/disable tests to get green.
-3. **Design**: follow `docs/PRODUCT.md` and `docs/DESIGN.md`. UI uses
-   design tokens only (no raw hex/rgb in components); verify light and dark themes; es/en i18n
-   keys must be identical; no hard-coded user-facing strings.
-4. **Security**: spawn tools with an argv list only, never a shell. No secrets on disk in
-   plaintext or in process arguments (keychain + `--netrc-cmd`; video password / 2FA in memory
-   only). ymd's cookies file must be owner-only (0600 / user ACL). Never commit binaries,
-   cookies or credentials.
-5. **Formatting and lint**: oxfmt for TS/JSON/CSS/MD/YAML, rustfmt for Rust; LF line endings.
-   Oxlint lints TS/JS (`.oxlintrc.json`); `.oxfmtrc.json` holds the format options and ignores.
-6. Keep `@tauri-apps/*` npm packages on the same major.minor as the Rust crates.
-   npm dependencies are pinned to exact versions (no `^`/`~`; `.npmrc` has `save-exact`).
-7. **Docs**: a user-visible behavior change updates the matching `website/` page in both es and
-   en, using the app's real UI labels (`src/i18n/*.json`). `pnpm docs:build` must pass (it fails
-   on broken internal links).
+2. **Testing**: every change adds or updates tests. Never finish with red tests, lint or type
+   errors. Run `pnpm check` (+ `pnpm test:rust` and `pnpm lint:rust` for Rust) before saying done.
+   Don't skip or disable tests to get green.
+3. **Design**: follow `docs/PRODUCT.md` and `docs/DESIGN.md`. Design tokens only (no raw hex/rgb in
+   components); verify light and dark themes; identical es/en i18n keys; no hard-coded user-facing
+   strings.
+4. **Security**: spawn tools with an argv list, never a shell. No secrets on disk in plaintext.
+   Account passwords stay in the keychain and reach yt-dlp through `--netrc-cmd`, never argv; the
+   one-off video password and 2FA code go in that run's argv only and are never stored or logged.
+   ymd's cookies file is encrypted and owner-only. Never commit binaries, cookies or credentials.
+5. **Formatting and lint**: oxfmt for TS/JSON/CSS/MD/YAML, Oxlint for TS/JS, rustfmt + clippy for
+   Rust; LF line endings.
+6. **Dependencies**: npm versions are exact (no `^`/`~`). Keep `@tauri-apps/*` npm packages on the
+   same major.minor as the Rust crates; tauri-cli refuses to build otherwise.
+7. **Docs**: a user-visible behavior change updates the matching `website/` page in es and en (same
+   file names), using the app's real UI labels (`src/i18n/*.json`).
+8. **Keep in step**, in the same PR:
+   - `release.yml` matrix/env with `warm-release-cache.yml`.
+   - The bridge protocol with `extension/`, `native_host.rs` and both `puente-de-cookies.md` pages;
+     `extension/src/__tests__/manifest.test.ts` reads the key block and the extension ID line.
+   - Code cited by a diagram with its source in `website/diagrams/` and the published HTML.

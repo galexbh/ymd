@@ -15,7 +15,7 @@ description: How a ymd version is published and how updates are signed.
 
 ymd updates with `tauri-plugin-updater`: it reads `releases/latest/download/latest.json` from GitHub, and every installer is signed (minisign). The public key lives in `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`).
 
-The private key is not part of the repository. In CI it's provided through the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets.
+The private key is not part of the repository. In CI it's provided through the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets. If it's lost, installed copies stop accepting updates: a version signed with another key would have to be published and installed by hand.
 
 To build an installer locally (`pnpm tauri build`), export those two environment variables first; without them the updater signing step fails. `pnpm tauri build --no-bundle` builds without packaging and doesn't need them.
 
