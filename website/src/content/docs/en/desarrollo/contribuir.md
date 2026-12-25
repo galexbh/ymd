@@ -47,6 +47,10 @@ In the console, `window.__YMD_MOCK__` gives access to the backend, for example `
 
 Full local check: `pnpm check && pnpm test:rust && pnpm lint:rust`.
 
+### Debugging the backend
+
+Development and test builds carry little debug information, so that they link sooner and take less disk: errors show the file and line, but a debugger can't see the variables. To see them, build with `CARGO_PROFILE_DEV_DEBUG=true` in the environment. Dependencies still go without; to include them, remove `[profile.dev.package."*"]` from `src-tauri/Cargo.toml` for a moment.
+
 ## Merge requirements
 
 A PR is merged when it meets these requirements:

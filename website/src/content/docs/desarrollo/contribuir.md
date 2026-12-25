@@ -47,6 +47,10 @@ En la consola, `window.__YMD_MOCK__` da acceso al backend, por ejemplo `__YMD_MO
 
 Comprobación local completa: `pnpm check && pnpm test:rust && pnpm lint:rust`.
 
+### Depurar el backend
+
+Las compilaciones de desarrollo y de tests llevan poca información de depuración, para enlazar antes y ocupar menos disco: los errores muestran archivo y línea, pero un depurador no ve las variables. Para verlas, compila con `CARGO_PROFILE_DEV_DEBUG=true` en el entorno. Las dependencias siguen sin ella; para incluirlas, quita por un momento `[profile.dev.package."*"]` de `src-tauri/Cargo.toml`.
+
 ## Requisitos para fusionar
 
 Un PR se fusiona cuando cumple estos requisitos:

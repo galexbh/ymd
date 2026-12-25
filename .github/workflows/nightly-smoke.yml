@@ -31,8 +31,6 @@ env:
   # this job restore CI's Linux debug cache instead of keeping its own.
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: short
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
-  CARGO_PROFILE_TEST_DEBUG: line-tables-only
   SMOKE_URL: ${{ inputs.url || vars.SMOKE_URL || 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' }}
 
 defaults:
