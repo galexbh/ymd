@@ -9,7 +9,7 @@
     "repository": {
       "url": "git@github.com:galexbh/ymd.git",
       "link_mode": "local-only",
-      "revision": "6ec140e24863b810292780d348d14776abd44986"
+      "revision": "0f2449cdf7beb5eb87d0ea0a660f321eafe161d8"
     },
     "translations": {
       "page.title": "{title} · Diagrama",
@@ -472,7 +472,7 @@
       "sources": [
         {
           "path": "src/ipc/commands.ts",
-          "line": 34,
+          "line": 37,
           "label": "api: único invoke"
         },
         {
@@ -493,7 +493,7 @@
       "sources": [
         {
           "path": "src-tauri/src/lib.rs",
-          "line": 246,
+          "line": 314,
           "label": "generate_handler"
         }
       ]
@@ -508,8 +508,8 @@
       "sources": [
         {
           "path": "src-tauri/src/settings.rs",
-          "line": 146,
-          "end_line": 154,
+          "line": 158,
+          "end_line": 184,
           "label": "load / save"
         }
       ]
@@ -524,12 +524,12 @@
       "sources": [
         {
           "path": "src-tauri/src/deps/manager.rs",
-          "line": 409,
+          "line": 559,
           "label": "install"
         },
         {
           "path": "src-tauri/src/deps/manager.rs",
-          "line": 546,
+          "line": 696,
           "label": "download_verify_swap"
         }
       ]
@@ -570,9 +570,9 @@
           "label": "FIFO + límite"
         },
         {
-          "path": "src-tauri/src/jobs.rs",
-          "line": 513,
-          "end_line": 519,
+          "path": "src-tauri/src/jobs/run.rs",
+          "line": 141,
+          "end_line": 147,
           "label": "spawn yt-dlp"
         }
       ]
@@ -602,8 +602,8 @@
       "sources": [
         {
           "path": "src-tauri/src/auth/keychain.rs",
-          "line": 49,
-          "end_line": 74,
+          "line": 48,
+          "end_line": 51,
           "label": "keyring"
         },
         {
@@ -629,14 +629,14 @@
       "sources": [
         {
           "path": "src-tauri/src/history.rs",
-          "line": 198,
+          "line": 252,
           "label": "record"
         },
         {
           "path": "src-tauri/src/state.rs",
-          "line": 100,
-          "end_line": 103,
-          "label": "al completar"
+          "line": 147,
+          "end_line": 151,
+          "label": "por archivo guardado"
         }
       ]
     },
@@ -650,14 +650,14 @@
       "sources": [
         {
           "path": "src-tauri/src/auth/cookies.rs",
-          "line": 49,
-          "end_line": 60,
+          "line": 110,
+          "end_line": 124,
           "label": "store_from_extension"
         },
         {
           "path": "src-tauri/src/auth/cookies.rs",
-          "line": 152,
-          "end_line": 165,
+          "line": 270,
+          "end_line": 285,
           "label": "copia por ejecución"
         }
       ]
@@ -672,13 +672,13 @@
       "sources": [
         {
           "path": "extension/src/lib/sync.ts",
-          "line": 138,
-          "end_line": 174,
+          "line": 250,
+          "end_line": 304,
           "label": "runSync"
         },
         {
           "path": "src-tauri/src/auth/native_host.rs",
-          "line": 389,
+          "line": 411,
           "end_line": 416,
           "label": "host nativo"
         }

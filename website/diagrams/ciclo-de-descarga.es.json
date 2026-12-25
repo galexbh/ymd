@@ -9,7 +9,7 @@
     "repository": {
       "url": "git@github.com:galexbh/ymd.git",
       "link_mode": "local-only",
-      "revision": "219842f9f6fd568577e69a598fd235dabca93f69"
+      "revision": "0f2449cdf7beb5eb87d0ea0a660f321eafe161d8"
     },
     "translations": {
       "page.title": "{title} · Diagrama",
@@ -475,7 +475,7 @@
       "sources": [
         {
           "path": "src-tauri/src/jobs.rs",
-          "line": 170,
+          "line": 341,
           "label": "enqueue"
         }
       ]
@@ -492,8 +492,8 @@
       "sources": [
         {
           "path": "src-tauri/src/jobs.rs",
-          "line": 213,
-          "end_line": 216,
+          "line": 513,
+          "end_line": 516,
           "label": "pump"
         }
       ]
@@ -510,7 +510,7 @@
       "sources": [
         {
           "path": "src-tauri/src/ytdlp/progress.rs",
-          "line": 79,
+          "line": 112,
           "label": "[Merger]"
         }
       ]
@@ -527,7 +527,7 @@
       "sources": [
         {
           "path": "src-tauri/src/ytdlp/progress.rs",
-          "line": 80,
+          "line": 113,
           "label": "otros [PP]"
         }
       ]
@@ -536,22 +536,22 @@
       "id": "done",
       "type": "success",
       "label": "Archivado",
-      "sublabel": "entra al Catálogo",
+      "sublabel": "todo en el Catálogo",
       "lane": "main",
       "col": 4,
       "step": "05",
       "tag": "done",
       "sources": [
         {
-          "path": "src-tauri/src/jobs.rs",
-          "line": 469,
-          "end_line": 472,
+          "path": "src-tauri/src/jobs/run.rs",
+          "line": 339,
+          "end_line": 342,
           "label": "finish: Done"
         },
         {
           "path": "src-tauri/src/state.rs",
-          "line": 89,
-          "end_line": 92,
+          "line": 147,
+          "end_line": 151,
           "label": "history.record"
         }
       ]
@@ -567,8 +567,8 @@
       "sources": [
         {
           "path": "src-tauri/src/jobs.rs",
-          "line": 493,
-          "end_line": 502,
+          "line": 544,
+          "end_line": 573,
           "label": "cancel"
         }
       ]
@@ -583,9 +583,9 @@
       "tag": "error",
       "sources": [
         {
-          "path": "src-tauri/src/jobs.rs",
-          "line": 478,
-          "end_line": 481,
+          "path": "src-tauri/src/jobs/run.rs",
+          "line": 344,
+          "end_line": 348,
           "label": "finish: Error"
         },
         {
@@ -665,7 +665,8 @@
       "items": [
         "Cancelar funciona en cualquier etapa y mata el árbol de procesos",
         "Un error trae su código y el arreglo sugerido",
-        "Reintentar crea un trabajo nuevo en la cola"
+        "Reintentar crea un trabajo nuevo en la cola",
+        "Cada archivo entra al Catálogo al guardarse, también si la lista falla después"
       ]
     }
   ]
