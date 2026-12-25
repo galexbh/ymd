@@ -20,11 +20,11 @@ description: Qué tests hay, dónde viven y qué ejecuta cada workflow.
 
 Los tests de integración de Rust no usan la red: ejecutan `src-tauri/tests/support/fake_ytdlp.rs`, que se compila con `--features test-support` y se obtiene con `env!("CARGO_BIN_EXE_fake-ytdlp")`. Se controla con variables de entorno:
 
-| Variable               | Efecto                                                                                                                                                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FAKE_YTDLP_SCENARIO`  | Escenario: `success`, `playlist`, `slow`, `error/<fixture>`, `hang`, `sleep`, `orphan`, `probe-video` o `probe-playlist`. También se elige con la URL `fake://<escenario>`, útil para tests en paralelo |
-| `FAKE_YTDLP_SCRIPT`    | Guion propio, con una instrucción por línea (`out`, `err`, `sleep`, `hang`, `touch`, `cat`, `exit`)                                                                                                     |
-| `FAKE_YTDLP_ARGV_FILE` | Archivo donde registra los argumentos recibidos                                                                                                                                                         |
+| Variable               | Efecto                                                                                                                                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FAKE_YTDLP_SCENARIO`  | Escenario: `success`, `playlist`, `slow`, `error/<fixture>`, `hang`, `hang-once`, `playlist-hang`, `sleep`, `orphan`, `probe-video` o `probe-playlist`. También se elige con la URL `fake://<escenario>`, útil para tests en paralelo |
+| `FAKE_YTDLP_SCRIPT`    | Guion propio, con una instrucción por línea (`out`, `err`, `sleep`, `hang`, `touch`, `cat`, `exit`)                                                                                                                                   |
+| `FAKE_YTDLP_ARGV_FILE` | Archivo donde registra los argumentos recibidos                                                                                                                                                                                       |
 
 La cabecera del archivo documenta el resto de opciones.
 

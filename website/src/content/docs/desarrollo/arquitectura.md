@@ -42,7 +42,7 @@ ymd es una aplicación [Tauri 2](https://v2.tauri.app/): un backend en Rust (`sr
 
 ## Ciclo de una descarga
 
-Cada trabajo de la cola pasa por estas etapas (`JobStage` en `model.rs`). Uniendo y Procesando solo aparecen cuando hacen falta.
+Cada trabajo de la cola pasa por estas etapas (`JobStage` en `model.rs`). Uniendo y Procesando solo aparecen cuando hacen falta. Pausar funciona en cualquier etapa sin terminar; al reanudar, el trabajo vuelve al frente de la cola.
 
 <figure class="archify-figure">
   <iframe data-archify="/ymd/diagramas/ciclo-de-descarga.html" title="Diagrama de estados de una descarga" loading="lazy"></iframe>
