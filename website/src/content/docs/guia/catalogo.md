@@ -17,6 +17,8 @@ Para cada entrada:
 - **Volver a descargar**, con el mismo enlace.
 - **Borrar del catálogo**: quita la anotación, no el archivo.
 
-Si moviste o borraste el archivo fuera de ymd, la entrada lo indica con **Archivo movido o borrado**.
+Si moviste o borraste el archivo fuera de ymd, la entrada lo indica con **Archivo movido o borrado**. **Limpiar faltantes** quita de una vez todas esas anotaciones, también las de otras páginas; el botón solo aparece cuando hay alguna.
+
+Un archivo en un disco sin conectar también sale como **Archivo movido o borrado**, pero su anotación no se limpia: vuelve a estar disponible al conectar el disco.
 
 **Vaciar catálogo** borra todas las anotaciones. Los archivos descargados se quedan en tus carpetas.

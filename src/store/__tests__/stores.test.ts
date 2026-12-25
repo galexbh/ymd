@@ -202,6 +202,16 @@ describe("history store", () => {
     expect(useHistory.getState().page).toBe(Math.ceil(total / PAGE_SIZE) - 1);
     expect(be.calls.filter((c) => c.cmd === "history_query").length).toBeGreaterThan(2);
   });
+
+  it("counts the missing files of the whole catalog, whatever the filter shows", async () => {
+    resetHistoryStore();
+    installMockBackend();
+    useHistory.setState({ search: "zzzz-nothing" });
+    await useHistory.getState().refresh();
+    expect(useHistory.getState()).toMatchObject({ total: 0, missing: 4 });
+    await useHistory.getState().clearMissing();
+    expect(useHistory.getState()).toMatchObject({ page: 0, missing: 0 });
+  });
 });
 
 describe("error fixes", () => {

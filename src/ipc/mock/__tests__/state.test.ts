@@ -209,6 +209,16 @@ describe("mock backend — history", () => {
     expect(p3.total).toBe(25);
   });
 
+  it("counts and clears only the entries whose file is gone", async () => {
+    installMockBackend({ clock: "manual" });
+    expect(await api.historyMissing()).toBe(4);
+    await api.historyClearMissing();
+    expect(await api.historyMissing()).toBe(0);
+    const page = await api.historyQuery({ search: null, kind: null, limit: 50, offset: 0 });
+    expect(page.total).toBe(21);
+    expect(page.items.every((i) => i.exists)).toBe(true);
+  });
+
   it("deletes one item or clears all", async () => {
     installMockBackend({ clock: "manual" });
     const { items } = await api.historyQuery({ search: null, kind: null, limit: 1, offset: 0 });

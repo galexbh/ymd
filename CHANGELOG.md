@@ -4,6 +4,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Catálogo**: **Limpiar faltantes** quita de una vez las anotaciones cuyo archivo ya no está. Las de un disco sin conectar se conservan.
+
 ## [0.11.0] - 2026-12-24
 
 ### Novedades

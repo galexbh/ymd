@@ -18,3 +18,16 @@ pub async fn history_clear(state: State<'_>) -> CmdResult<()> {
     let h = state.core.history.clone();
     blocking(move || h.clear()).await
 }
+
+/// How many downloads `history_clear_missing` would remove from the whole catalog.
+#[tauri::command]
+pub async fn history_missing(state: State<'_>) -> CmdResult<u64> {
+    let h = state.core.history.clone();
+    blocking(move || h.missing()).await
+}
+
+#[tauri::command]
+pub async fn history_clear_missing(state: State<'_>) -> CmdResult<()> {
+    let h = state.core.history.clone();
+    blocking(move || h.clear_missing()).await
+}

@@ -299,6 +299,40 @@ fn delete_and_clear() {
 }
 
 #[test]
+fn clear_missing_forgets_only_the_files_that_are_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let kept = dir.path().join("kept.mp4");
+    let gone = dir.path().join("gone.mp4");
+    let back = dir.path().join("back.mp4");
+    std::fs::write(&kept, b"x").unwrap();
+
+    let h = History::open_in_memory().unwrap();
+    let files = [
+        ("kept", kept.to_str().unwrap()),
+        ("gone", gone.to_str().unwrap()),
+        ("back", back.to_str().unwrap()),
+        // A drive that is not connected: its files may still be there.
+        ("unplugged", "/Volumes/ymd-test-unplugged/a.mp4"),
+    ];
+    for (n, (title, path)) in (1..).zip(files) {
+        h.record(
+            &job(n, Some(title), Some(path), MediaKind::Video),
+            &preset(),
+        )
+        .unwrap();
+    }
+    assert_eq!(h.missing().unwrap(), 2);
+
+    // It comes back between the count and the clean-up.
+    std::fs::write(&back, b"x").unwrap();
+    h.clear_missing().unwrap();
+    let page = h.query(&q(None, None, 50, 0)).unwrap();
+    assert_eq!(titles(&page), ["unplugged", "back", "kept"]);
+    assert_eq!(h.missing().unwrap(), 0);
+    assert_eq!(h.max_seq_hint(), 4, "numbers are not reused");
+}
+
+#[test]
 fn max_seq_hint_never_decreases() {
     let h = History::open_in_memory().unwrap();
     assert_eq!(h.max_seq_hint(), 0);

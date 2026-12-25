@@ -401,6 +401,7 @@
     "delete": "Delete from catalog",
     "deleteNamed": "Delete {{title}} from the catalog",
     "clearAll": "Empty catalog",
+    "clearMissing": "Clear missing ({{count}})",
     "pages": "Catalog pages",
     "of": "of",
     "prev": "Previous page",
@@ -418,6 +419,12 @@
       "title": "Empty the catalog?",
       "body": "All catalog entries are deleted. Downloaded files stay in your folders.",
       "action": "Empty catalog"
+    },
+    "confirmMissing": {
+      "title": "Clear the missing ones?",
+      "body_one": "{{count}} entry whose file is no longer where ymd saved it is removed from the catalog. If a file is on a drive that isn't connected, its entry stays.",
+      "body_other": "{{count}} entries whose file is no longer where ymd saved it are removed from the catalog. If a file is on a drive that isn't connected, its entry stays.",
+      "action": "Clear"
     }
   },
   "deps": {

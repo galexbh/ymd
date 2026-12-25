@@ -65,6 +65,10 @@ export const api = {
   historyQuery: (query: HistoryQuery) => invoke<HistoryPage>("history_query", { query }),
   historyDelete: (id: number) => invoke<void>("history_delete", { id }),
   historyClear: () => invoke<void>("history_clear"),
+  /** how many entries `historyClearMissing` would remove, in the whole catalog */
+  historyMissing: () => invoke<number>("history_missing"),
+  /** forgets the entries whose file was moved or deleted; keeps those on an unplugged drive */
+  historyClearMissing: () => invoke<void>("history_clear_missing"),
 
   // settings
   settingsGet: () => invoke<Settings>("settings_get"),
