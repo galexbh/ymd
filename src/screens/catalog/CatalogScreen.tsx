@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import {
+  AudioLines,
   ChevronLeft,
   ChevronRight,
+  CircleAlert,
   Download,
   ExternalLink,
   FolderOpen,
@@ -9,6 +11,7 @@ import {
   Search,
   SearchX,
   Trash2,
+  Video,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { HistoryItem, MediaKind } from "../../ipc/types";
@@ -19,6 +22,7 @@ import {
   EmptyState,
   ErrorNotice,
   Figure,
+  Icon,
   IconButton,
   Ledger,
   LedgerBody,
@@ -28,11 +32,10 @@ import {
   LedgerRow,
   SegmentedControl,
   Skeleton,
-  Tag,
   TextField,
   Thumb,
   Tooltip,
-  formatStampDate,
+  formatFiledDate,
 } from "../../ui";
 import { currentLocale } from "../../i18n";
 import { openFile, showInFolder } from "../../app/native";
@@ -105,8 +108,8 @@ export function CatalogScreen() {
           onChange={(k) => h.setKind(k === "all" ? null : k)}
           options={[
             { value: "all", label: t("catalog.kinds.all") },
-            { value: "video", label: t("receive.video") },
-            { value: "audio", label: t("receive.audio") },
+            { value: "video", label: t("receive.video"), icon: Video },
+            { value: "audio", label: t("receive.audio"), icon: AudioLines },
           ]}
         />
       </div>
@@ -151,9 +154,9 @@ export function CatalogScreen() {
             <Ledger caption={t("nav.catalog")} data-testid="catalog-ledger">
               <LedgerHead>
                 <tr>
+                  <LedgerHeaderCell>{t("catalog.col.title")}</LedgerHeaderCell>
                   <LedgerHeaderCell className={s.cSeq}>{t("ledger.col.seq")}</LedgerHeaderCell>
                   <LedgerHeaderCell className={s.cDate}>{t("catalog.col.date")}</LedgerHeaderCell>
-                  <LedgerHeaderCell>{t("catalog.col.title")}</LedgerHeaderCell>
                   <LedgerHeaderCell className={s.cPreset}>
                     {t("catalog.col.preset")}
                   </LedgerHeaderCell>
@@ -238,15 +241,14 @@ function CatalogRow({ item }: { item: HistoryItem }) {
   };
   return (
     <LedgerRow tone={item.exists ? undefined : "muted"} data-testid={`catalog-row-${item.id}`}>
-      <LedgerCell className={s.cSeq}>
-        <SeqFigure seq={item.seq} />
-      </LedgerCell>
-      <LedgerCell className={s.cDate}>
-        <Figure value={formatStampDate(item.completedAt, locale)} muted />
-      </LedgerCell>
       <LedgerCell>
         <div className={s.titleCell}>
-          <Thumb src={item.thumbnail} width="3.5rem" />
+          <Thumb
+            src={item.thumbnail}
+            width="4rem"
+            fallback={item.kind === "audio" ? AudioLines : Video}
+            className={item.exists ? undefined : s.thumbGone}
+          />
           <div className={s.titleText}>
             <span className={item.exists ? s.title : s.titleGone} title={item.title}>
               {item.title}
@@ -256,13 +258,22 @@ function CatalogRow({ item }: { item: HistoryItem }) {
                 {item.filepath}
               </span>
             ) : (
-              <span className={s.gone}>{t("catalog.missing")}</span>
+              <span className={s.gone}>
+                <Icon icon={CircleAlert} size={13} />
+                {t("catalog.missing")}
+              </span>
             )}
           </div>
         </div>
       </LedgerCell>
-      <LedgerCell className={s.cPreset}>
-        <Tag>{historyPresetName(t, item)}</Tag>
+      <LedgerCell muted className={s.cSeq}>
+        <SeqFigure seq={item.seq} />
+      </LedgerCell>
+      <LedgerCell muted className={s.cDate}>
+        {formatFiledDate(item.completedAt, locale)}
+      </LedgerCell>
+      <LedgerCell muted truncate className={s.cPreset}>
+        {historyPresetName(t, item)}
       </LedgerCell>
       <LedgerCell numeric className={s.cSize}>
         <BytesFigure bytes={item.size} muted={!item.exists} />

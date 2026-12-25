@@ -81,3 +81,17 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Causa:** el minificador de CSS no acepta `::picker(select):popover-open`.
 - **Solución:** el estado abierto se escribe con `:open` sobre el `select` (`.select:open::picker(select)`).
 - **Dónde está:** `src/ui/Field.module.css`.
+
+## La ventana perdía su tamaño al cambiar una opción en un solo sistema
+
+- **Síntoma:** al poner `decorations: false` solo en Windows, la ventana dejaría de tener título, tamaño y tamaño mínimo.
+- **Causa:** Tauri combina `tauri.windows.conf.json` con `tauri.conf.json` como un JSON Merge Patch, y un merge patch reemplaza las listas enteras: `app.windows` es una lista.
+- **Solución:** cada archivo de plataforma repite el objeto completo de la ventana, y un test comprueba que solo difieren en lo que toca a ese sistema.
+- **Dónde está:** `src-tauri/tauri.windows.conf.json`, `src-tauri/tauri.macos.conf.json`, `src/app/__tests__/windowConfig.test.ts`.
+
+## Las capturas de la extensión hablaban con el ymd instalado
+
+- **Síntoma:** `pnpm ext:shots` dejaba avisos `cookie sync finished` en el registro del ymd del propio equipo.
+- **Causa:** la extensión sincroniza al instalarse. Con la `key` del manifiesto conserva su ID fijo, que el puente instalado acepta aunque el navegador sea un Chromium de pruebas. ymd rechazó los envíos porque iban vacíos.
+- **Solución:** el script quita la `key` de su copia: con otro ID, el puente la rechaza. Haz lo mismo en cualquier script que cargue `extension/dist`. Los e2e registran su propio puente falso y restauran el anterior al terminar.
+- **Dónde está:** `extension/scripts/store-shots.mjs`, `extension/e2e/extension.spec.ts`.

@@ -73,7 +73,7 @@ ymd opens, or comes to the front if it was already open, with the link in **Rece
 
 Pin “ymd Cookies” to the browser toolbar and open it:
 
-- The **Bridge to ymd** stamp reads **Connected**, **Offline** or **Error**, with the last send and the number of cookies.
+- **Bridge to ymd** shows the status (**Connected**, **Offline** or **Error**), the last send and the number of cookies.
 - **YouTube session** tells whether the copy ymd got holds your session: **Active** or **Signed out**. It's determined by the cookies' names, without reading their contents.
 - **Send now** forces a send.
 - **This page**: shows up only on a site ymd knows (Vimeo, SoundCloud, Twitch…) that isn't on the list; **Use my … session in ymd** adds it in one click. It isn't shown on YouTube once it's added, or on an unknown site.
@@ -106,7 +106,7 @@ The full protocol is in [Cookie bridge protocol](/ymd/en/desarrollo/puente-de-co
 
 ## Troubleshooting
 
-**The stamp says “Offline”: “ymd is not installed or has not registered the bridge”.**
+**The status is “Offline”: “ymd is not installed or has not registered the bridge”.**
 Open ymd once: it registers the bridge on startup. Check that the card in **Settings → Accounts** doesn't say **No bridge**. Then click **Send now**.
 
 **“ymd does not recognize this extension”.**

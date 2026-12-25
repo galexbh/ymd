@@ -25,15 +25,13 @@
       "clear": "Clear link",
       "pasted": "Link pasted"
     },
-    "stamp": {
+    "status": {
       "prefix": "Status:"
     },
-    "ledgerSpan": {
-      "label": "Progress",
-      "unknownTotal": "Total size not known yet"
-    },
     "progress": {
-      "of": "of"
+      "label": "Progress",
+      "of": "of",
+      "unknownTotal": "Total size not known yet"
     },
     "dialog": {
       "close": "Close dialog"
@@ -188,13 +186,19 @@
     "deps": "Dependencies",
     "settings": "Settings"
   },
+  "window": {
+    "label": "Window",
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore",
+    "close": "Close"
+  },
   "rail": {
     "label": "Sections",
     "skip": "Skip to content",
     "pending": "{{n}} downloads running or queued",
     "attention": "Some dependencies need attention",
-    "author": "Made by galexbh.dev",
-    "missing": "not installed"
+    "author": "Made by galexbh.dev"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -335,13 +339,7 @@
     "clip": "Section {{range}}",
     "col": {
       "seq": "No.",
-      "title": "Title",
-      "format": "Format",
-      "size": "Size",
-      "progress": "Progress",
-      "speed": "Speed",
       "eta": "Left",
-      "state": "Status",
       "actions": "Actions"
     },
     "empty": {
@@ -378,7 +376,6 @@
       "done": "Archived",
       "failed": "Failed"
     },
-    "totals": "Ledger totals",
     "speed": "Total speed",
     "schedule": {
       "time": "Start time",

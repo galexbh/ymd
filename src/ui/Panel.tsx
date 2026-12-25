@@ -11,14 +11,17 @@ export interface SectionProps extends Omit<HTMLAttributes<HTMLElement>, "title">
   actions?: ReactNode;
   /** heading level for the section title */
   level?: 2 | 3 | 4;
+  /** no card around the content: it is a table or a list that draws its own */
+  plain?: boolean;
 }
 
-/** Ruled section with a small-caps header and optional actions. */
+/** Titled group of content in a card, with optional actions beside the title. */
 export function Section({
   title,
   description,
   actions,
   level = 2,
+  plain,
   className,
   children,
   ...rest
@@ -34,20 +37,9 @@ export function Section({
         {actions && <div className={s.sectionActions}>{actions}</div>}
       </div>
       {description && <p className={s.sectionDesc}>{description}</p>}
-      {children}
+      <div className={cx(s.sectionBody, !plain && `card ${s.sectionCard}`)}>{children}</div>
     </section>
   );
-}
-
-export interface PanelProps extends HTMLAttributes<HTMLDivElement> {
-  /** no outer border or radius, e.g. the shelf rail */
-  flush?: boolean;
-  as?: "div" | "aside" | "nav" | "section";
-}
-
-/** Second neutral layer for rails and side panels. */
-export function Panel({ flush, as: Tag = "div", className, ...rest }: PanelProps) {
-  return <Tag className={cx(s.panel, flush && s.panelFlush, className)} {...rest} />;
 }
 
 export interface EmptyStateProps {
@@ -62,7 +54,7 @@ export interface EmptyStateProps {
 /** Empty region that teaches the next step instead of saying "nothing here". */
 export function EmptyState({ icon, title, children, actions, className }: EmptyStateProps) {
   return (
-    <div className={cx(s.empty, className)}>
+    <div className={cx("card", s.empty, className)}>
       <span className={s.emptyIcon}>
         <Icon icon={icon} size={20} />
       </span>
@@ -84,7 +76,7 @@ export interface SkeletonProps {
 
 const TEXT_WIDTHS = [92, 78, 85, 60, 70];
 
-/** Loading placeholder drawn as ruled lines, not a spinner. */
+/** Loading placeholder in the shape of the content, not a spinner. */
 export function Skeleton({
   variant = "rows",
   count = 4,

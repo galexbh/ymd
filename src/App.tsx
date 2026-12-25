@@ -12,6 +12,7 @@ import { OnboardingScreen } from "./screens/onboarding/OnboardingScreen";
 import { QueueScreen } from "./screens/queue/QueueScreen";
 import { ReceiveScreen } from "./screens/receive/ReceiveScreen";
 import { SettingsScreen } from "./screens/settings/SettingsScreen";
+import { TitleStrip } from "./screens/shared/ScreenHeader";
 import screen from "./screens/shared/screen.module.css";
 
 const Gallery = import.meta.env.DEV ? lazy(() => import("./dev/Gallery")) : null;
@@ -33,6 +34,7 @@ function Screens() {
   if (!settings) {
     return (
       <div className={screen.screen}>
+        <TitleStrip />
         {loadError ? (
           <ErrorNotice
             code={loadError.code}

@@ -9,7 +9,7 @@ body {
 .welcome {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: var(--space-6);
   max-width: 40rem;
   margin: 0 auto;
   padding: var(--space-8) var(--space-4) var(--space-10);
@@ -37,34 +37,30 @@ body {
   max-width: 34em;
 }
 
-/* the two steps: a numbered mark that turns into a check, joined by the ledger rule */
+/* the two steps, one card each: a numbered mark that turns into a check */
 .steps {
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .step {
   display: grid;
-  grid-template-columns: 2rem 1fr;
+  grid-template-columns: 1.875rem minmax(0, 1fr);
   gap: var(--space-4);
-  padding: var(--space-6) 0;
-  border-top: var(--hairline) solid var(--rule);
-}
-.step:last-child {
-  border-bottom: var(--hairline) solid var(--rule);
+  padding: var(--space-5);
 }
 .step-mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  border: 2px solid var(--rule-strong);
+  width: 1.875rem;
+  height: 1.875rem;
   border-radius: var(--radius-full);
-  color: var(--text-muted);
+  background: var(--accent-soft);
+  color: var(--accent);
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
 }
@@ -72,9 +68,8 @@ body {
   display: none;
 }
 .step[data-done="true"] .step-mark {
-  border-color: var(--success);
-  background: var(--success);
-  color: var(--surface);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 .step[data-done="true"] .step-number {
   display: none;
@@ -91,7 +86,7 @@ body {
 }
 .step-head {
   font-size: var(--text-lg);
-  line-height: 2rem;
+  line-height: 1.875rem;
 }
 .step-body > p:not(.field-note) {
   color: var(--text-muted);
@@ -102,23 +97,23 @@ body {
 .mock {
   width: min(100%, 22rem);
   margin-top: var(--space-2);
-  border: var(--hairline) solid var(--rule);
-  border-radius: var(--radius-lg);
-  background: var(--surface-sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--well);
   overflow: hidden;
 }
 .mock-bar {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border-bottom: var(--hairline) solid var(--rule);
+  padding: var(--space-3);
+  background: var(--card);
 }
 .mock-address {
   flex: 1;
   height: 1.5rem;
   border-radius: var(--radius-full);
-  background: var(--surface-2);
+  background: var(--well);
 }
 .mock-button,
 .mock-pin {
@@ -158,10 +153,9 @@ body {
   margin: var(--space-2) var(--space-3) var(--space-3) auto;
   width: 78%;
   padding: var(--space-1) 0;
-  border: var(--hairline) solid var(--rule);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-raise);
+  box-shadow: var(--shadow-overlay);
 }
 .mock-row {
   display: flex;
@@ -171,13 +165,13 @@ body {
   padding: 0 var(--space-3);
 }
 .mock-row.is-ours {
-  background: var(--surface-hover);
+  background: var(--tint);
 }
 .mock-ext {
   flex: none;
   width: 1rem;
   height: 1rem;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   background: var(--rule);
 }
 .mock-line {
@@ -189,9 +183,18 @@ body {
 .mock-line.short {
   width: 40%;
 }
+/* the icon as the toolbar draws it: a white mark on the violet tile */
 .mock-isotype {
   flex: none;
-  color: var(--accent);
+  width: 1rem;
+  height: 1rem;
+  overflow: hidden;
+  border-radius: 22%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.mock-isotype svg {
+  display: block;
 }
 .mock-name {
   flex: 1;
@@ -207,15 +210,15 @@ body {
   font-weight: var(--weight-medium);
 }
 
-.welcome-done,
-.welcome .privacy {
+.welcome-done {
+  padding-inline: var(--space-1);
   color: var(--text-muted);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .step-mark {
     transition:
-      background var(--dur-base) var(--ease-standard),
-      border-color var(--dur-base) var(--ease-standard);
+      background-color var(--dur-base) var(--ease-standard),
+      color var(--dur-base) var(--ease-standard);
   }
 }

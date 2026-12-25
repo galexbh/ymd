@@ -13,7 +13,9 @@ body {
 }
 
 body {
-  background: var(--surface);
+  /* the lit ground; it never scrolls, content moves over it */
+  background: var(--ground), var(--ground-base);
+  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-sans);
   font-size: var(--text-md);
@@ -92,7 +94,7 @@ a:hover {
   opacity: 1;
 }
 
-/* scrollbars follow the ledger rules */
+/* thin scrollbars, no track */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--rule-strong) transparent;
@@ -121,6 +123,27 @@ a:hover {
   font-variant-numeric: tabular-nums slashed-zero;
   font-feature-settings: "tnum" 1;
   letter-spacing: 0;
+}
+
+legend {
+  padding: 0;
+}
+
+/* The two materials. Glass blurs what is behind it, so only a few fixed panels use it; cards are
+   the same look without blur, cheap enough for a list of hundreds. */
+.glass {
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-xl);
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow);
+}
+.card {
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--card-shadow);
 }
 
 .visually-hidden {

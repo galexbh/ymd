@@ -162,8 +162,8 @@ export function formatDate(date: string | Date, locale: FormatLocale): string {
   }).format(d);
 }
 
-/** Date as inked on a stamp: "09 OCT 2026" / "09 SEPT 2026"; month in the UI language. */
-export function formatStampDate(date: string | Date, locale: FormatLocale): string {
+/** Filing date: "09 oct 2026" (es) or "09 Oct 2026" (en), with a fixed-width day. */
+export function formatFiledDate(date: string | Date, locale: FormatLocale): string {
   const d = typeof date === "string" ? new Date(date) : date;
   if (Number.isNaN(d.getTime())) return PLACEHOLDER;
   const parts = new Intl.DateTimeFormat(locale, {
@@ -172,6 +172,6 @@ export function formatStampDate(date: string | Date, locale: FormatLocale): stri
     year: "numeric",
   }).formatToParts(d);
   const get = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? "";
-  const month = get("month").replace(/\./g, "").toLocaleUpperCase(locale);
+  const month = get("month").replace(/\./g, "");
   return `${get("day")}${NBSP}${month}${NBSP}${get("year")}`;
 }

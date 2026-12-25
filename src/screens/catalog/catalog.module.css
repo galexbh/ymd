@@ -2,7 +2,8 @@
   width: 5.5rem;
 }
 .cDate {
-  width: 8.5rem;
+  width: 7.5rem;
+  white-space: nowrap;
 }
 .cPreset {
   width: 10rem;
@@ -11,7 +12,7 @@
   width: 6.5rem;
 }
 .cActions {
-  width: 8.5rem;
+  width: 9rem;
 }
 @media (max-width: 1000px) {
   .cPreset {
@@ -38,12 +39,13 @@
   white-space: nowrap;
 }
 .title {
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
 }
 .titleGone {
   color: var(--text-muted);
-  text-decoration: line-through;
-  text-decoration-color: var(--pencil);
+}
+.thumbGone {
+  opacity: 0.55;
 }
 .file {
   font-family: var(--font-mono);
@@ -51,9 +53,11 @@
   color: var(--text-muted);
 }
 .gone {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   font-size: var(--text-xs);
   color: var(--text-muted);
-  font-style: italic;
 }
 
 .pager {

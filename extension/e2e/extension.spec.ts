@@ -192,13 +192,13 @@ test.describe.serial("ymd Cookies extension", () => {
     // Opened as a tab, the active page is the popup itself: nothing to add.
     // (The session row may show: the install-time sync already reached the fake host.)
     await expect(page.locator("#current")).toBeHidden();
-    // Tokens applied: the stamp is drawn, the page has a themed ground.
+    // Tokens applied: the page has a themed ground.
     const theme = await page.evaluate(() => document.documentElement.dataset.theme);
     expect(["light", "dark"]).toContain(theme);
     await page.close();
   });
 
-  test("sends seeded cookies to the native host and shows CONECTADA", async () => {
+  test("sends seeded cookies to the native host and shows Conectada", async () => {
     test.skip(!!registrationError, `native host registration failed: ${registrationError}`);
 
     const expires = Math.floor(Date.now() / 1000) + 86_400;
@@ -247,7 +247,10 @@ test.describe.serial("ymd Cookies extension", () => {
       .toBeGreaterThan(sentBefore);
     await expect(page.locator("#send-now")).not.toHaveAttribute("aria-busy", "true");
     await expect(page.locator("#stamp")).toHaveAttribute("data-state", "connected");
-    await expect(page.locator("#stamp-word")).toHaveText("CONECTADA", { useInnerText: true });
+    await expect(page.locator("#stamp-word")).toHaveText("Conectada");
+    // one icon beside the word, the one of that state
+    await expect(page.locator("#stamp svg:visible")).toHaveCount(1);
+    await expect(page.locator("#stamp svg:visible")).toHaveAttribute("data-for", "connected");
     await expect(page.locator("#notice")).toBeHidden();
 
     const messages = readRecord(recordFile);
@@ -355,6 +358,41 @@ test.describe.serial("ymd Cookies extension", () => {
     await page.goto(`chrome-extension://${EXTENSION_ID}/popup.html`);
     await expect(page.locator("#download-page")).toHaveCount(0);
     await expect(page.locator("#current")).toBeHidden();
+    await page.close();
+  });
+
+  // Last: it writes the stored state that the tests above build up.
+  test("the connected popup with two sites fits in the 600px a browser gives it", async () => {
+    await worker.evaluate(
+      (state) =>
+        (
+          globalThis as unknown as {
+            chrome: { storage: { local: { set(s: object): Promise<void> } } };
+          }
+        ).chrome.storage.local.set(state),
+      {
+        allowlist: ["youtube.com", "vimeo.com"],
+        status: {
+          lastSyncAt: Date.now() - 240_000,
+          checkedAt: Date.now() - 240_000,
+          count: 42,
+          domains: ["youtube.com", "vimeo.com"],
+          error: null,
+          sessions: { "youtube.com": true },
+        },
+      },
+    );
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 360, height: 600 });
+    await page.goto(`chrome-extension://${EXTENSION_ID}/popup.html`);
+    await expect(page.locator("#site-list li")).toHaveCount(2);
+    const size = await page.evaluate(() => {
+      const { width, height } = document.querySelector(".popup")!.getBoundingClientRect();
+      return { width, height, overflow: document.documentElement.scrollWidth };
+    });
+    expect(size.width).toBe(360);
+    expect(size.overflow).toBe(360);
+    expect(size.height).toBeLessThanOrEqual(600);
     await page.close();
   });
 });

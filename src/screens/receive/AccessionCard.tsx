@@ -2,7 +2,7 @@ import { memo, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ProbeResult } from "../../ipc/types";
 import { ChevronRight } from "lucide-react";
-import { Accession, DurationFigure, Figure, Icon, Tag, TextField, Thumb } from "../../ui";
+import { Accession, DurationFigure, Figure, Icon, TextField, Thumb } from "../../ui";
 import { api } from "../../ipc/commands";
 import { useJobs } from "../../store/jobs";
 import { clipAvailable, useReceive } from "../../store/receive";
@@ -44,21 +44,20 @@ export const AccessionCard = memo(function AccessionCard({ probe }: { probe: Pro
         <Thumb src={probe.thumbnail} width="100%" className={s.cardThumb} />
         <div className={s.cardBody}>
           <div className={s.cardHead}>
-            <span className={s.nextSeq}>
-              {seq !== null ? (
-                <>
-                  <span className={s.cardLabel}>{t("receive.card.willFile")}</span>
-                  <Accession seq={seq} data-testid="next-accession" />
-                </>
-              ) : (
-                <span className={s.cardLabel}>{t("receive.card.seqOnFile")}</span>
-              )}
-            </span>
+            <div className={s.cardNames}>
+              <h2 id={titleId} className={s.cardTitle}>
+                {probe.title}
+              </h2>
+              {probe.uploader && <p className={s.cardUploader}>{probe.uploader}</p>}
+            </div>
+            <p className={s.nextSeq}>
+              <span className={s.cardLabel}>
+                {seq !== null ? t("receive.card.willFile") : t("receive.card.seqOnFile")}
+              </span>
+              {seq !== null && " "}
+              {seq !== null && <Accession seq={seq} data-testid="next-accession" />}
+            </p>
           </div>
-          <h2 id={titleId} className={s.cardTitle}>
-            {probe.title}
-          </h2>
-          {probe.uploader && <p className={s.cardUploader}>{probe.uploader}</p>}
           <dl className={s.facts}>
             <div>
               <dt>{t("receive.card.duration")}</dt>
@@ -83,9 +82,7 @@ export const AccessionCard = memo(function AccessionCard({ probe }: { probe: Pro
             )}
             <div>
               <dt>{t("receive.card.site")}</dt>
-              <dd>
-                <Tag mono>{probe.extractor ?? "—"}</Tag>
-              </dd>
+              <dd>{probe.extractor ?? "—"}</dd>
             </div>
             <div>
               <dt>{t("receive.card.preset")}</dt>
@@ -102,8 +99,10 @@ export const AccessionCard = memo(function AccessionCard({ probe }: { probe: Pro
               </dd>
             </div>
           </dl>
-          {clipAvailable(probe) && <ClipFields key={probe.url} duration={probe.duration!} />}
-          <OneOffOptions />
+          <div className={s.disclosures}>
+            {clipAvailable(probe) && <ClipFields key={probe.url} duration={probe.duration!} />}
+            <OneOffOptions />
+          </div>
         </div>
       </div>
       {playlist && <PlaylistPicker probe={probe} />}

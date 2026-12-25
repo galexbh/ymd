@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Copy, Download, RefreshCw, Trash2 } from "lucide-react";
+import { CircleDashed, Copy, Download, Monitor, RefreshCw, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { DepPhase, DepStatus } from "../../ipc/types";
 import {
@@ -13,7 +13,7 @@ import {
   LedgerRow,
   Notice,
   ProgressDeterminate,
-  Stamp,
+  StatusChip,
   Tag,
 } from "../../ui";
 import { copyText } from "../../app/native";
@@ -90,22 +90,19 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
   const name = DEP_NAMES[dep.id];
   const showProgress = live;
 
-  const stamp = installing
+  const status = installing
     ? { stage: "downloading" as const, label: t("deps.state.installing") }
     : dep.state === "installed"
       ? { stage: "done" as const, label: t("deps.state.installed") }
       : dep.state === "system"
-        ? { stage: "merging" as const, label: t("deps.state.system") }
+        ? { stage: "done" as const, label: t("deps.state.system"), icon: Monitor }
         : dep.state === "error"
           ? { stage: "error" as const, label: t("deps.state.error") }
-          : { stage: "queued" as const, label: t("deps.state.missing") };
+          : { stage: "queued" as const, label: t("deps.state.missing"), icon: CircleDashed };
 
   return (
     <Fragment>
-      <LedgerRow
-        data-testid={`deps-row-${dep.id}`}
-        tone={dep.state === "error" ? "error" : undefined}
-      >
+      <LedgerRow data-testid={`deps-row-${dep.id}`}>
         <LedgerCell>
           <div className={s.tool}>
             <span className={s.toolName}>
@@ -118,7 +115,7 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
           </div>
         </LedgerCell>
         <LedgerCell>
-          <Stamp stage={stamp.stage} label={stamp.label} size="sm" />
+          <StatusChip {...status} />
         </LedgerCell>
         <LedgerCell>
           <div className={s.version}>

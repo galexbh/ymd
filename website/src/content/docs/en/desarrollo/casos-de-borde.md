@@ -81,3 +81,17 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 - **Cause:** the CSS minifier doesn't accept `::picker(select):popover-open`.
 - **Fix:** the open state is written with `:open` on the `select` (`.select:open::picker(select)`).
 - **Where it lives:** `src/ui/Field.module.css`.
+
+## Changing one window option on one system dropped the rest
+
+- **Symptom:** setting `decorations: false` on Windows alone would leave the window without its title, size and minimum size.
+- **Cause:** Tauri merges `tauri.windows.conf.json` into `tauri.conf.json` as a JSON Merge Patch, and a merge patch replaces whole arrays: `app.windows` is one.
+- **Fix:** each platform file repeats the full window object, and a test checks that they only differ in what concerns that system.
+- **Where:** `src-tauri/tauri.windows.conf.json`, `src-tauri/tauri.macos.conf.json`, `src/app/__tests__/windowConfig.test.ts`.
+
+## Extension screenshots talked to the installed ymd
+
+- **Symptom:** `pnpm ext:shots` left `cookie sync finished` warnings in the log of the ymd on the same machine.
+- **Cause:** the extension syncs when installed. With the manifest `key` it keeps its fixed ID, which the installed bridge accepts even from a test Chromium. ymd refused those sends because they were empty.
+- **Fix:** the script removes the `key` from its copy: with another ID, the bridge refuses it. Do the same in any script that loads `extension/dist`. The e2e tests register their own fake bridge and restore the previous one when they finish.
+- **Where:** `extension/scripts/store-shots.mjs`, `extension/e2e/extension.spec.ts`.

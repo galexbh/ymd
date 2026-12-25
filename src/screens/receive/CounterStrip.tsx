@@ -10,7 +10,7 @@ import { ClipboardOffer } from "./ClipboardOffer";
 import { activePreset, ingest, URL_INPUT_ID } from "./ingest";
 import s from "./receive.module.css";
 
-/** The counter strip: link, kind, preset and the violet "Descargar". */
+/** The counter strip: link, kind, preset and "Descargar", along the top of the glass panel. */
 export function CounterStrip() {
   const { t } = useTranslation();
   const settings = useSettings((st) => st.settings);
@@ -44,6 +44,7 @@ export function CounterStrip() {
           id={URL_INPUT_ID}
           data-testid="home-url-input"
           fieldClassName={s.url}
+          className={s.urlControl}
           value={url}
           busy={status === "loading"}
           onValueChange={setUrl}

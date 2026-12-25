@@ -10,7 +10,7 @@ export interface LedgerProps extends HTMLAttributes<HTMLTableElement> {
   wrapClassName?: string;
 }
 
-/** Ruled register table; a real <table> with aligned numeric columns. */
+/** Table in a card; a real <table> with aligned numeric columns. */
 export function Ledger({
   caption,
   columns,
@@ -20,7 +20,7 @@ export function Ledger({
   ...rest
 }: LedgerProps) {
   return (
-    <div className={cx(s.wrap, wrapClassName)}>
+    <div className={cx("card", s.wrap, wrapClassName)}>
       <table className={cx(s.ledger, className)} {...rest}>
         <caption className="visually-hidden">{caption}</caption>
         {columns && (
@@ -69,7 +69,7 @@ export interface LedgerRowProps extends HTMLAttributes<HTMLTableRowElement> {
   selected?: boolean;
   /** hover affordance for clickable rows */
   interactive?: boolean;
-  tone?: "error" | "muted";
+  tone?: "muted";
   "data-demo-state"?: string;
 }
 

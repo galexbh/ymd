@@ -17,7 +17,7 @@ describe("Recibir", () => {
     expect(screen.getByRole("button", { name: "Descargar" })).toBeDisabled();
   });
 
-  it("paste → accession card → Descargar → the row inks its span and is stamped ARCHIVADO", async () => {
+  it("paste → accession card → Descargar → the card fills its bar and ends as Archivado", async () => {
     const { be, user, tick } = await renderApp();
     pasteLink(VIDEO);
     await tick(0);

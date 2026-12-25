@@ -1,0 +1,92 @@
+// The download card in each of the seven stages: the word, the bar, the figures and the actions.
+import { act } from "react";
+import { screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { renderApp } from "../../../app/__tests__/harness";
+import { api } from "../../../ipc/commands";
+import type { Job, JobStage } from "../../../ipc/types";
+import { useJobs } from "../../../store/jobs";
+
+const MiB = 1024 * 1024;
+
+async function card(stage: JobStage, extra: Partial<Job> = {}) {
+  const { tick } = await renderApp({ settings: { language: "es" } });
+  await api.enqueue({
+    url: "https://www.youtube.com/watch?v=abcdef12345",
+    presetId: "best",
+    playlistItems: null,
+    outputDir: null,
+    videoPassword: null,
+    twofactor: null,
+    clip: null,
+    title: "Preludio",
+    thumbnail: null,
+  });
+  await tick(0);
+  const [job] = Object.values(useJobs.getState().jobs);
+  act(() => useJobs.getState().upsert({ ...job, title: "Preludio", stage, ...extra }));
+  const el = screen.getByTestId(`queue-item-${job.id}`);
+  const actions = within(el)
+    .getAllByRole("button")
+    .map((b) => b.getAttribute("aria-label"));
+  return { el, actions };
+}
+
+const CASES: { stage: JobStage; word: string; active: boolean; extra?: Partial<Job> }[] = [
+  { stage: "queued", word: "En cola", active: false },
+  { stage: "downloading", word: "Descargando", active: true },
+  { stage: "merging", word: "Uniendo", active: true },
+  { stage: "postprocessing", word: "Procesando", active: true },
+  { stage: "done", word: "Archivado", active: false, extra: { filepath: "C:\\v\\Preludio.mp4" } },
+  {
+    stage: "error",
+    word: "Fallido",
+    active: false,
+    extra: { error: { code: "unknown", detail: "ERROR: x" } },
+  },
+  { stage: "canceled", word: "Anulado", active: false },
+];
+
+describe("download card", () => {
+  it.each(CASES)("$stage says it in words and an icon", async ({ stage, word, active, extra }) => {
+    const { el, actions } = await card(stage, extra);
+    expect(el).toHaveAttribute("data-stage", stage);
+    const chip = within(el).getByText(word).parentElement!;
+    expect(chip.querySelector("svg")).not.toBeNull();
+    // only running work has a bar
+    expect(within(el).queryAllByRole("progressbar")).toHaveLength(active ? 1 : 0);
+
+    const has = (verb: string) => actions.some((a) => a?.startsWith(verb));
+    const over = stage === "done" || stage === "error" || stage === "canceled";
+    expect(has("Cancelar")).toBe(!over);
+    expect(has("Reintentar")).toBe(stage === "error" || stage === "canceled");
+    expect(has("Quitar")).toBe(over);
+    expect(has("Abrir")).toBe(stage === "done");
+  });
+
+  it("while downloading, reads the share, the sizes, the speed and the time left", async () => {
+    const { el } = await card("downloading", {
+      downloadedBytes: 25 * MiB,
+      totalBytes: 100 * MiB,
+      speed: 5 * MiB,
+      eta: 15,
+    });
+    const bar = within(el).getByRole("progressbar");
+    expect(bar.firstElementChild).toHaveStyle({ width: "25%" });
+    const text = el.textContent!.replace(/\s+/g, " ");
+    expect(text).toContain("25 %");
+    // one unit for both sizes when they share it
+    expect(text).toContain("25,0 de 100,0 MiB");
+    expect(text).toContain("5,0 MiB/s");
+    expect(text).toMatch(/Resta 0?0:15/);
+  });
+
+  it("shows a failure with its fix, which folds away", async () => {
+    const { el } = await card("error", { error: { code: "unknown", detail: "ERROR: roto" } });
+    expect(within(el).getByText("ERROR: roto")).toBeInTheDocument();
+    const fold = within(el).getByRole("button", { expanded: true });
+    act(() => fold.click());
+    expect(within(el).queryByText("ERROR: roto")).toBeNull();
+    expect(within(el).getByRole("button", { expanded: false })).toBeInTheDocument();
+  });
+});

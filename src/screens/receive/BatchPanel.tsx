@@ -58,12 +58,12 @@ export function BatchPanel({ batch }: { batch: Batch }) {
   return (
     <section className={s.card} aria-labelledby={titleId} data-testid="batch-panel">
       <div className={s.batchBody}>
-        <div className={s.cardHead}>
+        <div className={s.cardNames}>
           <span className={s.cardLabel}>{t("receive.batch.label")}</span>
+          <h2 id={titleId} className={s.cardTitle}>
+            {t("receive.batch.title", { count })}
+          </h2>
         </div>
-        <h2 id={titleId} className={s.cardTitle}>
-          {t("receive.batch.title", { count })}
-        </h2>
 
         <ol className={s.batchList} aria-label={t("receive.batch.listLabel")}>
           {batch.links.map((url, i) => (

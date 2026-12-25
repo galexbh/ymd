@@ -1,13 +1,18 @@
 .shell {
+  --rail-w: 11.5rem;
+  --rail-gap: 0.625rem;
+  position: relative;
   display: grid;
-  grid-template-columns: 12.5rem minmax(0, 1fr);
+  grid-template-columns: calc(var(--rail-w) + var(--rail-gap)) minmax(0, 1fr);
   height: 100vh;
   min-height: 0;
-  background: var(--surface);
+}
+.shell[data-os="windows"] {
+  --window-controls: 8.625rem;
 }
 @media (max-width: 1000px) {
   .shell {
-    grid-template-columns: 3.75rem minmax(0, 1fr);
+    --rail-w: 4.125rem;
   }
 }
 
@@ -16,8 +21,8 @@
   top: var(--space-2);
   left: var(--space-2);
   z-index: var(--z-toast);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-full);
   background: var(--accent);
   color: var(--on-accent);
   transform: translateY(-200%);
@@ -27,29 +32,91 @@
 }
 
 .main {
+  /* contains the visually hidden texts, which would otherwise stretch the page itself */
+  position: relative;
   min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  /* what gets focus stops clear of the title strip and of the bar that floats in Registro */
+  scroll-padding-block: calc(var(--strip-h) + var(--space-2)) 5rem;
 }
 .main:focus {
   outline: none;
 }
+/* The scrollbar starts under the title strip, clear of the window buttons. The standard
+   properties would switch these rules off, so they are reset here. */
+@supports selector(::-webkit-scrollbar) {
+  .main {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .main::-webkit-scrollbar {
+    width: 0.625rem;
+  }
+  .main::-webkit-scrollbar-track {
+    margin-block: var(--strip-h) var(--space-2);
+  }
+  .main::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: var(--radius-full);
+    background: var(--rule-strong) content-box;
+  }
+  .main::-webkit-scrollbar-thumb:hover {
+    border-width: 2px;
+    background-color: var(--text-faint);
+  }
+}
 
-/* ───────── shelf rail: the second neutral layer ───────── */
+/* ───────── window buttons (Windows) ───────── */
+.windowControls {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: calc(var(--z-sticky) + 1);
+  display: flex;
+}
+.windowControls button {
+  display: grid;
+  place-items: center;
+  width: 2.875rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+.windowControls button:hover {
+  background: var(--control-hover);
+}
+.windowControls .windowClose:hover {
+  background: var(--danger);
+  color: var(--on-danger);
+}
+/* two sheets, the back one up and to the right */
+.restoreIcon {
+  transform: scaleX(-1);
+}
+
+/* ───────── rail: a floating glass panel ───────── */
 .rail {
   z-index: var(--z-rail);
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--surface-2);
-  border-inline-end: 1px solid var(--rule);
+  margin: var(--rail-gap) 0 var(--rail-gap) var(--rail-gap);
+  padding: var(--space-4) var(--rail-gap) var(--space-3);
 }
 .brand {
   display: flex;
   align-items: center;
-  height: 4rem;
-  padding: 0 var(--space-5);
+  flex: none;
+  padding: 0 var(--space-2) var(--space-4);
   color: var(--text);
+}
+/* the native close, minimize and zoom buttons sit over the top of the rail */
+.shell[data-os="macos"] .brand {
+  padding-top: 1.75rem;
 }
 .isotype {
   display: none;
@@ -58,45 +125,47 @@
 .items {
   display: flex;
   flex-direction: column;
-  margin: var(--space-2) 0 0;
-  padding: 0 var(--space-2);
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
   list-style: none;
-  border-top: 1px solid var(--rule);
 }
-.items li {
-  border-bottom: 1px solid var(--rule-ledger);
-}
-.item {
+.item,
+.helpButton {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  min-height: calc(var(--control-h) + var(--space-1));
   padding: 0 var(--space-3);
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-muted);
-  font-weight: var(--weight-medium);
   text-align: start;
   cursor: pointer;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard);
 }
-.item:hover {
-  background: var(--surface-hover);
+.item {
+  min-height: calc(var(--control-h) + var(--space-1));
+  font-weight: var(--weight-medium);
+}
+.item:hover,
+.helpButton:hover {
+  background: var(--control-hover);
   color: var(--text);
 }
 .item[aria-current="page"] {
-  background: var(--surface-selected);
+  background: var(--tint);
   color: var(--text);
   font-weight: var(--weight-semibold);
 }
 .item[aria-current="page"] svg {
   color: var(--accent);
 }
-.item:focus-visible {
+.item:focus-visible,
+.helpButton:focus-visible {
   outline-offset: -2px;
 }
 .label {
@@ -107,15 +176,23 @@
   white-space: nowrap;
 }
 .count {
-  min-width: 1.5rem;
-  padding: 0 var(--space-1);
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-size: var(--text-xs);
-  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.125rem;
+  height: 1.125rem;
+  padding: 0 0.3rem;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: var(--font-sans);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
 }
 .flag {
+  /* keeps the longest label whole beside the dot */
+  margin-inline-start: calc(-1 * var(--space-2));
   width: 0.5rem;
   height: 0.5rem;
   border-radius: var(--radius-full);
@@ -125,66 +202,21 @@
 .footer {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   margin-top: auto;
-  padding: var(--space-3) var(--space-4) var(--space-4);
-  border-top: 1px solid var(--rule);
-}
-.versions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin: 0;
-  font-size: var(--text-xs);
-}
-.versions > div {
-  display: flex;
-  flex-direction: column;
-}
-.versions dt {
-  color: var(--text-faint);
-  font-size: var(--text-2xs);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-}
-.versions dd {
-  margin: 0;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .helpButton {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-h-sm);
-  margin-inline: calc(-1 * var(--space-2));
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
+  min-height: var(--control-h);
   font-size: var(--text-sm);
-  text-align: start;
-  cursor: pointer;
-}
-.helpButton:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-/* the author's link sits under the help button, one step quieter */
-.author {
-  margin-top: calc(-1 * var(--space-2));
-  color: var(--text-faint);
-  font-size: var(--text-xs);
 }
 
 /* narrow windows: the rail keeps its icons, labels stay for screen readers */
 @media (max-width: 1000px) {
+  .rail {
+    padding-inline: var(--space-2);
+  }
   .brand {
     justify-content: center;
-    padding: 0;
+    padding-inline: 0;
   }
   .logotype {
     display: none;
@@ -192,10 +224,8 @@
   .isotype {
     display: block;
   }
-  .items {
-    padding: 0 var(--space-1);
-  }
-  .item {
+  .item,
+  .helpButton {
     position: relative;
     justify-content: center;
     padding: 0;
@@ -210,29 +240,14 @@
   }
   .count {
     position: absolute;
-    top: 2px;
+    top: 0;
     right: 2px;
-    min-width: 1.1rem;
-    padding: 0 2px;
-    background: var(--surface-2);
-    font-size: var(--text-2xs);
   }
   .flag {
     position: absolute;
+    margin: 0;
     top: 6px;
     right: 8px;
-  }
-  .footer {
-    align-items: center;
-    padding: var(--space-3) var(--space-1);
-  }
-  .versions {
-    display: none;
-  }
-  .helpButton {
-    justify-content: center;
-    margin: 0;
-    width: 100%;
   }
 }
 
@@ -248,7 +263,10 @@
   align-items: center;
   gap: var(--space-4);
   min-height: var(--row-h);
-  border-bottom: 1px solid var(--rule-ledger);
+  border-bottom: 1px solid var(--line);
+}
+.shortcuts > div:last-child {
+  border-bottom: 0;
 }
 .shortcuts dd {
   margin: 0;

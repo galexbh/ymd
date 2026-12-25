@@ -18,11 +18,10 @@ const enqueue = (url: string) => ({
 });
 
 describe("shell", () => {
-  it("shows the rail with versions and a live count on Registro", async () => {
+  it("keeps a live count on Registro and leaves versions to Dependencias", async () => {
     const { be, tick } = await renderApp({ settings: { language: "es", concurrency: 1 } });
-    expect(screen.getByTestId("rail-ytdlp")).toHaveTextContent("2026.10.07.234512");
-    expect(screen.queryByText("Entorno JS")).toBeNull();
-    expect(screen.queryByText("Node.js v22.11.0")).toBeNull();
+    const rail = screen.getByRole("navigation", { name: "Secciones" });
+    expect(within(rail).queryByText("yt-dlp")).toBeNull();
     await be.invoke("enqueue", enqueue("https://www.youtube.com/watch?v=aaaaaaa0001"));
     await be.invoke("enqueue", enqueue("https://www.youtube.com/watch?v=aaaaaaa0002"));
     await tick(0);
@@ -88,11 +87,13 @@ describe("shell", () => {
     await be.invoke("enqueue", enqueue("https://www.youtube.com/watch?v=botcheck123"));
     await be.invoke("enqueue", enqueue("https://www.youtube.com/watch?v=okvideo0001"));
     await tick(300);
-    const totals = screen.getByTestId("queue-totals");
-    expect(totals).toHaveTextContent(/En curso\s*1/);
-    await user.click(screen.getByRole("radio", { name: "Fallidas" }));
+    // the counts are part of each filter's name
+    for (const name of [/^Todas\s*2$/, /^En curso\s*1$/, /^En cola\s*0$/, /^Archivadas\s*0$/]) {
+      expect(screen.getByRole("radio", { name })).toBeInTheDocument();
+    }
+    await user.click(screen.getByRole("radio", { name: /^Fallidas\s*1$/ }));
     expect(screen.getAllByTestId(/^queue-item-/)).toHaveLength(1);
-    await user.click(screen.getByRole("radio", { name: "Archivadas" }));
+    await user.click(screen.getByRole("radio", { name: /^Archivadas/ }));
     expect(screen.getByText("Ninguna descarga coincide con este filtro.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Limpiar terminados" }));
     await tick(0);

@@ -56,7 +56,6 @@
   font-weight: var(--weight-medium);
 }
 .level[data-level="required"] {
-  border-color: var(--text-muted);
   color: var(--text);
 }
 .toolDesc {
@@ -88,9 +87,13 @@
   gap: var(--space-1);
 }
 
+/* a note belongs to the row above it: no line between them */
+tr:has(+ .sub) > td {
+  border-bottom: 0;
+}
 .sub > td {
-  padding: var(--space-2) var(--space-3) var(--space-3);
-  border-bottom: 1px solid var(--rule-ledger);
+  padding: 0 var(--space-4) var(--space-3);
+  border-bottom: 1px solid var(--line);
 }
 .subNote {
   margin-top: var(--space-1);
@@ -107,9 +110,8 @@
 }
 .code {
   padding: 2px var(--space-2);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
-  background: var(--surface-sunken);
+  border-radius: var(--radius-xs);
+  background: var(--well);
   color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
@@ -118,7 +120,7 @@
 .blocks {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
-  gap: var(--space-8);
+  gap: var(--space-4);
 }
 .runtime {
   display: flex;
@@ -145,5 +147,4 @@
   gap: var(--space-2);
   align-items: baseline;
   padding: var(--space-1) 0;
-  border-bottom: 1px solid var(--rule-ledger);
 }

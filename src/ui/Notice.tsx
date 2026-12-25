@@ -54,10 +54,12 @@ export function Notice({
       role={live ? (tone === "error" ? "alert" : "status") : undefined}
     >
       <Icon icon={TONE_ICON[tone]} size={18} />
-      <div className={s.noticeText}>
-        <p className={s.noticeTitle}>{title}</p>
-        {children && <div className={s.noticeBody}>{children}</div>}
-        {detail && <p className={s.noticeDetail}>{detail}</p>}
+      <div className={s.noticeMain}>
+        <div className={s.noticeText}>
+          <p className={s.noticeTitle}>{title}</p>
+          {children && <div className={s.noticeBody}>{children}</div>}
+          {detail && <p className={s.noticeDetail}>{detail}</p>}
+        </div>
         {actions && actions.length > 0 && (
           <div className={s.noticeActions}>
             {actions.map((a) => (
@@ -73,7 +75,7 @@ export function Notice({
           </div>
         )}
       </div>
-      {onDismiss ? (
+      {onDismiss && (
         <IconButton
           icon={X}
           size="sm"
@@ -81,8 +83,6 @@ export function Notice({
           aria-label={t("ui.notice.dismiss")}
           onClick={onDismiss}
         />
-      ) : (
-        <span />
       )}
     </div>
   );

@@ -13,6 +13,9 @@
     "Cascadia Mono", "SF Mono", ui-monospace, Menlo, Consolas, "Ubuntu Mono", "DejaVu Sans Mono",
     "Liberation Mono", monospace;
 
+  /* page titles: the display cut of the same face */
+  --font-display: "Segoe UI Variable Display", var(--font-sans);
+
   /* user scale, set by applyTheme (0.875 – 1.25) */
   --font-scale: 1;
 
@@ -27,8 +30,6 @@
 
   --leading-tight: 1.2;
   --leading-normal: 1.45;
-  --tracking-caps: 0.09em;
-  --tracking-stamp: 0.14em;
 
   --weight-regular: 400;
   --weight-medium: 500;
@@ -47,42 +48,68 @@
   --space-6: calc(1.5rem * var(--density));
   --space-8: calc(2rem * var(--density));
   --space-10: calc(2.5rem * var(--density));
-  --space-12: calc(3rem * var(--density));
 
   /* control heights follow density and text size */
   --control-h-sm: calc(1.75rem * var(--density) * var(--font-scale));
   --control-h: calc(2.25rem * var(--density) * var(--font-scale));
   --control-h-lg: calc(2.75rem * var(--density) * var(--font-scale));
   --row-h: calc(2.5rem * var(--density) * var(--font-scale));
+  /* title strip of a screen, which doubles as the window's title bar */
+  --strip-h: 3.5rem;
 
-  /* radius scale from the user setting (sharp / soft / round) */
-  --radius-base: 4px;
-  --radius-sm: calc(var(--radius-base) * 0.5);
-  --radius-md: var(--radius-base);
-  --radius-lg: calc(var(--radius-base) * 1.5);
-  --radius-full: calc(var(--radius-base) * 250);
-  /* stamps are physical marks; they keep a near-square corner */
-  --radius-stamp: min(var(--radius-base), 2px);
-
-  --hairline: 1px;
+  /* radius scale from the user setting (sharp / soft / round), smallest to largest:
+     checkboxes, thumbnails and menu rows, notices and popups, cards, glass panels */
+  --radius-xs: 5px;
+  --radius-sm: 9px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  /* buttons, fields, chips, bars */
+  --radius-full: 999px;
 
   /* motion: state changes only */
   --dur-fast: 150ms;
   --dur-base: 200ms;
   --dur-slow: 250ms;
-  --dur-strike: 180ms;
+  --dur-land: 180ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
   /* layers */
-  --z-base: 0;
   --z-sticky: 10;
   --z-rail: 20;
   --z-tooltip: 60;
   --z-toast: 70;
-  --z-dialog: 80;
+
+  /* The lit ground behind the glass. The glow under the rail is the strongest (glass always
+     covers it); the one that text can sit on stays weak enough for AA with any accent (tested). */
+  --ground:
+    radial-gradient(
+      28rem 30rem at 5rem 1rem,
+      color-mix(in srgb, var(--accent) var(--glow-rail), transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      44rem 34rem at 100% 100%,
+      color-mix(in srgb, var(--accent) var(--glow-page), transparent),
+      transparent 72%
+    ),
+    radial-gradient(40rem 24rem at 68% 0%, var(--glow-cool), transparent 72%);
+  --glow-rail: 26%;
+  --glow-page: 14%;
+
+  /* selected entry of the rail, a menu or a list */
+  --tint: color-mix(in srgb, var(--accent) 16%, transparent);
+
+  --glass-blur: blur(28px) saturate(1.5);
 
   color-scheme: light dark;
+}
+/* the rail folds to icons: page text now sits near the first glow */
+@media (max-width: 1000px) {
+  :root {
+    --glow-rail: 14%;
+  }
 }
 
 [data-density="comfortable"] {
@@ -93,16 +120,22 @@
 }
 
 [data-radius="sharp"] {
-  --radius-base: 0px;
-}
-[data-radius="soft"] {
-  --radius-base: 4px;
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-full: 0px;
 }
 [data-radius="round"] {
-  --radius-base: 8px;
+  --radius-xs: 6px;
+  --radius-sm: 12px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
 }
 
-/* Light: grey-white archival board */
+/* Light: cool grey-white */
 [data-theme="light"] {
   color-scheme: light;
 
@@ -111,7 +144,6 @@
   --surface-sunken: #e5e9eb;
   --surface-raised: #f8fafa;
   --surface-hover: #e4e9eb;
-  --surface-selected: var(--accent-soft);
 
   --text: #172024;
   --text-muted: #4b5a61;
@@ -120,7 +152,6 @@
 
   --rule: #c3ccd0;
   --rule-strong: #8e9ca3;
-  --rule-ledger: #cdd6db;
 
   --accent: #5b3fc4;
   --accent-hover: #4f2eb3;
@@ -136,16 +167,33 @@
   --warning: #7a5300;
   --warning-soft: #f2e4c7;
   --success: var(--accent);
-  --info: var(--text-muted);
-
-  --pencil: #6b7a81;
   --scrim: rgb(23 32 36 / 0.42);
   --selection: var(--accent-soft);
   --shadow-overlay: 0 12px 32px -8px rgb(23 32 36 / 0.28), 0 2px 6px rgb(23 32 36 / 0.12);
   --shadow-raise: 0 1px 2px rgb(23 32 36 / 0.1);
+
+  /* glass: panels blur what is behind them; cards are the same material without blur */
+  --ground-base: #eef1f2;
+  --glow-cool: rgb(195 204 208 / 0.5);
+  --glass: rgb(248 250 250 / 0.62);
+  /* bars that content scrolls under: dense enough for text over any thumbnail */
+  --glass-bar: rgb(248 250 250 / 0.84);
+  --glass-border: rgb(248 250 250);
+  --glass-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 14px 34px -14px rgb(23 32 36 / 0.28);
+  --card: rgb(248 250 250 / 0.72);
+  --card-border: rgb(248 250 250 / 0.95);
+  --card-shadow: 0 1px 3px rgb(23 32 36 / 0.09);
+  --control: rgb(248 250 250 / 0.8);
+  --control-border: rgb(110 126 134 / 0.5);
+  --control-hover: rgb(195 204 208 / 0.38);
+  --well: rgb(195 204 208 / 0.42);
+  --well-on: #f8fafa;
+  --well-ink: var(--accent);
+  --track: rgb(195 204 208 / 0.8);
+  --line: rgb(142 156 163 / 0.3);
 }
 
-/* Dark: archival-box slate */
+/* Dark: slate */
 [data-theme="dark"] {
   color-scheme: dark;
 
@@ -154,7 +202,6 @@
   --surface-sunken: #131a1d;
   --surface-raised: #222c30;
   --surface-hover: #253035;
-  --surface-selected: var(--accent-soft);
 
   --text: #e2e8e9;
   --text-muted: #9eacb1;
@@ -163,7 +210,6 @@
 
   --rule: #2f3c42;
   --rule-strong: #4a5a62;
-  --rule-ledger: #2a363b;
 
   --accent: #a996ff;
   --accent-hover: #b8abff;
@@ -179,11 +225,56 @@
   --warning: #d9b25e;
   --warning-soft: #3a3020;
   --success: var(--accent);
-  --info: var(--text-muted);
-
-  --pencil: #7f8f95;
   --scrim: rgb(8 12 14 / 0.6);
   --selection: var(--accent-soft);
   --shadow-overlay: 0 16px 40px -8px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.3);
   --shadow-raise: 0 1px 2px rgb(0 0 0 / 0.3);
+
+  /* glass: panels blur what is behind them; cards are the same material without blur */
+  --ground-base: #151d20;
+  --glow-cool: rgb(74 90 98 / 0.4);
+  --glass: rgb(34 44 48 / 0.58);
+  --glass-bar: rgb(34 44 48 / 0.92);
+  --glass-border: rgb(226 232 233 / 0.14);
+  --glass-shadow: inset 0 1px 0 rgb(226 232 233 / 0.08), 0 14px 34px -14px rgb(0 0 0 / 0.75);
+  --card: rgb(34 44 48 / 0.62);
+  --card-border: rgb(226 232 233 / 0.1);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+  --control: rgb(226 232 233 / 0.08);
+  --control-border: rgb(226 232 233 / 0.2);
+  --control-hover: rgb(226 232 233 / 0.1);
+  --well: rgb(19 26 29 / 0.6);
+  --well-on: rgb(226 232 233 / 0.13);
+  --well-ink: var(--text);
+  --track: rgb(74 90 98 / 0.65);
+  --line: rgb(226 232 233 / 0.11);
+}
+
+/* Opaque: the system asks for less transparency or forces its own colours. Same layout, solid
+   surfaces, no glow and no blur. */
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  [data-theme] {
+    --ground: none;
+    --glass-blur: none;
+    --glass: var(--surface-raised);
+    --glass-bar: var(--surface-raised);
+    --glass-border: var(--rule);
+    --card: var(--surface-raised);
+    --card-border: var(--rule);
+    --control: var(--surface-raised);
+    --control-border: var(--rule-strong);
+    --control-hover: var(--surface-hover);
+    --well: var(--surface-sunken);
+    --well-on: var(--surface-raised);
+    --track: var(--rule);
+    --line: var(--rule);
+    --tint: var(--accent-soft);
+  }
+}
+/* No blur support: the panels that content scrolls under must not let it show through. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-theme] {
+    --glass: var(--surface-raised);
+    --glass-bar: var(--surface-raised);
+  }
 }

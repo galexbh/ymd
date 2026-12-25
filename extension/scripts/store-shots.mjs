@@ -23,7 +23,7 @@ import { storeManifest } from "../src/lib/store-manifest.ts";
 const here = dirname(fileURLToPath(import.meta.url));
 const DIST = resolve(here, "../dist");
 const OUT = resolve(here, "../store");
-const ISOTYPE_DARK = readFileSync(resolve(here, "../../docs/assets/ymd-isotype-dark.svg"), "utf8");
+const ICON = readFileSync(resolve(here, "../icons/icon-128.png")).toString("base64");
 
 if (!existsSync(join(DIST, "manifest.json"))) {
   console.error("extension/dist is missing: run `pnpm ext:build` first.");
@@ -47,12 +47,26 @@ const COPY = {
       "Once installed, a page guides you to pin it to the toolbar and choose your sites. Each site asks for its own permission.",
   },
 };
+// The app's lit ground, scaled to a picture: accent glow at two corners, a cool one above.
+const lit = (base, accent, cool) =>
+  `radial-gradient(56% 90% at 4% 0%,rgb(${accent} / .3),transparent 72%),` +
+  `radial-gradient(60% 90% at 100% 100%,rgb(${accent} / .24),transparent 72%),` +
+  `radial-gradient(50% 60% at 64% 0%,${cool},transparent 72%),${base}`;
 const THEME = {
-  light: { ground: "#eef1f1", ink: "#1b2427", muted: "#4d5c62", rule: "#cbd4d7" },
-  dark: { ground: "#151d20", ink: "#f2f5f5", muted: "#9eacb1", rule: "#2f3c42" },
+  light: {
+    ground: lit("#eef1f2", "91 63 196", "rgb(195 204 208 / .5)"),
+    ink: "#172024",
+    muted: "#4b5a61",
+    rule: "#f8fafa",
+  },
+  dark: {
+    ground: lit("#151d20", "169 150 255", "rgb(74 90 98 / .4)"),
+    ink: "#e2e8e9",
+    muted: "#9eacb1",
+    rule: "rgb(226 232 233 / .14)",
+  },
 };
-const FONT = "'Segoe UI',system-ui,sans-serif";
-const MONO = "ui-monospace,Consolas,monospace";
+const FONT = "'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif";
 
 /** The real popup, connected, as a 2× PNG (only an input to the JPEGs below). */
 async function popupShot(locale, scheme) {
@@ -63,6 +77,9 @@ async function popupShot(locale, scheme) {
   cpSync(DIST, ext, { recursive: true });
   const manifest = JSON.parse(readFileSync(join(ext, "manifest.json"), "utf8"));
   manifest.host_permissions = ["*://*.youtube.com/*", "*://*.vimeo.com/*"];
+  // Without the key the copy gets another ID, which the bridge of a ymd installed on this machine
+  // refuses: the pictures must never reach a real cookie file.
+  delete manifest.key;
   writeFileSync(join(ext, "manifest.json"), JSON.stringify(manifest, null, 2));
   const lang = locale === "es" ? "es-ES" : "en-US";
   const context = await chromium.launchPersistentContext(userDataDir, {
@@ -78,7 +95,7 @@ async function popupShot(locale, scheme) {
   try {
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
     const id = new URL(worker.url()).host;
-    // The install-time sync (no ymd here) writes its own status first; let it finish.
+    // The install-time sync (refused, see above) writes its own status first; let it finish.
     await new Promise((r) => setTimeout(r, 2000));
     const now = Date.now();
     await worker.evaluate((state) => globalThis.chrome.storage.local.set(state), {
@@ -135,10 +152,13 @@ async function welcomeShot(locale) {
 
 const img = (png, width, c) =>
   `<img alt="" src="data:image/png;base64,${png.toString("base64")}" style="width:${width}px;
-   border:1px solid ${c.rule};border-radius:12px;box-shadow:0 24px 60px rgb(0 0 0 / .18)">`;
+   border:1px solid ${c.rule};border-radius:18px;box-shadow:0 30px 70px -20px rgb(0 0 0 / .4)">`;
 
-const mark = (size) =>
-  ISOTYPE_DARK.replace(/width="\d+" height="\d+"/, `width="${size}" height="${size}"`);
+/** The app icon with the name beside it. */
+const brand = (icon, font, gap) =>
+  `<div style="display:flex;align-items:center;gap:${gap}px;margin:0 0 ${gap * 1.5}px">
+    <img alt="" src="data:image/png;base64,${ICON}" width="${icon}" height="${icon}">
+    <span style="font-size:${font}px;font-weight:600">ymd Cookies</span></div>`;
 
 async function render(browser, name, width, height, html) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
@@ -172,8 +192,7 @@ try {
       `<div style="width:1280px;height:800px;box-sizing:border-box;background:${c.ground};color:${c.ink};
         font-family:${FONT};display:flex;align-items:center;gap:72px;padding:0 96px">
         <div style="flex:1;max-width:560px">
-          <p style="margin:0 0 20px;font:600 14px/1 ${MONO};letter-spacing:.14em;text-transform:uppercase;
-            color:${c.muted}">ymd Cookies</p>
+          ${brand(48, 22, 14)}
           <h1 style="margin:0 0 20px;font-size:44px;line-height:1.15;font-weight:650">${COPY[locale].title}</h1>
           <p style="margin:0;font-size:20px;line-height:1.5;color:${c.muted}">${COPY[locale].body}</p>
         </div>
@@ -192,8 +211,7 @@ try {
       `<div style="width:1280px;height:800px;box-sizing:border-box;background:${c.ground};color:${c.ink};
         font-family:${FONT};display:flex;align-items:center;gap:72px;padding:0 96px;overflow:hidden">
         <div style="flex:1;max-width:520px">
-          <p style="margin:0 0 20px;font:600 14px/1 ${MONO};letter-spacing:.14em;text-transform:uppercase;
-            color:${c.muted}">ymd Cookies</p>
+          ${brand(48, 22, 14)}
           <h1 style="margin:0 0 20px;font-size:44px;line-height:1.15;font-weight:650">${COPY[locale].welcomeTitle}</h1>
           <p style="margin:0;font-size:20px;line-height:1.5;color:${c.muted}">${COPY[locale].welcomeBody}</p>
         </div>
@@ -209,9 +227,8 @@ try {
     440,
     280,
     `<div style="width:440px;height:280px;box-sizing:border-box;background:${d.ground};color:${d.ink};
-      font-family:${FONT};display:flex;flex-direction:column;justify-content:center;gap:16px;padding:0 40px">
-      <div style="display:flex;align-items:center;gap:14px">${mark(56)}
-        <span style="font-size:30px;font-weight:650">ymd Cookies</span></div>
+      font-family:${FONT};display:flex;flex-direction:column;justify-content:center;padding:0 40px">
+      ${brand(64, 30, 14)}
       <p style="margin:0;font-size:17px;line-height:1.4;color:${d.muted}">Tus sesiones, de tu navegador a ymd.
         Sin red.</p>
     </div>`,
@@ -225,8 +242,7 @@ try {
       font-family:${FONT};display:flex;align-items:center;justify-content:space-between;padding:0 110px;
       overflow:hidden">
       <div style="max-width:640px">
-        <div style="display:flex;align-items:center;gap:16px;margin-bottom:28px">${mark(64)}
-          <span style="font-size:34px;font-weight:650">ymd Cookies</span></div>
+        ${brand(76, 34, 18)}
         <h1 style="margin:0 0 16px;font-size:44px;line-height:1.15;font-weight:650">${COPY.es.title}</h1>
         <p style="margin:0;font-size:20px;line-height:1.5;color:${d.muted}">${COPY.es.body}</p>
       </div>

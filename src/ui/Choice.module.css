@@ -3,11 +3,10 @@
   display: inline-flex;
   align-items: stretch;
   height: var(--control-h);
-  padding: 2px;
+  padding: 3px;
   gap: 2px;
-  background: var(--surface-sunken);
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-full);
+  background: var(--well);
 }
 .segmented.lg {
   height: var(--control-h-lg);
@@ -17,28 +16,28 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  min-width: 4.5rem;
   padding: 0 var(--space-3);
-  border: 1px solid transparent;
-  border-radius: calc(var(--radius-md) - 2px);
+  border: 0;
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--text-muted);
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
   font-weight: var(--weight-medium);
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard);
 }
-.segment:hover:not(:disabled),
+.segment:hover:not(:disabled, [aria-checked="true"]),
 .segment[data-demo-state="hover"] {
+  background: var(--control-hover);
   color: var(--text);
-  background: var(--surface-hover);
 }
 .segment[aria-checked="true"] {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--text);
+  background: var(--well-on);
+  box-shadow: var(--shadow-raise);
+  color: var(--well-ink);
   font-weight: var(--weight-semibold);
 }
 .segment[aria-checked="true"] svg {
@@ -50,6 +49,16 @@
 .segment:disabled {
   color: var(--text-disabled);
   cursor: not-allowed;
+}
+.segmentCount {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-medium);
+}
+@media (forced-colors: active) {
+  .segment[aria-checked="true"] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
 }
 
 /* Switch */
@@ -83,7 +92,7 @@
   padding: 0;
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius-full);
-  background: var(--surface-sunken);
+  background: var(--well);
   cursor: inherit;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
@@ -116,8 +125,8 @@
   transform: translateX(calc(1rem * var(--font-scale)));
 }
 .switch:disabled {
-  background: var(--surface-sunken);
-  border-color: var(--rule);
+  background: var(--well);
+  border-color: transparent;
 }
 .switch:disabled::after {
   background: var(--text-disabled);
@@ -134,8 +143,8 @@
   height: calc(1rem * var(--font-scale));
   margin: 2px 0 0;
   border: 1px solid var(--rule-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
+  border-radius: var(--radius-xs);
+  background: var(--control);
   cursor: inherit;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
@@ -143,8 +152,9 @@
 }
 .checkbox::before {
   content: "";
-  width: 75%;
-  height: 75%;
+  /* not a percentage: the grid track shrinks to its content, which would make this 0 */
+  width: calc(0.75rem * var(--font-scale));
+  height: calc(0.75rem * var(--font-scale));
   background: var(--on-accent);
   -webkit-mask: var(--mark) center / contain no-repeat;
   mask: var(--mark) center / contain no-repeat;
@@ -171,8 +181,8 @@
   transform: scale(1);
 }
 .checkbox:disabled {
-  background: var(--surface-sunken);
-  border-color: var(--rule);
+  background: var(--well);
+  border-color: transparent;
 }
 .checkbox:disabled::before {
   background: var(--text-disabled);

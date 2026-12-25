@@ -38,36 +38,38 @@ export function ReceiveScreen() {
   }, [defaultKind]);
 
   return (
-    <div className={`${screen.screen} ${s.receive}`}>
-      <ScreenHeader title={t("nav.receive")} hidden />
-      <CounterStrip />
-
-      <div className={s.cardSlot} aria-live="polite" aria-busy={status === "loading"}>
-        {status === "loading" && (
-          <div className={s.cardLoading} data-testid="probe-skeleton">
-            <span className={s.cardLabel}>{t("receive.probing")}</span>
-            <Skeleton variant="text" count={4} />
-          </div>
-        )}
-        {status === "error" && probeError && (
-          <ErrorNotice
-            code={probeError.code}
-            detail={probeError.detail}
-            actions={fixes(probeError.code, () => void useReceive.getState().runProbe())}
-          />
-        )}
-        {status === "ready" && probe && <AccessionCard probe={probe} />}
-        {batch && <BatchPanel batch={batch} />}
-        {enqueueError && (
-          <ErrorNotice
-            code={enqueueError.code}
-            detail={enqueueError.detail}
-            actions={fixes(enqueueError.code)}
-          />
-        )}
+    <div className={screen.screen}>
+      <ScreenHeader title={t("nav.receive")} />
+      <div className={`glass ${s.hero}`}>
+        <CounterStrip />
+        <div className={s.cardSlot} aria-live="polite" aria-busy={status === "loading"}>
+          {status === "loading" && (
+            <div className={s.cardLoading} data-testid="probe-skeleton">
+              <span className={s.cardLabel}>{t("receive.probing")}</span>
+              <Skeleton variant="text" count={4} />
+            </div>
+          )}
+          {status === "error" && probeError && (
+            <ErrorNotice
+              code={probeError.code}
+              detail={probeError.detail}
+              actions={fixes(probeError.code, () => void useReceive.getState().runProbe())}
+            />
+          )}
+          {status === "ready" && probe && <AccessionCard probe={probe} />}
+          {batch && <BatchPanel batch={batch} />}
+          {enqueueError && (
+            <ErrorNotice
+              code={enqueueError.code}
+              detail={enqueueError.detail}
+              actions={fixes(enqueueError.code)}
+            />
+          )}
+        </div>
       </div>
 
       <Section
+        plain
         title={t("receive.ledgerTitle")}
         actions={
           <>

@@ -43,17 +43,15 @@ import {
   LedgerHead,
   LedgerHeaderCell,
   LedgerRow,
-  LedgerSpan,
   Notice,
-  Panel,
+  ProgressBar,
   ProgressDeterminate,
   Section,
   SegmentedControl,
   Select,
   Skeleton,
   SpeedFigure,
-  Stamp,
-  StageLine,
+  StatusChip,
   Switch,
   Tag,
   TextField,
@@ -172,8 +170,6 @@ const ROWS: Row[] = [
 const label: CSSProperties = {
   fontSize: "var(--text-2xs)",
   color: "var(--text-muted)",
-  letterSpacing: "var(--tracking-caps)",
-  textTransform: "uppercase",
   fontWeight: 600,
 };
 
@@ -259,7 +255,7 @@ function Column({ theme }: { theme: ResolvedTheme }) {
   const [cb, setCb] = useState(true);
   const [seg, setSeg] = useState<"video" | "audio">("audio");
   const [sel, setSel] = useState<Record<number, boolean>>({ 1: true, 3: true });
-  const [strikeStage, setStrikeStage] = useState<JobStage>("postprocessing");
+  const [landStage, setLandStage] = useState<JobStage>("postprocessing");
   const [dialog, setDialog] = useState(false);
   const [custom, setCustom] = useState("#d4e000");
   const push = useToasts((s) => s.push);
@@ -480,14 +476,14 @@ function Column({ theme }: { theme: ResolvedTheme }) {
       </Section>
 
       <Section
-        title="Sellos"
+        title="Estados"
         actions={
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => setStrikeStage((s) => (s === "done" ? "postprocessing" : "done"))}
+            onClick={() => setLandStage((s) => (s === "done" ? "postprocessing" : "done"))}
           >
-            {strikeStage === "done" ? "Restablecer" : "Archivar (sello)"}
+            {landStage === "done" ? "Restablecer" : "Archivar"}
           </Button>
         }
       >
@@ -495,51 +491,33 @@ function Column({ theme }: { theme: ResolvedTheme }) {
           style={{ display: "flex", gap: "var(--space-4)", flexWrap: "wrap", alignItems: "center" }}
         >
           {STAGES.map((st) => (
-            <Stamp key={st} stage={st} />
+            <StatusChip key={st} stage={st} />
           ))}
-        </div>
-        <div
-          style={{ display: "flex", gap: "var(--space-4)", flexWrap: "wrap", alignItems: "center" }}
-        >
-          {STAGES.map((st) => (
-            <Stamp key={st} stage={st} size="sm" />
-          ))}
-          <Stamp stage="done" size="lg" />
-          <Stamp stage="error" size="lg" />
-          <span style={{ ...label, marginInlineStart: "var(--space-4)" }}>golpe →</span>
-          <Stamp stage={strikeStage} size="lg" />
+          <span style={{ ...label, marginInlineStart: "var(--space-4)" }}>al archivar →</span>
+          <StatusChip stage={landStage} />
         </div>
       </Section>
 
-      <Section title="Trazo de avance">
+      <Section title="Avance">
         <div style={grid("13rem")}>
           <Cell name="0 %" style={{ alignItems: "stretch" }}>
-            <LedgerSpan value={0} max={100} />
+            <ProgressBar value={0} max={100} />
           </Cell>
           <Cell name="37,5 %">
-            <LedgerSpan value={375} max={1000} />
+            <ProgressBar value={375} max={1000} />
           </Cell>
           <Cell name="total desconocido">
-            <LedgerSpan value={3 * MiB} max={null} />
+            <ProgressBar value={3 * MiB} max={null} />
           </Cell>
           <Cell name="uniendo">
-            <LedgerSpan value={1} max={1} stage="merging" />
+            <ProgressBar value={1} max={1} stage="merging" />
           </Cell>
           <Cell name="fallido">
-            <LedgerSpan value={14} max={100} stage="error" />
+            <ProgressBar value={14} max={100} stage="error" />
           </Cell>
           <Cell name="anulado">
-            <LedgerSpan value={6} max={100} stage="canceled" />
+            <ProgressBar value={6} max={100} stage="canceled" />
           </Cell>
-        </div>
-        <div style={grid("18rem")}>
-          {(["queued", "downloading", "postprocessing", "done", "error"] as JobStage[]).map(
-            (st) => (
-              <Cell key={st} name={`etapas · ${st}`} style={{ alignItems: "stretch" }}>
-                <StageLine stage={st} failedAt="downloading" />
-              </Cell>
-            ),
-          )}
         </div>
         <div style={grid("18rem")}>
           <ProgressDeterminate
@@ -581,7 +559,8 @@ function Column({ theme }: { theme: ResolvedTheme }) {
       </Section>
 
       <Section
-        title="Libro de registro"
+        plain
+        title="Tabla"
         description="Cada fila es un ingreso. Las cifras se alinean por columna."
       >
         <Ledger
@@ -622,7 +601,7 @@ function Column({ theme }: { theme: ResolvedTheme }) {
                   <BytesFigure bytes={r.total ?? r.done} />
                 </LedgerCell>
                 <LedgerCell>
-                  <LedgerSpan value={r.done} max={r.total} stage={r.stage} />
+                  <ProgressBar value={r.done} max={r.total} stage={r.stage} />
                 </LedgerCell>
                 <LedgerCell numeric muted>
                   {r.speed ? <SpeedFigure bytesPerSecond={r.speed} /> : "—"}
@@ -631,7 +610,7 @@ function Column({ theme }: { theme: ResolvedTheme }) {
                   {r.stage === "downloading" ? <EtaFigure seconds={r.eta} /> : "—"}
                 </LedgerCell>
                 <LedgerCell center>
-                  <Stamp stage={r.stage} size="sm" />
+                  <StatusChip stage={r.stage} />
                 </LedgerCell>
               </LedgerRow>
             ))}
@@ -673,8 +652,12 @@ function Column({ theme }: { theme: ResolvedTheme }) {
           alignItems: "start",
         }}
       >
-        <Panel as="aside" aria-label="Estante">
-          <span style={label}>Panel · estante</span>
+        <aside
+          className="glass"
+          aria-label="Estante"
+          style={{ display: "flex", flexDirection: "column", padding: "var(--space-4)" }}
+        >
+          <span style={label}>Vidrio</span>
           <Button variant="ghost" leadingIcon={Inbox} style={{ justifyContent: "flex-start" }}>
             Mostrador
           </Button>
@@ -686,7 +669,7 @@ function Column({ theme }: { theme: ResolvedTheme }) {
           >
             Catálogo
           </Button>
-        </Panel>
+        </aside>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
           <EmptyState
             icon={Link2}

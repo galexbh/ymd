@@ -16,7 +16,7 @@ export function bridgeState(st: ExtensionStatus): BridgeState {
   return st.targets.some((t) => t.registered) ? "pending" : "noBridge";
 }
 
-export const STAMP: Record<BridgeState, JobStage> = {
+export const STAGE: Record<BridgeState, JobStage> = {
   connected: "done",
   pending: "queued",
   noBridge: "error",
