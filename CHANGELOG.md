@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-24
+
 ### Novedades
 
 - **Diseño nuevo.** ymd se dibuja ahora con paneles de vidrio y tarjetas sobre un fondo con luz. Los colores, los nombres de las pantallas y el **N.º** siguen igual.
@@ -293,7 +295,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/galexbh/ymd/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/galexbh/ymd/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/galexbh/ymd/releases/tag/v0.11.0
 [0.10.1]: https://github.com/galexbh/ymd/releases/tag/v0.10.1
 [0.10.0]: https://github.com/galexbh/ymd/releases/tag/v0.10.0
 [0.9.0]: https://github.com/galexbh/ymd/releases/tag/v0.9.0
