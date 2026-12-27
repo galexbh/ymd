@@ -560,3 +560,71 @@ async fn a_language_that_is_not_one_is_refused() {
         assert!(h.transcripts.start(req).await.is_err(), "{odd}");
     }
 }
+
+/// The whole path against a real site: downloads the audio of a video, puts it in the catalog as
+/// ymd would and transcribes it. Run with:
+/// `YMD_TEST_YTDLP=/path/to/yt-dlp cargo test --features test-support --test transcripts -- --ignored --nocapture`
+/// ffmpeg and ffprobe must be next to it. `YMD_TEST_URL` is another video, and `YMD_TEST_LANG` the
+/// language spoken in it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs YMD_TEST_YTDLP and network"]
+async fn real_site_smoke() {
+    let Some(ytdlp) = std::env::var_os("YMD_TEST_YTDLP").map(PathBuf::from) else {
+        return;
+    };
+    // This one has captions somebody wrote, but does not say which language is spoken.
+    let (url, spoken) = match std::env::var("YMD_TEST_URL") {
+        Ok(url) => (url, std::env::var("YMD_TEST_LANG").ok()),
+        Err(_) => (
+            "https://www.youtube.com/watch?v=jNQXAC9IVRw".into(),
+            Some("en".into()),
+        ),
+    };
+    let bin = ytdlp.parent().unwrap().to_path_buf();
+    let h = harness();
+    let name = "Ñandú y «canción» [vid].m4a";
+    let status = std::process::Command::new(&ytdlp)
+        .args(["--ignore-config", "-q", "-x", "--audio-format", "m4a"])
+        .args(["-f", "bestaudio/best", "--ffmpeg-location"])
+        .arg(&bin)
+        .arg("-o")
+        .arg(h.video("Ñandú y «canción» [vid].%(ext)s"))
+        .args(["--", &url])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let downloaded = std::fs::read(h.video(name)).unwrap();
+    *h.env.tools.lock().unwrap() = Tools {
+        ytdlp: Some(ytdlp),
+        ffmpeg_dir: Some(bin),
+        ..Tools::default()
+    };
+    let item = h.save(name, &url, |_| {});
+    std::fs::write(h.video(name), &downloaded).unwrap();
+    // `save` notes a made-up id.
+    let id = url.rsplit(['=', '/']).next().unwrap();
+    let db = rusqlite::Connection::open(h.root.join("history.sqlite3")).unwrap();
+    db.execute("UPDATE downloads SET video_id = ?1", [id])
+        .unwrap();
+
+    let started = Instant::now();
+    let job = h.start_in(&item, spoken.as_deref()).await;
+    let ended = loop {
+        let last = h.events_of(&job).pop().unwrap();
+        if matches!(last.stage, Stage::Done | Stage::Error) {
+            break last;
+        }
+        assert!(started.elapsed() < Duration::from_secs(130), "{last:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    println!("{:?} in {:?}: {ended:?}", ended.stage, started.elapsed());
+    for file in h.files().iter().filter(|f| !f.ends_with(".m4a")) {
+        println!("--- {file}\n{}", h.read(file));
+    }
+    if std::env::var_os("YMD_TEST_URL").is_none() {
+        assert_eq!(ended.stage, Stage::Done);
+        assert_eq!(ended.language.as_deref(), Some("en"));
+    }
+    assert_eq!(std::fs::read(h.video(name)).unwrap(), downloaded);
+    h.tmp_is_empty().await;
+}
