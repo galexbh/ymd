@@ -385,15 +385,17 @@ jobs:
 
       # The same suite, instrumented: a gate exactly like cargo test, plus the coverage report
       # (no threshold). Replaces the separate coverage job that rebuilt everything on main.
+      # The fake yt-dlp writes its coverage as it exits, and the tests that cancel can kill it
+      # halfway: a cut file only lowers the numbers, so it must not fail the job.
       - name: cargo test + coverage (llvm-cov)
         if: runner.os == 'Linux'
         working-directory: src-tauri
         run: |
-          cargo llvm-cov --locked --features test-support --lcov --output-path lcov.info
+          cargo llvm-cov --locked --features test-support --failure-mode all --lcov --output-path lcov.info
           {
             echo '### Rust coverage'
             echo '```'
-            cargo llvm-cov report --summary-only
+            cargo llvm-cov report --failure-mode all --summary-only
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
