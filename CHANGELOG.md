@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-27
+
 ### Novedades
 
 - **Traducir**: al pulsar **Transcribir** puedes elegir un idioma en **Traducir a**. ymd guarda el original y la traducción, cada uno en su archivo. Un archivo que ya tiene su texto solo se traduce, con las correcciones que le hayas hecho.
@@ -16,6 +18,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - Si el llavero del sistema estaba bloqueado al abrir ymd, las cookies de la extensión vuelven a funcionar al desbloquearlo, sin reiniciar.
 - La actualización automática de yt-dlp espera si una descarga empezó mientras llegaba la versión nueva.
 - **Exportar diagnóstico**: el nombre de un archivo podía aparecer en el informe cuando fallaba al renombrarlo.
+- Si dos archivos esperan a que se instale el Transcriptor, cancelar uno ya no detiene la descarga del otro.
 
 ## [0.14.0] - 2026-12-27
 
@@ -368,7 +371,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/galexbh/ymd/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/galexbh/ymd/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/galexbh/ymd/releases/tag/v0.15.0
 [0.14.0]: https://github.com/galexbh/ymd/releases/tag/v0.14.0
 [0.13.0]: https://github.com/galexbh/ymd/releases/tag/v0.13.0
 [0.12.2]: https://github.com/galexbh/ymd/releases/tag/v0.12.2
