@@ -13,6 +13,10 @@ async function choose(page: Page, row: Locator, action: string) {
   await page.getByRole("menuitem", { name: action }).click();
 }
 
+/** A picture that is there, not only its place. It may take a moment to arrive. */
+const loaded = (image: Locator) =>
+  expect.poll(() => image.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+
 test("a video gets its text, one click away from the row", async ({ page, app }) => {
   await app.open({ scenario: "ready" });
   await page.getByTestId("nav-catalog").click();
@@ -88,7 +92,7 @@ test("a video in another language: installs the translator and goes on", async (
   const sheet = page.getByRole("dialog", { name: "Traductor" });
   await expect(sheet).toContainText("Inglés → Francés");
   for (const image of await sheet.getByRole("presentation").all()) {
-    expect(await image.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+    await loaded(image);
   }
 });
 
@@ -120,7 +124,7 @@ test("the add-on's sheet fits the smallest window, and gives the focus back", as
   );
   expect(spill).toBe(false);
   for (const image of await sheet.getByRole("presentation").all()) {
-    expect(await image.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+    await loaded(image);
   }
   await page.keyboard.press("Escape");
   await expect(card).toBeFocused();
