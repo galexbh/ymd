@@ -9,7 +9,7 @@
     "repository": {
       "url": "git@github.com:galexbh/ymd.git",
       "link_mode": "local-only",
-      "revision": "12d25a0a509a116c6f77444316ac2c4694bc40e8"
+      "revision": "8e06604422f0ebf990b261f7cbdb5209043daa76"
     }
   },
   "components": [
@@ -84,21 +84,26 @@
       "sources": [
         {
           "path": "src-tauri/src/deps/manager.rs",
-          "line": 559,
+          "line": 697,
           "label": "install"
         },
         {
           "path": "src-tauri/src/deps/manager.rs",
-          "line": 696,
-          "label": "download_verify_swap"
+          "line": 794,
+          "label": "fetch"
+        },
+        {
+          "path": "src-tauri/src/deps/manager.rs",
+          "line": 869,
+          "label": "put"
         }
       ]
     },
     {
       "id": "github",
       "type": "cloud",
-      "label": "GitHub · nodejs.org",
-      "sublabel": "yt-dlp, FFmpeg, Node.js",
+      "label": "GitHub",
+      "sublabel": "+ nodejs, Hugging Face",
       "pos": [720, 40],
       "size": [130, 56],
       "sources": [
@@ -112,6 +117,11 @@
           "path": "src-tauri/src/deps/nodejs.rs",
           "line": 112,
           "label": "Node.js LTS (index.json)"
+        },
+        {
+          "path": "src-tauri/src/deps/transcriber.rs",
+          "line": 73,
+          "label": "model"
         }
       ]
     },
@@ -243,6 +253,41 @@
           "label": "native host"
         }
       ]
+    },
+    {
+      "id": "transcribe",
+      "type": "backend",
+      "label": "Transcripts",
+      "sublabel": "transcribe/ · one at a time",
+      "pos": [180, 490],
+      "size": [160, 56],
+      "sources": [
+        {
+          "path": "src-tauri/src/transcribe/mod.rs",
+          "line": 433,
+          "label": "listen"
+        },
+        {
+          "path": "src-tauri/src/transcribe/captions.rs",
+          "line": 220,
+          "label": "choose"
+        }
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "external",
+      "label": "Transcriber",
+      "sublabel": "ymd-transcribe · offline",
+      "pos": [180, 640],
+      "size": [160, 60],
+      "sources": [
+        {
+          "path": "src-tauri/src/transcribe/engine.rs",
+          "line": 98,
+          "label": "transcribe"
+        }
+      ]
     }
   ],
   "connections": [
@@ -336,6 +381,22 @@
       "variant": "security",
       "fromSide": "top",
       "toSide": "bottom"
+    },
+    {
+      "id": "transcript",
+      "from": "history",
+      "to": "transcribe",
+      "label": "file",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "listen",
+      "from": "transcribe",
+      "to": "engine",
+      "label": "audio · JSON",
+      "fromSide": "bottom",
+      "toSide": "top"
     }
   ],
   "cards": [
@@ -362,6 +423,7 @@
       "title": "Updates",
       "items": [
         "Tools are verified with SHA-256 and swapped atomically",
+        "The Transcriber and its model have their checksum pinned in ymd",
         "ymd updates from a signed latest.json (minisign)",
         "The queue never swaps yt-dlp while downloads run"
       ]
