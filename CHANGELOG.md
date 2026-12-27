@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-27
+
 ### Novedades
 
 - **Separar voz**: en el menú de cada archivo del **Catálogo**, guarda junto a él el instrumental, solo la voz o un video de karaoke. El original no se toca, y se conservan la carátula, las etiquetas, los subtítulos y los capítulos.
@@ -386,7 +388,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/galexbh/ymd/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/galexbh/ymd/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/galexbh/ymd/releases/tag/v0.16.0
 [0.15.0]: https://github.com/galexbh/ymd/releases/tag/v0.15.0
 [0.14.0]: https://github.com/galexbh/ymd/releases/tag/v0.14.0
 [0.13.0]: https://github.com/galexbh/ymd/releases/tag/v0.13.0
