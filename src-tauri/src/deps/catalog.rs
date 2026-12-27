@@ -13,10 +13,10 @@
 //! - `aria2/aria2`: `aria2-<ver>-win-64bit-build1.zip` only (no checksums, no macOS/Linux).
 //! - `wez/atomicparsley`: `AtomicParsleyWindows.zip` (x64), `AtomicParsleyMacOS.zip` (arm64
 //!   Mach-O only), `AtomicParsleyLinux.zip` (x86_64 glibc). No checksums.
-//! - The transcriber and the translator are not looked up: [`super::transcriber`] and
-//!   [`super::translator`] say which files they take.
+//! - The programs of ymd's own are not looked up: [`super::transcriber`], [`super::translator`]
+//!   and [`super::separator`] say which files they take.
 
-use super::{transcriber, translator};
+use super::{separator, transcriber, translator};
 use crate::model::{DepId, DepLevel, UpdateChannel};
 use crate::paths::exe_name;
 use std::borrow::Cow;
@@ -158,6 +158,8 @@ pub struct DepSpec {
     pub manual_hint: Option<&'static str>,
     /// A file it can't work without and that comes from somewhere else.
     pub model: Option<Pin>,
+    /// Another one that it only needs for some things: it is downloaded when a person asks for it.
+    pub extra: Option<Pin>,
 }
 
 impl DepSpec {
@@ -221,7 +223,6 @@ fn own(
     repo: &str,
     version: &str,
     program: Option<(ArchiveKind, Pin)>,
-    model: Option<Pin>,
 ) -> DepSpec {
     DepSpec {
         id,
@@ -240,7 +241,8 @@ fn own(
             )
         }),
         manual_hint: None,
-        model,
+        model: None,
+        extra: None,
     }
 }
 
@@ -277,6 +279,7 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                 )),
                 manual_hint: None,
                 model: None,
+                extra: None,
             }
         }
         DepId::Ffmpeg => {
@@ -315,6 +318,7 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                 }),
                 manual_hint: (os == Macos).then_some("brew install ffmpeg"),
                 model: None,
+                extra: None,
             }
         }
         DepId::Node => {
@@ -347,6 +351,7 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                 }),
                 manual_hint: None,
                 model: None,
+                extra: None,
             }
         }
         DepId::Aria2c => {
@@ -377,6 +382,7 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                     Linux => Some("sudo apt install aria2"),
                 },
                 model: None,
+                extra: None,
             }
         }
         DepId::Atomicparsley => {
@@ -410,24 +416,43 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                     _ => Some("sudo apt install atomicparsley"),
                 },
                 model: None,
+                extra: None,
             }
         }
-        DepId::Transcriber => own(
-            id,
-            transcriber::EXE,
-            transcriber::REPO,
-            transcriber::VERSION,
-            transcriber::program(platform),
-            Some(transcriber::model()),
-        ),
+        DepId::Transcriber => DepSpec {
+            model: Some(transcriber::model()),
+            ..own(
+                id,
+                transcriber::EXE,
+                transcriber::REPO,
+                transcriber::VERSION,
+                transcriber::program(platform),
+            )
+        },
         DepId::Translator => own(
             id,
             translator::EXE,
             translator::REPO,
             translator::VERSION,
             translator::program(platform),
-            None,
         ),
+        DepId::Separator => {
+            let mut spec = own(
+                id,
+                separator::EXE,
+                separator::REPO,
+                separator::VERSION,
+                separator::program(platform),
+            );
+            if let Some(source) = &mut spec.source {
+                source.binaries.push(separator::GPU_EXE.to_string());
+            }
+            DepSpec {
+                model: Some(separator::fast_model()),
+                extra: Some(separator::best_model()),
+                ..spec
+            }
+        }
     }
 }
 

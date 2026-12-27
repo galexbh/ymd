@@ -17,10 +17,10 @@ Hasta la versión 0.11.0, una lista dejaba solo la entrada de su último archivo
 
 ## Acciones
 
-Para cada entrada:
+Cada entrada tiene a la vista **Abrir archivo** y **Mostrar en la carpeta**. El menú **⋯** (**Más acciones**) tiene el resto:
 
-- **Abrir archivo** o **Mostrar en la carpeta**.
 - [**Transcribir**](/ymd/guia/transcribir/): guarda los subtítulos y el texto de lo que se dice. Después aparece **Abrir texto**.
+- [**Separar voz**](/ymd/guia/separar/): guarda el instrumental, la voz o un video de karaoke. Aparece con el add-on **Separador** instalado.
 - **Volver a descargar**, con el mismo enlace. En una lista, solo ese video.
 - **Borrar del catálogo**: quita la anotación, no el archivo.
 

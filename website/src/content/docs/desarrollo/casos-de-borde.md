@@ -157,14 +157,14 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Síntoma:** ninguno; se evitó al diseñar el **Transcriptor**.
 - **Causa:** un controlador gráfico puede fallar, quedarse sin memoria, colgarse o cerrar el programa sin aviso. Con el mismo archivo, el procesador sí termina.
 - **Solución:** si el programa dice que falló la gráfica, o muere o se cuelga mientras la usaba, ymd descarta lo recibido y lo intenta una vez más con `--backend cpu`. Se da por colgado si pasa 2 minutos sin cargar el modelo o 5 sin avanzar; el tiempo que el equipo está suspendido no cuenta. No lo repite si ya estaba en el procesador ni si lo cancelaste.
-- **Dónde está:** `transcribe`, `attempt` y `Patience` en `src-tauri/src/transcribe/engine.rs`.
+- **Dónde está:** `transcribe` y `attempt` en `src-tauri/src/transcribe/engine.rs`, y `Patience` en `src-tauri/src/addon/program.rs`.
 
 ## Los subtítulos salían antes que la voz
 
 - **Síntoma:** en un video cuyo audio empieza 2,7 s después de la imagen, el `.srt` iba 2,7 s adelantado. Lo encontró una revisión, antes de publicarlo.
 - **Causa:** el Transcriptor recibe muestras sin tiempos, y FFmpeg no pone silencio donde el archivo no tiene audio, ni al principio ni en un corte.
 - **Solución:** el filtro `aresample=async=1:first_pts=0` rellena esos huecos.
-- **Dónde está:** `samples` en `src-tauri/src/transcribe/media.rs`. La prueba `real_ffmpeg_keeps_the_times` usa el FFmpeg real y se ejecuta a mano.
+- **Dónde está:** `samples` en `src-tauri/src/addon/media.rs`. La prueba `real_ffmpeg_keeps_the_times` usa el FFmpeg real y se ejecuta a mano.
 
 ## Cancelar no detenía una instalación si cambiaba la carpeta
 
@@ -206,7 +206,35 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Síntoma:** al pulsar **Reemplazar** con el original y la traducción, `Este archivo ya existe`. Lo encontró una prueba, antes de publicarlo.
 - **Causa:** cada archivo se escribe primero con un nombre temporal, que solo llevaba la extensión. Con dos idiomas hay dos `.srt`.
 - **Solución:** el nombre temporal lleva el número del archivo.
-- **Dónde está:** `replace` en `src-tauri/src/transcribe/files.rs`.
+- **Dónde está:** `replace` en `src-tauri/src/addon/files.rs`.
+
+## Cerrar el Separador dejaba trabajando a la tarjeta gráfica
+
+- **Síntoma:** si algo terminaba `ymd-separate` a la fuerza, su motor gráfico seguía solo unos minutos, con la carpeta temporal abierta. Lo encontró una revisión, antes de publicarlo.
+- **Causa:** **Mejor** usa un segundo programa, hijo del primero, y al morir el padre un hijo no se entera.
+- **Solución:** el motor escucha una tubería que solo el padre mantiene abierta; cuando se cierra, termina. Al cancelar, ymd cierra además el árbol de procesos.
+- **Dónde está:** `engine/leash.cpp` en [ymd-separate](https://github.com/galexbh/ymd-separate) y `run` en `src-tauri/src/addon/program.rs`.
+
+## La carátula se perdía en Opus y se duplicaba en MKV
+
+- **Síntoma:** ninguno en una versión publicada. Lo de Opus se evitó al diseñar el **Separador**; lo de MKV lo encontró una revisión.
+- **Causa:** cada formato la lleva a su manera. Ogg, dentro de una etiqueta que FFmpeg no escribe. Matroska, como un archivo adjunto, y al copiarla FFmpeg la convierte en una segunda pista de video.
+- **Solución:** ymd saca la imagen. Para Opus arma la etiqueta `METADATA_BLOCK_PICTURE` y se la pasa a FFmpeg en un archivo, porque en los argumentos no cabría. Para MKV la adjunta otra vez con `-attach`.
+- **Dónde está:** `picture`, `block` y `karaoke` en `src-tauri/src/separate/media.rs`. La prueba `real_ffmpeg_keeps_everything_but_the_sound` usa el FFmpeg real y se ejecuta a mano.
+
+## Una pregunta al final podía costar media hora
+
+- **Síntoma:** ninguno; se evitó al diseñar **Separar voz**.
+- **Causa:** Transcribir pregunta por los archivos que ya existen cuando ya tiene el resultado. Separar tarda minutos, y descartarlo entonces sería tirar ese trabajo.
+- **Solución:** los nombres se conocen antes de empezar, así que se pregunta antes. Si un archivo aparece mientras tanto, se vuelve a preguntar al final: nunca se reemplaza sin ese clic.
+- **Dónde está:** `Separations::run` y `resolve` en `src-tauri/src/separate/mod.rs`.
+
+## Reemplazar valía para archivos que la pregunta no nombró
+
+- **Síntoma:** ymd preguntaba por un archivo y, si otro aparecía antes de guardar, los reemplazaba a los dos. Lo encontró una revisión. En **Transcribir** estaba desde la 0.13.0, mientras la pregunta seguía sin responder.
+- **Causa:** la respuesta se guardaba como un sí para toda la ejecución.
+- **Solución:** el sí guarda los nombres de la pregunta. Si al guardar hay otro archivo en medio, no se toca ninguno y se vuelve a preguntar. Y una separación cancelada en el último momento tampoco reemplaza nada.
+- **Dónde está:** `put` en `src-tauri/src/addon/files.rs`.
 
 ## Dos videos con el mismo título se quedaban en uno
 

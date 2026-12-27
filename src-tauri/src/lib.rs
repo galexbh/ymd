@@ -11,6 +11,7 @@
     )
 )]
 
+pub mod addon;
 pub mod auth;
 pub mod commands;
 pub mod deps;
@@ -21,6 +22,7 @@ pub mod model;
 pub mod open_url;
 pub mod paths;
 pub mod process;
+pub mod separate;
 pub mod settings;
 pub mod state;
 pub mod timers;
@@ -314,8 +316,8 @@ fn start(app: &mut tauri::App) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// One periodic clean-up of `tmp/`: dirs of no active or resumable job and no transcript under
-/// way, and cookie copies no probe, cookie test or running job can still be using.
+/// One periodic clean-up of `tmp/`: dirs of no active or resumable job and no transcript or
+/// separation under way, and cookie copies no probe, cookie test or running job can still be using.
 fn sweep_temporaries(state: &AppState) -> (usize, usize) {
     let tmp = state.core.paths().tmp_dir();
     let dirs = state
@@ -325,6 +327,7 @@ fn sweep_temporaries(state: &AppState) -> (usize, usize) {
                 .into_iter()
                 .map(|p| p.id)
                 .chain(state.transcripts.ids())
+                .chain(state.separations.ids())
                 .collect(),
             // Unknown rows: keep every job dir this time.
             Err(_) => std::fs::read_dir(&tmp)
@@ -372,6 +375,7 @@ pub fn run() {
             commands::deps::deps_report,
             commands::deps::deps_install,
             commands::deps::translator_install,
+            commands::deps::separator_install,
             commands::deps::deps_cancel,
             commands::deps::deps_remove,
             commands::deps::deps_install_recommended,
@@ -400,6 +404,11 @@ pub fn run() {
             commands::transcribe::transcript_resolve,
             commands::transcribe::transcript_cancel,
             commands::transcribe::transcripts_list,
+            commands::separate::separation_options,
+            commands::separate::separation_start,
+            commands::separate::separation_resolve,
+            commands::separate::separation_cancel,
+            commands::separate::separations_list,
             commands::settings::settings_get,
             commands::settings::settings_set,
             commands::settings::take_pending_url,
@@ -430,7 +439,11 @@ pub fn run() {
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
                 if let Some(state) = app.try_state::<Arc<AppState>>() {
                     tauri::async_runtime::block_on(async {
-                        tokio::join!(state.jobs.shutdown(), state.transcripts.shutdown())
+                        tokio::join!(
+                            state.jobs.shutdown(),
+                            state.transcripts.shutdown(),
+                            state.separations.shutdown()
+                        )
                     });
                 }
                 if matches!(event, tauri::RunEvent::Exit) {

@@ -1,5 +1,5 @@
-//! Runs a program that says what it does in one JSON object per line, as the transcriber and the
-//! translator do.
+//! Runs a program that says what it does in one JSON object per line, as the programs of the
+//! add-ons do.
 //!
 //! - What it says is not trusted: a line has a limit, and so has everything together.
 //! - It is closed when it says nothing for too long, and when nobody wants its work any more.
@@ -14,7 +14,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 use tokio::process::{ChildStdout, Command};
 use tokio::time::Instant;
 
-/// Version of the protocol of both.
+/// Version of the protocol of all of them.
 pub const PROTOCOL: u32 = 1;
 /// Longest line the protocol allows, and the most ymd reads of all of them: hours of speech take
 /// a few megabytes.

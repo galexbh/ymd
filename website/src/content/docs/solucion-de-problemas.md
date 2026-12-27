@@ -113,7 +113,7 @@ Si ya las tienes activas, pulsa **Probar cookies** en esa misma pantalla: te dic
 
 **Arreglo:** elige otra carpeta de destino en **Ajustes → Descargas**.
 
-## Transcripciones
+## Transcripciones y separaciones
 
 ### El sitio no tiene subtítulos que sirvan
 
@@ -139,13 +139,13 @@ Si ya las tienes activas, pulsa **Probar cookies** en esa misma pantalla: te dic
 
 ### El archivo cambió o ya no está
 
-`file_changed`. El archivo o su entrada del Catálogo cambiaron mientras se transcribía. No se guardó nada.
+`file_changed`. El archivo o su entrada del Catálogo cambiaron mientras ymd trabajaba con él. No se guardó nada.
 
-**Arreglo:** comprueba que el archivo siga en su carpeta y vuelve a transcribirlo.
+**Arreglo:** comprueba que el archivo siga en su carpeta y vuelve a intentarlo.
 
 ### No se puede guardar en la carpeta del archivo
 
-`folder_not_writable`. El texto se guarda junto al archivo, y tu usuario no puede escribir ahí.
+`folder_not_writable`. El resultado se guarda junto al archivo, y tu usuario no puede escribir ahí.
 
 **Arreglo:** el botón **Abrir carpeta** te lleva a ella. Revisa que no sea de solo lectura y pulsa **Reintentar**.
 
@@ -174,6 +174,22 @@ Si falló en tu equipo, el arreglo está en el Transcriptor: quítalo en **Add-o
 `translate_failed`. El Traductor no reconoció el idioma del texto, no tiene uno para él o falló. El original está guardado.
 
 **Arreglo:** pulsa **Reintentar** o usa **Elegir el idioma**. Si falla de nuevo, quita el Traductor en **Add-ons** e instálalo otra vez. En Windows, el **Control inteligente de aplicaciones** puede bloquearlo, porque el programa no está firmado.
+
+### Falta el Separador
+
+`separator_missing`. Falta el programa que separa la voz, o el modelo de **Mejor**.
+
+**Arreglo:** pulsa **Instalar y seguir**. ymd descarga solo lo que falta y sigue con la [separación](/ymd/guia/separar/).
+
+### El archivo no tiene sonido
+
+`no_audio`. No hay nada que separar. Pasa con videos descargados sin audio.
+
+### No se pudo separar la voz
+
+`separate_failed`. El Separador falló, se quedó sin memoria o la tarjeta gráfica dejó de responder. No se guardó nada.
+
+**Arreglo:** pulsa **Reintentar**. Si usabas **Mejor**, **Usar Rápida** no necesita la tarjeta gráfica; actualizar su controlador también puede arreglarlo. Con poca memoria libre, cierra otros programas. Si falla de nuevo, quita el Separador en **Add-ons** e instálalo otra vez. En Windows, el **Control inteligente de aplicaciones** puede bloquearlo, porque el programa no está firmado.
 
 ## Otros
 

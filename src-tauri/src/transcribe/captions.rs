@@ -153,7 +153,7 @@ where
     }
     let done = done?;
     let (dir, key, total) = (req.dir.to_path_buf(), track.key.clone(), req.duration);
-    let found = super::blocking(move || {
+    let found = crate::addon::blocking(move || {
         let found = read(&dir, &key)?;
         Ok(found.map(|(ext, body)| (ext, cues::parse(ext, &body, total))))
     });

@@ -20,7 +20,7 @@ pub struct TrayLabels {
 
 /// Whether `lang` is English; `System` follows `system_locale` (a BCP 47 / POSIX tag) and, like
 /// the UI, falls back to Spanish.
-fn is_english(lang: Language, system_locale: Option<&str>) -> bool {
+pub fn is_english(lang: Language, system_locale: Option<&str>) -> bool {
     match lang {
         Language::En => true,
         Language::Es => false,

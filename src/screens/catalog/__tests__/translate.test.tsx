@@ -1,7 +1,7 @@
 // Translating from the Catálogo: what the dialog offers, what is missing, and how it ends.
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { calls, renderApp } from "../../../app/__tests__/harness";
+import { calls, choose, openMore, renderApp } from "../../../app/__tests__/harness";
 import { api } from "../../../ipc/commands";
 import type { HistoryItem } from "../../../ipc/types";
 import type { MockBackendOptions } from "../../../ipc/mock";
@@ -25,9 +25,16 @@ async function catalog(opts: MockBackendOptions = {}) {
 
 type App = Awaited<ReturnType<typeof catalog>>;
 
-async function ask({ user }: App, item: HistoryItem) {
-  const name = `Transcribir ${item.title}`;
-  await user.click(within(row(item)).getByRole("button", { name }));
+/** Whether it has a text to open. */
+async function hasText(app: App, item: HistoryItem) {
+  const menu = await openMore(app, item.title);
+  const found = within(menu).queryByRole("menuitem", { name: "Abrir texto" }) !== null;
+  await app.user.keyboard("{Escape}");
+  return found;
+}
+
+async function ask(app: App, item: HistoryItem) {
+  await choose(app, item.title, "Transcribir");
   return screen.findByRole("dialog", { name: "Transcribir" });
 }
 
@@ -84,8 +91,7 @@ describe("Traducir", () => {
     expect(Number(bar.getAttribute("aria-valuenow"))).toBeGreaterThan(0);
     await tick(3000);
     expect(screen.getByText("Traducción guardada")).toBeInTheDocument();
-    const open = { name: `Abrir el texto de ${video.title}` };
-    expect(await within(row(video)).findByRole("button", open)).toBeVisible();
+    expect(await hasText(app, video)).toBe(true);
   });
 
   it("a file that has its text is only translated, and says so", async () => {
@@ -121,8 +127,7 @@ describe("Traducir", () => {
     expect(within(offer).getByText(/Se descargan 48,0 MiB/)).toBeVisible();
     expect(within(offer).getByText("El texto original ya está guardado.")).toBeVisible();
     // The original is there already.
-    const open = { name: `Abrir el texto de ${video.title}` };
-    expect(await within(row(video)).findByRole("button", open)).toBeVisible();
+    expect(await hasText(app, video)).toBe(true);
     expect(calls(be, "translator_install")).toHaveLength(0);
 
     await user.click(within(offer).getByRole("button", { name: /^Instalar y seguir: / }));

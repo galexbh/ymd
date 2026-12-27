@@ -1,10 +1,11 @@
 use super::{blocking, State};
 use crate::deps::manager::{Canceled, ProgressFn};
+use crate::deps::separator::Separator;
 use crate::deps::transcriber::Transcriber;
 use crate::deps::translator::Translator;
 use crate::model::{
     CmdResult, CommandError, DepId, DepLevel, DepState, DepStatus, DepsReport, ErrorCode, JobId,
-    EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS,
+    SeparationQuality, EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS,
 };
 use crate::state::AppState;
 use std::sync::Arc;
@@ -33,6 +34,12 @@ fn busy(why: &str) -> CommandError {
 }
 
 const YTDLP_BUSY: &str = "yt-dlp cannot be changed while downloads are running";
+const SEPARATOR_BUSY: &str = "the separator cannot be changed while it is in use";
+
+async fn has_separator(state: &State<'_>) -> CmdResult<bool> {
+    let deps = state.core.deps.read().await.clone();
+    blocking(move || CmdResult::Ok(matches!(deps.separator(), Separator::Ready(_)))).await
+}
 
 /// Whether nothing is using the files of `id`.
 async fn free_to_change(state: &State<'_>, id: DepId) -> CmdResult<()> {
@@ -54,6 +61,9 @@ async fn free_to_change(state: &State<'_>, id: DepId) -> CmdResult<()> {
             }
             "the translator cannot be changed while it is in use"
         }
+        DepId::Separator if state.separations.needs_separator() && has_separator(state).await? => {
+            SEPARATOR_BUSY
+        }
         _ => return Ok(()),
     };
     Err(busy(why))
@@ -74,9 +84,14 @@ async fn announce(app: &AppHandle, core: &crate::state::Core) -> CmdResult<DepsR
 pub async fn deps_install(app: AppHandle, state: State<'_>, id: DepId) -> CmdResult<DepsReport> {
     free_to_change(&state, id).await?;
     let deps = state.core.deps.read().await.clone();
+    // Its programs run once and again during a separation, so they all have to be of one version.
+    let updates_separator = id == DepId::Separator && has_separator(&state).await?;
     let free = || {
         if id == DepId::Ytdlp && !ytdlp_is_free(&state) {
             return Err(busy(YTDLP_BUSY).into());
+        }
+        if updates_separator && state.separations.needs_separator() {
+            return Err(busy(SEPARATOR_BUSY).into());
         }
         Ok(())
     };
@@ -100,6 +115,25 @@ pub async fn translator_install(
     let pairs = pairs.ok_or_else(nothing)?;
     let deps = state.core.deps.read().await.clone();
     match deps.install_languages(&pairs, progress_fn(&app)).await {
+        Err(e) if e.is::<Canceled>() => {}
+        done => done?,
+    }
+    announce(&app, &state.core).await
+}
+
+/// Installs what a separation could not go on without: the separator, if it is not there, and the
+/// large model when that is the quality it asked for.
+#[tauri::command]
+pub async fn separator_install(
+    app: AppHandle,
+    state: State<'_>,
+    run_id: JobId,
+) -> CmdResult<DepsReport> {
+    let nothing = || busy("that file is not waiting for the separator");
+    let quality = state.separations.missing_for(&run_id);
+    let best = quality.ok_or_else(nothing)? == SeparationQuality::Best;
+    let deps = state.core.deps.read().await.clone();
+    match deps.install_separator(best, progress_fn(&app)).await {
         Err(e) if e.is::<Canceled>() => {}
         done => done?,
     }

@@ -31,16 +31,18 @@ pub async fn history_clear_missing(state: State<'_>) -> CmdResult<()> {
     forgetting(&state, |h| h.clear_missing()).await
 }
 
-/// Runs a change that takes entries out of the catalog, and stops their transcripts.
+/// Runs a change that takes entries out of the catalog, and stops what was being made
+/// from them.
 async fn forgetting(
     state: &State<'_>,
     change: impl FnOnce(&History) -> anyhow::Result<()> + Send + 'static,
 ) -> CmdResult<()> {
     let h = state.core.history.clone();
-    let transcripts = Arc::clone(&state.transcripts);
+    let state = Arc::clone(state);
     blocking(move || {
         let changed = change(&h);
-        transcripts.forget_gone();
+        state.transcripts.forget_gone();
+        state.separations.forget_gone();
         changed
     })
     .await

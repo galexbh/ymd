@@ -19,7 +19,7 @@
 //!   start. The catalog is updated last.
 //! - The logs only get how a run ended and its error code: no titles, paths or text.
 //!
-//! [`captions`] gets them from the site, [`media`] asks FFmpeg about the file and for its audio,
+//! [`captions`] gets them from the site, [`crate::addon::media`] asks FFmpeg about the file and for its audio,
 //! [`engine`] turns that audio into words, [`cues`] makes the text of the two files,
 //! [`sentences`] and [`translate`] put it in another language and [`files`] writes them.
 
@@ -27,11 +27,12 @@ pub mod captions;
 pub mod cues;
 pub mod engine;
 pub mod files;
-pub mod media;
-pub mod program;
 pub mod sentences;
 pub mod translate;
 
+use crate::addon::files::{self as place, Draft, Failure, Stamp};
+use crate::addon::program::Limits;
+use crate::addon::{blocking, changed, media, Gone, Stop, SHUTDOWN_LIMIT};
 use crate::deps::catalog::Platform;
 use crate::deps::transcriber::{self, Transcriber};
 use crate::deps::translator::{self, Translator};
@@ -44,19 +45,22 @@ use crate::model::{
 };
 use captions::{Captions, Found, Miss};
 use cues::Cue;
-use files::{Draft, Earlier, Failure, Stamp};
-use program::Limits;
+use files::Earlier;
 use sentences::Sentence;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tokio::sync::{watch, Semaphore};
 
-/// How long quitting waits for yt-dlp to go and for files being replaced. A folder that doesn't
-/// answer, such as one of a network drive, must not keep ymd open.
-const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
+/// The audio the transcriber takes: 115 MB an hour.
+pub const AUDIO: media::Samples = media::Samples {
+    channels: 1,
+    rate: 16_000,
+    silent: ErrorCode::NoSpeech,
+    failed: ErrorCode::TranscribeFailed,
+};
 
 /// Everything a transcript needs from the outside world; faked in tests.
 pub trait TranscriptEnv: Send + Sync + 'static {
@@ -153,57 +157,20 @@ struct Translation {
     from: Option<String>,
 }
 
-/// Tells a run's work that the run is no longer in the list.
-#[derive(Clone)]
-struct Gone(watch::Receiver<()>);
-
-impl Gone {
-    async fn wait(mut self) {
-        while self.0.changed().await.is_ok() {}
-    }
-}
-
 enum Saved {
     Done,
     Conflict(Vec<String>, Box<Ready>),
 }
 
-/// Why a run did not get to its end.
-#[derive(Debug)]
-pub enum Stop {
-    /// Nobody wants it any more.
-    Canceled,
-    Failed(CommandError),
-}
-
-impl From<CommandError> for Stop {
-    fn from(error: CommandError) -> Self {
-        Self::Failed(error)
-    }
-}
-
 pub struct Transcripts {
     env: Arc<dyn TranscriptEnv>,
     runs: Mutex<Vec<Run>>,
-    /// Held by the run at work.
-    turn: Semaphore,
+    /// Held by the run at work, of this list or of another add-on.
+    turn: Arc<Semaphore>,
     /// Held while the answer to a `conflict` writes its files, which is out of the queue.
     answer: Semaphore,
     exiting: AtomicBool,
     limits: Limits,
-}
-
-fn changed(why: &str) -> CommandError {
-    CommandError::new(ErrorCode::FileChanged, why)
-}
-
-/// Runs `f` where it may block: disk, SQLite, keychain.
-async fn blocking<T: Send + 'static>(
-    f: impl FnOnce() -> CmdResult<T> + Send + 'static,
-) -> CmdResult<T> {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(CommandError::unknown)?
 }
 
 /// The text to open for an entry of the catalog: the last one made, a translation or not. May
@@ -229,16 +196,20 @@ fn language_of(asked: Option<&str>) -> CmdResult<Option<String>> {
 }
 
 impl Transcripts {
-    pub fn new(env: Arc<dyn TranscriptEnv>) -> Arc<Self> {
-        Self::with_limits(env, Limits::default())
+    pub fn new(env: Arc<dyn TranscriptEnv>, turn: Arc<Semaphore>) -> Arc<Self> {
+        Self::with(env, turn, Limits::default())
     }
 
     /// For tests: nobody waits minutes for a program that hangs.
     pub fn with_limits(env: Arc<dyn TranscriptEnv>, limits: Limits) -> Arc<Self> {
+        Self::with(env, Arc::new(Semaphore::new(1)), limits)
+    }
+
+    fn with(env: Arc<dyn TranscriptEnv>, turn: Arc<Semaphore>, limits: Limits) -> Arc<Self> {
         Arc::new(Self {
             env,
             runs: Mutex::default(),
-            turn: Semaphore::new(1),
+            turn,
             answer: Semaphore::new(1),
             exiting: AtomicBool::new(false),
             limits,
@@ -310,7 +281,7 @@ impl Transcripts {
             use_captions: req.use_captions,
             translate_to,
             dir: self.env.tmp_dir().join(job.run_id.to_string()),
-            gone: Gone(gone),
+            gone: Gone::new(gone),
         };
         tokio::spawn(Arc::clone(self).run(task));
         Ok(job)
@@ -359,7 +330,7 @@ impl Transcripts {
         }
         // Before looking for the run, so that `shutdown` either waits for it or takes it away.
         let _writing = self.answer.acquire().await;
-        let ready = {
+        let (ready, agreed) = {
             let mut runs = self.lock();
             let nothing = || CommandError::unknown("there is nothing to replace");
             let run = runs
@@ -369,11 +340,12 @@ impl Transcripts {
             let ready = run.waiting.take().ok_or_else(nothing)?;
             // Under the same lock: from here on it can no longer be canceled.
             run.job.stage = Stage::Saving;
-            run.job.conflicts.clear();
+            // The yes is for the files it asked about, and no other.
+            let agreed = std::mem::take(&mut run.job.conflicts);
             self.env.emit(&run.job);
-            ready
+            (ready, agreed)
         };
-        let result = self.save(run_id, ready, true).await;
+        let result = self.save(run_id, ready, agreed).await;
         self.finish(run_id, result.map_err(Stop::from));
         Ok(())
     }
@@ -493,7 +465,7 @@ impl Transcripts {
             job.stage = Stage::Saving;
             job.progress = None;
         })?;
-        Ok(self.save(&run_id, ready, false).await?)
+        Ok(self.save(&run_id, ready, Vec::new()).await?)
     }
 
     /// The text of a file that doesn't have it, and its translation.
@@ -885,7 +857,7 @@ impl Transcripts {
         self.advance(run_id, |job| job.stage = Stage::Audio)?;
         let audio = task.dir.join("audio.pcm");
         let gone = || task.gone.clone().wait();
-        media::samples(&task.media, &audio, duration, tools, gone()).await?;
+        media::samples(&task.media, &audio, duration, &AUDIO, tools, gone()).await?;
         self.advance(run_id, |job| job.stage = Stage::Transcribing)?;
         let request = engine::Request {
             engine: &engine,
@@ -903,7 +875,13 @@ impl Transcripts {
     }
 
     /// Writes the files, if the video is still the one the text is for.
-    async fn save(self: &Arc<Self>, run_id: &JobId, ready: Ready, over: bool) -> CmdResult<Saved> {
+    /// `agreed` are the names of those it may replace.
+    async fn save(
+        self: &Arc<Self>,
+        run_id: &JobId,
+        ready: Ready,
+        agreed: Vec<String>,
+    ) -> CmdResult<Saved> {
         let me = Arc::clone(self);
         let tag = run_id.to_string();
         blocking(move || {
@@ -916,24 +894,18 @@ impl Transcripts {
             if now.map_err(|e| changed(&e.to_string()))? != ready.stamp {
                 return Err(changed("the file is not the one there was at the start"));
             }
-            if over {
-                files::replace(&ready.drafts, &tag)?;
-            } else {
-                match files::create(&ready.drafts) {
-                    Ok(()) => {}
-                    Err(Failure::Taken(names)) => {
-                        return Ok(Saved::Conflict(names, Box::new(ready)))
-                    }
-                    Err(Failure::Error(e)) => return Err(e),
-                }
+            match place::put(&ready.drafts, &agreed, &tag, &|| true) {
+                Ok(()) => {}
+                Err(Failure::Taken(names)) => return Ok(Saved::Conflict(names, Box::new(ready))),
+                Err(Failure::Error(e)) => return Err(e),
             }
             if let Some(text) = &ready.text {
                 history
                     .set_transcript(ready.item.id, text)
                     .inspect_err(|_| {
                         // Or trying again would find its own files in the way.
-                        if !over {
-                            files::take_back(&ready.drafts);
+                        if agreed.is_empty() {
+                            place::take_back(&ready.drafts);
                         }
                     })?;
             }

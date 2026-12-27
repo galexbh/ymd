@@ -16,6 +16,8 @@ export interface TooltipProps {
   placement?: "top" | "bottom";
   /** "end" for triggers at the end of a row: the tip grows leftwards and stays in view */
   align?: "center" | "end";
+  /** while what the trigger opens is on show */
+  hidden?: boolean;
   className?: string;
   "data-demo-state"?: string;
 }
@@ -29,6 +31,7 @@ export function Tooltip({
   children,
   placement = "top",
   align = "center",
+  hidden = false,
   className,
   "data-demo-state": demo,
 }: TooltipProps) {
@@ -42,7 +45,7 @@ export function Tooltip({
   return (
     <span
       className={cx(s.tipWrap, className)}
-      data-dismissed={dismissed || undefined}
+      data-dismissed={dismissed || hidden || undefined}
       onKeyDown={(e) => {
         if (e.key === "Escape") setDismissed(true);
       }}

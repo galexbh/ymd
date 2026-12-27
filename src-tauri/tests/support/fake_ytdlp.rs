@@ -55,9 +55,12 @@
 //! `warned:<fixture>` are the scenarios above, `flood` never stops sending and `hang` never ends. Its argv goes to the same
 //! `.argv` file.
 //!
-//! Named `ffprobe`, it prints the number the file it is asked about starts with: its duration.
+//! Named `ffprobe`, it prints the number the file it is asked about starts with: its duration. Asked
+//! for JSON, it adds a title, a cover and, unless the file says `mute`, sound.
 //! Named `ffmpeg`, it takes the audio out of that file: what comes after its first line, or
-//! nothing at all from a file that says `mute`.
+//! nothing at all from a file that says `mute`. Asked for anything else, it writes its argv as a
+//! JSON line, or fails with what the file says after `unsavable`.
+//! Named `ymd-separate`, it reads that audio like `ymd-transcribe`: see [`separator`].
 //! Named `ymd-translate`, it shouts the sentences: see [`translator`].
 //! Named `ymd-transcribe`, it reads that audio and does what each line says: `{…}` is said as it
 //! is, `argv <path>` adds its arguments to a file as a JSON line, `pid <path>` its process id,
@@ -78,6 +81,7 @@ fn main() {
         Some("ffmpeg") => std::process::exit(ffmpeg(&argv)),
         Some("ymd-transcribe") => std::process::exit(transcriber(&argv)),
         Some("ymd-translate") => std::process::exit(translator(&argv)),
+        Some("ymd-separate") => std::process::exit(separator(me.as_deref(), &argv)),
         _ => {}
     }
 
@@ -128,7 +132,9 @@ fn main() {
 fn ffprobe(argv: &[String]) -> i32 {
     let file = arg_value(argv, "-i").unwrap_or_default();
     let file = file.strip_prefix("file:").unwrap_or(file);
+    let json = arg_value(argv, "-of") == Some("json");
     match std::fs::read_to_string(file) {
+        Ok(text) if json => say(&about(&text).to_string()),
         Ok(text) => say(text.split_whitespace().next().unwrap_or("N/A")),
         Err(e) => {
             say_err(&format!("{file}: {e}"));
@@ -138,10 +144,28 @@ fn ffprobe(argv: &[String]) -> i32 {
     0
 }
 
+fn about(text: &str) -> serde_json::Value {
+    let cover = serde_json::json!({
+        "index": 1, "codec_type": "video", "codec_name": "mjpeg",
+        "disposition": { "attached_pic": 1 },
+    });
+    let sound = serde_json::json!({ "index": 0, "codec_type": "audio", "codec_name": "aac" });
+    let mut streams = vec![cover];
+    if !text.ends_with("mute") {
+        streams.push(sound);
+    }
+    let duration = text.split_whitespace().next();
+    let format = serde_json::json!({ "duration": duration, "tags": { "TITLE": "Una canción" } });
+    serde_json::json!({ "streams": streams, "format": format })
+}
+
 fn ffmpeg(argv: &[String]) -> i32 {
     let path = |arg: &str| arg.strip_prefix("file:").unwrap_or(arg).to_string();
-    let from = path(arg_value(argv, "-i").expect("-i"));
     let to = path(argv.last().expect("where to write"));
+    if !to.ends_with(".pcm") {
+        return ffmpeg_saves(argv, &to);
+    }
+    let from = path(arg_value(argv, "-i").expect("-i"));
     let text = std::fs::read_to_string(from).expect("read the video");
     let audio = text.split_once('\n').map_or("", |(_, audio)| audio);
     if audio.trim() == "mute" {
@@ -149,6 +173,68 @@ fn ffmpeg(argv: &[String]) -> i32 {
         return 1;
     }
     std::fs::write(to, audio).expect("write the audio");
+    0
+}
+
+fn ffmpeg_saves(argv: &[String], to: &str) -> i32 {
+    let inputs = argv.windows(2).filter(|pair| pair[0] == "-i");
+    let files = inputs.map(|pair| pair[1].strip_prefix("file:").expect("a path"));
+    // The tracks are there, and are not text.
+    let read = files.map(|file| std::fs::read(file).expect("read what it is made from"));
+    let texts: Vec<_> = read
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .collect();
+    let why = texts.iter().flat_map(|text| text.lines());
+    let mut why = why.filter_map(|line| line.strip_prefix("unsavable "));
+    if let Some(why) = why.next() {
+        say_err(why);
+        return 1;
+    }
+    let argv = serde_json::to_string(argv).expect("argv is serialisable");
+    std::fs::write(to, argv).expect("write the file");
+    0
+}
+
+/// Besides what the transcriber does, `tracks` leaves both of them, `short` leaves one that is not
+/// whole and `wait <path>` waits for that file. A file `probe` next to the program is what it says
+/// of the graphics card.
+fn separator(me: Option<&Path>, argv: &[String]) -> i32 {
+    if argv.iter().any(|a| a == "--probe") {
+        let script = me.expect("its path").with_file_name("probe");
+        let yes = r#"{"type":"probe","protocol":1,"gpu":true}"#;
+        say(&std::fs::read_to_string(script).unwrap_or(yes.into()));
+        return 0;
+    }
+    let audio = std::fs::read(arg_value(argv, "--audio").expect("--audio")).expect("read it");
+    let out = Path::new(arg_value(argv, "--out").expect("--out"));
+    let leave = |name: &str, len: usize| {
+        std::fs::write(out.join(name), vec![0; len]).expect("write the track");
+    };
+    let script = String::from_utf8(audio).expect("a script");
+    for line in script.lines() {
+        match line.split_once(' ').unwrap_or((line, "")) {
+            ("tracks", _) => {
+                leave("voice.pcm", script.len());
+                leave("instrumental.pcm", script.len());
+            }
+            ("short", _) => {
+                leave("voice.pcm", script.len());
+                leave("instrumental.pcm", script.len() - 1);
+            }
+            ("wait", file) => {
+                while !Path::new(file).exists() {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+            ("argv", to) => append(to, &serde_json::to_string(argv).expect("argv")),
+            ("pid", to) => append(to, &std::process::id().to_string()),
+            ("exit", code) => return code.parse().expect("an exit code"),
+            ("hang", _) => sleep_forever(),
+            // It is for FFmpeg.
+            ("unsavable", _) => {}
+            _ => say(line),
+        }
+    }
     0
 }
 

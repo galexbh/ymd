@@ -2,6 +2,7 @@
   "common": {
     "cancel": "Cancel",
     "retry": "Retry",
+    "open": "Open",
     "openFolder": "Open folder",
     "remove": "Remove",
     "copy": "Copy",
@@ -122,7 +123,7 @@
     },
     "file_changed": {
       "title": "The file changed or is gone",
-      "action": "No text was saved. Check that the file is still in its folder and transcribe it again."
+      "action": "Nothing was saved. Check that the file is still in its folder and try again."
     },
     "folder_not_writable": {
       "title": "The file’s folder can’t be written to",
@@ -155,6 +156,18 @@
     "same_language": {
       "title": "The text is already in that language",
       "action": "It is saved. If it is really in another one, choose it."
+    },
+    "separator_missing": {
+      "title": "The Separator is missing",
+      "action": "Install it in Add-ons and separate the file again."
+    },
+    "separate_failed": {
+      "title": "Couldn’t separate the voice",
+      "action": "Retry. If it fails again, remove the Separator in Add-ons, install it again and copy the technical detail if you need to report it."
+    },
+    "no_audio": {
+      "title": "The file has no sound",
+      "action": "There is nothing to separate."
     },
     "unknown": {
       "title": "The download failed for an unexpected reason",
@@ -259,6 +272,8 @@
     "untranslated": "“{{title}}” was left untranslated",
     "transcriptFailed": "Couldn’t transcribe “{{title}}”",
     "transcriptConflict": "Confirm whether to replace files",
+    "separationDone": "Separation saved",
+    "separationFailed": "Couldn’t separate “{{title}}”",
     "openCatalog": "See it in the Catalog"
   },
   "presets": {
@@ -467,10 +482,10 @@
       "size": "Size"
     },
     "missing": "File moved or deleted",
+    "more": "More actions",
+    "moreNamed": "More actions for {{title}}",
     "redownload": "Download again",
-    "redownloadNamed": "Download {{title}} again",
     "delete": "Delete from catalog",
-    "deleteNamed": "Delete {{title}} from the catalog",
     "clearAll": "Empty catalog",
     "clearMissing": "Clear missing ({{count}})",
     "pages": "Catalog pages",
@@ -501,9 +516,7 @@
   "transcript": {
     "action": "Transcribe",
     "translate": "Translate",
-    "actionNamed": "Transcribe {{title}}",
     "open": "Open text",
-    "openNamed": "Open the text of {{title}}",
     "cancel": "Cancel the transcription",
     "cancelNamed": "Cancel the transcription of {{title}}",
     "stage": {
@@ -570,6 +583,62 @@
       "saved": "The original text is already saved."
     },
     "noCaptions": "No captions on the site"
+  },
+  "separate": {
+    "action": "Separate voice",
+    "start": "Separate",
+    "cancel": "Cancel the separation",
+    "cancelNamed": "Cancel the separation of {{title}}",
+    "stage": {
+      "queued": "Queued to separate",
+      "audio": "Preparing the audio",
+      "separating": "Separating",
+      "saving": "Saving"
+    },
+    "left": "{{time}} left",
+    "dialog": {
+      "about": "ymd separates the voice from the music on your computer and saves the result next to the original, without touching it.",
+      "save": "What to save",
+      "quality": "How to separate",
+      "made": "Already saved.",
+      "openNamed": "Open {{name}}"
+    },
+    "outputs": {
+      "instrumental": {
+        "name": "Instrumental",
+        "hint": "The music, without the voice."
+      },
+      "vocals": {
+        "name": "Voice only",
+        "hint": "The voice, without the music."
+      },
+      "karaoke": {
+        "name": "Karaoke video",
+        "hint": "The same video, without the voice."
+      }
+    },
+    "quality": {
+      "fast": {
+        "name": "Fast",
+        "hint": "A 4-minute song takes about 1 minute. Some voice may stay in the music."
+      },
+      "best": {
+        "name": "Best",
+        "hint": "Separates more cleanly. A 4-minute song takes about 4 minutes, depending on your graphics card.",
+        "missing": "The first time, it downloads {{size}}.",
+        "unsupported": "Best needs a compatible graphics card, and ymd found none on this computer. Without one it would take about half an hour per song."
+      }
+    },
+    "startMissing": "Download and separate",
+    "progressNamed": "Progress of the separation of {{title}}",
+    "useFast": "Use Fast",
+    "bestFailed": "Retry, or use Fast, which doesn’t need the graphics card.",
+    "install": {
+      "best": "The model for Best is not downloaded yet",
+      "body": "It separates on your computer: the audio never leaves it. It downloads {{size}}, only once.",
+      "working": "Getting the Separator ready. The separation will go on by itself",
+      "ready": "Everything is ready to separate"
+    }
   },
   "deps": {
     "description": "ymd installs these tools in your user folder, checks their signature when the author publishes one, and keeps them up to date.",
@@ -644,9 +713,13 @@
       "name": "Translator",
       "locked": "The Translator can’t be changed while there are translations under way or queued. Wait for them to finish or cancel them in the Catalog."
     },
+    "separator": {
+      "name": "Separator",
+      "locked": "The Separator can’t be changed while separations are running or queued. Wait for them to finish or cancel them in the Catalog."
+    },
     "confirmRemove": {
       "title": "Remove {{name}}",
-      "body": "The program and its model are deleted, which frees {{size}}. The texts you already saved are not touched."
+      "body": "The program and its models are deleted, which frees {{size}}. The files you already saved are not touched."
     }
   },
   "addons": {
@@ -665,7 +738,7 @@
     "transcriber": {
       "tagline": "Turns what is said in your videos and audio into text.",
       "about": "It listens to a file from the Catalog and writes down what is said in it. It helps when the site has no captions, or when you'd rather not use them.",
-      "how": "To use it, open the Catalog and press Transcribe on the file's row.",
+      "how": "To use it, open the Catalog and choose Transcribe in the file’s menu.",
       "use": "Go to the Catalog",
       "features": {
         "captions": {
@@ -683,7 +756,7 @@
     "translator": {
       "tagline": "Puts the text and captions of your files into another language.",
       "about": "It translates what is said in a file from the Catalog and saves the translation next to the original, without touching it. It does well with talks and tutorials, and worse with slang, jokes and songs.",
-      "how": "To use it, open the Catalog, press Transcribe on the file’s row and pick a language in Translate to. Each language is downloaded the first time it is needed: 14 to 48 MiB.",
+      "how": "To use it, open the Catalog, choose Transcribe in the file’s menu and pick a language in Translate to. Each language is downloaded the first time it is needed: 14 to 48 MiB.",
       "use": "Go to the Catalog",
       "features": {
         "captions": {
@@ -697,6 +770,23 @@
       },
       "languages": "37, among them Spanish, English, Portuguese, French and Japanese",
       "madeWith": "Firefox, by Mozilla (MPL 2.0)"
+    },
+    "separator": {
+      "tagline": "Splits a song into voice and music.",
+      "about": "Separates the voice from the music in a file of the Catalog. It saves the instrumental, only the voice or a karaoke video, next to the original and without touching it.",
+      "how": "To use it, open the Catalog and choose Separate voice in the file’s menu. It is for personal use: the rights to the song still belong to its authors.",
+      "use": "Go to the Catalog",
+      "features": {
+        "captions": {
+          "title": "You choose what to save",
+          "body": "The instrumental, only the voice or, from a video, the karaoke: the same picture, without the voice."
+        },
+        "offline": {
+          "title": "All on your computer",
+          "body": "It works offline: the audio never leaves it."
+        }
+      },
+      "madeWith": "MDX-Net, by KUIELab, and Mel-Band RoFormer, by Kimberley Jensen (MIT)"
     }
   },
   "onboarding": {

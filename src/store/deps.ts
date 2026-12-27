@@ -10,10 +10,17 @@ import type {
   DepProgress,
   DepsReport,
   DepStatus,
-  TranscriptJob,
 } from "../ipc/types";
 
 export type DepBusy = "install" | "remove";
+
+/** Add-ons with models of their own for each run. */
+type RunAddon = "translator" | "separator";
+interface WaitingRun {
+  runId: string;
+  /** the languages of a translation */
+  pairs?: string[];
+}
 
 interface DepsState {
   report: DepsReport | null;
@@ -28,8 +35,8 @@ interface DepsState {
   load: (checkLatest?: boolean) => Promise<void>;
   /** Resolves to whether it is there. Asked again while it is under way, joins it. */
   install: (id: DepId) => Promise<boolean>;
-  /** The translator and the languages a run is waiting for, if it still is when its turn comes. */
-  installForRun: (run: TranscriptJob, wanted: () => boolean) => Promise<boolean>;
+  /** An add-on and the models a run is waiting for, if it still is when its turn comes. */
+  installForRun: (id: RunAddon, run: WaitingRun, wanted: () => boolean) => Promise<boolean>;
   /** Stops the install that is for that run, and no other. */
   cancelForRun: (runId: string) => Promise<void>;
   /** stops an install; `install` resolves then */
@@ -42,18 +49,22 @@ interface DepsState {
 
 /** Installs started from the window. */
 const installs = new Map<DepId, Promise<boolean>>();
-/** The run whose languages are being installed. */
-let installingFor: string | null = null;
+/** The runs whose models are being installed, and of what add-on. */
+const installingFor = new Map<string, RunAddon>();
 
 /** Follows an install to its end, which says whether what was asked for is there. */
 function track(id: DepId, start: () => Promise<DepsReport>, models?: string[]): Promise<boolean> {
   const { setState: set, getState: get } = useDeps;
   const install = async () => {
     const { [id]: _e, ...errors } = get().errors;
-    set({ busy: { ...get().busy, [id]: "install" }, errors });
+    // Nor how the one before it ended.
+    const { [id]: _p, ...progress } = get().progress;
+    set({ busy: { ...get().busy, [id]: "install" }, errors, progress });
     try {
       const report = await start();
       set({ report });
+      // Stopped from its card, it is no error, and the report doesn't tell about a missing model.
+      if (get().progress[id]?.phase === "canceled") return false;
       return isReady(depById(report, id), models);
     } catch (e) {
       set({ errors: { ...get().errors, [id]: toCommandError(e) } });
@@ -94,17 +105,18 @@ export const useDeps = create<DepsState>((set, get) => ({
 
   install: (id) => installs.get(id) ?? track(id, () => api.depsInstall(id)),
 
-  installForRun: async ({ runId, missing }, wanted) => {
-    // One started from its card brings no languages, and another run needs others.
-    while (installs.has("translator")) await installs.get("translator");
+  installForRun: async (id, { runId, pairs }, wanted) => {
+    // One started from its card brings no models, and another run needs others.
+    while (installs.has(id)) await installs.get(id);
     if (!wanted()) return false;
-    installingFor = runId;
-    const ready = track("translator", () => api.translatorInstall(runId), missing?.pairs);
-    return ready.finally(() => (installingFor = null));
+    installingFor.set(runId, id);
+    const start = id === "translator" ? api.translatorInstall : api.separatorInstall;
+    return track(id, () => start(runId), pairs).finally(() => installingFor.delete(runId));
   },
 
   cancelForRun: async (runId) => {
-    if (installingFor === runId) await api.depsCancel("translator");
+    const id = installingFor.get(runId);
+    if (id) await api.depsCancel(id);
   },
 
   cancel: (id) => api.depsCancel(id),
@@ -160,7 +172,7 @@ export async function connectDeps(): Promise<() => void> {
 
 export function resetDepsStore() {
   installs.clear();
-  installingFor = null;
+  installingFor.clear();
   useDeps.setState({
     report: null,
     loading: false,
@@ -187,8 +199,9 @@ export const isInstalling = (p: DepProgress | undefined): p is DepProgress & { p
   !!p && p.phase !== "done" && p.phase !== "canceled" && p.phase !== "error";
 
 /** Tools that are a feature of their own: they live in Add-ons, not in Dependencias. */
-export type AddonId = "transcriber" | "translator";
-export const isAddon = (id: DepId): id is AddonId => id === "transcriber" || id === "translator";
+export type AddonId = "transcriber" | "translator" | "separator";
+export const isAddon = (id: DepId): id is AddonId =>
+  id === "transcriber" || id === "translator" || id === "separator";
 
 export const isPresent = (d: Pick<DepStatus, "state"> | undefined) =>
   !!d && (d.state === "installed" || d.state === "system");

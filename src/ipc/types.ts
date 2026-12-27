@@ -8,7 +8,8 @@ export type DepId =
   | "aria2c"
   | "atomicparsley"
   | "transcriber"
-  | "translator";
+  | "translator"
+  | "separator";
 export type DepLevel = "required" | "recommended" | "optional";
 export type DepState = "installed" | "system" | "missing" | "installing" | "error";
 
@@ -182,6 +183,8 @@ export type OpenTarget =
   | { kind: "history"; id: number }
   /** the text of a catalog entry */
   | { kind: "transcript"; id: number }
+  /** what was separated from a catalog entry, or the folder it is in */
+  | { kind: "separation"; id: number; output: SeparationOutput; folder: boolean }
   | { kind: "binDir" }
   | { kind: "dataDir" };
 
@@ -313,6 +316,12 @@ export type ErrorCode =
   | "translate_failed"
   /** the text is in the language it was going to be translated to; it is saved */
   | "same_language"
+  /** the separator, or the model of the quality asked for, is not installed:
+   * `SeparationJob.missing` says how much it takes */
+  | "separator_missing"
+  | "separate_failed"
+  /** the file has no sound */
+  | "no_audio"
   | "unknown";
 
 export interface JobError {
@@ -480,6 +489,63 @@ export interface TranscriptJob {
   error: JobError | null;
 }
 
+// ───────────── Separations ─────────────
+/** The music, the voice, or the same video without the voice. */
+export type SeparationOutput = "instrumental" | "vocals" | "karaoke";
+/** `best` is cleaner, and needs a graphics card and a model of its own. */
+export type SeparationQuality = "fast" | "best";
+
+export interface SeparateRequest {
+  /** `HistoryItem.id` */
+  itemId: number;
+  outputs: SeparationOutput[];
+  quality: SeparationQuality;
+}
+
+export type SeparationStage =
+  /** waiting for the one before it, which can be a transcript */
+  | "queued"
+  /** taking the audio out of the file */
+  | "audio"
+  | "separating"
+  | "saving"
+  /** there are files with those names: `separationResolve` decides */
+  | "conflict"
+  | "done"
+  | "error"
+  | "canceled";
+
+/** One request to separate a catalog entry. */
+export interface SeparationJob {
+  /** new on every attempt */
+  runId: string;
+  itemId: number;
+  title: string;
+  outputs: SeparationOutput[];
+  quality: SeparationQuality;
+  stage: SeparationStage;
+  /** from 0 to 1, in `separating` */
+  progress: number | null;
+  /** seconds left of `separating`, once there is a way to tell */
+  eta: number | null;
+  /** with `separator_missing`, bytes to download: `separatorInstall` gets it */
+  missing: number | null;
+  /** names (never paths) of the files in the way, in `conflict` */
+  conflicts: string[];
+  error: JobError | null;
+}
+
+/** What there is to choose from before separating a catalog entry. */
+export interface SeparationOptions {
+  /** what it has already, next to it */
+  made: SeparationOutput[];
+  /** whether `best` can be used: its model may have to be downloaded, or there may be no graphics
+   * card for it */
+  best: "ready" | "missing" | "unsupported";
+  /** bytes of its model */
+  bestSize: number;
+}
+
 // ───────────── Auth ─────────────
 export interface BrowserProfile {
   id: string;
@@ -562,6 +628,7 @@ export const EVT_JOB_REMOVED = "job://removed";
 /** the scheduled queue start changed; payload `QueueSchedule` */
 export const EVT_QUEUE_SCHEDULE = "queue://schedule";
 export const EVT_TRANSCRIPT_UPDATE = "transcript://update";
+export const EVT_SEPARATION_UPDATE = "separation://update";
 export const EVT_DEPS_PROGRESS = "deps://progress";
 export const EVT_DEPS_CHANGED = "deps://changed";
 /** A link from the browser is waiting (`take_pending_url`); no payload. */

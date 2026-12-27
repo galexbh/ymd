@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { calls, renderApp } from "../../../app/__tests__/harness";
+import { calls, choose, renderApp } from "../../../app/__tests__/harness";
 
 const rows = () => screen.queryAllByTestId(/^catalog-row-/);
 
@@ -43,8 +43,7 @@ describe("Catálogo", () => {
     const { be, user, tick } = await renderApp({ route: "catalog" });
     await waitFor(() => expect(rows().length).toBe(20));
     const total = be.snapshot().history.length;
-    const first = rows()[0];
-    await user.click(within(first).getByRole("button", { name: /^Borrar .* del catálogo$/ }));
+    await choose({ user }, be.snapshot().history[0].title, "Borrar del catálogo");
     await tick(0);
     expect(be.snapshot().history.length).toBe(total - 1);
 
@@ -91,8 +90,7 @@ describe("Catálogo", () => {
   it("re-download prefills the counter and probes the link", async () => {
     const { be, user, tick } = await renderApp({ route: "catalog" });
     await waitFor(() => expect(rows().length).toBe(20));
-    const first = rows()[0];
-    await user.click(within(first).getByRole("button", { name: /^Volver a descargar/ }));
+    await choose({ user }, be.snapshot().history[0].title, "Volver a descargar");
     await tick(0);
     expect(screen.getByRole("textbox", { name: "Enlace" })).not.toHaveValue("");
     expect(calls(be, "probe")).toHaveLength(1);

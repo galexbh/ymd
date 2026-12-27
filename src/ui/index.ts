@@ -54,6 +54,7 @@ export {
   type NoticeAction,
   type Toast,
 } from "./Notice";
+export { Menu, type MenuItem, type MenuProps } from "./Menu";
 export { Tooltip, type TooltipProps } from "./Tooltip";
 export { Kbd } from "./Kbd";
 export { Markdown, type MarkdownProps } from "./Markdown";

@@ -120,7 +120,7 @@
   transform: translate(0, -2px);
 }
 .tipWrap:hover .tip,
-.tipWrap:focus-within .tip,
+.tipWrap:has(:focus-visible) .tip,
 .tip[data-demo-state="open"] {
   display: block;
   opacity: 1;
@@ -128,17 +128,17 @@
   transition-delay: 300ms, 300ms, 0s;
 }
 .tipWrap:hover .tipEnd,
-.tipWrap:focus-within .tipEnd,
+.tipWrap:has(:focus-visible) .tipEnd,
 .tipEnd[data-demo-state="open"] {
   transform: translate(0, 0);
 }
 @starting-style {
   .tipWrap:hover .tip,
-  .tipWrap:focus-within .tip {
+  .tipWrap:has(:focus-visible) .tip {
     opacity: 0;
   }
 }
-.tipWrap:focus-within .tip {
+.tipWrap:has(:focus-visible) .tip {
   transition-delay: 0s;
 }
 .tipWrap[data-dismissed="true"] .tip {

@@ -8,6 +8,7 @@ import {
   EVT_JOB_REMOVED,
   EVT_JOB_UPDATE,
   EVT_QUEUE_SCHEDULE,
+  EVT_SEPARATION_UPDATE,
   EVT_TRANSCRIPT_UPDATE,
   TERMINAL_STAGES,
   type Browser,
@@ -42,6 +43,11 @@ import {
   type NetworkSettings,
   type ProbeResult,
   type QueueSchedule,
+  type SeparateRequest,
+  type SeparationJob,
+  type SeparationOptions,
+  type SeparationOutput,
+  type SeparationQuality,
   type Settings,
   type SiteCredential,
   type TranscribeRequest,
@@ -61,6 +67,7 @@ import {
   DEFAULT_FILENAME_TEMPLATE,
   EXTENSION_ID,
   DEP_CATALOG,
+  BEST_BYTES,
   LANGUAGE_BYTES,
   DEP_ORDER,
   browsersFixture,
@@ -126,8 +133,10 @@ export interface MockBackendOptions {
   firefoxInstalled?: boolean;
   /** Dependencies whose install fails at the verification step (checksum mismatch). */
   failDeps?: DepId[];
-  /** a system ymd's own programs, the transcriber and the translator, are not built for */
+  /** a system ymd's own programs, the add-ons, are not built for */
   noAddons?: boolean;
+  /** no graphics card the large model of the separator can use */
+  noGraphics?: boolean;
   /** Simulated latencies. Default all 0 (tests); the dev boot uses realistic values. */
   delays?: Partial<MockDelays>;
   /** Overrides merged into the default settings (then sanitized). */
@@ -346,8 +355,10 @@ const TRANSCRIPT_MS = 2500;
 /** Each tenth of a transcript made on this computer. */
 const TRANSCRIBE_STEP_MS = 400;
 const TRANSLATE_STEP_MS = 150;
+/** Each tenth of a separation, and what the audio takes before it. */
+const SEPARATE_STEP_MS: Record<SeparationQuality, number> = { fast: 400, best: 1200 };
 
-const OWN: DepId[] = ["transcriber", "translator"];
+const OWN: DepId[] = ["transcriber", "translator", "separator"];
 
 /** The models between two languages, like `translator::route`. */
 const route = (from: string, to: string) =>
@@ -371,6 +382,7 @@ export class MockBackend {
   private readonly delays: MockDelays;
   private readonly failDeps: Set<DepId>;
   private readonly noAddons: boolean;
+  private readonly noGraphics: boolean;
   private settings: Settings;
   private readonly settingsFallback: Settings;
   private deps = new Map<DepId, DepStatus>();
@@ -400,6 +412,14 @@ export class MockBackend {
   private readonly spoken = new Map<number, string | null>();
   /** translations that are saved, as `id.language` */
   private readonly translations = new Set<string>();
+  /** separations under way, waiting for an answer or failed, in order */
+  private separations: SeparationJob[] = [];
+  /** the large model of the separator is there */
+  private bestModel = false;
+  /** what each catalog entry has separated, as `id.output` */
+  private readonly separated = new Set<string>();
+  /** runs that were told to replace the files with their names */
+  private readonly replacing = new Set<string>();
   /** runs that were told not to use the captions of the site */
   private withoutCaptions = new Set<string>();
   private nextRun = 1;
@@ -429,6 +449,7 @@ export class MockBackend {
     this.delays = { command: 0, probe: 0, auth: 0, ...options.delays };
     this.failDeps = new Set(options.failDeps ?? []);
     this.noAddons = options.noAddons ?? false;
+    this.noGraphics = options.noGraphics ?? false;
     this.braveRunning = options.braveRunning ?? true;
     this.firefoxInstalled = options.firefoxInstalled ?? true;
     this.seed = options.seed ?? 7;
@@ -635,6 +656,13 @@ export class MockBackend {
     this.setTranscript(run, { stage: "error", error: { code, detail } });
   }
 
+  /** The same with a separation. */
+  failSeparation(itemId: number, code: ErrorCode, detail = ""): void {
+    const run = this.separations.find((r) => r.itemId === itemId);
+    if (!run) throw new Error(`item ${itemId} has no separation under way`);
+    this.failRun(run, code, detail);
+  }
+
   /** Snapshot of the internal state (deep copies). */
   snapshot() {
     return {
@@ -644,6 +672,7 @@ export class MockBackend {
       queueStartAt: this.scheduleString(),
       history: clone(this.history),
       transcripts: clone(this.transcripts),
+      separations: clone(this.separations),
       cookies: clone(this.cookies),
       credentials: this.credentialList(),
       extension: clone(this.extension),
@@ -678,6 +707,8 @@ export class MockBackend {
         return this.installDep(a.id as DepId);
       case "translator_install":
         return this.installForRun(String(a.runId));
+      case "separator_install":
+        return this.installSeparator(String(a.runId));
       case "deps_cancel":
         this.installing.get(a.id as DepId)?.();
         return null;
@@ -724,17 +755,17 @@ export class MockBackend {
         return this.historyQuery(a.query as HistoryQuery);
       case "history_delete":
         this.history = this.history.filter((h) => h.id !== a.id);
-        this.forgetTranscripts();
+        this.forgetRuns();
         return null;
       case "history_clear":
         this.history = [];
-        this.forgetTranscripts();
+        this.forgetRuns();
         return null;
       case "history_missing":
         return this.history.filter((h) => !h.exists).length;
       case "history_clear_missing":
         this.history = this.history.filter((h) => h.exists);
-        this.forgetTranscripts();
+        this.forgetRuns();
         return null;
       case "history_owned":
         return this.owned(a.videos as MediaRef[]);
@@ -748,6 +779,18 @@ export class MockBackend {
         return null;
       case "transcripts_list":
         return clone(this.transcripts);
+      // separations
+      case "separation_options":
+        return this.separationOptions(Number(a.itemId));
+      case "separation_start":
+        return this.separationStart(a.req as SeparateRequest);
+      case "separation_resolve":
+        return this.separationResolve(String(a.runId), a.replace === true);
+      case "separation_cancel":
+        this.dropSeparations((r) => r.runId === a.runId);
+        return null;
+      case "separations_list":
+        return clone(this.separations);
       // settings
       case "settings_get":
         return clone(this.settings);
@@ -851,6 +894,8 @@ export class MockBackend {
     const installed = state === "installed";
     const canInstall = this.depCanInstall(id);
     const languages = id === "translator" && installed ? [...this.languages].sort() : [];
+    const models = languages.length * LANGUAGE_BYTES;
+    const best = id === "separator" && installed && this.bestModel ? BEST_BYTES : 0;
     return {
       id,
       level: c.level,
@@ -867,7 +912,7 @@ export class MockBackend {
           : this.platform === "macos"
             ? "brew install aria2"
             : "sudo apt install aria2",
-      size: OWN.includes(id) ? c.size + languages.length * LANGUAGE_BYTES : null,
+      size: OWN.includes(id) ? c.size + models + best : null,
       languages,
       error: null,
     };
@@ -917,32 +962,22 @@ export class MockBackend {
     return n;
   }
 
-  /** With `pairs`, the languages of the translator that are missing, and it if it is too. */
-  private installDep(id: DepId, pairs?: string[]): Promise<DepsReport> {
+  /** What a run could not go on without can come while others go on: the languages of the
+   * translator or the large model of the separator, and the program itself if it is missing. */
+  private installDep(id: DepId, run?: { pairs?: string[]; best?: boolean }): Promise<DepsReport> {
     const c = DEP_CATALOG[id];
     if (!c) return Promise.reject(commandError("unknown", `unknown dependency "${String(id)}"`));
     if (this.installing.has(id)) {
       return Promise.reject(commandError("unknown", `${id} is already being installed`));
     }
-    if (id === "ytdlp" && this.activeJobs() > 0) {
-      return Promise.reject(
-        commandError("unknown", "yt-dlp cannot be changed while downloads are running"),
-      );
-    }
-    if (id === "transcriber" && this.transcriberInUse()) {
-      return Promise.reject(
-        commandError("unknown", "the transcriber cannot be changed while it is in use"),
-      );
-    }
-    if (id === "translator" && !pairs && this.translatorInUse()) {
-      return Promise.reject(
-        commandError("unknown", "the translator cannot be changed while it is in use"),
-      );
-    }
+    const locked = run ? null : this.inUse(id);
+    if (locked) return Promise.reject(locked);
     const prev = this.deps.get(id)!;
-    const missing = (pairs ?? []).filter((pair) => !this.languages.has(pair));
-    const there = pairs !== undefined && prev.state === "installed";
-    const size = (there ? 0 : c.size) + missing.length * LANGUAGE_BYTES;
+    const missing = (run?.pairs ?? []).filter((pair) => !this.languages.has(pair));
+    const best = run?.best === true && !this.bestModel;
+    const there = run !== undefined && prev.state === "installed";
+    const models = missing.length * LANGUAGE_BYTES + (best ? BEST_BYTES : 0);
+    const size = (there ? 0 : c.size) + models;
     if (!prev.canInstall) {
       return Promise.reject(
         commandError("unknown", prev.manualHint ?? `${id} cannot be installed`),
@@ -1016,6 +1051,7 @@ export class MockBackend {
       at(2000, () => {
         this.installing.delete(id);
         missing.forEach((pair) => this.languages.add(pair));
+        if (best) this.bestModel = true;
         const next = this.depStatus(id, "installed", c.latest);
         next.latest = c.latest;
         this.deps.set(id, next);
@@ -1031,18 +1067,10 @@ export class MockBackend {
   private removeDep(id: DepId): DepsReport {
     if (!DEP_CATALOG[id]) throw commandError("unknown", `unknown dependency "${String(id)}"`);
     if (this.installing.has(id)) throw commandError("unknown", `${id} is being installed`);
-    if (id === "ytdlp" && this.activeJobs() > 0) {
-      throw commandError("unknown", "yt-dlp cannot be changed while downloads are running");
-    }
-    if (id === "transcriber" && this.transcriberInUse()) {
-      throw commandError("unknown", "the transcriber cannot be changed while it is in use");
-    }
-    if (id === "translator") {
-      if (this.translatorInUse()) {
-        throw commandError("unknown", "the translator cannot be changed while it is in use");
-      }
-      this.languages.clear();
-    }
+    const locked = this.inUse(id);
+    if (locked) throw locked;
+    if (id === "translator") this.languages.clear();
+    if (id === "separator") this.bestModel = false;
     this.deps.set(id, this.depStatus(id, "missing", null));
     if (id === "node") {
       this.setNodeRuntime(false);
@@ -1410,7 +1438,7 @@ export class MockBackend {
       exists: true,
       transcript: false,
     });
-    this.forgetTranscripts();
+    this.forgetRuns();
   }
 
   /** Like `JobManager`: keep only the newest MAX_FINISHED_JOBS finished rows in memory. */
@@ -1569,21 +1597,28 @@ export class MockBackend {
 
   // ───────────── Transcripts ─────────────
 
-  private transcriberInUse(): boolean {
-    const may = ["queued", "captions", "audio", "transcribing"];
-    const installed = this.deps.get("transcriber")!.state === "installed";
-    return installed && this.transcripts.some((r) => may.includes(r.stage));
-  }
-
-  private translatorInUse(): boolean {
-    const may = ["queued", "captions", "audio", "transcribing", "translating"];
-    const installed = this.deps.get("translator")!.state === "installed";
-    return installed && this.transcripts.some((r) => r.translateTo && may.includes(r.stage));
+  /** Why a tool can't be changed now, if it can't. */
+  private inUse(id: DepId): CommandError | null {
+    if (id === "ytdlp" && this.activeJobs() > 0) {
+      return commandError("unknown", "yt-dlp cannot be changed while downloads are running");
+    }
+    const listens = ["queued", "captions", "audio", "transcribing"];
+    const users: Partial<Record<DepId, () => boolean>> = {
+      transcriber: () => this.transcripts.some((r) => listens.includes(r.stage)),
+      translator: () =>
+        this.transcripts.some(
+          (r) => r.translateTo && [...listens, "translating"].includes(r.stage),
+        ),
+      separator: () =>
+        this.separations.some((r) => ["queued", "audio", "separating"].includes(r.stage)),
+    };
+    if (this.deps.get(id)!.state !== "installed" || !users[id]?.()) return null;
+    return commandError("unknown", `the ${id} cannot be changed while it is in use`);
   }
 
   private installForRun(runId: string): Promise<DepsReport> {
     const missing = this.transcripts.find((r) => r.runId === runId)?.missing;
-    if (missing) return this.installDep("translator", missing.pairs);
+    if (missing) return this.installDep("translator", { pairs: missing.pairs });
     const why = "that file is not waiting for the translator";
     return Promise.reject(commandError("unknown", why));
   }
@@ -1616,13 +1651,17 @@ export class MockBackend {
     return clone(run);
   }
 
-  /** One at a time, in the order they were asked for. */
+  /** One at a time, in the order they were asked for, and the separations after them. */
   private nextTranscript(): void {
-    const busy = ["captions", "audio", "transcribing", "translating", "saving"];
-    if (this.transcripts.some((r) => busy.includes(r.stage))) return;
+    const waits = ["queued", "conflict", "error"];
+    if ([...this.transcripts, ...this.separations].some((r) => !waits.includes(r.stage))) return;
     const run = this.transcripts.find((r) => r.stage === "queued");
     const item = run && this.history.find((h) => h.id === run.itemId);
-    if (!run || !item) return;
+    if (!run || !item) {
+      const next = this.separations.find((r) => r.stage === "queued");
+      if (next) this.separate(next);
+      return;
+    }
     if (run.translateTo && item.transcript) {
       const language = this.spoken.has(item.id) ? this.spoken.get(item.id)! : "es";
       this.translate(run, item, { language: run.language ?? language });
@@ -1772,9 +1811,138 @@ export class MockBackend {
     this.clock.setTimeout(() => this.nextTranscript(), 0);
   }
 
-  /** Like `Transcripts::forget_gone`. */
-  private forgetTranscripts(): void {
-    this.dropTranscripts((r) => !this.history.some((h) => h.id === r.itemId));
+  /** Like `forget_gone` of the transcripts and of the separations. */
+  private forgetRuns(): void {
+    const gone = (r: { itemId: number }) => !this.history.some((h) => h.id === r.itemId);
+    this.dropTranscripts(gone);
+    this.dropSeparations(gone);
+  }
+
+  // ───────────── Separations ─────────────
+
+  private installSeparator(runId: string): Promise<DepsReport> {
+    const run = this.separations.find((r) => r.runId === runId && r.missing !== null);
+    if (run) return this.installDep("separator", { best: run.quality === "best" });
+    const why = "that file is not waiting for the separator";
+    return Promise.reject(commandError("unknown", why));
+  }
+
+  private separationOptions(itemId: number): SeparationOptions {
+    const item = this.history.find((h) => h.id === itemId);
+    if (!item) throw commandError("file_changed", "it is no longer in the catalog");
+    const outputs: SeparationOutput[] = ["instrumental", "vocals", "karaoke"];
+    const there = this.deps.get("separator")!.state === "installed" && !this.noGraphics;
+    return {
+      made: outputs.filter((output) => this.separated.has(`${itemId}.${output}`)),
+      best: !there ? "unsupported" : this.bestModel ? "ready" : "missing",
+      bestSize: BEST_BYTES,
+    };
+  }
+
+  private separationStart(req: SeparateRequest): SeparationJob {
+    const item = this.history.find((h) => h.id === req.itemId);
+    if (!item) throw commandError("file_changed", "it is no longer in the catalog");
+    if (req.outputs.length === 0) throw commandError("unknown", "there is nothing to save");
+    const busy = this.separations.find((r) => r.itemId === item.id && r.stage !== "error");
+    if (busy) return clone(busy);
+    this.separations = this.separations.filter((r) => r.itemId !== item.id);
+    const run: SeparationJob = {
+      runId: `run-${this.nextRun++}`,
+      itemId: item.id,
+      title: item.title,
+      outputs: [...req.outputs],
+      quality: req.quality,
+      stage: "queued",
+      progress: null,
+      eta: null,
+      missing: null,
+      conflicts: [],
+      error: null,
+    };
+    this.separations.push(run);
+    this.setSeparation(run, {});
+    this.clock.setTimeout(() => this.lookFirst(run), 0);
+    return clone(run);
+  }
+
+  /** What can stop a run is looked at before its turn: what is missing, and the names. */
+  private lookFirst(run: SeparationJob): void {
+    if (run.stage !== "queued" || !this.separations.includes(run)) return;
+    const there = this.deps.get("separator")!.state === "installed";
+    const best = run.quality === "best" && !this.bestModel ? BEST_BYTES : 0;
+    if (!there || best > 0) {
+      run.missing = (there ? 0 : DEP_CATALOG.separator.size) + best;
+      return this.failRun(run, "separator_missing", "it is not installed");
+    }
+    const conflicts = run.outputs.filter((output) => this.separated.has(`${run.itemId}.${output}`));
+    if (conflicts.length > 0 && !this.replacing.has(run.runId)) {
+      const names = conflicts.map((output) => this.separationName(run.itemId, output));
+      this.setSeparation(run, { stage: "conflict", conflicts: names });
+    }
+    this.nextTranscript();
+  }
+
+  private separationName(itemId: number, output: SeparationOutput): string {
+    const item = this.history.find((h) => h.id === itemId)!;
+    const [, name, own] = /^(.*)\.([^.]+)$/.exec(item.filepath.split(this.paths.sep).pop()!)!;
+    const called = { instrumental: "instrumental", vocals: "voz", karaoke: "karaoke" }[output];
+    const extension = output === "karaoke" || item.kind === "audio" ? own : "m4a";
+    return `${name} (${called}).${extension}`;
+  }
+
+  private separate(run: SeparationJob): void {
+    this.setSeparation(run, { stage: "audio" });
+    const STEPS = 10;
+    const ms = SEPARATE_STEP_MS[run.quality];
+    const step = (n: number) =>
+      this.clock.setTimeout(() => {
+        if (run.stage === "error" || !this.separations.includes(run)) return;
+        if (n > STEPS) {
+          this.setSeparation(run, { stage: "saving", progress: null, eta: null });
+          run.outputs.forEach((output) => this.separated.add(`${run.itemId}.${output}`));
+          this.setSeparation(run, { stage: "done" });
+          return this.nextTranscript();
+        }
+        // As long as a song of four minutes takes.
+        const eta = n > 0 ? (STEPS - n) * (ms / 60) : null;
+        this.setSeparation(run, { stage: "separating", progress: n / STEPS, eta });
+        step(n + 1);
+      }, ms);
+    step(0);
+  }
+
+  private failRun(run: SeparationJob, code: ErrorCode, detail: string): void {
+    const error = { code, detail };
+    this.setSeparation(run, { stage: "error", progress: null, eta: null, error });
+    this.nextTranscript();
+  }
+
+  private separationResolve(runId: string, replace: boolean): null {
+    const run = this.separations.find((r) => r.runId === runId && r.stage === "conflict");
+    if (!replace) {
+      this.dropSeparations((r) => r === run);
+      return null;
+    }
+    if (!run) throw commandError("unknown", "there is nothing to replace");
+    this.replacing.add(runId);
+    this.setSeparation(run, { stage: "queued", conflicts: [] });
+    this.clock.setTimeout(() => this.lookFirst(run), 0);
+    return null;
+  }
+
+  private setSeparation(run: SeparationJob, change: Partial<SeparationJob>): void {
+    Object.assign(run, change);
+    if (run.stage === "done" || run.stage === "canceled") {
+      this.separations = this.separations.filter((r) => r !== run);
+    }
+    this.emit(EVT_SEPARATION_UPDATE, clone(run));
+  }
+
+  private dropSeparations(which: (run: SeparationJob) => boolean): void {
+    for (const run of this.separations.filter(which)) {
+      this.setSeparation(run, { stage: "canceled" });
+    }
+    this.clock.setTimeout(() => this.nextTranscript(), 0);
   }
 
   // ───────────── Settings ─────────────
@@ -1788,7 +1956,9 @@ export class MockBackend {
           ? this.history.some((h) => h.id === target.id)
           : target.kind === "transcript"
             ? this.history.some((h) => h.id === target.id && h.transcript)
-            : target.kind === "binDir" || target.kind === "dataDir";
+            : target.kind === "separation"
+              ? this.separated.has(`${target.id}.${target.output}`)
+              : target.kind === "binDir" || target.kind === "dataDir";
     if (!known) throw commandError("unknown", "there is nothing to open for this item");
     return null;
   }

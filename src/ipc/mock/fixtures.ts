@@ -316,10 +316,21 @@ export const DEP_CATALOG: Record<DepId, DepCatalogEntry> = {
     archive: true,
     verified: true,
   },
+  separator: {
+    id: "separator",
+    level: "optional",
+    file: "ymd-separate",
+    latest: "v0.1.0",
+    size: 53_845_362,
+    archive: true,
+    verified: true,
+  },
 };
 
 /** Simulated size of each language of the translator. */
 export const LANGUAGE_BYTES = 25_000_000;
+/** Size of the large model of the separator. */
+export const BEST_BYTES = 251_707_680;
 
 export const DEP_ORDER: DepId[] = [
   "ytdlp",
@@ -329,6 +340,7 @@ export const DEP_ORDER: DepId[] = [
   "atomicparsley",
   "transcriber",
   "translator",
+  "separator",
 ];
 
 // ───────────── Browsers ─────────────

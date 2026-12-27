@@ -2,6 +2,7 @@
   "common": {
     "cancel": "Cancelar",
     "retry": "Reintentar",
+    "open": "Abrir",
     "openFolder": "Abrir carpeta",
     "remove": "Quitar",
     "copy": "Copiar",
@@ -122,7 +123,7 @@
     },
     "file_changed": {
       "title": "El archivo cambió o ya no está",
-      "action": "No se guardó ningún texto. Comprueba que el archivo siga en su carpeta y vuelve a transcribirlo."
+      "action": "No se guardó nada. Comprueba que el archivo siga en su carpeta y vuelve a intentarlo."
     },
     "folder_not_writable": {
       "title": "No se puede guardar en la carpeta del archivo",
@@ -155,6 +156,18 @@
     "same_language": {
       "title": "El texto ya está en ese idioma",
       "action": "Está guardado. Si en realidad está en otro, elígelo."
+    },
+    "separator_missing": {
+      "title": "Falta el Separador",
+      "action": "Instálalo en Add-ons y vuelve a separar el archivo."
+    },
+    "separate_failed": {
+      "title": "No se pudo separar la voz",
+      "action": "Reintenta. Si vuelve a fallar, quita el Separador en Add-ons, instálalo de nuevo y copia el detalle técnico si necesitas reportarlo."
+    },
+    "no_audio": {
+      "title": "El archivo no tiene sonido",
+      "action": "No hay nada que separar."
     },
     "unknown": {
       "title": "La descarga falló por un motivo inesperado",
@@ -259,6 +272,8 @@
     "untranslated": "«{{title}}» quedó sin traducir",
     "transcriptFailed": "No se pudo transcribir «{{title}}»",
     "transcriptConflict": "Confirma si quieres reemplazar archivos",
+    "separationDone": "Separación guardada",
+    "separationFailed": "No se pudo separar «{{title}}»",
     "openCatalog": "Ver en el Catálogo"
   },
   "presets": {
@@ -467,10 +482,10 @@
       "size": "Tamaño"
     },
     "missing": "Archivo movido o borrado",
+    "more": "Más acciones",
+    "moreNamed": "Más acciones de {{title}}",
     "redownload": "Volver a descargar",
-    "redownloadNamed": "Volver a descargar {{title}}",
     "delete": "Borrar del catálogo",
-    "deleteNamed": "Borrar {{title}} del catálogo",
     "clearAll": "Vaciar catálogo",
     "clearMissing": "Limpiar faltantes ({{count}})",
     "pages": "Páginas del catálogo",
@@ -501,9 +516,7 @@
   "transcript": {
     "action": "Transcribir",
     "translate": "Traducir",
-    "actionNamed": "Transcribir {{title}}",
     "open": "Abrir texto",
-    "openNamed": "Abrir el texto de {{title}}",
     "cancel": "Cancelar la transcripción",
     "cancelNamed": "Cancelar la transcripción de {{title}}",
     "stage": {
@@ -570,6 +583,62 @@
       "saved": "El texto original ya está guardado."
     },
     "noCaptions": "Sin subtítulos del sitio"
+  },
+  "separate": {
+    "action": "Separar voz",
+    "start": "Separar",
+    "cancel": "Cancelar la separación",
+    "cancelNamed": "Cancelar la separación de {{title}}",
+    "stage": {
+      "queued": "En cola para separar",
+      "audio": "Preparando el audio",
+      "separating": "Separando",
+      "saving": "Guardando"
+    },
+    "left": "Faltan {{time}}",
+    "dialog": {
+      "about": "ymd separa la voz de la música en tu equipo y guarda el resultado junto al original, sin tocarlo.",
+      "save": "Qué guardar",
+      "quality": "Cómo separar",
+      "made": "Ya está guardado.",
+      "openNamed": "Abrir {{name}}"
+    },
+    "outputs": {
+      "instrumental": {
+        "name": "Instrumental",
+        "hint": "La música, sin la voz."
+      },
+      "vocals": {
+        "name": "Solo la voz",
+        "hint": "La voz, sin la música."
+      },
+      "karaoke": {
+        "name": "Video de karaoke",
+        "hint": "El mismo video, sin la voz."
+      }
+    },
+    "quality": {
+      "fast": {
+        "name": "Rápida",
+        "hint": "Una canción de 4 minutos tarda alrededor de 1 minuto. Puede quedar algo de voz en la música."
+      },
+      "best": {
+        "name": "Mejor",
+        "hint": "Separa más limpio. Una canción de 4 minutos tarda unos 4 minutos, según tu tarjeta gráfica.",
+        "missing": "La primera vez se descargan {{size}}.",
+        "unsupported": "Mejor necesita una tarjeta gráfica compatible, y ymd no encontró ninguna en este equipo. Sin ella tardaría cerca de media hora por canción."
+      }
+    },
+    "startMissing": "Descargar y separar",
+    "progressNamed": "Avance de la separación de {{title}}",
+    "useFast": "Usar Rápida",
+    "bestFailed": "Reintenta o usa Rápida, que no necesita la tarjeta gráfica.",
+    "install": {
+      "best": "Falta descargar el modelo de Mejor",
+      "body": "Separa en tu equipo: el audio no sale de él. Se descargan {{size}}, una sola vez.",
+      "working": "Preparando el Separador. La separación seguirá sola",
+      "ready": "Ya está todo para separar"
+    }
   },
   "deps": {
     "description": "ymd instala estas herramientas en tu carpeta de usuario, comprueba su firma cuando el autor la publica y las mantiene al día.",
@@ -644,9 +713,13 @@
       "name": "Traductor",
       "locked": "El Traductor no se puede cambiar mientras haya traducciones en curso o en cola. Espera a que terminen o cancélalas en el Catálogo."
     },
+    "separator": {
+      "name": "Separador",
+      "locked": "El Separador no se puede cambiar mientras haya separaciones en curso o en cola. Espera a que terminen o cancélalas en el Catálogo."
+    },
     "confirmRemove": {
       "title": "Quitar {{name}}",
-      "body": "Se borran el programa y su modelo, y se liberan {{size}}. Los textos que ya guardaste no se tocan."
+      "body": "Se borran el programa y sus modelos, y se liberan {{size}}. Los archivos que ya guardaste no se tocan."
     }
   },
   "addons": {
@@ -665,7 +738,7 @@
     "transcriber": {
       "tagline": "Convierte en texto lo que se dice en tus videos y audios.",
       "about": "Escucha un archivo del Catálogo y escribe lo que se dice en él. Sirve cuando el sitio no tiene subtítulos, o cuando prefieres no usarlos.",
-      "how": "Para usarlo, abre el Catálogo y pulsa Transcribir en la fila del archivo.",
+      "how": "Para usarlo, abre el Catálogo y elige Transcribir en el menú del archivo.",
       "use": "Ir al Catálogo",
       "features": {
         "captions": {
@@ -683,7 +756,7 @@
     "translator": {
       "tagline": "Pasa a otro idioma el texto y los subtítulos de tus archivos.",
       "about": "Traduce lo que se dice en un archivo del Catálogo y guarda la traducción junto al original, sin tocarlo. Va bien con charlas y tutoriales; falla más con jerga, chistes y canciones.",
-      "how": "Para usarlo, abre el Catálogo, pulsa Transcribir en la fila del archivo y elige un idioma en Traducir a. Cada idioma se descarga la primera vez que hace falta: de 14 a 48 MiB.",
+      "how": "Para usarlo, abre el Catálogo, elige Transcribir en el menú del archivo y después un idioma en Traducir a. Cada idioma se descarga la primera vez que hace falta: de 14 a 48 MiB.",
       "use": "Ir al Catálogo",
       "features": {
         "captions": {
@@ -697,6 +770,23 @@
       },
       "languages": "37, entre ellos español, inglés, portugués, francés y japonés",
       "madeWith": "Firefox, de Mozilla (MPL 2.0)"
+    },
+    "separator": {
+      "tagline": "Divide una canción en voz y música.",
+      "about": "Separa la voz de la música en un archivo del Catálogo. Guarda el instrumental, solo la voz o un video de karaoke, junto al original y sin tocarlo.",
+      "how": "Para usarlo, abre el Catálogo y elige Separar voz en el menú del archivo. Es para uso personal: los derechos de la canción siguen siendo de sus autores.",
+      "use": "Ir al Catálogo",
+      "features": {
+        "captions": {
+          "title": "Tú eliges qué guardar",
+          "body": "El instrumental, solo la voz o, de un video, el karaoke: la misma imagen, sin la voz."
+        },
+        "offline": {
+          "title": "Todo en tu equipo",
+          "body": "Separa sin conexión: el audio no sale de él."
+        }
+      },
+      "madeWith": "MDX-Net, de KUIELab, y Mel-Band RoFormer, de Kimberley Jensen (MIT)"
     }
   },
   "onboarding": {

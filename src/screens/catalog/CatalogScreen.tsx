@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   AudioLines,
   BrushCleaning,
@@ -13,14 +13,23 @@ import {
   FolderOpen,
   Languages,
   Library,
+  MicVocal,
   Search,
   SearchX,
   Trash2,
   Video,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { HistoryItem, MediaKind, TranscriptJob, TranscriptStage } from "../../ipc/types";
+import type {
+  HistoryItem,
+  MediaKind,
+  SeparationJob,
+  SeparationStage,
+  TranscriptJob,
+  TranscriptStage,
+} from "../../ipc/types";
 import {
   BytesFigure,
   Button,
@@ -36,30 +45,36 @@ import {
   LedgerHead,
   LedgerHeaderCell,
   LedgerRow,
+  Menu,
   Notice,
-  ProgressDeterminate,
   SegmentedControl,
   Skeleton,
   TextField,
   Thumb,
   Tooltip,
   formatBytes,
+  formatEta,
   formatFiledDate,
   formatPercent,
+  type MenuItem,
 } from "../../ui";
 import { currentLocale } from "../../i18n";
 import { openItem, showInFolder } from "../../app/native";
 import { PAGE_SIZE, useHistory } from "../../store/history";
 import { useNav } from "../../store/nav";
 import { useReceive } from "../../store/receive";
-import { type AddonId, depById, isInstalling, isPresent, isReady, useDeps } from "../../store/deps";
+import { depById, isPresent, isReady, useDeps } from "../../store/deps";
+import { useSeparations } from "../../store/separations";
 import { useTranscripts } from "../../store/transcripts";
 import { useErrorFixes } from "../shared/errorFixes";
 import { ScreenHeader } from "../shared/ScreenHeader";
-import { depName, historyPresetName } from "../shared/labels";
+import { historyPresetName } from "../shared/labels";
 import { SeqFigure } from "../shared/SeqFigure";
 import screen from "../shared/screen.module.css";
 import { focusUrlField } from "../receive/ingest";
+import { AddonNotice, ConflictNotice } from "./Notices";
+import { SeparateDialog } from "./SeparateDialog";
+import { SeparationNotice } from "./SeparationNotice";
 import { TranscribeDialog } from "./TranscribeDialog";
 import s from "./catalog.module.css";
 
@@ -271,9 +286,8 @@ const onWidth = (changed: () => void) => {
 /** How many columns are on show: a cell that spans more than there are would add another. */
 const useColumns = () => (useSyncExternalStore(onWidth, () => matchMedia(NARROW).matches) ? 5 : 6);
 
-/** An add-on, or a language of the translator, is missing: how large it is, and the way to install
- * it and go on. */
-function AddonNotice({
+/** What a transcript can't go on without: the transcriber, the translator or languages of it. */
+function MissingNotice({
   id,
   run,
   item,
@@ -281,7 +295,7 @@ function AddonNotice({
   onDismiss,
   backToRow,
 }: {
-  id: AddonId;
+  id: "transcriber" | "translator";
   run: TranscriptJob;
   item: HistoryItem;
   onChooseLanguage: () => void;
@@ -289,103 +303,43 @@ function AddonNotice({
   backToRow: () => void;
 }) {
   const { t } = useTranslation();
-  const locale = currentLocale();
-  const name = depName(t, id);
   const addon = useDeps((st) => depById(st.report, id));
-  const progress = useDeps((st) => st.progress[id]);
-  const failed = useDeps((st) => st.errors[id]);
   const { pairs, size } = run.missing ?? { pairs: [], size: addon?.size };
   const waiting = useTranscripts((st) => st.waiting[item.id] === run.runId);
   const { retry, installAndRetry, giveUp } = useTranscripts.getState();
-  const install = () => {
-    backToRow();
-    void installAndRetry(run).catch(() => {});
-  };
-  if (waiting) {
-    const live = isInstalling(progress) ? progress : null;
-    return (
-      <Notice
-        title={t(`transcript.install.working.${id}`)}
-        about={item.title}
-        actions={[
-          {
-            label: t("common.cancel"),
-            onClick: () => {
-              backToRow();
-              void giveUp(run).catch(() => {});
-            },
-          },
-        ]}
-      >
-        {/* It changes all the time: only the title is read out. */}
-        <div aria-live="off">
-          <ProgressDeterminate
-            label={t(`deps.phase.${live?.phase ?? "resolving"}`, { name })}
-            value={live?.received ?? 0}
-            max={live?.total ?? null}
-          />
-        </div>
-      </Notice>
-    );
-  }
-  // Installed meanwhile, for another file or from Add-ons.
-  if (isReady(addon, pairs)) {
-    const again = () => {
-      backToRow();
-      void retry(run).catch(() => {});
-    };
-    return (
-      <Notice
-        tone="success"
-        title={t(`transcript.install.ready.${id}`)}
-        about={item.title}
-        actions={[
-          {
-            label: t(id === "translator" ? "transcript.translate" : "transcript.action"),
-            primary: true,
-            onClick: again,
-          },
-        ]}
-        onDismiss={onDismiss}
-      />
-    );
-  }
-  if (failed) {
-    return (
-      <Notice
-        tone="error"
-        title={t("deps.failed", { name })}
-        about={item.title}
-        detail={failed.detail}
-        actions={[{ label: t("common.retry"), primary: true, onClick: install }]}
-        onDismiss={onDismiss}
-      >
-        {t("transcript.install.failed")}
-      </Notice>
-    );
-  }
   return (
-    <Notice
+    <AddonNotice
+      id={id}
+      about={item.title}
       title={
         id === "translator" && isPresent(addon)
           ? t("transcript.install.language")
           : t(`error.${id}_missing.title`)
       }
-      about={item.title}
-      actions={[
-        { label: t("transcript.install.action"), primary: true, onClick: install },
-        { label: t("fix.chooseLanguage"), onClick: onChooseLanguage },
-      ]}
+      working={waiting ? t(`transcript.install.working.${id}`) : null}
+      ready={
+        isReady(addon, pairs)
+          ? {
+              title: t(`transcript.install.ready.${id}`),
+              label: t(id === "translator" ? "transcript.translate" : "transcript.action"),
+              onClick: () => void retry(run).catch(() => {}),
+            }
+          : null
+      }
+      other={{ label: t("fix.chooseLanguage"), onClick: onChooseLanguage }}
+      onInstall={() => void installAndRetry(run).catch(() => {})}
+      onGiveUp={() => void giveUp(run).catch(() => {})}
       onDismiss={onDismiss}
+      backToRow={backToRow}
     >
       {id === "transcriber" && run.skipped && <p>{t(`error.${run.skipped}.title`)}.</p>}
       <p>
         {t(`transcript.install.body.${id === "translator" && !pairs.length ? "unknown" : id}`, {
-          size: formatBytes(size, locale),
+          size: formatBytes(size, currentLocale()),
         })}
       </p>
       {id === "translator" && <p>{t("transcript.install.saved")}</p>}
-    </Notice>
+    </AddonNotice>
   );
 }
 
@@ -406,37 +360,13 @@ function TranscriptNotice({
   const fixes = useErrorFixes();
   const { retry, resolve, cancel } = useTranscripts.getState();
   if (run.stage === "conflict") {
-    const count = run.conflicts.length;
     return (
-      <Notice
-        tone="warning"
-        title={t("transcript.conflict.title", { count })}
+      <ConflictNotice
         about={item.title}
-        actions={[
-          {
-            label: t("transcript.conflict.replace"),
-            variant: "secondary",
-            onClick: () => {
-              backToRow();
-              void resolve(run.runId, true);
-            },
-          },
-          {
-            label: t("transcript.conflict.discard"),
-            onClick: () => {
-              backToRow();
-              void resolve(run.runId, false);
-            },
-          },
-        ]}
-      >
-        <p>{t("transcript.conflict.body", { count })}</p>
-        <ul className={s.conflicts}>
-          {run.conflicts.map((name) => (
-            <li key={name}>{name}</li>
-          ))}
-        </ul>
-      </Notice>
+        names={run.conflicts}
+        onAnswer={(replace) => void resolve(run.runId, replace)}
+        backToRow={backToRow}
+      />
     );
   }
   if (!run.error) return null;
@@ -447,7 +377,7 @@ function TranscriptNotice({
   };
   if (code === "transcriber_missing" || code === "translator_missing") {
     return (
-      <AddonNotice
+      <MissingNotice
         id={code === "translator_missing" ? "translator" : "transcriber"}
         run={run}
         item={item}
@@ -515,58 +445,115 @@ function TranscriptNotice({
   );
 }
 
-/** What a transcript is doing, in place of the path of the file, and why it takes its time. */
-function TranscriptStatus({ run }: { run: TranscriptJob }) {
-  const { t } = useTranslation();
-  const stage = run.stage as Exclude<TranscriptStage, "conflict" | "done" | "error" | "canceled">;
-  const translating = stage === "translating";
-  const percent = formatPercent(run.progress, currentLocale());
+/** What is being done with a file, in place of its path. */
+function RunStatus({
+  title,
+  icon,
+  stage,
+  progress,
+  label,
+  children,
+}: {
+  title: string;
+  icon: LucideIcon;
+  stage: string;
+  progress: number | null;
+  /** accessible name of the progress */
+  label: string;
+  children?: ReactNode;
+}) {
   return (
     <>
-      <span className={s.transcript}>
-        <Icon icon={stage === "queued" ? Clock : translating ? Languages : Captions} size={13} />
+      <span className={s.running}>
+        <Icon icon={icon} size={13} />
         <span>
           <span role="status">
-            <span className="visually-hidden">{run.title}: </span>
-            {t(`transcript.stage.${stage}`)}
+            <span className="visually-hidden">{title}: </span>
+            {stage}
           </span>
-          {run.progress !== null && (
+          {progress !== null && (
             // not in the status: it would be read out at every step
             <span
               role="progressbar"
-              aria-label={t(`transcript.${translating ? "translationNamed" : "progressNamed"}`, {
-                title: run.title,
-              })}
+              aria-label={label}
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={Math.round(run.progress * 100)}
+              aria-valuenow={Math.round(progress * 100)}
             >
-              {` · ${percent}`}
+              {` · ${formatPercent(progress, currentLocale())}`}
             </span>
           )}
         </span>
       </span>
-      {run.skipped && (
-        <span className={s.skipped}>
-          {run.skipped === "no_captions"
-            ? t("transcript.noCaptions")
-            : t(`error.${run.skipped}.title`)}
-        </span>
-      )}
+      {children && <span className={s.aside}>{children}</span>}
     </>
   );
 }
+
+/** What a transcript is doing, and why it takes its time. */
+function TranscriptStatus({ run }: { run: TranscriptJob }) {
+  const { t } = useTranslation();
+  const { title } = run;
+  const stage = run.stage as Exclude<TranscriptStage, "conflict" | "done" | "error" | "canceled">;
+  const translating = stage === "translating";
+  return (
+    <RunStatus
+      title={title}
+      icon={stage === "queued" ? Clock : translating ? Languages : Captions}
+      stage={t(`transcript.stage.${stage}`)}
+      progress={run.progress}
+      label={t(`transcript.${translating ? "translationNamed" : "progressNamed"}`, { title })}
+    >
+      {run.skipped &&
+        (run.skipped === "no_captions"
+          ? t("transcript.noCaptions")
+          : t(`error.${run.skipped}.title`))}
+    </RunStatus>
+  );
+}
+
+/** What a separation is doing, and how much is left. */
+function SeparationStatus({ run }: { run: SeparationJob }) {
+  const { t } = useTranslation();
+  const { title } = run;
+  const stage = run.stage as Exclude<SeparationStage, "conflict" | "done" | "error" | "canceled">;
+  return (
+    <RunStatus
+      title={title}
+      icon={stage === "queued" ? Clock : MicVocal}
+      stage={t(`separate.stage.${stage}`)}
+      progress={run.progress}
+      label={t("separate.progressNamed", { title })}
+    >
+      {run.eta !== null && t("separate.left", { time: formatEta(run.eta) })}
+    </RunStatus>
+  );
+}
+
+/** It failed or asks something: a notice under the row says it. */
+const isStopped = <T extends { stage: string }>(
+  run: T | undefined,
+): run is T & { stage: "error" | "conflict" } =>
+  run?.stage === "error" || run?.stage === "conflict";
 
 function CatalogRow({ item }: { item: HistoryItem }) {
   const { t } = useTranslation();
   const locale = currentLocale();
   const columns = useColumns();
-  const button = useRef<HTMLButtonElement>(null);
-  const backToRow = () => button.current?.focus();
-  const run = useTranscripts((st) => st.byItem[item.id]);
-  const [asking, setAsking] = useState(false);
-  const stopped = run?.stage === "error" || run?.stage === "conflict";
-  const working = run && !stopped;
+  const menu = useRef<HTMLButtonElement>(null);
+  const backToRow = () => menu.current?.focus();
+  // Without the add-on nothing of it shows.
+  const separator = useDeps((st) => isPresent(depById(st.report, "separator")));
+  const transcript = useTranscripts((st) => st.byItem[item.id]);
+  const separation = useSeparations((st) => st.byItem[item.id]);
+  const [asking, setAsking] = useState<"transcript" | "separation" | null>(null);
+  const transcribing = transcript && !isStopped(transcript) ? transcript : null;
+  const separating = separation && !isStopped(separation) ? separation : null;
+  const stopped = isStopped(transcript) || isStopped(separation);
+  // Both can wait their turn: the button is for the one at work, and the menu has the two.
+  const separationFirst = separating !== null && (!transcribing || transcribing.stage === "queued");
+  const stopTranscript = () => void useTranscripts.getState().cancel(transcribing!.runId);
+  const stopSeparation = () => void useSeparations.getState().cancel(separating!.runId);
   const redownload = () => {
     useNav.getState().navigate("receive");
     const rx = useReceive.getState();
@@ -574,6 +561,36 @@ function CatalogRow({ item }: { item: HistoryItem }) {
     rx.setUrl(item.url);
     void rx.runProbe(item.url);
   };
+  const { title } = item;
+  const actions: (MenuItem | false | null)[] = [
+    item.transcript && {
+      label: t("transcript.open"),
+      icon: FileText,
+      onSelect: () => void openItem({ kind: "transcript", id: item.id }).catch(() => {}),
+    },
+    transcribing
+      ? { label: t("transcript.cancel"), icon: X, onSelect: stopTranscript }
+      : item.exists && {
+          label: t("transcript.action"),
+          icon: Captions,
+          onSelect: () => setAsking("transcript"),
+        },
+    separating
+      ? { label: t("separate.cancel"), icon: X, onSelect: stopSeparation }
+      : separator &&
+        item.exists && {
+          label: t("separate.action"),
+          icon: MicVocal,
+          onSelect: () => setAsking("separation"),
+        },
+    { label: t("catalog.redownload"), icon: Download, onSelect: redownload },
+    {
+      label: t("catalog.delete"),
+      icon: Trash2,
+      onSelect: () => void useHistory.getState().remove(item.id),
+    },
+  ];
+  const cancel = separationFirst ? "separate" : "transcript";
   const row = (
     <LedgerRow
       tone={item.exists ? undefined : "muted"}
@@ -592,8 +609,11 @@ function CatalogRow({ item }: { item: HistoryItem }) {
             <span className={item.exists ? s.title : s.titleGone} title={item.title}>
               {item.title}
             </span>
-            {working ? (
-              <TranscriptStatus run={run} />
+            {transcribing || separating ? (
+              <>
+                {transcribing && <TranscriptStatus run={transcribing} />}
+                {separating && <SeparationStatus run={separating} />}
+              </>
             ) : item.exists ? (
               <span className={s.file} title={item.filepath}>
                 {item.filepath}
@@ -621,13 +641,28 @@ function CatalogRow({ item }: { item: HistoryItem }) {
       </LedgerCell>
       <LedgerCell>
         <div className={screen.actionsCell}>
+          {(transcribing || separating) && (
+            <Tooltip align="end" content={t(`${cancel}.cancel`)}>
+              <IconButton
+                icon={X}
+                size="sm"
+                aria-label={t(`${cancel}.cancelNamed`, { title })}
+                onClick={() => {
+                  // The button goes with the work.
+                  backToRow();
+                  if (separationFirst) stopSeparation();
+                  else stopTranscript();
+                }}
+              />
+            </Tooltip>
+          )}
           {item.exists && (
             <>
               <Tooltip align="end" content={t("ledger.action.open")}>
                 <IconButton
                   icon={ExternalLink}
                   size="sm"
-                  aria-label={t("ledger.action.openNamed", { title: item.title })}
+                  aria-label={t("ledger.action.openNamed", { title })}
                   onClick={() => void openItem({ kind: "history", id: item.id }).catch(() => {})}
                 />
               </Tooltip>
@@ -635,77 +670,62 @@ function CatalogRow({ item }: { item: HistoryItem }) {
                 <IconButton
                   icon={FolderOpen}
                   size="sm"
-                  aria-label={t("ledger.action.revealNamed", { title: item.title })}
+                  aria-label={t("ledger.action.revealNamed", { title })}
                   onClick={() => void showInFolder(item.filepath).catch(() => {})}
                 />
               </Tooltip>
             </>
           )}
-          {item.transcript && (
-            <Tooltip align="end" content={t("transcript.open")}>
-              <IconButton
-                icon={FileText}
-                size="sm"
-                aria-label={t("transcript.openNamed", { title: item.title })}
-                onClick={() => void openItem({ kind: "transcript", id: item.id }).catch(() => {})}
-              />
-            </Tooltip>
-          )}
-          {(item.exists || working) && (
-            // one button for both, so the keyboard focus stays on it
-            <Tooltip align="end" content={t(working ? "transcript.cancel" : "transcript.action")}>
-              <IconButton
-                ref={button}
-                icon={working ? X : Captions}
-                size="sm"
-                aria-label={t(working ? "transcript.cancelNamed" : "transcript.actionNamed", {
-                  title: item.title,
-                })}
-                onClick={() =>
-                  working ? void useTranscripts.getState().cancel(run.runId) : setAsking(true)
-                }
-              />
-            </Tooltip>
-          )}
-          <Tooltip align="end" content={t("catalog.redownload")}>
-            <IconButton
-              icon={Download}
-              size="sm"
-              aria-label={t("catalog.redownloadNamed", { title: item.title })}
-              onClick={redownload}
-            />
-          </Tooltip>
-          <Tooltip align="end" content={t("catalog.delete")}>
-            <IconButton
-              icon={Trash2}
-              size="sm"
-              aria-label={t("catalog.deleteNamed", { title: item.title })}
-              onClick={() => void useHistory.getState().remove(item.id)}
-            />
-          </Tooltip>
+          <Menu
+            ref={menu}
+            label={t("catalog.moreNamed", { title })}
+            tooltip={t("catalog.more")}
+            items={actions.filter((action) => !!action)}
+          />
         </div>
-        <TranscribeDialog item={item} open={asking} onClose={() => setAsking(false)} />
+        <TranscribeDialog
+          item={item}
+          open={asking === "transcript"}
+          onClose={() => setAsking(null)}
+        />
+        <SeparateDialog
+          item={item}
+          open={asking === "separation"}
+          onClose={() => setAsking(null)}
+        />
       </LedgerCell>
     </LedgerRow>
   );
-  if (!run || !stopped) return row;
+  if (!stopped) return row;
   return (
     <>
       {row}
-      <LedgerRow data-testid={`catalog-transcript-${item.id}`}>
-        <LedgerCell colSpan={columns} className={s.noticeCell}>
-          <TranscriptNotice
-            run={run}
-            item={item}
-            onChooseLanguage={() => {
-              // The dialog gives the focus back to where it was.
-              backToRow();
-              setAsking(true);
-            }}
-            backToRow={backToRow}
-          />
-        </LedgerCell>
-      </LedgerRow>
+      {isStopped(transcript) && (
+        <LedgerRow
+          className={isStopped(separation) ? s.rowWithNotice : undefined}
+          data-testid={`catalog-transcript-${item.id}`}
+        >
+          <LedgerCell colSpan={columns} className={s.noticeCell}>
+            <TranscriptNotice
+              run={transcript}
+              item={item}
+              onChooseLanguage={() => {
+                // The dialog gives the focus back to where it was.
+                backToRow();
+                setAsking("transcript");
+              }}
+              backToRow={backToRow}
+            />
+          </LedgerCell>
+        </LedgerRow>
+      )}
+      {isStopped(separation) && (
+        <LedgerRow data-testid={`catalog-separation-${item.id}`}>
+          <LedgerCell colSpan={columns} className={s.noticeCell}>
+            <SeparationNotice run={separation} item={item} backToRow={backToRow} />
+          </LedgerCell>
+        </LedgerRow>
+      )}
     </>
   );
 }

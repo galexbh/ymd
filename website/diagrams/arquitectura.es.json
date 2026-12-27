@@ -9,7 +9,7 @@
     "repository": {
       "url": "git@github.com:galexbh/ymd.git",
       "link_mode": "local-only",
-      "revision": "6ee894d247a342fa4ebfa81a0faf91cace835f3d"
+      "revision": "55737520923b9049c23cc99c3b0e9d8c08960a8d"
     },
     "translations": {
       "page.title": "{title} · Diagrama",
@@ -472,7 +472,7 @@
       "sources": [
         {
           "path": "src/ipc/commands.ts",
-          "line": 37,
+          "line": 44,
           "label": "api: único invoke"
         },
         {
@@ -493,7 +493,7 @@
       "sources": [
         {
           "path": "src-tauri/src/lib.rs",
-          "line": 366,
+          "line": 374,
           "label": "generate_handler"
         }
       ]
@@ -524,17 +524,17 @@
       "sources": [
         {
           "path": "src-tauri/src/deps/manager.rs",
-          "line": 864,
+          "line": 904,
           "label": "install"
         },
         {
           "path": "src-tauri/src/deps/manager.rs",
-          "line": 1057,
+          "line": 1112,
           "label": "fetch"
         },
         {
           "path": "src-tauri/src/deps/manager.rs",
-          "line": 490,
+          "line": 508,
           "label": "put"
         }
       ]
@@ -639,13 +639,13 @@
       "sources": [
         {
           "path": "src-tauri/src/history.rs",
-          "line": 295,
+          "line": 311,
           "label": "record"
         },
         {
           "path": "src-tauri/src/state.rs",
-          "line": 156,
-          "end_line": 160,
+          "line": 176,
+          "end_line": 179,
           "label": "por archivo guardado"
         }
       ]
@@ -697,15 +697,20 @@
     {
       "id": "transcribe",
       "type": "backend",
-      "label": "Transcripción",
-      "sublabel": "transcribe/ · una a la vez",
-      "pos": [180, 490],
-      "size": [160, 56],
+      "label": "Transcribir y separar",
+      "sublabel": "una tarea a la vez",
+      "pos": [160, 490],
+      "size": [200, 56],
       "sources": [
         {
           "path": "src-tauri/src/transcribe/mod.rs",
-          "line": 849,
+          "line": 821,
           "label": "listen"
+        },
+        {
+          "path": "src-tauri/src/separate/mod.rs",
+          "line": 496,
+          "label": "work"
         },
         {
           "path": "src-tauri/src/transcribe/captions.rs",
@@ -717,8 +722,8 @@
     {
       "id": "engine",
       "type": "external",
-      "label": "Transcriptor y Traductor",
-      "sublabel": "dos programas · sin red",
+      "label": "Programas de los add-ons",
+      "sublabel": "tres programas · sin red",
       "pos": [150, 640],
       "size": [220, 60],
       "sources": [
@@ -731,6 +736,11 @@
           "path": "src-tauri/src/transcribe/translate.rs",
           "line": 96,
           "label": "translate"
+        },
+        {
+          "path": "src-tauri/src/separate/engine.rs",
+          "line": 100,
+          "label": "separate"
         }
       ]
     }
@@ -868,7 +878,7 @@
       "title": "Actualizaciones",
       "items": [
         "Herramientas verificadas con SHA-256 y reemplazo atómico",
-        "El Transcriptor, el Traductor y sus modelos llevan su suma fija en ymd",
+        "Los add-ons y sus modelos llevan su suma fija en ymd",
         "ymd se actualiza con latest.json firmado (minisign)",
         "La cola no cambia yt-dlp con descargas en curso"
       ]

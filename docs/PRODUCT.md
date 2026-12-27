@@ -45,6 +45,7 @@ ymd owns the whole yt-dlp toolchain:
   - Searchable history with "open file" and "open folder".
   - Transcripts saved next to a downloaded file, as `.srt` and plain text: the site's own captions or, without them, speech to text on the computer with an optional tool.
   - Translation of a transcript into 37 languages, on the computer with another optional tool, saved next to the original.
+  - Voice and music apart, on the computer with another optional tool: the instrumental, only the voice or a karaoke video, saved next to the original.
   - Post-processing: embed thumbnail, metadata and subtitles; SponsorBlock.
   - Editable presets.
 - **Dependencies:**

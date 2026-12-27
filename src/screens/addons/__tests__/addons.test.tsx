@@ -178,4 +178,29 @@ describe("Add-ons", () => {
     const { deps } = await api.depsReport(false);
     expect(deps.find((d) => d.id === "translator")!.languages).toEqual([]);
   });
+
+  it("the separator says what it does, and can't be removed while it works", async () => {
+    const { be, user, tick } = await renderApp({ scenario: "complete", route: "addons" });
+    await user.click(screen.getByTestId("addon-separator"));
+    const sheet = screen.getByRole("dialog", { name: "Separador" });
+    expect(sheet).toHaveAccessibleDescription(/Guarda el instrumental, solo la voz/);
+    expect(within(sheet).getByText(/Es para uso personal/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/Kimberley Jensen \(MIT\)/)).toBeInTheDocument();
+    expect(within(sheet).queryByText("Idiomas")).toBeNull();
+
+    const item = be.snapshot().history.find((h) => h.exists)!;
+    await api.separationStart({ itemId: item.id, outputs: ["vocals"], quality: "fast" });
+    await tick(100);
+    expect(screen.getByTestId("addon-remove-separator")).toBeDisabled();
+    expect(screen.getByText(/mientras haya separaciones en curso/)).toBeInTheDocument();
+    await expect(api.depsRemove("separator")).rejects.toMatchObject({ code: "unknown" });
+    await tick(6000);
+
+    await user.click(screen.getByTestId("addon-remove-separator"));
+    const sure = await screen.findByRole("dialog", { name: "Quitar Separador" });
+    expect(sure).toHaveAccessibleDescription(/Los archivos que ya guardaste no se tocan/);
+    await user.click(within(sure).getByRole("button", { name: "Quitar" }));
+    await tick(0);
+    expect(within(screen.getByTestId("addon-separator")).getByText("Sin instalar")).toBeVisible();
+  });
 });

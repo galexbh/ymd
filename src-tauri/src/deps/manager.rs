@@ -17,6 +17,7 @@ use super::catalog::{self, ArchiveKind, Checksum, DepSpec, Host, Pin, Platform, 
 use super::download::{self, Size};
 use super::github::{self, Asset, Release};
 use super::manifest::{self, Manifest};
+use super::separator::{self, Separator};
 use super::transcriber::{Engine, Transcriber};
 use super::translator::{self, Translator};
 use super::version::{self, Probe, Tool};
@@ -77,6 +78,7 @@ fn tool_for(id: DepId) -> Tool {
         DepId::Atomicparsley => Tool::AtomicParsley,
         DepId::Transcriber => Tool::Transcriber,
         DepId::Translator => Tool::Translator,
+        DepId::Separator => Tool::Separator,
     }
 }
 
@@ -258,7 +260,7 @@ enum Leftover {
 /// Whether `<file>.part` can be ours. Former versions downloaded the programs next to where they
 /// go. A model never was, so that one is a download of somebody else.
 fn leaves_part(file: &str) -> bool {
-    !file.ends_with(".gguf")
+    !file.ends_with(".gguf") && !file.ends_with(".onnx")
 }
 
 /// Which leftover of `exes` the file `name` is, if any. The bin dir can be any folder the user
@@ -411,12 +413,25 @@ fn emit(
     });
 }
 
+/// What an install is for.
+#[derive(Clone, Copy)]
+enum Wanted<'a> {
+    /// The tool, whether it is there or not.
+    Tool,
+    /// What is missing of the translator and of these languages, such as `en-es`.
+    Languages(&'a [String]),
+    /// What is missing of the tool and, with `true`, of its [`DepSpec::extra`].
+    Rest(bool),
+}
+
 /// What an install got: checked, extracted and ready to go to its place.
 struct Fetched {
-    /// Nothing when only languages were missing.
+    /// Nothing when it was there.
     program: Option<Program>,
     /// Where the folder of each language is and where it goes.
     languages: Vec<(PathBuf, PathBuf)>,
+    /// The same of [`DepSpec::extra`].
+    extra: Option<(PathBuf, PathBuf)>,
 }
 
 struct Program {
@@ -469,9 +484,12 @@ fn make_work_dir(bin_dir: &Path, id: DepId, files: &[String]) -> anyhow::Result<
 /// doesn't know. Any other tool can be placed by hand.
 fn is_whole(bin_dir: &Path, spec: &DepSpec, manifest: &Manifest) -> bool {
     let model = |model| has_model(bin_dir, model);
+    // An antivirus may take only one of them.
+    let there = |file: &String| bin_dir.join(file).is_file();
     !spec.id.is_own()
         || manifest.get(spec.id).is_some_and(|entry| entry.verified)
             && spec.model.as_ref().is_none_or(model)
+            && spec.files().iter().all(there)
 }
 
 /// Puts the folder of a language in its place, whole.
@@ -491,38 +509,38 @@ fn put(bin_dir: &Path, spec: &DepSpec, fetched: Fetched) -> anyhow::Result<()> {
     for (from, to) in &fetched.languages {
         put_language(from, to).with_context(|| format!("could not write {}", to.display()))?;
     }
-    let Some(Program {
-        release,
-        asset,
-        verified,
-        files,
-    }) = fetched.program
-    else {
-        return Ok(());
-    };
-    for (from, to) in &files {
+    let program = fetched.program.iter().flat_map(|program| &program.files);
+    for (from, to) in program.chain(&fetched.extra) {
         swap_into_place(from, to).with_context(|| format!("could not replace {}", to.display()))?;
     }
-    let source = spec.source.as_ref();
-    let revision = source.map(|source| release.revision(source, &asset));
-    let entry = manifest::Entry {
-        revision: revision.unwrap_or_default(),
-        tag: release.tag_name,
-        asset: asset.name,
-        verified,
-        installed_at: chrono::Utc::now().to_rfc3339(),
-        files: spec.files(),
-    };
-    let mut before = None;
+    if fetched.program.is_none() && fetched.extra.is_none() {
+        return Ok(());
+    }
+    let mut files = spec.files();
+    let extra = spec.extra.iter().filter(|extra| has_model(bin_dir, extra));
+    files.extend(extra.map(|extra| extra.name.to_string()));
+    let mut before = Vec::new();
     manifest::update(bin_dir, |m| {
-        before = m.deps.insert(manifest::key(spec.id).to_string(), entry);
+        let place = m.deps.entry(manifest::key(spec.id).to_string());
+        let place = place.or_default();
+        before = listed(Some(place));
+        if let Some(program) = fetched.program {
+            let source = spec.source.as_ref();
+            let revision = source.map(|source| program.release.revision(source, &program.asset));
+            *place = manifest::Entry {
+                revision: revision.unwrap_or_default(),
+                tag: program.release.tag_name,
+                asset: program.asset.name,
+                verified: program.verified,
+                installed_at: chrono::Utc::now().to_rfc3339(),
+                files: Vec::new(),
+            };
+        }
+        place.files.clone_from(&files);
     })?;
     // Such as the model a former version used.
-    let now = spec.files();
-    for old in listed(before.as_ref()) {
-        if !now.contains(&old) {
-            let _ = remove_managed(&bin_dir.join(old));
-        }
+    for old in before.iter().filter(|old| !files.contains(old)) {
+        let _ = remove_managed(&bin_dir.join(old));
     }
     Ok(())
 }
@@ -719,13 +737,15 @@ impl DepsManager {
             let on_disk = |files: Vec<PathBuf>| files.iter().filter_map(|f| size_of(f)).sum();
             match (state, &spec.model) {
                 (DepState::Installed, _) => {
+                    let extra = spec.extra.iter().map(|extra| extra.name.to_string());
                     let models = languages.iter().flat_map(|pair| {
                         let folder = models.join(pair);
                         translator::files(pair)
                             .into_iter()
                             .map(move |file| folder.join(file))
                     });
-                    let program = spec.files().into_iter().map(|file| bin_dir.join(file));
+                    let program = spec.files().into_iter().chain(extra);
+                    let program = program.map(|file| bin_dir.join(file));
                     on_disk(program.chain(models).collect())
                 }
                 // A good model that is already there stays.
@@ -848,6 +868,26 @@ impl DepsManager {
         })
     }
 
+    /// What there is to separate with. It is there while its large model is being added, which
+    /// arrives whole. May block (disk).
+    pub fn separator(&self) -> Separator {
+        let spec = self.spec(DepId::Separator);
+        let (Some(_), Some(fast)) = (&spec.source, &spec.model) else {
+            return Separator::Unavailable;
+        };
+        let bin_dir = &self.paths.bin_dir;
+        let exe = self.paths.bin(spec.exe);
+        if !exe.is_file() || !is_whole(bin_dir, &spec, &Manifest::load(bin_dir)) {
+            return Separator::Missing;
+        }
+        let best = spec.extra.filter(|best| has_model(bin_dir, best));
+        Separator::Ready(separator::Engine {
+            exe,
+            fast: bin_dir.join(&*fast.name),
+            best: best.map(|best| bin_dir.join(&*best.name)),
+        })
+    }
+
     /// Stops the install of `id` that is under way, if there is one and it isn't yet replacing
     /// files. It ends with [`Canceled`].
     pub fn cancel(&self, id: DepId) {
@@ -873,7 +913,7 @@ impl DepsManager {
         progress: ProgressFn,
         free: impl Fn() -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
-        self.install_with(id, None, progress, free).await
+        self.install_with(id, Wanted::Tool, progress, free).await
     }
 
     /// Installs those of `pairs`, such as `en-es`, the translator doesn't have, and the translator
@@ -883,16 +923,21 @@ impl DepsManager {
         pairs: &[String],
         progress: ProgressFn,
     ) -> anyhow::Result<()> {
-        self.install_with(DepId::Translator, Some(pairs), progress, || Ok(()))
+        let wanted = Wanted::Languages(pairs);
+        self.install_with(DepId::Translator, wanted, progress, || Ok(()))
             .await
     }
 
-    /// With `pairs`, only what is missing of the translator and of them. Without it, `id` whether
-    /// it is there or not.
+    /// Installs the separator if it isn't there and, for the `best` quality, its large model.
+    pub async fn install_separator(&self, best: bool, progress: ProgressFn) -> anyhow::Result<()> {
+        self.install_with(DepId::Separator, Wanted::Rest(best), progress, || Ok(()))
+            .await
+    }
+
     async fn install_with(
         &self,
         id: DepId,
-        pairs: Option<&[String]>,
+        wanted: Wanted<'_>,
         progress: ProgressFn,
         free: impl Fn() -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
@@ -906,7 +951,7 @@ impl DepsManager {
             let canceled = slot.cancel.notified();
             let _guard = slot.turn.lock().await;
             let result = self
-                .install_locked(id, pairs, &progress, canceled, free)
+                .install_locked(id, wanted, &progress, canceled, free)
                 .await;
             self.invalidate_tools().await;
             result
@@ -958,7 +1003,7 @@ impl DepsManager {
     async fn install_locked(
         &self,
         id: DepId,
-        pairs: Option<&[String]>,
+        wanted: Wanted<'_>,
         progress: &ProgressFn,
         canceled: impl Future<Output = ()>,
         free: impl Fn() -> anyhow::Result<()>,
@@ -981,7 +1026,7 @@ impl DepsManager {
         let fetched = tokio::select! {
             biased;
             () = canceled => Err(Canceled.into()),
-            fetched = self.fetch_all(&spec, source, pairs, &work, progress) => fetched,
+            fetched = self.fetch_all(&spec, source, wanted, &work, progress) => fetched,
         };
         let fetched = fetched.and_then(|fetched| free().map(|()| fetched));
         let bin_dir = self.paths.bin_dir.clone();
@@ -993,27 +1038,22 @@ impl DepsManager {
         .await
     }
 
-    /// Downloads into `work` what [`Self::install_with`] says.
+    /// Downloads into `work` what is `wanted` of `spec`.
     async fn fetch_all(
         &self,
         spec: &DepSpec,
         source: &Source,
-        pairs: Option<&[String]>,
+        wanted: Wanted<'_>,
         work: &Path,
         progress: &ProgressFn,
     ) -> anyhow::Result<Fetched> {
-        let models = translator::models_dir(&self.paths.bin_dir);
-        let (there, have, pairs) = if let Some(pairs) = pairs {
+        let there = !matches!(wanted, Wanted::Tool) && {
             let (bin_dir, exe) = (self.paths.bin_dir.clone(), self.paths.bin(spec.exe));
-            let (spec, models) = (spec.clone(), models.clone());
-            let there = blocking(move || {
-                let whole = || is_whole(&bin_dir, &spec, &Manifest::load(&bin_dir));
-                Ok((exe.is_file() && whole(), translator::installed(&models)))
-            });
-            let (program, languages) = there.await?;
-            (program, languages, pairs)
-        } else {
-            (false, Vec::new(), [].as_slice())
+            let spec = spec.clone();
+            blocking(move || {
+                Ok(exe.is_file() && is_whole(&bin_dir, &spec, &Manifest::load(&bin_dir)))
+            })
+            .await?
         };
         let program = if there {
             None
@@ -1021,11 +1061,26 @@ impl DepsManager {
             Some(self.fetch(spec, source, work, progress).await?)
         };
         let mut languages = Vec::new();
-        for pair in pairs.iter().filter(|pair| !have.contains(pair)) {
-            let folder = self.fetch_language(spec.id, pair, work, progress).await?;
-            languages.push((folder, models.join(pair)));
+        if let Wanted::Languages(pairs) = wanted {
+            let models = translator::models_dir(&self.paths.bin_dir);
+            let folder = models.clone();
+            let have = blocking(move || Ok(translator::installed(&folder))).await?;
+            for pair in pairs.iter().filter(|pair| !have.contains(pair)) {
+                let folder = self.fetch_language(spec.id, pair, work, progress).await?;
+                languages.push((folder, models.join(pair)));
+            }
         }
-        Ok(Fetched { program, languages })
+        let extra = match (wanted, &spec.extra) {
+            (Wanted::Rest(true), Some(extra)) => {
+                self.fetch_model(spec.id, extra, work, progress).await?
+            }
+            _ => None,
+        };
+        Ok(Fetched {
+            program,
+            languages,
+            extra,
+        })
     }
 
     /// Downloads a model of the translator and takes it out of its archive, into a folder.
@@ -1176,7 +1231,9 @@ impl DepsManager {
     pub async fn remove(&self, id: DepId) -> anyhow::Result<()> {
         let slot = install_lock(&self.paths.bin_dir, id);
         let _guard = slot.turn.lock().await;
-        let (bin_dir, files) = (self.paths.bin_dir.clone(), self.spec(id).files());
+        let (bin_dir, spec) = (self.paths.bin_dir.clone(), self.spec(id));
+        let mut files = spec.files();
+        files.extend(spec.extra.map(|extra| extra.name.into_owned()));
         let removed = blocking(move || take_away(&bin_dir, id, files)).await;
         // Even when it failed halfway: some of them may be gone.
         self.invalidate_tools().await;
