@@ -32,10 +32,30 @@ pub struct Engine {
 /// The package of the program for `platform`: the systems ymd itself is published for.
 pub fn program(platform: Platform) -> Option<(ArchiveKind, Pin)> {
     let (target, kind, bytes, sha256) = match (platform.os, platform.arch) {
-        (Os::Windows, Arch::X86_64) => ("x86_64-pc-windows-msvc.zip", ArchiveKind::Zip, 0, ""),
-        (Os::Linux, Arch::X86_64) => ("x86_64-unknown-linux-gnu.tar.gz", ArchiveKind::TarGz, 0, ""),
-        (Os::Macos, Arch::Aarch64) => ("aarch64-apple-darwin.tar.gz", ArchiveKind::TarGz, 0, ""),
-        (Os::Macos, Arch::X86_64) => ("x86_64-apple-darwin.tar.gz", ArchiveKind::TarGz, 0, ""),
+        (Os::Windows, Arch::X86_64) => (
+            "x86_64-pc-windows-msvc.zip",
+            ArchiveKind::Zip,
+            2_645_477,
+            "668433b3a0dd4408020b6f491cbcf72e126693a12ca6e72b0213495b620aaa4f",
+        ),
+        (Os::Linux, Arch::X86_64) => (
+            "x86_64-unknown-linux-gnu.tar.gz",
+            ArchiveKind::TarGz,
+            2_381_292,
+            "2caa4f3a326c6d38910284a16773d6b930b8beb69f696d700731519a2150659c",
+        ),
+        (Os::Macos, Arch::Aarch64) => (
+            "aarch64-apple-darwin.tar.gz",
+            ArchiveKind::TarGz,
+            2_087_321,
+            "ed2d44340580a0a3f32ef4b32d7a3877cf30ea825df60495583aad07c7a57140",
+        ),
+        (Os::Macos, Arch::X86_64) => (
+            "x86_64-apple-darwin.tar.gz",
+            ArchiveKind::TarGz,
+            2_227_393,
+            "7c368046de563a4fbfdb68e0ae03512317f4a8531e5ffea67934fde66e82ddf7",
+        ),
         (Os::Windows | Os::Linux, Arch::Aarch64) => return None,
     };
     let name = format!("{EXE}-{target}");
