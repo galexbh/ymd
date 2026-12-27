@@ -79,6 +79,25 @@ fn old_language_codes_are_the_same_language() {
     assert_eq!(key(choose(&v, None)), some("he", false));
     let v = info(None, &[], &["iw-orig"]);
     assert_eq!(choose(&v, Some("he")).unwrap().language, "he");
+    // The ones of streams have three letters.
+    let v = info(Some("spa"), &["eng", "spa"], &[]);
+    assert_eq!(key(choose(&v, None)), some("spa", false));
+    assert_eq!(choose(&v, None).unwrap().language, "es");
+}
+
+#[test]
+fn a_site_that_does_not_know_the_language_says_nothing() {
+    for (tag, spoken) in [
+        ("es-419", Some("es")),
+        ("ger", Some("de")),
+        ("tlh", Some("tlh")),
+    ] {
+        assert_eq!(spoken_in(&info(Some(tag), &[], &[])).as_deref(), spoken);
+    }
+    for tag in ["und", "mul", "mis", "zxx"] {
+        assert_eq!(spoken_in(&info(Some(tag), &[], &[])), None, "{tag}");
+    }
+    assert_eq!(spoken_in(&info(None, &[], &[])), None);
 }
 
 #[test]

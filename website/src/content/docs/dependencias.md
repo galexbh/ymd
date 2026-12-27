@@ -34,7 +34,7 @@ Las herramientas se guardan aquí, fuera de la instalación de ymd; borrarlas no
 
 Cada descarga se comprueba con la suma SHA-256 que publica el autor antes de reemplazar la copia instalada. La columna **Verificación** indica **verificado SHA-256** o **sin verificación** (aria2c y AtomicParsley no publican sumas). El reemplazo es atómico: una actualización a medias no deja una herramienta rota.
 
-El Transcriptor es una excepción: ymd lleva dentro el tamaño y la suma SHA-256 de su programa y de su modelo, así que solo acepta esos archivos. Sus versiones nuevas llegan con las de ymd. Mientras transcribe, no se puede actualizar ni quitar.
+El Transcriptor es una excepción: ymd lleva dentro el tamaño y la suma SHA-256 de su programa y de su modelo, así que solo acepta esos archivos. Sus versiones nuevas llegan con las de ymd. Mientras haya transcripciones en curso o en cola, no se puede actualizar ni quitar.
 
 ## Copias del sistema
 

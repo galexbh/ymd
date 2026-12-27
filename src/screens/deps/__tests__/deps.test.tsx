@@ -154,9 +154,13 @@ describe("Dependencias", () => {
     const { be, tick } = await renderApp({ scenario: "complete", route: "deps" });
     const item = be.snapshot().history.find((h) => h.exists && !h.transcript)!;
     await api.transcriptStart({ itemId: item.id, language: null, useCaptions: false });
+    await tick(0);
+    // Since it is asked for: it could find the tool gone when its turn comes.
+    expect(screen.getByTestId("deps-remove-transcriber")).toBeDisabled();
+    await expect(api.depsRemove("transcriber")).rejects.toMatchObject({ code: "unknown" });
     await tick(500);
     expect(screen.getByTestId("deps-remove-transcriber")).toBeDisabled();
-    expect(screen.getByText(/no se puede cambiar mientras transcribe/)).toBeInTheDocument();
+    expect(screen.getByText(/mientras haya transcripciones en curso/)).toBeInTheDocument();
     await tick(6000);
     expect(screen.getByTestId("deps-remove-transcriber")).toBeEnabled();
   });

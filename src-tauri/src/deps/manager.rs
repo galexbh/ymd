@@ -234,13 +234,19 @@ enum Leftover {
     Partial,
 }
 
+/// Whether `<file>.part` can be ours. Former versions downloaded the programs next to where they
+/// go. A model never was, so that one is a download of somebody else.
+fn leaves_part(file: &str) -> bool {
+    !file.ends_with(".gguf")
+}
+
 /// Which leftover of `exes` the file `name` is, if any. The bin dir can be any folder the user
 /// picked (Downloads, `C:\tools`…), so a stranger's `backup.old` or `video.mp4.part` is not ours.
 fn leftover_of(name: &str, exes: &[String]) -> Option<Leftover> {
     exes.iter().find_map(|exe| {
         let rest = name.strip_prefix(exe.as_str())?.strip_prefix('.')?;
         if rest == "part" {
-            return Some(Leftover::Partial);
+            return leaves_part(exe).then_some(Leftover::Partial);
         }
         let ours = rest == "old"
             || rest
@@ -548,8 +554,7 @@ impl DepsManager {
         let spec = self.spec(id);
         let bin_dir = &self.paths.bin_dir;
         let managed = self.paths.bin(spec.exe);
-        let whole = spec.model.as_ref().is_none_or(|m| has_model(bin_dir, m));
-        let (state, path) = if managed.is_file() && whole {
+        let (state, path) = if managed.is_file() && self.is_whole(&spec, manifest) {
             (DepState::Installed, Some(managed))
         } else if let Some(p) = self.system_copy(&spec) {
             (DepState::System, Some(p))
@@ -565,6 +570,8 @@ impl DepsManager {
             };
             match state {
                 DepState::Installed => on_disk(),
+                // A good model that is already there stays.
+                _ if has_model(bin_dir, model) => archive.bytes,
                 _ => archive.bytes + model.bytes,
             }
         });
@@ -647,6 +654,16 @@ impl DepsManager {
         system_path(spec.exe, &self.paths.bin_dir)
     }
 
+    /// Whether the files of a tool that comes with a model are there, and ymd put them: it doesn't
+    /// run a program it doesn't know. Any other tool can be placed by hand.
+    fn is_whole(&self, spec: &DepSpec, manifest: &Manifest) -> bool {
+        let Some(model) = &spec.model else {
+            return true;
+        };
+        manifest.get(spec.id).is_some_and(|entry| entry.verified)
+            && has_model(&self.paths.bin_dir, model)
+    }
+
     /// What there is to transcribe with. While it is being installed, replaced or removed there
     /// is nothing.
     pub fn transcriber(&self) -> Transcriber {
@@ -656,7 +673,8 @@ impl DepsManager {
         };
         let bin_dir = &self.paths.bin_dir;
         let exe = self.paths.bin(spec.exe);
-        if is_installing(bin_dir, spec.id) || !exe.is_file() || !has_model(bin_dir, model) {
+        let whole = || self.is_whole(&spec, &Manifest::load(bin_dir));
+        if is_installing(bin_dir, spec.id) || !exe.is_file() || !whole() {
             return Transcriber::Missing;
         }
         let model = bin_dir.join(&model.name);
@@ -669,6 +687,11 @@ impl DepsManager {
         install_lock(&self.paths.bin_dir, id)
             .cancel
             .notify_waiters();
+    }
+
+    /// Stops every install under way in this folder.
+    pub fn cancel_all(&self) {
+        DepId::ALL.into_iter().for_each(|id| self.cancel(id));
     }
 
     pub async fn install(&self, id: DepId, progress: ProgressFn) -> anyhow::Result<()> {
@@ -900,8 +923,9 @@ impl DepsManager {
 
     /// Remove `.part`/work leftovers of a previous, interrupted install of this dep.
     fn clean_leftovers(&self, spec: &DepSpec) {
-        for file in spec.files() {
-            let _ = std::fs::remove_file(self.paths.bin_dir.join(file + ".part"));
+        for file in spec.files().iter().filter(|f| leaves_part(f)) {
+            let part = with_suffix(&self.paths.bin_dir.join(file), ".part");
+            let _ = std::fs::remove_file(part);
         }
         let prefix = format!(".ymd-work-{}-", manifest::key(spec.id));
         if let Ok(entries) = std::fs::read_dir(&self.paths.bin_dir) {
@@ -943,9 +967,11 @@ impl DepsManager {
         // What a former version left, too.
         files.extend(listed(Manifest::load(&self.paths.bin_dir).get(id)));
         for file in files {
-            let p = self.paths.bin_dir.join(file);
+            let p = self.paths.bin_dir.join(&file);
             remove_managed(&p).with_context(|| format!("could not remove {}", p.display()))?;
-            let _ = std::fs::remove_file(with_suffix(&p, ".part"));
+            if leaves_part(&file) {
+                let _ = std::fs::remove_file(with_suffix(&p, ".part"));
+            }
         }
         self.invalidate_tools().await;
         if manifest::path(&self.paths.bin_dir).exists() {

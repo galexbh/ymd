@@ -22,7 +22,7 @@ import { currentLocale } from "../../i18n";
 import { copyText } from "../../app/native";
 import { isInstalling, useDeps } from "../../store/deps";
 import { jobTotals, useJobs } from "../../store/jobs";
-import { isTranscribing, useTranscripts } from "../../store/transcripts";
+import { needsTranscriber, useTranscripts } from "../../store/transcripts";
 import { depName } from "../shared/labels";
 import screen from "../shared/screen.module.css";
 import s from "./deps.module.css";
@@ -76,7 +76,7 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
     const x = jobTotals(st.jobs);
     return x.active + x.queued;
   });
-  const transcribing = useTranscripts((st) => isTranscribing(st.byItem));
+  const transcribing = useTranscripts((st) => needsTranscriber(st.byItem));
   const [removing, setRemoving] = useState(false);
   const about = useId();
   const [copied, setCopied] = useState(false);

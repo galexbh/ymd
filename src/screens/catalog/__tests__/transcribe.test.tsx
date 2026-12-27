@@ -348,6 +348,21 @@ describe("Transcribir", () => {
     expect(within(await notice(video)).queryByRole("button", { name: /^Reintentar/ })).toBeNull();
   });
 
+  it("trying again never asks a site nobody wanted to ask", async () => {
+    const app = await catalog({ scenario: "complete" });
+    const { be, user, tick, bare, video } = app;
+    await transcribe(app, bare);
+    // It fails while it waits for its turn, before getting to the transcriber.
+    await transcribe(app, video, undefined, false);
+    be.failTranscript(video.id, "transcribe_failed");
+    await tick(0);
+    await user.click(within(await notice(video)).getByRole("button", { name: /^Reintentar: / }));
+    await tick(0);
+    expect(calls(be, "transcript_start").slice(-1)[0].args).toEqual({
+      req: { itemId: video.id, language: null, useCaptions: false },
+    });
+  });
+
   it("keeps the dialog open when it can't even start", async () => {
     const app = await catalog();
     const { be, user, tick, video } = app;

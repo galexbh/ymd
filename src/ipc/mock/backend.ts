@@ -907,7 +907,7 @@ export class MockBackend {
         commandError("unknown", "yt-dlp cannot be changed while downloads are running"),
       );
     }
-    if (id === "transcriber" && this.transcribing()) {
+    if (id === "transcriber" && this.transcriberInUse()) {
       return Promise.reject(
         commandError("unknown", "the transcriber cannot be changed while it is in use"),
       );
@@ -1003,7 +1003,7 @@ export class MockBackend {
     if (id === "ytdlp" && this.activeJobs() > 0) {
       throw commandError("unknown", "yt-dlp cannot be changed while downloads are running");
     }
-    if (id === "transcriber" && this.transcribing()) {
+    if (id === "transcriber" && this.transcriberInUse()) {
       throw commandError("unknown", "the transcriber cannot be changed while it is in use");
     }
     this.deps.set(id, this.depStatus(id, "missing", null));
@@ -1526,8 +1526,10 @@ export class MockBackend {
 
   // ───────────── Transcripts ─────────────
 
-  private transcribing(): boolean {
-    return this.transcripts.some((r) => r.stage === "audio" || r.stage === "transcribing");
+  private transcriberInUse(): boolean {
+    const may = ["queued", "captions", "audio", "transcribing"];
+    const installed = this.deps.get("transcriber")!.state === "installed";
+    return installed && this.transcripts.some((r) => may.includes(r.stage));
   }
 
   /** YouTube has captions for everything and the other sites for nothing. */
@@ -1543,7 +1545,7 @@ export class MockBackend {
       title: item.title,
       stage: "queued",
       progress: null,
-      source: null,
+      source: req.useCaptions ? null : "local",
       skipped: null,
       language: req.language,
       conflicts: [],
@@ -1580,13 +1582,13 @@ export class MockBackend {
 
   /** The transcriber, or why it can't be. It knows every language but Japanese. */
   private transcribeHere(run: TranscriptJob, item: HistoryItem, skipped: ErrorCode | null): void {
-    const fail = (code: ErrorCode, detail: string, source: "local" | null = "local") => {
+    const fail = (code: ErrorCode, detail: string, source: TranscriptJob["source"] = "local") => {
       this.setTranscript(run, { stage: "error", source, skipped, error: { code, detail } });
       this.nextTranscript();
     };
     const transcriber = this.deps.get("transcriber")!;
     const why = "the site has no captions in the spoken language";
-    if (!transcriber.canInstall) return fail(skipped ?? "transcribe_failed", why, null);
+    if (!transcriber.canInstall) return fail(skipped ?? "transcribe_failed", why, run.source);
     if (run.language === "ja") {
       return fail("language_unsupported", "the transcriber does not know this language");
     }

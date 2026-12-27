@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 use ymd_lib::deps::catalog::{self, ArchiveKind, Checksum, DepSpec, Host, Pin, Platform, Source};
+use ymd_lib::deps::download::{self, Size};
 use ymd_lib::deps::manager::{Canceled, DepsManager, ProgressFn};
 use ymd_lib::deps::manifest::Manifest;
 use ymd_lib::deps::nodejs;
@@ -756,13 +757,65 @@ async fn installs_the_transcriber_with_its_model_and_removes_both() {
     assert!(after.verified && !after.update_available);
     assert_eq!(after.size, Some(("v0.1.0".len() + model.len()) as u64));
 
-    // One without the other is of no use.
+    // One without the other is of no use, and only what is missing is downloaded.
+    std::fs::remove_file(&exe).unwrap();
+    let cut = transcriber_status(&mgr).await;
+    assert_eq!(cut.state, DepState::Missing);
+    assert_eq!(cut.size, Some(archive.len() as u64));
+    std::fs::write(&exe, "v0.1.0").unwrap();
     std::fs::write(e.bin.join("speech.gguf"), b"cut").unwrap();
     assert_eq!(mgr.transcriber(), Transcriber::Missing);
     assert_eq!(transcriber_status(&mgr).await.state, DepState::Missing);
 
     mgr.remove(DepId::Transcriber).await.unwrap();
     assert!(!exe.exists() && !e.bin.join("speech.gguf").exists());
+}
+
+/// Only what ymd put there is run, even if everything seems to be in its place.
+#[tokio::test]
+async fn a_transcriber_ymd_did_not_install_is_not_run() {
+    let e = env();
+    let (spec, archive, model) = transcriber(&e.server, "v0.1.0", "speech.gguf");
+    let mgr = e.mgr.with_spec(spec);
+    let program = serve(&e.server, PROGRAM, &archive);
+    let speech = serve(&e.server, MODEL, &model);
+    let exe = e.bin.join(exe_name("ymd-transcribe"));
+    std::fs::create_dir_all(&e.bin).unwrap();
+    std::fs::write(&exe, b"another").unwrap();
+    std::fs::write(e.bin.join("speech.gguf"), &model).unwrap();
+    assert_eq!(mgr.transcriber(), Transcriber::Missing);
+    assert_eq!(transcriber_status(&mgr).await.state, DepState::Missing);
+
+    mgr.install(DepId::Transcriber, Events::default().callback())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&exe).unwrap(), b"v0.1.0");
+    assert!(matches!(mgr.transcriber(), Transcriber::Ready(_)));
+    // The model was the good one.
+    assert_eq!((program.calls(), speech.calls()), (1, 0));
+}
+
+/// A server that doesn't say how long the file is, and sends more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_download_that_does_not_end_is_cut() {
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/file", server.local_addr().unwrap());
+    let sending = std::thread::spawn(move || {
+        let (mut to, _) = server.accept().unwrap();
+        let _ = to.read(&mut [0; 4096]).unwrap();
+        to.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        while to.write_all(&[7; 4096]).is_ok() {}
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("file");
+    let http = reqwest::Client::new();
+    let failed = download::to_file(&http, &url, &file, Size::Exactly(100_000), |_, _| {}).await;
+    assert!(failed.unwrap_err().to_string().contains("longer"));
+    assert!(std::fs::metadata(&file).unwrap().len() <= 100_000);
+    drop(http);
+    sending.join().unwrap();
 }
 
 /// ymd carries the size and the checksum of both files, and takes nothing else.
@@ -831,6 +884,16 @@ async fn an_update_keeps_a_good_model_and_drops_an_old_one() {
     assert_eq!(install("v0.2.0", "a.gguf").await, (false, (1, 1)));
     install("v0.3.0", "b.gguf").await;
     assert!(e.bin.join("b.gguf").is_file() && !e.bin.join("a.gguf").exists());
+
+    // One that doesn't arrive as it should leaves everything as it was.
+    let (spec, archive, model) = transcriber(&e.server, "v0.4.0", "c.gguf");
+    let mgr = e.mgr.with_spec(spec);
+    serve(&e.server, PROGRAM, &archive);
+    serve(&e.server, MODEL, &model[1..]);
+    let failed = mgr.install(DepId::Transcriber, Events::default().callback());
+    assert!(failed.await.is_err());
+    assert_eq!(std::fs::read(&exe).unwrap(), b"v0.3.0");
+    assert!(e.bin.join("b.gguf").is_file() && !e.bin.join("c.gguf").exists());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -859,9 +922,14 @@ async fn an_install_can_be_canceled() {
     }
     // While it installs there is nothing to transcribe with.
     assert_eq!(mgr.transcriber(), Transcriber::Missing);
-    mgr.cancel(DepId::Transcriber);
+    // Another one waits for its turn. Nobody wants that one either.
+    let mut second = Box::pin(mgr.install(DepId::Transcriber, Events::default().callback()));
+    assert!(futures_util::poll!(&mut second).is_pending());
+    // As when the folder of the tools changes.
+    mgr.cancel_all();
     let ended = install.await.unwrap().unwrap_err();
     assert!(ended.is::<Canceled>());
+    assert!(second.await.unwrap_err().is::<Canceled>());
     assert!(started.elapsed().as_secs() < 10);
     assert_eq!(events.last().phase, DepPhase::Canceled);
     assert_eq!(std::fs::read_dir(&e.bin).unwrap().count(), 0);

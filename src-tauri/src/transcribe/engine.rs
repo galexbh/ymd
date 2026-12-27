@@ -2,7 +2,7 @@
 //! `PROTOCOL.md` describes the conversation, one JSON object per line.
 //!
 //! - It only worked when it says `done` and ends with code 0. When the graphics card fails, or
-//!   the program dies without a word while using it, it is tried once more on the processor.
+//!   the program dies or hangs while using it, it is tried once more on the processor.
 //! - What it says is not trusted: a line has a limit, and so has everything together. The times
 //!   are put in order by [`cues::spoken`].
 //! - It is closed when it says nothing for too long, and when nobody wants the text any more.
@@ -84,8 +84,8 @@ enum Event {
 
 /// Why there is no text.
 enum Failure {
-    /// The graphics card: the processor may do it.
-    Card(String),
+    /// It broke. If it was the graphics card, the processor may do it.
+    Broken(String),
     Final(CommandError),
 }
 
@@ -104,8 +104,8 @@ where
     F: Future<Output = ()>,
 {
     let mut heard = attempt(req, "auto", &mut progress, cancel()).await;
-    if let Err(Failure::Card(why)) = &heard {
-        log::warn!("transcript: the graphics card failed ({why}); trying on the processor");
+    if let Err(Failure::Broken(_)) = &heard {
+        log::warn!("transcript: it broke with the graphics card; trying on the processor");
         heard = attempt(req, "cpu", &mut progress, cancel()).await;
     }
     match heard {
@@ -113,7 +113,7 @@ where
             let total = req.total;
             super::blocking(move || Ok(cues::spoken(words, total))).await
         }
-        Err(Failure::Card(why)) => Err(CommandError::new(ErrorCode::TranscribeFailed, why)),
+        Err(Failure::Broken(why)) => Err(CommandError::new(ErrorCode::TranscribeFailed, why)),
         Err(Failure::Final(e)) => Err(e),
     }
 }
@@ -144,61 +144,98 @@ async fn attempt(
         return Err(failed("the transcriber has no output"));
     };
     progress(0.0);
+    let mut device = None;
     let heard = tokio::select! {
-        heard = listen(out, req, progress) => heard,
+        heard = listen(out, req, &mut device, progress) => heard,
         () = cancel => Err(Failure::Final(CommandError::unknown("canceled"))),
     };
-    let words = match heard {
-        Ok(words) => words,
-        Err(e) => {
-            crate::process::kill_tree(&mut child).await;
-            return Err(e);
-        }
+    let why = match heard {
+        Ok(words) => match tokio::time::timeout(crate::process::PIPE_GRACE, child.wait()).await {
+            Ok(Ok(status)) => match words {
+                Some(words) if status.success() => return Ok(words),
+                Some(_) => Failure::Broken(format!("the transcriber ended with {status}")),
+                None => Failure::Broken(format!("the transcriber died with {status}")),
+            },
+            Ok(Err(e)) => failed(e.to_string()),
+            Err(_) => Failure::Broken("the transcriber ended and did not close".into()),
+        },
+        Err(why) => why,
     };
-    match tokio::time::timeout(crate::process::PIPE_GRACE, child.wait()).await {
-        Ok(Ok(status)) if status.success() => Ok(words),
-        Ok(Ok(status)) => Err(failed(format!("the transcriber ended with {status}"))),
-        Ok(Err(e)) => Err(failed(e.to_string())),
-        Err(_) => {
-            crate::process::kill_tree(&mut child).await;
-            Err(failed("the transcriber finished and did not close"))
+    crate::process::kill_tree(&mut child).await;
+    Err(match why {
+        // It was not the graphics card.
+        Failure::Broken(why) if device.as_deref() == Some("cpu") => failed(why),
+        why => why,
+    })
+}
+
+/// How long to wait, whatever happens meanwhile.
+struct Patience {
+    left: Duration,
+    /// The most a stretch without news counts: while the computer sleeps the clock goes on, and
+    /// the program doesn't.
+    step: Duration,
+}
+
+impl Patience {
+    fn new(limit: Duration) -> Self {
+        Self {
+            left: limit,
+            step: limit / 20,
+        }
+    }
+
+    /// What `next` gives, or nothing when it takes too long.
+    async fn wait<T>(&mut self, next: impl Future<Output = T>) -> Option<T> {
+        tokio::pin!(next);
+        loop {
+            let (step, since) = (self.step.min(self.left), Instant::now());
+            let got = tokio::time::timeout(step, &mut next).await;
+            self.left -= since.elapsed().min(step);
+            match got {
+                Ok(got) => return Some(got),
+                Err(_) if self.left.is_zero() => return None,
+                Err(_) => {}
+            }
         }
     }
 }
 
-/// Reads the program until it says how it ended.
+/// Reads the program until it says how it ended; nothing when it stops talking before. `device`
+/// gets where it runs, once it says so.
 async fn listen(
     out: impl AsyncRead + Unpin,
     req: &Request<'_>,
+    device: &mut Option<String>,
     progress: &mut impl FnMut(f64),
-) -> Result<Vec<(u64, u64, String)>, Failure> {
+) -> Result<Option<Vec<(u64, u64, String)>>, Failure> {
     let mut out = BufReader::new(out);
-    let mut deadline = Instant::now() + req.limits.ready;
+    let mut patience = Patience::new(req.limits.ready);
     let mut line = Vec::new();
     let mut words = Vec::new();
     let mut read = 0;
     let mut done = 0;
-    let mut device: Option<String> = None;
     loop {
         line.clear();
         let mut limited = (&mut out).take(LINE_MAX as u64);
         let next = limited.read_until(b'\n', &mut line);
-        match tokio::time::timeout_at(deadline, next).await {
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) => return Err(failed(e.to_string())),
-            Err(_) if device.is_none() => return Err(failed("the model took too long to load")),
-            Err(_) => return Err(failed("the transcriber stopped answering")),
+        match patience.wait(next).await {
+            Some(Ok(_)) => {}
+            Some(Err(e)) => return Err(failed(e.to_string())),
+            None => {
+                return Err(Failure::Broken(if device.is_none() {
+                    "the model took too long to load".into()
+                } else {
+                    "the transcriber stopped answering".into()
+                }))
+            }
         }
         if line.len() >= LINE_MAX {
             return Err(failed("the transcriber sent a line that is too long"));
         }
         if !line.ends_with(b"\n") {
-            let why = "the transcriber closed before it finished";
             // A driver that crashes takes the program with it.
-            return Err(match device.as_deref() {
-                Some("cpu") => failed(why),
-                _ => Failure::Card(why.into()),
-            });
+            return Ok(None);
         }
         read += line.len();
         if read > TOTAL_MAX {
@@ -220,21 +257,23 @@ async fn listen(
                     "transcript: running on the {}",
                     if on == "cpu" { "cpu" } else { "gpu" }
                 );
-                device = Some(on);
-                deadline = Instant::now() + req.limits.quiet;
+                *device = Some(on);
+                patience = Patience::new(req.limits.quiet);
+            }
+            Event::Segment { .. } | Event::Progress { .. } | Event::Done if device.is_none() => {
+                return Err(failed("the transcriber did not say that it started"));
             }
             Event::Segment { words: more } => words.extend(more),
             Event::Progress { done_ms } if done_ms > done => {
                 done = done_ms;
-                deadline = Instant::now() + req.limits.quiet;
+                patience = Patience::new(req.limits.quiet);
                 progress((done as f64 / req.total.max(1) as f64).min(1.0));
             }
-            Event::Done if device.is_some() => return Ok(words),
-            Event::Done => return Err(failed("the transcriber finished without starting")),
+            Event::Done => return Ok(Some(words)),
             Event::Error { kind, detail } => {
                 let detail: String = detail.chars().take(DETAIL_CHARS).collect();
                 return Err(match kind.as_str() {
-                    "gpu" => Failure::Card(detail),
+                    "gpu" => Failure::Broken(detail),
                     "language" => {
                         Failure::Final(CommandError::new(ErrorCode::LanguageUnsupported, detail))
                     }
@@ -243,5 +282,30 @@ async fn listen(
             }
             Event::Progress { .. } | Event::Other => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As when the computer sleeps: the time passes and nothing runs.
+    #[tokio::test]
+    async fn a_nap_of_the_computer_does_not_count() {
+        let mut slept = false;
+        let next = std::future::poll_fn(|cx| {
+            if std::mem::replace(&mut slept, true) {
+                return std::task::Poll::Ready("news");
+            }
+            std::thread::sleep(Duration::from_millis(600));
+            cx.waker().wake_by_ref();
+            std::task::Poll::Pending
+        });
+        let mut patience = Patience::new(Duration::from_millis(400));
+        assert_eq!(patience.wait(next).await, Some("news"));
+
+        let started = Instant::now();
+        assert_eq!(patience.wait(std::future::pending::<()>()).await, None);
+        assert!(started.elapsed() >= Duration::from_millis(300));
     }
 }

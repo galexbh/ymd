@@ -105,6 +105,8 @@ export function resetTranscriptsStore() {
   useTranscripts.setState({ byItem: {}, waiting: {} });
 }
 
-/** Whether the transcriber is in use: its files can't be changed. */
-export const isTranscribing = (byItem: Record<number, TranscriptJob>) =>
-  Object.values(byItem).some((r) => r.stage === "audio" || r.stage === "transcribing");
+/** Whether something uses the transcriber or may still need it: its files can't be changed. */
+export const needsTranscriber = (byItem: Record<number, TranscriptJob>) =>
+  Object.values(byItem).some((r) =>
+    ["queued", "captions", "audio", "transcribing"].includes(r.stage),
+  );

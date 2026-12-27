@@ -72,6 +72,10 @@ pub async fn samples(
         format!("file:{}", file.to_string_lossy()),
         "-map".into(),
         "0:a:0".into(),
+        // Silence where there is no sound yet, or no more for a while: samples have no times, and
+        // without it everything after would come early.
+        "-af".into(),
+        "aresample=async=1:first_pts=0".into(),
         "-t".into(),
         seconds.to_string(),
         "-ac".into(),

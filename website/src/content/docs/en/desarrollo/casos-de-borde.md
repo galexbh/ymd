@@ -148,9 +148,23 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 ## The graphics card can fail halfway through a transcript
 
 - **Symptom:** none; it was avoided when the **Transcriber** was designed.
-- **Cause:** a graphics driver can fail, run out of memory or end the program without a word. With the same file, the processor does finish.
-- **Fix:** if the program says that the graphics card failed, or dies without explaining itself while using it, ymd drops what it got and tries once more with `--backend cpu`. It doesn't repeat it if it was already on the processor or if you canceled it. If it takes 2 minutes to load the model, or 5 without getting further, ymd closes it.
-- **Where:** `transcribe` and `attempt` in `src-tauri/src/transcribe/engine.rs`.
+- **Cause:** a graphics driver can fail, run out of memory, hang or end the program without a word. With the same file, the processor does finish.
+- **Fix:** if the program says that the graphics card failed, or dies or hangs while using it, ymd drops what it got and tries once more with `--backend cpu`. It counts as hung after 2 minutes without loading the model or 5 without getting further; the time the computer sleeps doesn't count. It doesn't repeat it if it was already on the processor or if you canceled it.
+- **Where:** `transcribe`, `attempt` and `Patience` in `src-tauri/src/transcribe/engine.rs`.
+
+## The captions came before the voice
+
+- **Symptom:** in a video whose audio starts 2.7 s after the picture, the `.srt` was 2.7 s early. A review found it before it was published.
+- **Cause:** the Transcriber gets samples without times, and FFmpeg doesn't put silence where the file has no audio, neither at the start nor in a gap.
+- **Fix:** the filter `aresample=async=1:first_pts=0` fills those holes.
+- **Where:** `samples` in `src-tauri/src/transcribe/media.rs`. The test `real_ffmpeg_keeps_the_times` uses the real FFmpeg and is run by hand.
+
+## Cancel didn't stop an install when the folder changed
+
+- **Symptom:** after changing the tools folder while one was being installed, **Cancel** did nothing and the download went on into the former folder. A review found it.
+- **Cause:** each folder has its own `DepsManager`, and the cancel went to the new one.
+- **Fix:** changing the folder cancels what was being installed in the former one, and the report always comes from the current one.
+- **Where:** `settings_set` in `src-tauri/src/commands/settings.rs` and `announce` in `src-tauri/src/commands/deps.rs`.
 
 ## The file name didn't carry the language
 

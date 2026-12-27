@@ -831,6 +831,13 @@ async fn when_the_graphics_card_fails_the_processor_does_it() {
             Ok(()),
         ),
         (format!("auto:{READY}\nauto:exit 3\n{}", hello()), 2, Ok(())),
+        // It hangs, or the driver takes it down when everything was said.
+        (format!("auto:{READY}\nauto:hang\n{}", hello()), 2, Ok(())),
+        (
+            format!("auto:{READY}\nauto:{DONE}\nauto:exit 5\n{}", hello()),
+            2,
+            Ok(()),
+        ),
         ("exit 3".into(), 2, Err(ErrorCode::TranscribeFailed)),
         // Nothing the processor would do better.
         (error("model"), 1, Err(ErrorCode::TranscribeFailed)),
@@ -882,6 +889,7 @@ async fn a_transcriber_that_misbehaves_is_closed() {
         READY.replace(":1,", ":2,") + "\n" + DONE,
         format!("{READY}\n{READY}\n{DONE}"),
         DONE.into(),
+        HELLO.replace('\n', "") + "\n" + DONE,
         format!("{hello}\nexit 1"),
         format!("{hello}\nhang"),
     ]
@@ -899,8 +907,9 @@ async fn a_transcriber_that_misbehaves_is_closed() {
             ErrorCode::TranscribeFailed,
             "{script}"
         );
-        let pid: u32 = h.lines(&format!("{n}.pid"))[0].parse().unwrap();
-        assert!(!is_running(pid), "{script}");
+        for pid in h.lines(&format!("{n}.pid")) {
+            assert!(!is_running(pid.parse().unwrap()), "{script}");
+        }
     }
     assert!(h.files().iter().all(|f| f.ends_with(".mp4")));
     h.tmp_is_empty().await;
@@ -954,16 +963,110 @@ async fn canceling_closes_the_transcriber() {
         assert!(started.elapsed() < Duration::from_secs(20));
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(h.transcripts.transcribing());
+    assert!(h.transcripts.needs_transcriber());
     let canceled = Instant::now();
     h.transcripts.cancel(&job.run_id);
     h.until(&job, Stage::Canceled).await;
     h.until(&next, Stage::Done).await;
     assert!(canceled.elapsed() < Duration::from_secs(4) + Duration::from_secs(2));
     assert!(!is_running(h.lines("pid")[0].parse().unwrap()));
-    assert!(!h.transcripts.transcribing());
+    assert!(!h.transcripts.needs_transcriber());
     assert_eq!(h.files(), ["a.mp4", "b.mp4", "b.srt", "b.txt"]);
     h.tmp_is_empty().await;
+}
+
+/// What failed before getting to the audio is still something the site was not asked for.
+#[tokio::test]
+async fn without_the_captions_every_failure_is_of_this_computer() {
+    let h = harness_with_transcriber();
+    h.env.tools.lock().unwrap().ffmpeg_dir = None;
+    let item = h.save_speech("a.mp4", &hello());
+    let job = h.start_here(&item).await;
+    assert!(h.transcripts.needs_transcriber());
+    let ended = h.until(&job, Stage::Error).await;
+    assert_eq!(ended.error.unwrap().code, ErrorCode::FfmpegMissing);
+    assert_eq!(ended.source, Some(TranscriptSource::Local));
+    assert!(!h.transcripts.needs_transcriber());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn quitting_closes_the_transcriber() {
+    let h = harness_with_transcriber();
+    let pid = h.root.join("pid");
+    let script = format!("{READY}\npid {}\nhang", pid.to_string_lossy());
+    let job = h.start_here(&h.save_speech("a.mp4", &script)).await;
+    let started = Instant::now();
+    while h.lines("pid").is_empty() {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    h.transcripts.shutdown().await;
+    assert!(!is_running(h.lines("pid")[0].parse().unwrap()));
+    assert_eq!(h.events_of(&job).pop().unwrap().stage, Stage::Canceled);
+    h.tmp_is_empty().await;
+}
+
+/// The samples keep the times of the file with the real FFmpeg, which leaves out the silence of a
+/// track that starts late or has a hole. Run with `YMD_TEST_FFMPEG`, the folder it is in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs YMD_TEST_FFMPEG"]
+async fn real_ffmpeg_keeps_the_times() {
+    let Some(ffmpeg) = std::env::var_os("YMD_TEST_FFMPEG").map(PathBuf::from) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let tools = Tools {
+        ffmpeg_dir: Some(ffmpeg.clone()),
+        ..Tools::default()
+    };
+    let hole = "aselect='not(between(t,2,5))'";
+    for (name, before, filter, total, sound) in [
+        ("whole.mp4", "0", "anull", 4000, vec![(0, 4000)]),
+        ("late.mp4", "2.7", "anull", 6700, vec![(2700, 6700)]),
+        ("late.mkv", "2.7", "anull", 6700, vec![(2700, 6700)]),
+        ("hole.mkv", "0", hole, 7000, vec![(0, 2000), (5000, 7000)]),
+    ] {
+        let (file, pcm) = (dir.path().join(name), dir.path().join("audio.pcm"));
+        let long = if filter == hole { "7" } else { "4" };
+        let made = std::process::Command::new(ffmpeg.join(ymd_lib::paths::exe_name("ffmpeg")))
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg(format!("color=s=64x64:r=10:d={}", total as f64 / 1000.0))
+            .args(["-itsoffset", before, "-f", "lavfi", "-i"])
+            .arg(format!("sine=f=440:r=16000:d={long}"))
+            .args(["-af", filter, "-c:a", "aac"])
+            .arg(&file)
+            .status();
+        assert!(made.unwrap().success());
+        let never = std::future::pending();
+        ymd_lib::transcribe::media::samples(&file, &pcm, total, &tools, never)
+            .await
+            .unwrap();
+        let pcm = std::fs::read(&pcm).unwrap();
+        let loud = |ms: u64| {
+            let samples = pcm
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .skip(ms as usize * 16)
+                .take(320);
+            samples
+                .map(|s| i16::from_le_bytes(*s).unsigned_abs())
+                .max()
+                .unwrap_or(0)
+                > 500
+        };
+        for ms in (0..total).step_by(20) {
+            // A few milliseconds of a codec at each end.
+            if sound
+                .iter()
+                .any(|(a, b)| ms.abs_diff(*a) < 80 || ms.abs_diff(*b) < 80)
+            {
+                continue;
+            }
+            let expected = sound.iter().any(|(a, b)| (*a..*b).contains(&ms));
+            assert_eq!(loud(ms), expected, "{name} at {ms} ms");
+        }
+    }
 }
 
 /// The whole path with the real transcriber, without network. Run with `YMD_TEST_TRANSCRIBER`

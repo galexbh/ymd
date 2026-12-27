@@ -147,6 +147,8 @@ fn stale_old_is_cleaned_on_construct() {
         "video.mp4.part".into(),
         format!("{exe}.mine.old"),
         "my-yt-dlp.old".into(),
+        // A model somebody is downloading: ymd doesn't do it here.
+        "parakeet-ultra-Q8_0.gguf.part".into(),
     ];
     for f in ours.iter().chain(&theirs) {
         std::fs::write(bin.join(f), b"x").unwrap();

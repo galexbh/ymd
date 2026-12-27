@@ -601,7 +601,7 @@
     "unavailable": "No está disponible para este sistema.",
     "transcriber": {
       "name": "Transcriptor",
-      "locked": "El Transcriptor no se puede cambiar mientras transcribe. Espera a que termine o cancela la transcripción en el Catálogo."
+      "locked": "El Transcriptor no se puede cambiar mientras haya transcripciones en curso o en cola. Espera a que terminen o cancélalas en el Catálogo."
     },
     "confirmRemove": {
       "title": "Quitar {{name}}",

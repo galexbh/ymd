@@ -182,7 +182,8 @@ impl Transcripts {
             title: item.title.clone(),
             stage: Stage::Queued,
             progress: None,
-            source: None,
+            // Known already, so that trying again after any failure doesn't ask the site.
+            source: (!req.use_captions).then_some(TranscriptSource::Local),
             skipped: None,
             language: language.clone(),
             conflicts: Vec::new(),
@@ -219,10 +220,12 @@ impl Transcripts {
         Ok(job)
     }
 
-    /// Whether the transcriber is in use, so its files have to stay as they are.
-    pub fn transcribing(&self) -> bool {
-        let using = |r: &Run| matches!(r.job.stage, Stage::Audio | Stage::Transcribing);
-        self.lock().iter().any(using)
+    /// Whether something uses the transcriber or may still need it, so its files have to stay as
+    /// they are.
+    pub fn needs_transcriber(&self) -> bool {
+        use Stage::{Audio, Captions, Queued, Transcribing};
+        let may = |r: &Run| matches!(r.job.stage, Queued | Captions | Audio | Transcribing);
+        self.lock().iter().any(may)
     }
 
     /// Stops a run, or forgets one that failed.

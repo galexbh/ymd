@@ -1,5 +1,6 @@
 use super::State;
 use crate::deps::manager::{Canceled, ProgressFn};
+use crate::deps::transcriber::Transcriber;
 use crate::model::{
     CmdResult, CommandError, DepId, DepLevel, DepState, DepStatus, DepsReport, ErrorCode,
     EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS,
@@ -21,12 +22,16 @@ pub async fn deps_report(state: State<'_>, check_latest: bool) -> CmdResult<Deps
 }
 
 /// Whether nothing is using the files of `id`.
-fn free_to_change(state: &State<'_>, id: DepId) -> CmdResult<()> {
+async fn free_to_change(state: &State<'_>, id: DepId) -> CmdResult<()> {
     let why = match id {
         DepId::Ytdlp if state.jobs.active_count() > 0 => {
             "yt-dlp cannot be changed while downloads are running"
         }
-        DepId::Transcriber if state.transcripts.transcribing() => {
+        DepId::Transcriber if state.transcripts.needs_transcriber() => {
+            let deps = state.core.deps.read().await.clone();
+            if !matches!(deps.transcriber(), Transcriber::Ready(_)) {
+                return Ok(());
+            }
             "the transcriber cannot be changed while it is in use"
         }
         _ => return Ok(()),
@@ -34,19 +39,26 @@ fn free_to_change(state: &State<'_>, id: DepId) -> CmdResult<()> {
     Err(CommandError::new(ErrorCode::Unknown, why))
 }
 
+/// Tells every window how the tools are now. The folder can be another one than when what
+/// changed them began.
+async fn announce(app: &AppHandle, core: &crate::state::Core) -> CmdResult<DepsReport> {
+    let deps = core.deps.read().await.clone();
+    let report = deps.report(false).await?;
+    let _ = app.emit(EVT_DEPS_CHANGED, &report);
+    Ok(report)
+}
+
 /// Installs or updates `id`. Canceled with `deps_cancel`, the report says that it is still as it
 /// was.
 #[tauri::command]
 pub async fn deps_install(app: AppHandle, state: State<'_>, id: DepId) -> CmdResult<DepsReport> {
-    free_to_change(&state, id)?;
+    free_to_change(&state, id).await?;
     let deps = state.core.deps.read().await.clone();
     match deps.install(id, progress_fn(&app)).await {
         Err(e) if e.is::<Canceled>() => {}
         done => done?,
     }
-    let report = deps.report(false).await?;
-    let _ = app.emit(EVT_DEPS_CHANGED, &report);
-    Ok(report)
+    announce(&app, &state.core).await
 }
 
 /// Stops the install of `id`; `deps_install` answers then.
@@ -58,12 +70,10 @@ pub async fn deps_cancel(state: State<'_>, id: DepId) -> CmdResult<()> {
 
 #[tauri::command]
 pub async fn deps_remove(app: AppHandle, state: State<'_>, id: DepId) -> CmdResult<DepsReport> {
-    free_to_change(&state, id)?;
+    free_to_change(&state, id).await?;
     let deps = state.core.deps.read().await.clone();
     deps.remove(id).await?;
-    let report = deps.report(false).await?;
-    let _ = app.emit(EVT_DEPS_CHANGED, &report);
-    Ok(report)
+    announce(&app, &state.core).await
 }
 
 /// Whether "install what's needed" installs `d`: missing required + recommended deps, with
@@ -89,12 +99,13 @@ pub async fn deps_install_recommended(app: AppHandle, state: State<'_>) -> CmdRe
     let report = deps.report(false).await?;
     for d in &report.deps {
         if wanted_by_install_recommended(d, &report) {
-            deps.install(d.id, progress_fn(&app)).await?;
+            match deps.install(d.id, progress_fn(&app)).await {
+                Err(e) if e.is::<Canceled>() => break,
+                done => done?,
+            }
         }
     }
-    let report = deps.report(false).await?;
-    let _ = app.emit(EVT_DEPS_CHANGED, &report);
-    Ok(report)
+    announce(&app, &state.core).await
 }
 
 /// Background auto-update of yt-dlp (called on startup and every 24h). Skips while jobs run.
@@ -115,9 +126,7 @@ pub async fn auto_update(app: AppHandle, state: Arc<crate::state::AppState>) {
             }
         }
     }
-    if let Ok(report) = deps.report(false).await {
-        let _ = app.emit(EVT_DEPS_CHANGED, &report);
-    }
+    let _ = announce(&app, &state.core).await;
 }
 
 #[cfg(test)]

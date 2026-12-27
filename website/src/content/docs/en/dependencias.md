@@ -34,7 +34,7 @@ The tools are stored here, outside ymd's installation; removing them doesn't aff
 
 Every download is checked against the SHA-256 checksum the author publishes before it replaces the installed copy. The **Verification** column reads **SHA-256 verified** or **not verified** (aria2c and AtomicParsley publish no checksums). The swap is atomic: a half-finished update never leaves a broken tool.
 
-The Transcriber is an exception: ymd carries the size and the SHA-256 checksum of its program and its model, so it takes only those files. Its new versions arrive with ymd's. While it is transcribing, it can't be updated or removed.
+The Transcriber is an exception: ymd carries the size and the SHA-256 checksum of its program and its model, so it takes only those files. Its new versions arrive with ymd's. While there are transcriptions under way or queued, it can't be updated or removed.
 
 ## System copies
 

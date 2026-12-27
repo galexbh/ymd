@@ -66,12 +66,12 @@ HistoryItem.transcript: bool                 OpenTarget { kind: "transcript", id
 
 ## Transcriptor
 
-- **Instalación:** `DepId` `transcriber`. Son dos archivos, programa y modelo, y solo cuenta como instalado con los dos. ymd lleva su versión, tamaño y SHA-256 en `deps/transcriber.rs`: no pregunta a GitHub ni acepta una copia del sistema. Una versión nueva llega con una de ymd, y si el modelo es el mismo no se vuelve a descargar.
-- **Descarga:** solo HTTPS, se corta si llegan más bytes de los previstos, reserva el espacio antes de empezar y se puede cancelar (`deps_cancel`). No se cambia ni se quita mientras transcribe.
+- **Instalación:** `DepId` `transcriber`. Son dos archivos, programa y modelo, y solo cuenta como instalado con los dos y si los puso ymd. ymd lleva su versión, tamaño y SHA-256 en `deps/transcriber.rs`: no pregunta a GitHub ni acepta una copia del sistema. Una versión nueva llega con una de ymd, y si el modelo es el mismo no se vuelve a descargar.
+- **Descarga:** solo HTTPS, se corta si llegan más bytes de los previstos, reserva el espacio antes de empezar y se puede cancelar (`deps_cancel`). No se cambia ni se quita con transcripciones en curso o en cola. Cambiar la carpeta de herramientas cancela la instalación.
 - **Modelo:** Parakeet Ultra Q8, de NVIDIA, CC BY 4.0. Conoce 25 idiomas europeos y no dice cuál oyó. Está en la carpeta de herramientas, junto al programa.
-- **Audio:** ffmpeg lo saca en PCM mono de 16 bits a 16 kHz, unos 115 MB por hora, en `tmp/<runId>/`.
-- **Ejecución:** prioridad baja. 2 minutos como mucho hasta `ready` y 5 sin que avance. Hay éxito solo con `done` y código 0.
-- **Fallo de la gráfica:** ante un error `gpu`, o si muere sin decir por qué mientras la usaba, repite una vez con `--backend cpu`.
+- **Audio:** ffmpeg lo saca en PCM mono de 16 bits a 16 kHz, unos 115 MB por hora, en `tmp/<runId>/`. Pone silencio donde el archivo no tiene audio, para no perder los tiempos.
+- **Ejecución:** prioridad baja. 2 minutos como mucho hasta `ready` y 5 sin que avance, sin contar el tiempo que el equipo está suspendido. Hay éxito solo con `done` y código 0.
+- **Fallo de la gráfica:** ante un error `gpu`, o si muere o se cuelga mientras la usaba, repite una vez con `--backend cpu`.
 
 ### Qué cambió frente a la propuesta
 
@@ -82,6 +82,7 @@ HistoryItem.transcript: bool                 OpenTarget { kind: "transcript", id
 | `--backend gpu\|cpu`                | `auto\|cpu`                        | Elegir la gráfica es asunto del programa                                       |
 | Modelos en `models/`                | Junto al programa                  | La carpeta de herramientas puede ser una que ya usabas                         |
 | Palabras opcionales en cada frase   | Obligatorias                       | El modelo siempre las da, y con ellas se cortan las líneas                     |
+| Un cuelgue no se repite             | Se repite en el procesador         | Si se cuelga la gráfica, reintentar volvería a ella                            |
 
 ### Mediciones
 
@@ -110,14 +111,14 @@ En un Ryzen 7 8845HS, con 1 hora de audio en español: 92 s con su gráfica inte
 
 ## Seguridad y rendimiento
 
-| #   | Requisito                                                                                                                   | Prueba                                                                                          |
-| --- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| S1  | El programa y el modelo solo se instalan si coinciden con la suma que lleva ymd                                             | `a_file_that_is_not_the_pinned_one_is_refused`, `plain_http_is_refused`                         |
-| S2  | El Transcriptor no usa la red                                                                                               | CI de `ymd-transcribe`: transcribe con la red cortada y revisa sus dependencias                 |
-| S3  | Argumentos en lista, nunca por shell. El nombre de una pista no se interpreta como patrón                                   | `captions_ask_once_for_one_track`                                                               |
-| S4  | Fuera de las carpetas de ymd, solo se escribe junto al archivo del Catálogo                                                 | `files/tests.rs`                                                                                |
-| S5  | Lo que devuelven el sitio y el Transcriptor se trata como ajeno: etiquetas, tiempos desordenados, archivos y líneas enormes | `cues/tests.rs`, `captions/tests.rs`, `a_transcriber_that_misbehaves_is_closed`                 |
-| S7  | Si el Transcriptor falla o se cuelga, ymd sigue                                                                             | `a_transcriber_that_misbehaves_is_closed`, `when_the_graphics_card_fails_the_processor_does_it` |
-| S6  | Los registros guardan etapa y código, no texto, título ni ruta                                                              | Revisión del código                                                                             |
-| S8  | Las cookies de la sesión no llegan al disco                                                                                 | `yt_dlp_runs_twice_without_retries_and_with_its_own_cookies`                                    |
-| P5  | Dos ejecuciones de yt-dlp como mucho, sin reintentos                                                                        | `yt_dlp_runs_twice_…`, `captions_ask_once_for_one_track`                                        |
+| #   | Requisito                                                                                                                   | Prueba                                                                                                                                                         |
+| --- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1  | El programa y el modelo solo se instalan si coinciden con la suma que lleva ymd                                             | `a_file_that_is_not_the_pinned_one_is_refused`, `a_download_that_does_not_end_is_cut`, `a_transcriber_ymd_did_not_install_is_not_run`, `plain_http_is_refused` |
+| S2  | El Transcriptor no usa la red                                                                                               | CI de `ymd-transcribe`: transcribe con la red cortada y revisa sus dependencias                                                                                |
+| S3  | Argumentos en lista, nunca por shell. El nombre de una pista no se interpreta como patrón                                   | `captions_ask_once_for_one_track`                                                                                                                              |
+| S4  | Fuera de las carpetas de ymd, solo se escribe junto al archivo del Catálogo                                                 | `files/tests.rs`                                                                                                                                               |
+| S5  | Lo que devuelven el sitio y el Transcriptor se trata como ajeno: etiquetas, tiempos desordenados, archivos y líneas enormes | `cues/tests.rs`, `captions/tests.rs`, `a_transcriber_that_misbehaves_is_closed`                                                                                |
+| S7  | Si el Transcriptor falla o se cuelga, ymd sigue                                                                             | `a_transcriber_that_misbehaves_is_closed`, `when_the_graphics_card_fails_the_processor_does_it`, `quitting_closes_the_transcriber`                             |
+| S6  | Los registros guardan etapa y código, no texto, título ni ruta                                                              | Revisión del código                                                                                                                                            |
+| S8  | Las cookies de la sesión no llegan al disco                                                                                 | `yt_dlp_runs_twice_without_retries_and_with_its_own_cookies`                                                                                                   |
+| P5  | Dos ejecuciones de yt-dlp como mucho, sin reintentos                                                                        | `yt_dlp_runs_twice_…`, `captions_ask_once_for_one_track`                                                                                                       |

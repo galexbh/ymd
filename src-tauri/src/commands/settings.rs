@@ -38,7 +38,11 @@ pub async fn settings_set(state: State<'_>, settings: Settings) -> CmdResult<Arc
         // Cleans the folder up first, so off the async threads as well.
         let (at, channel) = (paths.clone(), new.ytdlp_channel);
         let deps = blocking(move || anyhow::Ok(DepsManager::new(at, channel))).await?;
-        *state.core.deps.write().await = Arc::new(deps);
+        let before = std::mem::replace(&mut *state.core.deps.write().await, Arc::new(deps));
+        if new.bin_dir != old.bin_dir {
+            // Nobody could stop it any more, and it would end up where ymd no longer looks.
+            before.cancel_all();
+        }
         state.core.set_paths(Arc::new(paths));
     } else {
         // Saving settings is also the user's way to make ymd look at the tools again.

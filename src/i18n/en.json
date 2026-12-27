@@ -601,7 +601,7 @@
     "unavailable": "Not available for this system.",
     "transcriber": {
       "name": "Transcriber",
-      "locked": "The Transcriber can’t be changed while it is transcribing. Wait for it to finish or cancel the transcription in the Catalog."
+      "locked": "The Transcriber can’t be changed while there are transcriptions under way or queued. Wait for them to finish or cancel them in the Catalog."
     },
     "confirmRemove": {
       "title": "Remove {{name}}",
