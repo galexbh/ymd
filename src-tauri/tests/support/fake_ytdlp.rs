@@ -21,7 +21,8 @@
 //!     with the rest and exits 1;
 //!   - `slow[/<ms>]`: like `success` with 20 steps of 100 ms (or `<ms>`) each;
 //!   - `error/<fixture>`: prints `tests/fixtures/stderr/<fixture>.txt` to stderr, exits 1
-//!     (`error-bot`, `error-private`, `error-ffmpeg` are aliases);
+//!     (`error-bot`, `error-private`, `error-ffmpeg` are aliases); like yt-dlp, it leaves the
+//!     warnings out with `--no-warnings`;
 //!   - `hang`: starts downloading, spawns a grandchild (`sleep`), writes `<temp>/pids.txt`
 //!     ("<own pid> <grandchild pid>") and a `.part` file, then never exits;
 //!   - `hang-once[/pp]`: like `hang` while there is no `<temp>/pids.txt`, then like `success`, so
@@ -266,6 +267,7 @@ struct Args {
     prints: Vec<(String, String)>,
     progress: Vec<(String, String)>,
     json: bool,
+    no_warnings: bool,
     extract_audio: bool,
     audio_format: Option<String>,
     merge_format: Option<String>,
@@ -286,6 +288,7 @@ fn parse_args(argv: &[String]) -> Args {
         let value = || argv.get(i + 1).cloned().unwrap_or_default();
         match arg {
             "-J" | "--dump-single-json" => a.json = true,
+            "--no-warnings" => a.no_warnings = true,
             "-x" | "--extract-audio" => a.extract_audio = true,
             "-P" | "--paths" => {
                 let v = value();
@@ -490,9 +493,14 @@ fn scenario(argv: &[String]) -> i32 {
                 .join(format!("{arg}.txt"));
             let text = std::fs::read_to_string(&fixture)
                 .unwrap_or_else(|_| format!("ERROR: fake-ytdlp: unknown fixture {arg}\n"));
-            say_err("WARNING: fake-ytdlp is about to fail");
+            if !args.no_warnings {
+                say_err("WARNING: fake-ytdlp is about to fail");
+            }
+            let quiet = args.no_warnings;
             for line in text.lines() {
-                say_err(line);
+                if !(quiet && line.starts_with("WARNING:")) {
+                    say_err(line);
+                }
             }
             return 1;
         }

@@ -21,6 +21,7 @@ const flatEn = flatten(en as Tree);
 
 const ERROR_CODES = {
   bot_check: true,
+  rate_limited: true,
   age_restricted: true,
   login_required: true,
   private: true,

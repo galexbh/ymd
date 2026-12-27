@@ -55,6 +55,10 @@
       "title": "YouTube wants to confirm you're not a bot",
       "action": "Turn on your browser cookies in Settings → Accounts, then try again."
     },
+    "rate_limited": {
+      "title": "The site limited your connection",
+      "action": "It got too many requests from your network. Open the link in your browser in case it asks for a captcha, wait a while, then try again."
+    },
     "age_restricted": {
       "title": "Age-restricted video",
       "action": "Sign in to an adult account in your browser and turn on its cookies in Settings → Accounts."
@@ -225,6 +229,7 @@
   },
   "fix": {
     "accounts": "Open Settings → Accounts",
+    "openLink": "Open in the browser",
     "installFfmpeg": "Install ffmpeg",
     "installNode": "Install Node.js",
     "installMissing": "Install what's missing",

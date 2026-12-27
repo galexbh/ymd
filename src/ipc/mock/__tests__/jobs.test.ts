@@ -264,6 +264,7 @@ describe("mock backend — probe", () => {
     ["not a url", "unsupported_url"],
     ["https://www.youtube.com/watch?v=notfound", "unavailable"],
     ["https://offline.example.com/x", "network"],
+    ["https://www.youtube.com/watch?v=ratelimit", "rate_limited"],
   ] as const)("%s rejects with %s", async (url, code) => {
     setup();
     await expect(api.probe(url)).rejects.toMatchObject({ code });

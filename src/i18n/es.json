@@ -55,6 +55,10 @@
       "title": "YouTube pide confirmar que no eres un bot",
       "action": "Activa las cookies de tu navegador en Ajustes → Cuentas y vuelve a intentarlo."
     },
+    "rate_limited": {
+      "title": "El sitio limitó tu conexión",
+      "action": "Recibió demasiadas peticiones desde tu red. Abre el enlace en tu navegador por si pide un captcha, espera un rato y vuelve a intentarlo."
+    },
     "age_restricted": {
       "title": "Video con restricción de edad",
       "action": "Inicia sesión en tu navegador con una cuenta mayor de edad y activa sus cookies en Ajustes → Cuentas."
@@ -225,6 +229,7 @@
   },
   "fix": {
     "accounts": "Abrir Ajustes → Cuentas",
+    "openLink": "Abrir en el navegador",
     "installFfmpeg": "Instalar ffmpeg",
     "installNode": "Instalar Node.js",
     "installMissing": "Instalar lo que falta",

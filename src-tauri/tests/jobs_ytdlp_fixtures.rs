@@ -175,6 +175,7 @@ fn every_error_code_has_a_classified_fixture() {
     use ErrorCode::*;
     let codes = [
         BotCheck,
+        RateLimited,
         AgeRestricted,
         LoginRequired,
         Private,
@@ -208,6 +209,38 @@ fn unreachable_proxy_is_a_network_error() {
     assert_eq!(errors::classify(&text), ErrorCode::Network);
     let e = errors::to_job_error(&text);
     assert_eq!(e.code, ErrorCode::Network);
+    assert!(e.detail.starts_with("ERROR:"), "{}", e.detail);
+}
+
+/// YouTube's hourly limit, as yt-dlp words it: it opens with "Video unavailable".
+#[test]
+fn the_hourly_limit_is_not_an_unavailable_video() {
+    let e = errors::to_job_error(&fixture("stderr/rate_limited_hourly.txt"));
+    assert_eq!(e.code, ErrorCode::RateLimited);
+}
+
+/// The 429 only shows up in a warning: checking a link and testing the cookies must ask for them.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn a_rate_limit_told_in_a_warning_reaches_the_user() {
+    use ymd_lib::auth::cookies;
+    use ymd_lib::deps::Tools;
+    use ymd_lib::model::NetworkSettings;
+    const URL: &str = "fake://error/rate_limited";
+    let tools = Tools {
+        ytdlp: Some(env!("CARGO_BIN_EXE_fake-ytdlp").into()),
+        ..Tools::default()
+    };
+    let net = NetworkSettings::default();
+
+    let probed = probe::probe(URL, &tools, &net, &[]).await.unwrap_err();
+    assert_eq!(probed.code, ErrorCode::RateLimited);
+    assert!(probed.detail.starts_with("ERROR:"), "{}", probed.detail);
+
+    let tested = cookies::test_url(&tools, &net, &[], URL).await;
+    assert!(!tested.ok);
+    let e = tested.error.unwrap();
+    assert_eq!(e.code, ErrorCode::RateLimited);
     assert!(e.detail.starts_with("ERROR:"), "{}", e.detail);
 }
 

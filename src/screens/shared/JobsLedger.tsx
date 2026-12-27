@@ -222,7 +222,7 @@ function JobCardView({ job }: { job: Job }) {
           <ErrorNotice
             code={job.error!.code}
             detail={job.error!.detail}
-            actions={fixes(job.error!.code, () => void useJobs.getState().retry(job.id))}
+            actions={fixes(job.error!.code, () => void useJobs.getState().retry(job.id), job.url)}
           />
         </div>
       )}

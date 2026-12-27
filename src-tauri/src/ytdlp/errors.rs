@@ -5,7 +5,9 @@
 //! whole stderr (warnings such as "No supported JavaScript runtime" explain a later
 //! "Requested format is not available"). Order matters: YouTube's bot/age/private messages all
 //! end with "Use --cookies-from-browser or --cookies", so they come before `LoginRequired`, and
-//! "not made this video available in your country" must win over plain "unavailable".
+//! "not made this video available in your country" must win over plain "unavailable". A site that
+//! limits the connection may only say so in a warning (HTTP 429), and YouTube's hourly limit starts
+//! with "Video unavailable", so `RateLimited` comes before `Unavailable`.
 
 use crate::model::{ErrorCode, JobError};
 
@@ -33,6 +35,14 @@ const RULES: &[(ErrorCode, &[&str])] = &[
     (
         ErrorCode::BotCheck,
         &["not a bot", "confirm you\u{2019}re not a bot"],
+    ),
+    (
+        ErrorCode::RateLimited,
+        &[
+            "http error 429",
+            "too many requests",
+            "rate-limited by youtube",
+        ],
     ),
     (
         ErrorCode::AgeRestricted,
@@ -160,7 +170,6 @@ const RULES: &[(ErrorCode, &[&str])] = &[
             "unable to connect",
             "incompleteread",
             "http error 5",
-            "http error 429",
         ],
     ),
 ];
@@ -259,6 +268,32 @@ mod tests {
             "WARNING: [youtube] abc: n challenge solving failed: Some formats may be missing.\n\
                  ERROR: [youtube] abc: Requested format is not available. Use --list-formats";
         assert_eq!(classify(s), ErrorCode::JsRuntimeMissing);
+    }
+
+    #[test]
+    fn rate_limit_yields_to_what_the_error_says() {
+        let limited = "WARNING: [youtube] abc: Unable to download webpage: HTTP Error 429: Too Many Requests\n";
+        let with = |error: &str| classify(&format!("{limited}{error}"));
+        assert_eq!(
+            with("ERROR: [youtube] abc: No player URL available"),
+            ErrorCode::RateLimited
+        );
+        assert_eq!(
+            with("ERROR: [youtube] abc: Sign in to confirm you\u{2019}re not a bot"),
+            ErrorCode::BotCheck
+        );
+        assert_eq!(
+            with("ERROR: [youtube] abc: Private video"),
+            ErrorCode::Private
+        );
+        assert_eq!(
+            classify("ERROR: unable to download video data: HTTP Error 429: Too Many Requests"),
+            ErrorCode::RateLimited
+        );
+        assert_eq!(
+            classify("ERROR: unable to download video data: HTTP Error 503: Service Unavailable"),
+            ErrorCode::Network
+        );
     }
 
     #[test]

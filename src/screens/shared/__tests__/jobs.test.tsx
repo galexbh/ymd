@@ -1,7 +1,8 @@
 // The download card in each of the eight stages: the word, the bar, the figures and the actions.
 import { act } from "react";
 import { screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as native from "../../../app/native";
 import { renderApp } from "../../../app/__tests__/harness";
 import { api } from "../../../ipc/commands";
 import type { Job, JobStage } from "../../../ipc/types";
@@ -106,5 +107,12 @@ describe("download card", () => {
     act(() => fold.click());
     expect(within(el).queryByText("ERROR: roto")).toBeNull();
     expect(within(el).getByRole("button", { expanded: false })).toBeInTheDocument();
+  });
+
+  it("opens the link of a download that the site limited", async () => {
+    const open = vi.spyOn(native, "openExternal").mockResolvedValue();
+    const { el } = await card("error", { error: { code: "rate_limited", detail: "ERROR: 429" } });
+    act(() => within(el).getByRole("button", { name: "Abrir en el navegador" }).click());
+    expect(open).toHaveBeenCalledExactlyOnceWith("https://www.youtube.com/watch?v=abcdef12345");
   });
 });

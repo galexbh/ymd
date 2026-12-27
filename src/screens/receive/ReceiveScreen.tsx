@@ -21,6 +21,8 @@ export function ReceiveScreen() {
   const status = useReceive((st) => st.status);
   const probe = useReceive((st) => st.probe);
   const probeError = useReceive((st) => st.probeError);
+  // only while it failed, so that typing a link doesn't re-render the screen
+  const failedUrl = useReceive((st) => (st.status === "error" ? st.url : undefined));
   const enqueueError = useReceive((st) => st.enqueueError);
   const batch = useReceive((st) => st.batch);
   // ids + a flag, not the job map: progress events must not re-render the screen
@@ -53,7 +55,11 @@ export function ReceiveScreen() {
             <ErrorNotice
               code={probeError.code}
               detail={probeError.detail}
-              actions={fixes(probeError.code, () => void useReceive.getState().runProbe())}
+              actions={fixes(
+                probeError.code,
+                () => void useReceive.getState().runProbe(),
+                failedUrl,
+              )}
             />
           )}
           {status === "ready" && probe && <AccessionCard probe={probe} />}

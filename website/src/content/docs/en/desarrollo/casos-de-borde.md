@@ -117,6 +117,13 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 - **Fix:** that answer is reported as a warning (`::warning`) and the download checks are skipped; any other failure still breaks the job.
 - **Where it lives:** `.github/workflows/nightly-smoke.yml`.
 
+## A site's limit looked like an unknown failure
+
+- **Symptom:** YouTube limited the connection (HTTP 429), and checking a link said “The download failed for an unexpected reason”, with **Retry** in plain sight.
+- **Cause:** yt-dlp only mentioned the 429 in a warning, and its error was “No player URL available”. ymd checked links with `--no-warnings`, so the warning never reached it.
+- **Fix:** checking a link and testing the cookies let warnings through. The `rate_limited` code recognizes the 429 and YouTube's hourly limit, which starts with “Video unavailable”. When the `ERROR` line says something more precise, it wins.
+- **Where it lives:** `src-tauri/src/ytdlp/errors.rs`, `probe_args` in `src-tauri/src/ytdlp/args.rs`, `test_argv` in `src-tauri/src/auth/cookies.rs`.
+
 ## Resuming downloads without storing secrets
 
 - **Symptom:** quitting ymd mid-download lost those downloads; saving them as-is would have left video passwords or 2FA codes on disk.

@@ -526,6 +526,7 @@ impl JobStage {
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
     BotCheck,
+    RateLimited,
     AgeRestricted,
     LoginRequired,
     Private,

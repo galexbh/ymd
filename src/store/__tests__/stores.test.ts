@@ -228,6 +228,7 @@ describe("error fixes", () => {
   it("maps every recoverable code to a place", () => {
     expect(fixKind("bot_check")).toBe("accounts");
     expect(fixKind("login_required")).toBe("accounts");
+    expect(fixKind("rate_limited")).toBe("openLink");
     expect(fixKind("ffmpeg_missing")).toBe("install");
     expect(fixKind("js_runtime_missing")).toBe("install");
     expect(fixKind("binary_missing")).toBe("install");

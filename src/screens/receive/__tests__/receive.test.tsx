@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import * as native from "../../../app/native";
 import type { EnqueueRequest } from "../../../ipc/types";
 import { calls, pasteLink, renderApp } from "../../../app/__tests__/harness";
 
@@ -408,6 +409,23 @@ describe("Recibir", () => {
     expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Borrar enlace" }));
     expect(screen.queryByText("El video ya no está disponible")).toBeNull();
+  });
+
+  it("a site that limits the connection → open it in the browser first, retry second", async () => {
+    const open = vi.spyOn(native, "openExternal").mockResolvedValue();
+    const { user, tick } = await renderApp();
+    const url = "https://www.youtube.com/watch?v=ratelimit00";
+    pasteLink(url);
+    await tick(0);
+    const title = await screen.findByText("El sitio limitó tu conexión");
+    const notice = title.closest<HTMLElement>("[role='alert']")!;
+    expect(within(notice).getByText(/espera un rato y vuelve a intentarlo/)).toBeInTheDocument();
+    const buttons = within(notice).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual(["Abrir en el navegador", "Reintentar"]);
+    expect(screen.queryByRole("button", { name: "Revisar yt-dlp en Dependencias" })).toBeNull();
+
+    await user.click(buttons[0]);
+    expect(open).toHaveBeenCalledExactlyOnceWith(url);
   });
 });
 

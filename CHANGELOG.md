@@ -4,6 +4,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Correcciones
+
+- Cuando un sitio limita tu conexión por exceso de peticiones, ymd lo dice y propone abrir el enlace en el navegador y esperar. Antes aparecía como un fallo inesperado, una conexión perdida o un video no disponible.
+
 ## [0.12.0] - 2026-12-25
 
 ### Novedades

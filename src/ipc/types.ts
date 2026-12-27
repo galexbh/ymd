@@ -259,6 +259,7 @@ export const TERMINAL_STAGES: readonly JobStage[] = ["done", "error", "canceled"
 
 export type ErrorCode =
   | "bot_check"
+  | "rate_limited"
   | "age_restricted"
   | "login_required"
   | "private"

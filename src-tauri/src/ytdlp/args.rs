@@ -429,12 +429,8 @@ pub fn probe_args(
     auth_args: &[String],
 ) -> Vec<String> {
     let mut a = base_args();
-    a.extend([
-        s("-J"),
-        s("--flat-playlist"),
-        s("--no-playlist"),
-        s("--no-warnings"),
-    ]);
+    // Warnings stay on: a site that limits the connection may only say so there (`errors`).
+    a.extend([s("-J"), s("--flat-playlist"), s("--no-playlist")]);
     a.extend(network_args(network));
     a.extend(tool_args(tools));
     a.extend(auth_args.iter().cloned());

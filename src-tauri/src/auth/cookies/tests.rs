@@ -29,6 +29,8 @@ fn test_argv_carries_network_flags_before_the_url() {
     };
     let a = test_argv(&Tools::default(), &net, &cookies, TEST_URL);
     let at = |f: &str| a.iter().position(|x| x == f).unwrap();
+    // A rate limit may only show up as a warning.
+    assert!(!a.iter().any(|x| x == "--no-warnings"));
     let dash = at("--");
     assert_eq!(a[at("--proxy") + 1], "socks5://[::1]:1080");
     assert_eq!(a[at("--socket-timeout") + 1], "10");
@@ -433,6 +435,10 @@ fn classify_patterns() {
             c("ERROR: [generic] Unable to download webpage: <urlopen error [Errno 11001] getaddrinfo failed>"),
             ErrorCode::Network
         );
+    assert_eq!(
+        c("WARNING: [youtube] x: Unable to download webpage: HTTP Error 429: Too Many Requests\nERROR: [youtube] x: No player URL available"),
+        ErrorCode::RateLimited
+    );
     assert_eq!(
         c("ERROR: could not find brave cookies database"),
         ErrorCode::Unknown
