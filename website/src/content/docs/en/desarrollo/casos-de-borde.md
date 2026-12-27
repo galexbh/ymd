@@ -176,9 +176,37 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 ## The file name didn't carry the language
 
 - **Symptom:** `Talk.srt` instead of `Talk.en.srt` when transcribing on the computer with **Detect**.
-- **Cause:** the model understands 25 languages, but doesn't say which one it heard. Asking another model gets it right less than nine times out of ten.
-- **Fix:** ymd doesn't guess. The language is only written if the site says it or you choose it.
+- **Cause:** the model understands 25 languages, but doesn't say which one it heard. Asking another speech model gets it right less than nine times out of ten.
+- **Fix:** ymd doesn't guess. The language is only written if the site says it, you choose it, or the Translator recognizes it, since it sees it in the text.
 - **Where:** `speaks` in `src-tauri/src/deps/transcriber.rs` and `listen` in `src-tauri/src/transcribe/mod.rs`.
+
+## Translating captions one by one broke the sentences
+
+- **Symptom:** none; it was avoided when the **Translator** was designed.
+- **Cause:** a caption is usually half a sentence. Translated on its own it loses its meaning, and the order of words changes from one language to another. YouTube's automatic ones also come, at times, without periods or capitals.
+- **Fix:** they are joined until the sentence is complete, it is translated whole, and it is spread over the same stretch. If the text has no punctuation and the Transcriber is installed, ymd listens to the audio, because the Transcriber does write it.
+- **Where:** `src-tauri/src/transcribe/sentences.rs` and `hears_better` in `src-tauri/src/transcribe/mod.rs`.
+
+## A translation passed for the original
+
+- **Symptom:** with a video that was already translated, asking for its own language offered to replace the original with the translation of its translation. And after transcribing it again, the next translation came from another translation. The real test and a review found it before it was published.
+- **Cause:** the catalog remembered the last text, and ymd worked out the original from the dates of the files. Replacing one gives it a new date.
+- **Fix:** the catalog remembers the original, and a translation doesn't change it. The date only decides what **Open text** opens.
+- **Where:** `earlier` and `last` in `src-tauri/src/transcribe/files.rs`, and `text` of `Ready` in `src-tauri/src/transcribe/mod.rs`.
+
+## TikTok mixes machine translations with the captions
+
+- **Symptom:** none; a review found it.
+- **Cause:** yt-dlp puts all of them in `subtitles`, where other sites only have the ones a person wrote, and doesn't say which ones they are.
+- **Fix:** on TikTok and Douyin they aren't used as a translation. The Translator does it.
+- **Where:** `mixes_machines` in `src-tauri/src/transcribe/captions.rs`.
+
+## Replacing both languages at once failed
+
+- **Symptom:** pressing **Replace** with the original and the translation gave `The file exists`. A test found it before it was published.
+- **Cause:** each file is first written under a temporary name, which only carried the extension. With two languages there are two `.srt` files.
+- **Fix:** the temporary name carries the number of the file.
+- **Where:** `replace` in `src-tauri/src/transcribe/files.rs`.
 
 ## Two videos with the same title ended up as one
 

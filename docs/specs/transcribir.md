@@ -20,7 +20,9 @@ Subtítulos y texto de un archivo ya descargado, con un botón. Salen de dos sit
 | F9  | Sin subtítulos y sin Transcriptor: muestra el tamaño y **Instalar y seguir**. No descarga nada sin ese clic, y sigue sola al terminar                          | `transcribe.test.tsx`, `what_is_missing_is_told_apart`                                                           |
 | F10 | **Transcriptor** en **Add-ons**, opcional. Quitarlo borra también su modelo, y antes dice cuánto espacio libera                                                | `addons.test.tsx`, `installs_the_transcriber_with_its_model_and_removes_both`                                    |
 
-**Fuera de alcance:** transcribir al descargar, buscar frases, traducir, distinguir quién habla, letras de canciones, varios idiomas en un mismo video.
+La traducción tiene su propia spec: [traducir.md](traducir.md).
+
+**Fuera de alcance:** transcribir al descargar, buscar frases, distinguir quién habla, letras de canciones, varios idiomas en un mismo video.
 
 ## Etapas y choques
 
@@ -53,7 +55,7 @@ HistoryItem.transcript: bool                 OpenTarget { kind: "transcript", id
 
 ## Datos
 
-- Migración v6 del Catálogo: columna `transcript`, con la ruta del último `.txt`. `HistoryItem.transcript` es verdadero solo si ese archivo existe. Una versión anterior de ymd ya no abre ese Catálogo.
+- Migración v6 del Catálogo: columna `transcript`, con la ruta del `.txt` original. `HistoryItem.transcript` es verdadero solo si ese archivo existe. Una versión anterior de ymd ya no abre ese Catálogo.
 - Temporal en `tmp/<runId>/`. La limpieza del arranque respeta la activa.
 
 ## Subtítulos del sitio
@@ -121,4 +123,4 @@ En un Ryzen 7 8845HS, con 1 hora de audio en español: 92 s con su gráfica inte
 | S7  | Si el Transcriptor falla o se cuelga, ymd sigue                                                                             | `a_transcriber_that_misbehaves_is_closed`, `when_the_graphics_card_fails_the_processor_does_it`, `quitting_closes_the_transcriber`                             |
 | S6  | Los registros guardan etapa y código, no texto, título ni ruta                                                              | Revisión del código                                                                                                                                            |
 | S8  | Las cookies de la sesión no llegan al disco                                                                                 | `yt_dlp_runs_twice_without_retries_and_with_its_own_cookies`                                                                                                   |
-| P5  | Dos ejecuciones de yt-dlp como mucho, sin reintentos                                                                        | `yt_dlp_runs_twice_…`, `captions_ask_once_for_one_track`                                                                                                       |
+| P5  | Dos ejecuciones de yt-dlp como mucho, sin reintentos. Al traducir, una más si alguien hizo los subtítulos en ese idioma     | `yt_dlp_runs_twice_…`, `captions_ask_once_for_one_track`                                                                                                       |

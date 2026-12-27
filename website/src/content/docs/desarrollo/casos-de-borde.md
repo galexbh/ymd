@@ -176,9 +176,37 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 ## El nombre del archivo no llevaba el idioma
 
 - **Síntoma:** `Conferencia.srt` en lugar de `Conferencia.es.srt` al transcribir en el equipo con **Detectar**.
-- **Causa:** el modelo entiende 25 idiomas, pero no dice cuál oyó. Preguntárselo a otro modelo acierta menos de nueve veces de cada diez.
-- **Solución:** no se adivina. El idioma solo se escribe si lo dice el sitio o lo eliges tú.
+- **Causa:** el modelo entiende 25 idiomas, pero no dice cuál oyó. Preguntárselo a otro modelo de voz acierta menos de nueve veces de cada diez.
+- **Solución:** no se adivina. El idioma solo se escribe si lo dice el sitio, lo eliges tú o lo reconoce el Traductor, que lo ve en el texto.
 - **Dónde está:** `speaks` en `src-tauri/src/deps/transcriber.rs` y `listen` en `src-tauri/src/transcribe/mod.rs`.
+
+## Traducir subtítulos uno a uno rompía las frases
+
+- **Síntoma:** ninguno; se evitó al diseñar el **Traductor**.
+- **Causa:** un subtítulo suele ser media frase. Traducido suelto pierde el sentido, y el orden de las palabras cambia de un idioma a otro. Además, los automáticos de YouTube a veces llegan sin puntos ni mayúsculas.
+- **Solución:** se juntan hasta completar la frase, se traduce entera y se reparte en su mismo tramo. Si el texto no tiene puntuación y el Transcriptor está instalado, se escucha el audio, porque él sí la pone.
+- **Dónde está:** `src-tauri/src/transcribe/sentences.rs` y `hears_better` en `src-tauri/src/transcribe/mod.rs`.
+
+## Una traducción pasaba por ser el original
+
+- **Síntoma:** con un video ya traducido, pedir su propio idioma ofrecía reemplazar el original por la traducción de su traducción. Y si volvías a transcribirlo, la siguiente traducción salía de otra traducción. Lo encontraron la prueba real y una revisión, antes de publicarlo.
+- **Causa:** el Catálogo recordaba el último texto, y ymd deducía el original por la fecha de los archivos. Reemplazar uno le da fecha nueva.
+- **Solución:** el Catálogo recuerda el original, y una traducción no lo cambia. La fecha solo decide qué abre **Abrir texto**.
+- **Dónde está:** `earlier` y `last` en `src-tauri/src/transcribe/files.rs`, y `text` de `Ready` en `src-tauri/src/transcribe/mod.rs`.
+
+## TikTok mezcla traducciones automáticas con los subtítulos
+
+- **Síntoma:** ninguno; lo encontró una revisión.
+- **Causa:** yt-dlp los pone todos en `subtitles`, donde los demás sitios solo tienen los que hizo una persona, y no dice cuáles son.
+- **Solución:** en TikTok y Douyin no se usan como traducción. Traduce el Traductor.
+- **Dónde está:** `mixes_machines` en `src-tauri/src/transcribe/captions.rs`.
+
+## Reemplazar los dos idiomas a la vez fallaba
+
+- **Síntoma:** al pulsar **Reemplazar** con el original y la traducción, `Este archivo ya existe`. Lo encontró una prueba, antes de publicarlo.
+- **Causa:** cada archivo se escribe primero con un nombre temporal, que solo llevaba la extensión. Con dos idiomas hay dos `.srt`.
+- **Solución:** el nombre temporal lleva el número del archivo.
+- **Dónde está:** `replace` en `src-tauri/src/transcribe/files.rs`.
 
 ## Dos videos con el mismo título se quedaban en uno
 

@@ -4,6 +4,11 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Traducir**: al pulsar **Transcribir** puedes elegir un idioma en **Traducir a**. ymd guarda el original y la traducción, cada uno en su archivo. Un archivo que ya tiene su texto solo se traduce, con las correcciones que le hayas hecho.
+- **Traductor**: add-on nuevo que traduce en tu equipo, sin conexión, entre 37 idiomas. El programa pesa menos de 1 MiB, y cada idioma, de 14 a 48 MiB, se descarga la primera vez que hace falta. Usa los modelos que Mozilla hizo para Firefox (MPL 2.0). Si el sitio tiene subtítulos hechos por una persona en tu idioma, usa esos.
+
 ### Correcciones
 
 - ymd abre aunque la **Carpeta de herramientas** esté en un disco desconectado o el Catálogo esté dañado. El archivo dañado se aparta, no se borra. Si algo impide abrir ymd, ahora lo explica.

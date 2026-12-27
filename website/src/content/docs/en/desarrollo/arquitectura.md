@@ -26,7 +26,7 @@ ymd is a [Tauri 2](https://v2.tauri.app/) app: a Rust backend (`src-tauri/`) and
 - **`deps/`**: managed tools.
   - `catalog.rs`: pure data; which asset to download per OS and architecture, and how to verify it.
   - `manager.rs`: download, SHA-256 verification, atomic swap and cancellation. `download.rs` cuts off a download that brings more bytes than expected.
-  - `transcriber.rs`: the Transcriber's program and model, with their size and checksum pinned.
+  - `transcriber.rs` and `translator.rs`: the programs and models of the Transcriber and the Translator, with their size and checksum pinned.
   - `jsruntime.rs`: Node (managed first), Deno, Bun and QuickJS detection; `nodejs.rs`: the latest Node LTS from `nodejs.org/dist/index.json`.
 - **`ytdlp/`**: yt-dlp integration.
   - `args.rs`: builds the argv list (a pure function, with `insta` snapshots).
@@ -38,6 +38,7 @@ ymd is a [Tauri 2](https://v2.tauri.app/) app: a Rust backend (`src-tauri/`) and
 - **`transcribe/`**: captions and text of a file in the catalog, one at a time and outside the download queue.
   - `captions.rs`: picks the track and asks yt-dlp for it, in two runs without retries.
   - `engine.rs`: without captions, runs [ymd-transcribe](https://github.com/galexbh/ymd-transcribe) with low priority and reads what it hears. Its `PROTOCOL.md` describes the conversation.
+  - `translate.rs`: the same with [ymd-translate](https://github.com/galexbh/ymd-translate), sentence by sentence. `sentences.rs` joins the captions into sentences and spreads the translation over the same stretch; `program.rs` is what both programs share: reading them line by line, with limits, and closing them.
   - `cues.rs`: turns `json3`, VTT, SRT or the words that were heard into the two files. `files.rs` writes them without overwriting anything; `media.rs` measures the length with ffprobe and takes the audio out with ffmpeg.
 - **`settings.rs`**: JSON settings, sanitized on read.
 - **`auth/`**: browsers and profiles, cookies, system keychain, the `--netrc-cmd` helper, and the [cookie bridge](/ymd/en/desarrollo/puente-de-cookies/) native host with its browser registration.

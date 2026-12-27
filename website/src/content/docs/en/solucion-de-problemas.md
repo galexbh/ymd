@@ -157,6 +157,24 @@ If they're already on, click **Test cookies** on that same screen: it tells you 
 
 If it failed on your computer, the fix is in the Transcriber: remove it in **Add-ons** and install it again. If there is little free memory, close other programs before you retry. On Windows, **Smart App Control** can block it, because the program isn't signed.
 
+### The Translator is missing
+
+`translator_missing`. The program that translates, or the language you asked for, is missing. The original text is already saved.
+
+**Fix:** press **Install and continue**. ymd downloads only what is missing and goes on with the [translation](/ymd/en/guia/transcribir/#in-another-language-with-the-translator).
+
+### The text is already in that language
+
+`same_language`. There was nothing to translate, and the text is saved.
+
+**Fix:** if it is really in another language, use **Choose the language**.
+
+### Couldn't translate the text
+
+`translate_failed`. The Translator didn't recognize the language of the text, has none for it, or failed. The original is saved.
+
+**Fix:** press **Retry** or use **Choose the language**. If it fails again, remove the Translator in **Add-ons** and install it again. On Windows, **Smart App Control** can block it, because the program isn't signed.
+
 ## Other
 
 ### The download failed for an unexpected reason

@@ -157,6 +157,24 @@ Si ya las tienes activas, pulsa **Probar cookies** en esa misma pantalla: te dic
 
 Si falló en tu equipo, el arreglo está en el Transcriptor: quítalo en **Add-ons** e instálalo de nuevo. Con poca memoria libre, cierra otros programas antes de reintentar. En Windows, el **Control inteligente de aplicaciones** puede bloquearlo, porque el programa no está firmado.
 
+### Falta el Traductor
+
+`translator_missing`. Falta el programa que traduce, o el idioma que pediste. El texto original ya está guardado.
+
+**Arreglo:** pulsa **Instalar y seguir**. ymd descarga solo lo que falta y sigue con la [traducción](/ymd/guia/transcribir/#en-otro-idioma-con-el-traductor).
+
+### El texto ya está en ese idioma
+
+`same_language`. No había nada que traducir, y el texto está guardado.
+
+**Arreglo:** si en realidad está en otro idioma, usa **Elegir el idioma**.
+
+### No se pudo traducir
+
+`translate_failed`. El Traductor no reconoció el idioma del texto, no tiene uno para él o falló. El original está guardado.
+
+**Arreglo:** pulsa **Reintentar** o usa **Elegir el idioma**. Si falla de nuevo, quita el Traductor en **Add-ons** e instálalo otra vez. En Windows, el **Control inteligente de aplicaciones** puede bloquearlo, porque el programa no está firmado.
+
 ## Otros
 
 ### La descarga falló por un motivo inesperado
