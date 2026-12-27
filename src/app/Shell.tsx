@@ -1,5 +1,6 @@
 import { useCallback, useRef, type ReactNode } from "react";
 import {
+  Blocks,
   ExternalLink,
   Inbox,
   Keyboard,
@@ -12,7 +13,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Isotype, Logotype } from "../assets/brand/Logo";
 import { Dialog, Figure, Icon, Kbd, ToastRegion } from "../ui";
-import { depsNeedAttention, useDeps } from "../store/deps";
+import { addonsNeedAttention, depsNeedAttention, useDeps } from "../store/deps";
 import { jobTotals, useJobs } from "../store/jobs";
 import { ROUTES, useNav, type Route } from "../store/nav";
 import { openExternal, osPlatform } from "./native";
@@ -28,6 +29,7 @@ const ICONS: Record<Route, LucideIcon> = {
   queue: ScrollText,
   catalog: Library,
   deps: Package,
+  addons: Blocks,
   settings: Settings2,
 };
 
@@ -63,7 +65,8 @@ function Rail() {
     const x = jobTotals(st.jobs);
     return x.active + x.queued;
   });
-  const attention = useDeps((st) => depsNeedAttention(st.report));
+  const depsFlag = useDeps((st) => depsNeedAttention(st.report));
+  const addonsFlag = useDeps((st) => addonsNeedAttention(st.report));
 
   return (
     <nav className={`glass ${s.rail}`} aria-label={t("rail.label")}>
@@ -80,8 +83,10 @@ function Rail() {
                 className={s.count}
                 aria-label={t("rail.pending", { n: pending })}
               />
-            ) : r === "deps" && attention ? (
+            ) : r === "deps" && depsFlag ? (
               <span className={s.flag} role="img" aria-label={t("rail.attention")} />
+            ) : r === "addons" && addonsFlag ? (
+              <span className={s.flag} role="img" aria-label={t("rail.addonUpdate")} />
             ) : null;
           return (
             <li key={r}>

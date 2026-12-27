@@ -1,15 +1,16 @@
 import { cleanup, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { calls, renderApp } from "../../../app/__tests__/harness";
-import { api } from "../../../ipc/commands";
 import { COPIED_MS } from "../DepsLedger";
 
 describe("Dependencias", () => {
   it("lists every tool with level, state and verification", async () => {
     await renderApp({ route: "deps" });
-    for (const id of ["ytdlp", "ffmpeg", "node", "aria2c", "atomicparsley", "transcriber"]) {
+    for (const id of ["ytdlp", "ffmpeg", "node", "aria2c", "atomicparsley"]) {
       expect(screen.getByTestId(`deps-row-${id}`)).toBeInTheDocument();
     }
+    // it has a section of its own
+    expect(screen.queryByTestId("deps-row-transcriber")).toBeNull();
     const ytdlp = screen.getByTestId("deps-row-ytdlp");
     expect(within(ytdlp).getByText("requerida")).toBeInTheDocument();
     expect(within(ytdlp).getByText("Instalado")).toBeInTheDocument();
@@ -117,58 +118,35 @@ describe("Dependencias", () => {
   });
 
   it("an install can be canceled, and says so by going back to what it was", async () => {
-    const { be, user, tick } = await renderApp({ route: "deps" });
-    const row = () => screen.getByTestId("deps-row-transcriber");
-    expect(within(row()).getByText(/Ocupa 709,1 MiB/)).toBeInTheDocument();
-    await user.click(screen.getByTestId("deps-install-transcriber"));
+    const { be, user, tick } = await renderApp({ scenario: "first-run", route: "deps" });
+    const row = () => screen.getByTestId("deps-row-ffmpeg");
+    await user.click(screen.getByTestId("deps-install-ffmpeg"));
     await tick(600);
-    await user.click(within(row()).getByRole("button", { name: "Cancelar: Transcriptor" }));
+    await user.click(within(row()).getByRole("button", { name: "Cancelar: ffmpeg" }));
     await tick(0);
-    expect(calls(be, "deps_cancel")[0].args).toEqual({ id: "transcriber" });
+    expect(calls(be, "deps_cancel")[0].args).toEqual({ id: "ffmpeg" });
     expect(within(row()).getByText("Falta")).toBeInTheDocument();
     expect(within(row()).queryByRole("button", { name: /^Cancelar/ })).toBeNull();
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByTestId("deps-install-transcriber")).toBeEnabled();
+    expect(screen.getByTestId("deps-install-ffmpeg")).toBeEnabled();
   });
 
-  it("removing the transcriber says how much it frees and asks first", async () => {
-    const { be, user, tick } = await renderApp({ scenario: "complete", route: "deps" });
-    await user.click(screen.getByTestId("deps-remove-transcriber"));
-    let dialog = await screen.findByRole("dialog", { name: "Quitar Transcriptor" });
-    expect(dialog).toHaveAccessibleDescription(/se liberan 709,1\sMiB/);
-    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
-    expect(calls(be, "deps_remove")).toHaveLength(0);
-
-    await user.click(screen.getByTestId("deps-remove-transcriber"));
-    dialog = await screen.findByRole("dialog", { name: "Quitar Transcriptor" });
-    await user.click(within(dialog).getByRole("button", { name: "Quitar" }));
-    await tick(0);
-    expect(calls(be, "deps_remove")[0].args).toEqual({ id: "transcriber" });
-    expect(
-      within(screen.getByTestId("deps-row-transcriber")).getByText("Falta"),
-    ).toBeInTheDocument();
-  });
-
-  it("the transcriber can't be changed while it is in use", async () => {
-    const { be, tick } = await renderApp({ scenario: "complete", route: "deps" });
-    const item = be.snapshot().history.find((h) => h.exists && !h.transcript)!;
-    await api.transcriptStart({ itemId: item.id, language: null, useCaptions: false });
-    await tick(0);
-    // Since it is asked for: it could find the tool gone when its turn comes.
-    expect(screen.getByTestId("deps-remove-transcriber")).toBeDisabled();
-    await expect(api.depsRemove("transcriber")).rejects.toMatchObject({ code: "unknown" });
-    await tick(500);
-    expect(screen.getByTestId("deps-remove-transcriber")).toBeDisabled();
-    expect(screen.getByText(/mientras haya transcripciones en curso/)).toBeInTheDocument();
-    await tick(6000);
-    expect(screen.getByTestId("deps-remove-transcriber")).toBeEnabled();
-  });
-
-  it("says that there is no transcriber for this system", async () => {
-    await renderApp({ route: "deps", noTranscriber: true });
-    expect(screen.getByText("No está disponible para este sistema.")).toBeInTheDocument();
-    expect(screen.queryByTestId("deps-install-transcriber")).toBeNull();
+  it("keeps the explanations of the cards a click away", async () => {
+    const { user } = await renderApp({ route: "deps" });
+    for (const [card, text] of [
+      ["Entorno JavaScript", /YouTube exige ejecutar JavaScript/],
+      ["Carpeta de herramientas", /borrarlos no afecta tus descargas/],
+    ] as const) {
+      expect(screen.queryByText(text)).toBeNull();
+      const more = screen.getByRole("button", { name: `Más información: ${card}` });
+      await user.click(more);
+      const dialog = await screen.findByRole("dialog", { name: card });
+      expect(dialog).toHaveAccessibleDescription(text);
+      await user.click(within(dialog).getByRole("button", { name: "Cerrar diálogo" }));
+      expect(screen.queryByText(text)).toBeNull();
+      expect(more).toHaveFocus();
+    }
   });
 
   it("the rail flags Dependencias when something required is missing", async () => {

@@ -6,7 +6,8 @@
     "remove": "Remove",
     "copy": "Copy",
     "copied": "Copied",
-    "optional": "optional"
+    "optional": "optional",
+    "moreInfo": "More information"
   },
   "ui": {
     "urlField": {
@@ -129,7 +130,7 @@
     },
     "transcriber_missing": {
       "title": "The Transcriber is missing",
-      "action": "Install it in Dependencies and transcribe the file again."
+      "action": "Install it in Add-ons and transcribe the file again."
     },
     "language_unsupported": {
       "title": "The Transcriber doesn’t understand that language",
@@ -201,6 +202,7 @@
     "queue": "Ledger",
     "catalog": "Catalog",
     "deps": "Dependencies",
+    "addons": "Add-ons",
     "settings": "Settings"
   },
   "window": {
@@ -215,6 +217,7 @@
     "skip": "Skip to content",
     "pending": "{{n}} downloads running or queued",
     "attention": "Some dependencies need attention",
+    "addonUpdate": "An add-on has a new version",
     "author": "Made by galexbh.dev"
   },
   "shortcuts": {
@@ -521,7 +524,7 @@
       "replace": "Replace",
       "discard": "Discard"
     },
-    "localFailed": "Retry. If it fails again, remove the Transcriber in Dependencies, install it again, and copy the technical detail if you need to report it.",
+    "localFailed": "Retry. If it fails again, remove the Transcriber in Add-ons, install it again, and copy the technical detail if you need to report it.",
     "progressNamed": "Progress of the transcription of {{title}}",
     "install": {
       "action": "Install and continue",
@@ -570,8 +573,7 @@
       "ffmpeg": "Merges video and audio and converts formats.",
       "node": "JavaScript runtime (Node.js) YouTube requires to hand out formats.",
       "aria2c": "Downloads over several connections at once.",
-      "atomicparsley": "Embeds cover art in MP4 and M4A files.",
-      "transcriber": "Turns speech into text on your computer, with the Parakeet Ultra model by NVIDIA (CC BY 4.0)."
+      "atomicparsley": "Embeds cover art in MP4 and M4A files."
     },
     "phase": {
       "resolving": "Looking up {{name}}…",
@@ -585,7 +587,7 @@
       "managed": "installed by ymd",
       "system": "system",
       "alsoFound": "Also found:",
-      "why": "YouTube requires running JavaScript to hand out formats; yt-dlp uses the first one in this list.",
+      "why": "YouTube requires running JavaScript to hand over the formats. yt-dlp does it with the runtime shown here.",
       "noneTitle": "No JavaScript runtime",
       "noneBody": "Without one, YouTube may refuse video formats. Install Node.js in one click."
     },
@@ -597,7 +599,6 @@
     "latest": "Available:",
     "installManaged": "Install an up-to-date copy",
     "systemOutdated": "The system {{name}} ({{version}}) is out of date. ymd can install its own copy, which takes precedence; the system file is left untouched.",
-    "size": "Takes {{size}}.",
     "unavailable": "Not available for this system.",
     "transcriber": {
       "name": "Transcriber",
@@ -606,6 +607,36 @@
     "confirmRemove": {
       "title": "Remove {{name}}",
       "body": "The program and its model are deleted, which frees {{size}}. The texts you already saved are not touched."
+    }
+  },
+  "addons": {
+    "description": "Features you can add to ymd. Open one to see what it does; you can remove it whenever you like.",
+    "notInstalled": "Not installed",
+    "unavailable": "Not available",
+    "facts": {
+      "size": "Space it takes",
+      "download": "Download",
+      "version": "Version",
+      "languages": "Languages",
+      "madeWith": "Speech model"
+    },
+    "transcriber": {
+      "tagline": "Turns what is said in your videos and audio into text.",
+      "about": "It listens to a file from the Catalog and writes down what is said in it. It helps when the site has no captions, or when you'd rather not use them.",
+      "how": "To use it, open the Catalog and press Transcribe on the file's row.",
+      "use": "Go to the Catalog",
+      "features": {
+        "captions": {
+          "title": "Captions and text",
+          "body": "From a video it saves an .srt to watch it with captions and a .txt to read or copy. From audio, only the .txt."
+        },
+        "offline": {
+          "title": "All on your computer",
+          "body": "It works offline: neither the audio nor the text leaves it."
+        }
+      },
+      "languages": "25 European ones, among them Spanish, English and Portuguese",
+      "madeWith": "Parakeet Ultra, by NVIDIA (CC BY 4.0)"
     }
   },
   "onboarding": {
@@ -752,7 +783,13 @@
       "audioFormat": "Audio format",
       "audioBest": "Original (no conversion)",
       "audioQuality": "Quality",
-      "vbr": "VBR {{n}} (0 = best)",
+      "qualityOriginal": "The original's",
+      "qualityHint": "With variable quality, the file uses more data only where the sound needs it, so it is smaller.",
+      "variable": {
+        "0": "Variable, best",
+        "2": "Variable, high",
+        "5": "Variable, medium"
+      },
       "embedThumbnail": "Embed thumbnail",
       "embedMetadata": "Embed metadata",
       "embedSubs": "Embed subtitles",

@@ -1,14 +1,44 @@
-import { Download, FolderOpen, RefreshCw } from "lucide-react";
+import { useId, useState } from "react";
+import { Download, FolderOpen, Info, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button, ErrorNotice, Figure, Notice, Section, Skeleton, Tag } from "../../ui";
+import { Button, Dialog, ErrorNotice, Figure, Notice, Section, Skeleton, Tag } from "../../ui";
 import { openItem } from "../../app/native";
-import { recommendedMissing, useDeps } from "../../store/deps";
+import { isAddon, recommendedMissing, useDeps } from "../../store/deps";
 import { useNav } from "../../store/nav";
 import { JS_RUNTIME_NAMES } from "../shared/labels";
 import { ScreenHeader } from "../shared/ScreenHeader";
 import screen from "../shared/screen.module.css";
 import { DepsLedger } from "./DepsLedger";
 import s from "./deps.module.css";
+
+/** What a card is about, a click away so the cards stay short. */
+function MoreInfo({ about, children }: { about: string; children: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const text = useId();
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        leadingIcon={Info}
+        aria-haspopup="dialog"
+        aria-label={`${t("common.moreInfo")}: ${about}`}
+        onClick={() => setOpen(true)}
+      >
+        {t("common.moreInfo")}
+      </Button>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title={about}
+        describedBy={open ? text : undefined}
+      >
+        <p id={text}>{children}</p>
+      </Dialog>
+    </>
+  );
+}
 
 export function DepsScreen() {
   const { t } = useTranslation();
@@ -72,14 +102,22 @@ export function DepsScreen() {
       )}
 
       {report ? (
-        <DepsLedger deps={report.deps} caption={t("nav.deps")} />
+        <DepsLedger deps={report.deps.filter((d) => !isAddon(d.id))} caption={t("nav.deps")} />
       ) : (
         <Skeleton count={5} columns={[30, 10, 14, 12, 12, 14]} />
       )}
 
       {report && (
         <div className={s.blocks}>
-          <Section title={t("deps.runtime.title")}>
+          <Section
+            title={t("deps.runtime.title")}
+            className={s.block}
+            actions={
+              report.jsRuntime && (
+                <MoreInfo about={t("deps.runtime.title")}>{t("deps.runtime.why")}</MoreInfo>
+              )
+            }
+          >
             <div className={s.runtime}>
               {report.jsRuntime ? (
                 <>
@@ -112,7 +150,6 @@ export function DepsScreen() {
                       </ul>
                     </>
                   )}
-                  <p className={screen.prose}>{t("deps.runtime.why")}</p>
                 </>
               ) : (
                 <Notice
@@ -132,7 +169,11 @@ export function DepsScreen() {
             </div>
           </Section>
 
-          <Section title={t("deps.binDir.title")}>
+          <Section
+            title={t("deps.binDir.title")}
+            className={s.block}
+            actions={<MoreInfo about={t("deps.binDir.title")}>{t("deps.binDir.hint")}</MoreInfo>}
+          >
             <div className={s.runtime}>
               <p className={screen.path} data-testid="deps-bindir">
                 {report.binDir}
@@ -154,7 +195,6 @@ export function DepsScreen() {
                   {t("deps.binDir.change")}
                 </Button>
               </div>
-              <p className={screen.prose}>{t("deps.binDir.hint")}</p>
             </div>
           </Section>
         </div>

@@ -7,6 +7,7 @@ import { useNav } from "./store/nav";
 import { useSettings } from "./store/settings";
 import { ErrorNotice, Skeleton } from "./ui";
 import { CatalogScreen } from "./screens/catalog/CatalogScreen";
+import { AddonsScreen } from "./screens/addons/AddonsScreen";
 import { DepsScreen } from "./screens/deps/DepsScreen";
 import { OnboardingScreen } from "./screens/onboarding/OnboardingScreen";
 import { QueueScreen } from "./screens/queue/QueueScreen";
@@ -63,6 +64,8 @@ function Screens() {
       return <CatalogScreen />;
     case "deps":
       return <DepsScreen />;
+    case "addons":
+      return <AddonsScreen />;
     case "settings":
       return <SettingsScreen />;
   }

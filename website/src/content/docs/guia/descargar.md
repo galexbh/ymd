@@ -38,7 +38,7 @@ Un preajuste fija el formato, la calidad y lo que se incrusta. ymd trae seis:
 En **Ajustes → Preajustes** puedes crear los tuyos (**Nuevo preajuste**) o duplicar uno incluido. Cada preajuste define:
 
 - **Altura máxima** y **Contenedor** (MP4, MKV, WebM o el que venga, sin recodificar) para video.
-- **Formato de audio** (MP3, M4A, Opus, FLAC u original) y **Calidad** para audio.
+- **Formato de audio** (MP3, M4A, Opus, FLAC u original) y **Calidad** para audio. Una calidad **Variable** usa más datos solo donde el sonido lo necesita, así que el archivo pesa menos que con los kbps fijos más altos.
 - **Incrustar miniatura**, **Incrustar metadatos** e **Incrustar subtítulos**, con sus **Idiomas de subtítulos** (por ejemplo `es,en`).
 - **Quitar segmentos con SponsorBlock**, eligiendo las categorías (patrocinio, intro, cierre, autopromoción…).
 - **Ajustes del audio**, solo en preajustes de audio (ver abajo).
@@ -102,7 +102,7 @@ Los enlaces del panel no se revisan antes de encolarlos: el título y la miniatu
 Varias descargas avanzan a la vez. El número se cambia en **Ajustes → Descargas → Descargas a la vez** (entre 1 y 8); más descargas a la vez reparten la misma conexión. En la misma sección:
 
 - **Carpetas**: carpeta de videos, carpeta de música y **Preguntar la carpeta en cada descarga**.
-- **Nombre de archivo**: la **Plantilla** usa los campos de yt-dlp, como `%(title)s`, `%(id)s`, `%(uploader)s` o `%(ext)s`. Debe incluir `%(ext)s`.
+- **Nombre de archivo**: la **Plantilla** usa los campos de yt-dlp, como `%(title)s`, `%(id)s`, `%(uploader)s` o `%(ext)s`. Debe incluir `%(ext)s`. La predeterminada es solo el título. Si otro archivo ya tiene ese nombre, ymd conserva los dos: el nuevo lleva además el identificador del video, como `Título [dQw4w9WgXcQ].mp4`.
 - **Saltar lo ya descargado**: yt-dlp anota cada video en un archivo de registro y no lo repite.
 - **Usar aria2c**: descarga cada archivo por varias conexiones (requiere instalar aria2c en Dependencias).
 - **Avisar cuando termine una descarga**: ver [Avisos](#avisos).
@@ -194,6 +194,6 @@ Una descarga fallida muestra el motivo y un botón con el arreglo directo. **Mos
 | <kbd>Ctrl</kbd>+<kbd>L</kbd>              | Ir al campo del enlace                               |
 | <kbd>Ctrl</kbd>+<kbd>V</kbd>              | Pegar un enlace y revisarlo (con el mostrador vacío) |
 | <kbd>Enter</kbd>                          | Descargar el enlace revisado                         |
-| <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>5</kbd> | Cambiar de sección                                   |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>6</kbd> | Cambiar de sección                                   |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd>              | Abrir Ajustes                                        |
 | <kbd>?</kbd>                              | Mostrar la lista de atajos                           |

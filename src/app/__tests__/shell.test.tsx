@@ -40,7 +40,7 @@ describe("shell", () => {
     expect(urls).toEqual(["https://galexbh.dev/"]);
   });
 
-  it("navigates with the rail and Ctrl+1..5, Ctrl+, opens Ajustes", async () => {
+  it("navigates with the rail and Ctrl+1..6, Ctrl+, opens Ajustes", async () => {
     const { user, tick } = await renderApp();
     await user.click(screen.getByTestId("nav-catalog"));
     expect(screen.getByRole("heading", { level: 1, name: "Catálogo" })).toBeInTheDocument();
@@ -48,6 +48,9 @@ describe("shell", () => {
     fireEvent.keyDown(window, { key: "4", ctrlKey: true });
     await tick(0);
     expect(screen.getByRole("heading", { level: 1, name: "Dependencias" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "5", ctrlKey: true });
+    await tick(0);
+    expect(screen.getByRole("heading", { level: 1, name: "Add-ons" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: ",", ctrlKey: true });
     await tick(0);
     expect(screen.getByRole("heading", { level: 1, name: "Ajustes" })).toBeInTheDocument();

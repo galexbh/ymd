@@ -155,7 +155,7 @@ If they're already on, click **Test cookies** on that same screen: it tells you 
 
 **Fix:** press **Retry**. If it fails again, update yt-dlp in **Dependencies** and copy the technical detail if you need to report it.
 
-If it failed on your computer, the fix is in the Transcriber: remove it in **Dependencies** and install it again. If there is little free memory, close other programs before you retry. On Windows, **Smart App Control** can block it, because the program isn't signed.
+If it failed on your computer, the fix is in the Transcriber: remove it in **Add-ons** and install it again. If there is little free memory, close other programs before you retry. On Windows, **Smart App Control** can block it, because the program isn't signed.
 
 ## Other
 

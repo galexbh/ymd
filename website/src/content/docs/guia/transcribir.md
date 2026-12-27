@@ -45,7 +45,7 @@ Entonces, el texto se hace en tu equipo. También puedes pedirlo así desde el p
 
 ## En tu equipo, con el Transcriptor
 
-El **Transcriptor** es un programa opcional de ymd, con un modelo que reconoce la voz. La primera vez que haga falta, ymd te dice cuánto ocupa (unos 710 MiB) y espera a que pulses **Instalar y seguir**. Lo instala y sigue con tu archivo. También puedes instalarlo o quitarlo en [**Dependencias**](/ymd/dependencias/).
+El **Transcriptor** es un add-on de ymd: un programa opcional, con un modelo que reconoce la voz. La primera vez que haga falta, ymd te dice cuánto ocupa (unos 710 MiB) y espera a que pulses **Instalar y seguir**. Lo instala y sigue con tu archivo. También está en la sección **Add-ons**: abre su tarjeta para ver qué hace y cuánto ocupa, instalarlo o quitarlo. Mientras haya transcripciones en curso o en cola, no se puede actualizar ni quitar.
 
 - **Idiomas:** entiende 25 idiomas europeos: alemán, búlgaro, checo, croata, danés, eslovaco, esloveno, español, estonio, finés, francés, griego, húngaro, inglés, italiano, letón, lituano, maltés, neerlandés, polaco, portugués, rumano, ruso, sueco y ucraniano. En **Detectar**, un audio en otro idioma da un texto sin sentido. En la lista, los demás idiomas dicen **(solo con subtítulos)**.
 - **Tiempo:** depende de tu equipo. Una hora de audio tarda unos minutos, menos si hay una tarjeta gráfica que pueda usar.
@@ -54,7 +54,7 @@ El **Transcriptor** es un programa opcional de ymd, con un modelo que reconoce l
 
 Está pensado para voz: con música o canciones acierta poco.
 
-El modelo es [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf), de NVIDIA, con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es), en el formato que publica handy-computer. El programa es [ymd-transcribe](https://github.com/galexbh/ymd-transcribe), de código abierto.
+El modelo es [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf), de NVIDIA, con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es), en el formato que publica handy-computer. El programa es [ymd-transcribe](https://github.com/galexbh/ymd-transcribe), de código abierto. ymd lleva dentro el tamaño y la suma SHA-256 de los dos, así que solo acepta esos archivos; sus versiones nuevas llegan con las de ymd.
 
 El Transcriptor no está disponible en los equipos con Windows o Linux y procesador ARM. Ahí solo se usan los subtítulos del sitio.
 

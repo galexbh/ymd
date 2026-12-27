@@ -1,4 +1,4 @@
-// Visual snapshots of the first viewport (Recibir) and Ajustes, in both themes.
+// Visual snapshots of the first viewport (Recibir), Add-ons and Ajustes, in both themes.
 // The page clock is faked so the mock's simulated downloads stop at the same instant every run.
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
@@ -80,6 +80,17 @@ for (const colorScheme of ["light", "dark"] as const) {
     await tidy.getByRole("checkbox", { name: /Igualar volumen/ }).check();
     await expect(tidy.getByRole("checkbox", { name: /Carátula cuadrada/ })).toBeDisabled();
     await expect(tidy).toHaveScreenshot(`ajustes-preajuste-audio-${colorScheme}.png`);
+  });
+
+  test(`add-ons — ficha del Transcriptor — ${colorScheme}`, async ({ page, app }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.clock.install({ time: T0 });
+    await app.open({ scenario: "ready", speed: 1 });
+    await page.clock.runFor(500);
+    await page.getByTestId("nav-addons").click();
+    await page.getByTestId("addon-transcriber").click();
+    await expect(page.getByTestId("addon-install-transcriber")).toBeFocused();
+    await expect(page).toHaveScreenshot(`addons-transcriptor-${colorScheme}.png`);
   });
 
   test(`ajustes — red — ${colorScheme}`, async ({ page, app }) => {

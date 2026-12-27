@@ -45,7 +45,7 @@ The text is then made on your computer. You can also ask for that from the start
 
 ## On your computer, with the Transcriber
 
-The **Transcriber** is an optional program of ymd's, with a model that recognizes speech. The first time it is needed, ymd tells you how much it takes (about 710 MiB) and waits for you to press **Install and continue**. It installs it and goes on with your file. You can also install or remove it in [**Dependencies**](/ymd/en/dependencias/).
+The **Transcriber** is a ymd add-on: an optional program, with a model that recognizes speech. The first time it is needed, ymd tells you how much it takes (about 710 MiB) and waits for you to press **Install and continue**. It installs it and goes on with your file. It is also in the **Add-ons** section: open its card to see what it does and how much it takes, install it or remove it. While there are transcriptions under way or queued, it can't be updated or removed.
 
 - **Languages:** it understands 25 European languages: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian. With **Detect**, audio in any other language gives a text that makes no sense. In the list, the other languages say **(captions only)**.
 - **Time:** it depends on your computer. An hour of audio takes a few minutes, less if there is a graphics card it can use.
@@ -54,7 +54,7 @@ The **Transcriber** is an optional program of ymd's, with a model that recognize
 
 It is meant for speech: with music or songs it gets little right.
 
-The model is [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf), by NVIDIA, under the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) license, in the format published by handy-computer. The program is [ymd-transcribe](https://github.com/galexbh/ymd-transcribe), which is open source.
+The model is [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf), by NVIDIA, under the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) license, in the format published by handy-computer. The program is [ymd-transcribe](https://github.com/galexbh/ymd-transcribe), which is open source. ymd carries the size and the SHA-256 checksum of both, so it takes only those files; new versions arrive with ymd's.
 
 The Transcriber isn't available on Windows or Linux computers with an ARM processor. There, only the site's captions are used.
 

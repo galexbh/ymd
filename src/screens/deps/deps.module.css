@@ -122,6 +122,10 @@ tr:has(+ .sub) > td {
   grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
   gap: var(--space-4);
 }
+/* both cards are as tall as the taller one */
+.block > :last-child {
+  flex: 1;
+}
 .runtime {
   display: flex;
   flex-direction: column;

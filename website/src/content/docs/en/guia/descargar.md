@@ -38,7 +38,7 @@ A preset sets the format, the quality and what gets embedded. ymd ships six:
 In **Settings → Presets** you can create your own (**New preset**) or duplicate a built-in one. Each preset defines:
 
 - **Maximum height** and **Container** (MP4, MKV, WebM or whatever comes, no re-encoding) for video.
-- **Audio format** (MP3, M4A, Opus, FLAC or original) and **Quality** for audio.
+- **Audio format** (MP3, M4A, Opus, FLAC or original) and **Quality** for audio. A **Variable** quality uses more data only where the sound needs it, so the file is smaller than with the highest fixed kbps.
 - **Embed thumbnail**, **Embed metadata** and **Embed subtitles**, with **Subtitle languages** (for example `es,en`).
 - **Remove segments with SponsorBlock**, choosing the categories (sponsor, intro, endcards, self-promotion…).
 - **Audio tidy-up**, on audio presets only (see below).
@@ -102,7 +102,7 @@ The panel's links aren't checked before queueing: each one's title and thumbnail
 Several downloads run at once. Change the number in **Settings → Downloads → Downloads at once** (between 1 and 8); more at once share the same connection. In the same section:
 
 - **Folders**: video folder, music folder and **Ask for the folder on every download**.
-- **File name**: the **Template** uses yt-dlp fields such as `%(title)s`, `%(id)s`, `%(uploader)s` or `%(ext)s`. It must include `%(ext)s`.
+- **File name**: the **Template** uses yt-dlp fields such as `%(title)s`, `%(id)s`, `%(uploader)s` or `%(ext)s`. It must include `%(ext)s`. The default is the title alone. If another file already has that name, ymd keeps both: the new one also carries the video's identifier, as in `Title [dQw4w9WgXcQ].mp4`.
 - **Skip what's already downloaded**: yt-dlp notes every video in an archive file and never repeats it.
 - **Use aria2c**: downloads each file over several connections (install aria2c in Dependencies first).
 - **Notify me when a download ends**: see [Notifications](#notifications).
@@ -194,6 +194,6 @@ A failed download shows the reason and a button with the direct fix. **Show the 
 | <kbd>Ctrl</kbd>+<kbd>L</kbd>              | Go to the link field                               |
 | <kbd>Ctrl</kbd>+<kbd>V</kbd>              | Paste a link and check it (with the counter empty) |
 | <kbd>Enter</kbd>                          | Download the checked link                          |
-| <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>5</kbd> | Switch section                                     |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>6</kbd> | Switch section                                     |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd>              | Open Settings                                      |
 | <kbd>?</kbd>                              | Show the shortcut list                             |

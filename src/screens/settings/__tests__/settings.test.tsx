@@ -347,6 +347,28 @@ describe("Ajustes → Preajustes", () => {
     ).toBeInTheDocument();
   });
 
+  it("names the audio qualities in words, and says what variable means", async () => {
+    const { user } = await renderApp({ route: "settings", section: "presets" });
+    await user.click(screen.getByRole("button", { name: "Duplicar MP3 320 kbps" }));
+    const editor = screen.getByTestId("preset-editor");
+    const quality = within(editor).getByLabelText<HTMLSelectElement>("Calidad");
+    expect([...quality.options].map((o) => [o.value, o.text])).toEqual([
+      ["320K", "320 kbps"],
+      ["256K", "256 kbps"],
+      ["192K", "192 kbps"],
+      ["128K", "128 kbps"],
+      ["0", "Variable, la mejor"],
+      ["2", "Variable, alta"],
+      ["5", "Variable, media"],
+    ]);
+    expect(quality).toHaveAccessibleDescription(/más datos solo donde el sonido lo necesita/);
+
+    await user.selectOptions(within(editor).getByLabelText("Formato de audio"), "best");
+    expect(quality).toBeDisabled();
+    expect(quality).toHaveDisplayValue("La del original");
+    expect(quality).not.toHaveAccessibleDescription();
+  });
+
   it("builtin presets only allow postprocess and folder changes; custom ones can be created and deleted", async () => {
     const { be, user, tick } = await renderApp({ route: "settings", section: "presets" });
     await user.click(screen.getByRole("button", { name: "Editar MP4 1080p" }));

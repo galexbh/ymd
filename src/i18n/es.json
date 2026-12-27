@@ -6,7 +6,8 @@
     "remove": "Quitar",
     "copy": "Copiar",
     "copied": "Copiado",
-    "optional": "opcional"
+    "optional": "opcional",
+    "moreInfo": "Más información"
   },
   "ui": {
     "urlField": {
@@ -129,7 +130,7 @@
     },
     "transcriber_missing": {
       "title": "Falta el Transcriptor",
-      "action": "Instálalo en Dependencias y vuelve a transcribir el archivo."
+      "action": "Instálalo en Add-ons y vuelve a transcribir el archivo."
     },
     "language_unsupported": {
       "title": "El Transcriptor no entiende ese idioma",
@@ -201,6 +202,7 @@
     "queue": "Registro",
     "catalog": "Catálogo",
     "deps": "Dependencias",
+    "addons": "Add-ons",
     "settings": "Ajustes"
   },
   "window": {
@@ -215,6 +217,7 @@
     "skip": "Ir al contenido",
     "pending": "{{n}} descargas en curso o en cola",
     "attention": "Hay dependencias que requieren atención",
+    "addonUpdate": "Hay un add-on con una versión nueva",
     "author": "Hecho por galexbh.dev"
   },
   "shortcuts": {
@@ -521,7 +524,7 @@
       "replace": "Reemplazar",
       "discard": "Descartar"
     },
-    "localFailed": "Reintenta. Si vuelve a fallar, quita el Transcriptor en Dependencias, instálalo de nuevo y copia el detalle técnico si necesitas reportarlo.",
+    "localFailed": "Reintenta. Si vuelve a fallar, quita el Transcriptor en Add-ons, instálalo de nuevo y copia el detalle técnico si necesitas reportarlo.",
     "progressNamed": "Avance de la transcripción de {{title}}",
     "install": {
       "action": "Instalar y seguir",
@@ -570,8 +573,7 @@
       "ffmpeg": "Une video y audio y convierte formatos.",
       "node": "Entorno JavaScript (Node.js) que YouTube exige para obtener los formatos.",
       "aria2c": "Descargas por varias conexiones a la vez.",
-      "atomicparsley": "Incrusta portadas en archivos MP4 y M4A.",
-      "transcriber": "Convierte la voz en texto en tu equipo, con el modelo Parakeet Ultra de NVIDIA (CC BY 4.0)."
+      "atomicparsley": "Incrusta portadas en archivos MP4 y M4A."
     },
     "phase": {
       "resolving": "Buscando {{name}}…",
@@ -585,7 +587,7 @@
       "managed": "instalado por ymd",
       "system": "del sistema",
       "alsoFound": "También se encontró:",
-      "why": "YouTube exige ejecutar JavaScript para entregar los formatos; yt-dlp usa el primero de esta lista.",
+      "why": "YouTube exige ejecutar JavaScript para entregar los formatos. yt-dlp lo hace con el entorno que se muestra aquí.",
       "noneTitle": "No hay entorno JavaScript",
       "noneBody": "Sin él, YouTube puede negar los formatos de video. Instala Node.js con un clic."
     },
@@ -597,7 +599,6 @@
     "latest": "Disponible:",
     "installManaged": "Instalar copia actualizada",
     "systemOutdated": "El {{name}} del sistema ({{version}}) está desactualizado. ymd puede instalar su propia copia, que tendrá prioridad; el archivo del sistema no se toca.",
-    "size": "Ocupa {{size}}.",
     "unavailable": "No está disponible para este sistema.",
     "transcriber": {
       "name": "Transcriptor",
@@ -606,6 +607,36 @@
     "confirmRemove": {
       "title": "Quitar {{name}}",
       "body": "Se borran el programa y su modelo, y se liberan {{size}}. Los textos que ya guardaste no se tocan."
+    }
+  },
+  "addons": {
+    "description": "Funciones que puedes sumar a ymd. Abre una para ver qué hace; se quitan cuando quieras.",
+    "notInstalled": "Sin instalar",
+    "unavailable": "No disponible",
+    "facts": {
+      "size": "Espacio que ocupa",
+      "download": "Descarga",
+      "version": "Versión",
+      "languages": "Idiomas",
+      "madeWith": "Modelo de voz"
+    },
+    "transcriber": {
+      "tagline": "Convierte en texto lo que se dice en tus videos y audios.",
+      "about": "Escucha un archivo del Catálogo y escribe lo que se dice en él. Sirve cuando el sitio no tiene subtítulos, o cuando prefieres no usarlos.",
+      "how": "Para usarlo, abre el Catálogo y pulsa Transcribir en la fila del archivo.",
+      "use": "Ir al Catálogo",
+      "features": {
+        "captions": {
+          "title": "Subtítulos y texto",
+          "body": "De un video guarda un .srt para verlo con subtítulos y un .txt para leer o copiar. De un audio, solo el .txt."
+        },
+        "offline": {
+          "title": "Todo en tu equipo",
+          "body": "Trabaja sin conexión: ni el audio ni el texto salen de él."
+        }
+      },
+      "languages": "25 europeos, entre ellos español, inglés y portugués",
+      "madeWith": "Parakeet Ultra, de NVIDIA (CC BY 4.0)"
     }
   },
   "onboarding": {
@@ -752,7 +783,13 @@
       "audioFormat": "Formato de audio",
       "audioBest": "Original (sin convertir)",
       "audioQuality": "Calidad",
-      "vbr": "VBR {{n}} (0 = mejor)",
+      "qualityOriginal": "La del original",
+      "qualityHint": "Con calidad variable, el archivo usa más datos solo donde el sonido lo necesita, y pesa menos.",
+      "variable": {
+        "0": "Variable, la mejor",
+        "2": "Variable, alta",
+        "5": "Variable, media"
+      },
       "embedThumbnail": "Incrustar miniatura",
       "embedMetadata": "Incrustar metadatos",
       "embedSubs": "Incrustar subtítulos",
