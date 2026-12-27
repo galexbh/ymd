@@ -61,6 +61,7 @@ import {
   DEFAULT_FILENAME_TEMPLATE,
   EXTENSION_ID,
   DEP_CATALOG,
+  LANGUAGE_BYTES,
   DEP_ORDER,
   browsersFixture,
   bridgeTargetsFixture,
@@ -125,8 +126,8 @@ export interface MockBackendOptions {
   firefoxInstalled?: boolean;
   /** Dependencies whose install fails at the verification step (checksum mismatch). */
   failDeps?: DepId[];
-  /** a system the transcriber is not built for */
-  noTranscriber?: boolean;
+  /** a system ymd's own programs, the transcriber and the translator, are not built for */
+  noAddons?: boolean;
   /** Simulated latencies. Default all 0 (tests); the dev boot uses realistic values. */
   delays?: Partial<MockDelays>;
   /** Overrides merged into the default settings (then sanitized). */
@@ -344,6 +345,13 @@ export function sanitizeSettings(input: Settings, fallback: Settings): Settings 
 const TRANSCRIPT_MS = 2500;
 /** Each tenth of a transcript made on this computer. */
 const TRANSCRIBE_STEP_MS = 400;
+const TRANSLATE_STEP_MS = 150;
+
+const OWN: DepId[] = ["transcriber", "translator"];
+
+/** The models between two languages, like `translator::route`. */
+const route = (from: string, to: string) =>
+  from === "en" || to === "en" ? [`${from}-${to}`] : [`${from}-en`, `en-${to}`];
 
 /** Bytes per second of `limitRateMbps` (yt-dlp's `M` suffix is a mebibyte). */
 const MIB = 1024 * 1024;
@@ -362,7 +370,7 @@ export class MockBackend {
   private pendingUrl: string | null = null;
   private readonly delays: MockDelays;
   private readonly failDeps: Set<DepId>;
-  private readonly noTranscriber: boolean;
+  private readonly noAddons: boolean;
   private settings: Settings;
   private readonly settingsFallback: Settings;
   private deps = new Map<DepId, DepStatus>();
@@ -386,6 +394,12 @@ export class MockBackend {
   private videoIds = new Map<number, string>();
   /** transcripts under way, waiting for an answer or failed, in order */
   private transcripts: TranscriptJob[] = [];
+  /** models of the translator */
+  private readonly languages = new Set<string>();
+  /** the language of each text saved since the start, null while nobody knows it */
+  private readonly spoken = new Map<number, string | null>();
+  /** translations that are saved, as `id.language` */
+  private readonly translations = new Set<string>();
   /** runs that were told not to use the captions of the site */
   private withoutCaptions = new Set<string>();
   private nextRun = 1;
@@ -414,7 +428,7 @@ export class MockBackend {
     this.paths = platformPaths(this.platform);
     this.delays = { command: 0, probe: 0, auth: 0, ...options.delays };
     this.failDeps = new Set(options.failDeps ?? []);
-    this.noTranscriber = options.noTranscriber ?? false;
+    this.noAddons = options.noAddons ?? false;
     this.braveRunning = options.braveRunning ?? true;
     this.firefoxInstalled = options.firefoxInstalled ?? true;
     this.seed = options.seed ?? 7;
@@ -662,6 +676,8 @@ export class MockBackend {
         return this.report(Boolean(a.checkLatest));
       case "deps_install":
         return this.installDep(a.id as DepId);
+      case "translator_install":
+        return this.installForRun(String(a.runId));
       case "deps_cancel":
         this.installing.get(a.id as DepId)?.();
         return null;
@@ -809,7 +825,8 @@ export class MockBackend {
       this.deps.set("ytdlp", old);
     }
     if (scenario === "complete") {
-      for (const id of ["node", "aria2c", "atomicparsley", "transcriber"] as DepId[]) {
+      ["en-es", "es-en"].forEach((pair) => this.languages.add(pair));
+      for (const id of ["node", "aria2c", "atomicparsley", ...OWN] as DepId[]) {
         this.deps.set(id, this.depStatus(id, "installed", DEP_CATALOG[id].latest));
       }
       this.setNodeRuntime(true);
@@ -825,7 +842,7 @@ export class MockBackend {
   }
 
   private depCanInstall(id: DepId): boolean {
-    if (id === "transcriber") return !this.noTranscriber;
+    if (OWN.includes(id)) return !this.noAddons;
     return !(id === "aria2c" && this.platform !== "windows");
   }
 
@@ -833,6 +850,7 @@ export class MockBackend {
     const c = DEP_CATALOG[id];
     const installed = state === "installed";
     const canInstall = this.depCanInstall(id);
+    const languages = id === "translator" && installed ? [...this.languages].sort() : [];
     return {
       id,
       level: c.level,
@@ -844,12 +862,13 @@ export class MockBackend {
       verified: installed && c.verified,
       canInstall,
       manualHint:
-        canInstall || id === "transcriber"
+        canInstall || OWN.includes(id)
           ? null
           : this.platform === "macos"
             ? "brew install aria2"
             : "sudo apt install aria2",
-      size: id === "transcriber" ? c.size : null,
+      size: OWN.includes(id) ? c.size + languages.length * LANGUAGE_BYTES : null,
+      languages,
       error: null,
     };
   }
@@ -898,7 +917,8 @@ export class MockBackend {
     return n;
   }
 
-  private installDep(id: DepId): Promise<DepsReport> {
+  /** With `pairs`, the languages of the translator that are missing, and it if it is too. */
+  private installDep(id: DepId, pairs?: string[]): Promise<DepsReport> {
     const c = DEP_CATALOG[id];
     if (!c) return Promise.reject(commandError("unknown", `unknown dependency "${String(id)}"`));
     if (this.installing.has(id)) {
@@ -914,7 +934,15 @@ export class MockBackend {
         commandError("unknown", "the transcriber cannot be changed while it is in use"),
       );
     }
+    if (id === "translator" && !pairs && this.translatorInUse()) {
+      return Promise.reject(
+        commandError("unknown", "the translator cannot be changed while it is in use"),
+      );
+    }
     const prev = this.deps.get(id)!;
+    const missing = (pairs ?? []).filter((pair) => !this.languages.has(pair));
+    const there = pairs !== undefined && prev.state === "installed";
+    const size = (there ? 0 : c.size) + missing.length * LANGUAGE_BYTES;
     if (!prev.canInstall) {
       return Promise.reject(
         commandError("unknown", prev.manualHint ?? `${id} cannot be installed`),
@@ -947,8 +975,8 @@ export class MockBackend {
         at(i * STEP_MS, () =>
           progress({
             phase: "downloading",
-            received: Math.round((c.size * i) / STEPS),
-            total: c.size,
+            received: Math.round((size * i) / STEPS),
+            total: size,
             message: null,
           }),
         );
@@ -964,15 +992,15 @@ export class MockBackend {
               ? { ...prev, error: detail }
               : { ...prev, state: "error", error: detail },
           );
-          progress({ phase: "error", received: c.size, total: c.size, message: detail });
+          progress({ phase: "error", received: size, total: size, message: detail });
           this.emit(EVT_DEPS_CHANGED, this.report(false));
           reject(commandError("unknown", detail));
           return;
         }
         progress({
           phase: "verifying",
-          received: c.size,
-          total: c.size,
+          received: size,
+          total: size,
           message: c.verified
             ? null
             : "No checksum published; downloaded over HTTPS from the official host",
@@ -982,16 +1010,17 @@ export class MockBackend {
       const tExtract = tVerify + 300;
       if (c.archive) {
         at(tExtract, () =>
-          progress({ phase: "extracting", received: c.size, total: c.size, message: null }),
+          progress({ phase: "extracting", received: size, total: size, message: null }),
         );
       }
       at(2000, () => {
         this.installing.delete(id);
+        missing.forEach((pair) => this.languages.add(pair));
         const next = this.depStatus(id, "installed", c.latest);
         next.latest = c.latest;
         this.deps.set(id, next);
         if (id === "node") this.setNodeRuntime(true);
-        progress({ phase: "done", received: c.size, total: c.size, message: null });
+        progress({ phase: "done", received: size, total: size, message: null });
         const report = this.report(false);
         this.emit(EVT_DEPS_CHANGED, report);
         resolve(report);
@@ -1007,6 +1036,12 @@ export class MockBackend {
     }
     if (id === "transcriber" && this.transcriberInUse()) {
       throw commandError("unknown", "the transcriber cannot be changed while it is in use");
+    }
+    if (id === "translator") {
+      if (this.translatorInUse()) {
+        throw commandError("unknown", "the translator cannot be changed while it is in use");
+      }
+      this.languages.clear();
     }
     this.deps.set(id, this.depStatus(id, "missing", null));
     if (id === "node") {
@@ -1540,6 +1575,19 @@ export class MockBackend {
     return installed && this.transcripts.some((r) => may.includes(r.stage));
   }
 
+  private translatorInUse(): boolean {
+    const may = ["queued", "captions", "audio", "transcribing", "translating"];
+    const installed = this.deps.get("translator")!.state === "installed";
+    return installed && this.transcripts.some((r) => r.translateTo && may.includes(r.stage));
+  }
+
+  private installForRun(runId: string): Promise<DepsReport> {
+    const missing = this.transcripts.find((r) => r.runId === runId)?.missing;
+    if (missing) return this.installDep("translator", missing.pairs);
+    const why = "that file is not waiting for the translator";
+    return Promise.reject(commandError("unknown", why));
+  }
+
   /** YouTube has captions for everything and the other sites for nothing. */
   private transcriptStart(req: TranscribeRequest): TranscriptJob {
     const item = this.history.find((h) => h.id === req.itemId);
@@ -1556,6 +1604,8 @@ export class MockBackend {
       source: req.useCaptions ? null : "local",
       skipped: null,
       language: req.language,
+      translateTo: req.translateTo,
+      missing: null,
       conflicts: [],
       error: null,
     };
@@ -1568,11 +1618,16 @@ export class MockBackend {
 
   /** One at a time, in the order they were asked for. */
   private nextTranscript(): void {
-    const busy = ["captions", "audio", "transcribing", "saving"];
+    const busy = ["captions", "audio", "transcribing", "translating", "saving"];
     if (this.transcripts.some((r) => busy.includes(r.stage))) return;
     const run = this.transcripts.find((r) => r.stage === "queued");
     const item = run && this.history.find((h) => h.id === run.itemId);
     if (!run || !item) return;
+    if (run.translateTo && item.transcript) {
+      const language = this.spoken.has(item.id) ? this.spoken.get(item.id)! : "es";
+      this.translate(run, item, { language: run.language ?? language });
+      return;
+    }
     if (this.withoutCaptions.has(run.runId)) {
       this.transcribeHere(run, item, null);
       return;
@@ -1615,6 +1670,51 @@ export class MockBackend {
     step(0);
   }
 
+  /** The translator, or why it can't be: the original is saved all the same. English is what it
+   * finds in a text nobody knows the language of. */
+  private translate(run: TranscriptJob, item: HistoryItem, found: Partial<TranscriptJob>): void {
+    const to = run.translateTo!;
+    const fail = (code: ErrorCode, detail: string, missing: TranscriptJob["missing"] = null) => {
+      this.keepText(item, run.language);
+      const error = { code, detail };
+      this.setTranscript(run, { stage: "error", progress: null, missing, error });
+      this.nextTranscript();
+    };
+    const translator = this.deps.get("translator")!;
+    const there = translator.state === "installed";
+    const from = found.language ?? (there ? "en" : null);
+    Object.assign(run, found, { language: from });
+    if (from === to) return fail("same_language", "it is in that language already");
+    const pairs = (from ? route(from, to) : []).filter((pair) => !this.languages.has(pair));
+    if (!there || pairs.length > 0) {
+      const size = (there ? 0 : DEP_CATALOG.translator.size) + pairs.length * LANGUAGE_BYTES;
+      return fail("translator_missing", "it is not installed", { pairs, size });
+    }
+    const STEPS = 10;
+    const step = (n: number) => {
+      this.setTranscript(run, { stage: "translating", progress: n / STEPS });
+      this.clock.setTimeout(() => {
+        if (run.stage !== "translating" || !this.transcripts.includes(run)) return;
+        if (n < STEPS) return step(n + 1);
+        const conflicts = this.translations.has(`${item.id}.${to}`) ? this.names(item, to) : [];
+        if (conflicts.length > 0) {
+          this.setTranscript(run, { stage: "conflict", progress: null, conflicts });
+        } else {
+          this.saveTranscript(run, {});
+        }
+        this.nextTranscript();
+      }, TRANSLATE_STEP_MS);
+    };
+    step(0);
+  }
+
+  /** The files of a transcript, next to its video. */
+  private names(item: HistoryItem, language: string | null): string[] {
+    const file = item.filepath.split(this.paths.sep).pop()!;
+    const name = file.replace(/\.[^.]+$/, "") + (language ? `.${language}` : "");
+    return (item.kind === "video" ? ["srt", "txt"] : ["txt"]).map((ext) => `${name}.${ext}`);
+  }
+
   /** Saves the text, or asks first when the files are there. */
   private finishTranscript(
     run: TranscriptJob,
@@ -1622,11 +1722,12 @@ export class MockBackend {
     source: TranscriptSource,
     language: string | null,
   ): void {
+    if (run.translateTo) {
+      this.translate(run, item, { source, language });
+      return;
+    }
     if (item.transcript) {
-      const file = item.filepath.split(this.paths.sep).pop()!;
-      const name = file.replace(/\.[^.]+$/, "") + (language ? `.${language}` : "");
-      const exts = item.kind === "video" ? ["srt", "txt"] : ["txt"];
-      const conflicts = exts.map((ext) => `${name}.${ext}`);
+      const conflicts = this.names(item, language);
       this.setTranscript(run, { stage: "conflict", progress: null, source, language, conflicts });
     } else {
       this.saveTranscript(run, { source, language });
@@ -1637,8 +1738,14 @@ export class MockBackend {
   private saveTranscript(run: TranscriptJob, found: Partial<TranscriptJob>): void {
     this.setTranscript(run, { ...found, stage: "saving", progress: null, conflicts: [] });
     const item = this.history.find((h) => h.id === run.itemId);
-    if (item) item.transcript = true;
+    if (item) this.keepText(item, run.language);
+    if (run.translateTo) this.translations.add(`${run.itemId}.${run.translateTo}`);
     this.setTranscript(run, { stage: "done" });
+  }
+
+  private keepText(item: HistoryItem, language: string | null): void {
+    if (!item.transcript) this.spoken.set(item.id, language);
+    item.transcript = true;
   }
 
   private transcriptResolve(runId: string, replace: boolean): null {

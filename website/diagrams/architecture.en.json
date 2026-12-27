@@ -9,7 +9,7 @@
     "repository": {
       "url": "git@github.com:galexbh/ymd.git",
       "link_mode": "local-only",
-      "revision": "8e06604422f0ebf990b261f7cbdb5209043daa76"
+      "revision": "6ee894d247a342fa4ebfa81a0faf91cace835f3d"
     }
   },
   "components": [
@@ -53,7 +53,7 @@
       "sources": [
         {
           "path": "src-tauri/src/lib.rs",
-          "line": 314,
+          "line": 366,
           "label": "generate_handler"
         }
       ]
@@ -68,8 +68,8 @@
       "sources": [
         {
           "path": "src-tauri/src/settings.rs",
-          "line": 158,
-          "end_line": 184,
+          "line": 161,
+          "end_line": 187,
           "label": "load / save"
         }
       ]
@@ -84,17 +84,17 @@
       "sources": [
         {
           "path": "src-tauri/src/deps/manager.rs",
-          "line": 697,
+          "line": 864,
           "label": "install"
         },
         {
           "path": "src-tauri/src/deps/manager.rs",
-          "line": 794,
+          "line": 1057,
           "label": "fetch"
         },
         {
           "path": "src-tauri/src/deps/manager.rs",
-          "line": 869,
+          "line": 490,
           "label": "put"
         }
       ]
@@ -141,8 +141,8 @@
         },
         {
           "path": "src-tauri/src/jobs/run.rs",
-          "line": 215,
-          "end_line": 221,
+          "line": 217,
+          "end_line": 223,
           "label": "spawn yt-dlp"
         }
       ]
@@ -199,13 +199,13 @@
       "sources": [
         {
           "path": "src-tauri/src/history.rs",
-          "line": 252,
+          "line": 295,
           "label": "record"
         },
         {
           "path": "src-tauri/src/state.rs",
-          "line": 147,
-          "end_line": 151,
+          "line": 156,
+          "end_line": 160,
           "label": "per saved file"
         }
       ]
@@ -264,12 +264,12 @@
       "sources": [
         {
           "path": "src-tauri/src/transcribe/mod.rs",
-          "line": 433,
+          "line": 849,
           "label": "listen"
         },
         {
           "path": "src-tauri/src/transcribe/captions.rs",
-          "line": 220,
+          "line": 269,
           "label": "choose"
         }
       ]
@@ -277,15 +277,20 @@
     {
       "id": "engine",
       "type": "external",
-      "label": "Transcriber",
-      "sublabel": "ymd-transcribe · offline",
-      "pos": [180, 640],
-      "size": [160, 60],
+      "label": "Transcriber, Translator",
+      "sublabel": "two programs · offline",
+      "pos": [150, 640],
+      "size": [220, 60],
       "sources": [
         {
           "path": "src-tauri/src/transcribe/engine.rs",
-          "line": 98,
+          "line": 64,
           "label": "transcribe"
+        },
+        {
+          "path": "src-tauri/src/transcribe/translate.rs",
+          "line": 96,
+          "label": "translate"
         }
       ]
     }
@@ -423,7 +428,7 @@
       "title": "Updates",
       "items": [
         "Tools are verified with SHA-256 and swapped atomically",
-        "The Transcriber and its model have their checksum pinned in ymd",
+        "The Transcriber, the Translator and their models have their checksum pinned in ymd",
         "ymd updates from a signed latest.json (minisign)",
         "The queue never swaps yt-dlp while downloads run"
       ]

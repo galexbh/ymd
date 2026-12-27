@@ -158,6 +158,7 @@ describe("deps selectors", () => {
     canInstall: true,
     manualHint: null,
     size: null,
+    languages: [],
     error: null,
     ...p,
   });

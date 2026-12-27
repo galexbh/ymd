@@ -251,6 +251,7 @@ mod tests {
                 can_install: true,
                 manual_hint: None,
                 size: None,
+                languages: vec![],
                 error: None,
             }],
             js_runtime: Some(JsRuntimeInfo {

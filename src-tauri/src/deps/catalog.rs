@@ -13,9 +13,10 @@
 //! - `aria2/aria2`: `aria2-<ver>-win-64bit-build1.zip` only (no checksums, no macOS/Linux).
 //! - `wez/atomicparsley`: `AtomicParsleyWindows.zip` (x64), `AtomicParsleyMacOS.zip` (arm64
 //!   Mach-O only), `AtomicParsleyLinux.zip` (x86_64 glibc). No checksums.
-//! - The transcriber is not looked up: [`super::transcriber`] says which files it takes.
+//! - The transcriber and the translator are not looked up: [`super::transcriber`] and
+//!   [`super::translator`] say which files they take.
 
-use super::transcriber;
+use super::{transcriber, translator};
 use crate::model::{DepId, DepLevel, UpdateChannel};
 use crate::paths::exe_name;
 use std::borrow::Cow;
@@ -213,6 +214,36 @@ fn src(
     }
 }
 
+/// A program of ymd's own, whose files are pinned.
+fn own(
+    id: DepId,
+    exe: &'static str,
+    repo: &str,
+    version: &str,
+    program: Option<(ArchiveKind, Pin)>,
+    model: Option<Pin>,
+) -> DepSpec {
+    DepSpec {
+        id,
+        level: DepLevel::Optional,
+        exe,
+        version_args: &["--version"],
+        source: program.map(|(archive, pin)| {
+            let name = pin.name.to_string();
+            src(
+                repo,
+                Some(version),
+                name,
+                archive,
+                &[exe],
+                Checksum::Pinned(pin),
+            )
+        }),
+        manual_hint: None,
+        model,
+    }
+}
+
 /// Catalog entry for `id` on `platform`. `channel_repo` selects the yt-dlp release repo
 /// (`yt-dlp/yt-dlp`, `yt-dlp/yt-dlp-nightly-builds`, `yt-dlp/yt-dlp-master-builds`).
 pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
@@ -381,24 +412,22 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                 model: None,
             }
         }
-        DepId::Transcriber => DepSpec {
+        DepId::Transcriber => own(
             id,
-            level: DepLevel::Optional,
-            exe: transcriber::EXE,
-            version_args: &["--version"],
-            source: transcriber::program(platform).map(|(archive, pin)| {
-                src(
-                    transcriber::REPO,
-                    Some(transcriber::VERSION),
-                    pin.name.to_string(),
-                    archive,
-                    &[transcriber::EXE],
-                    Checksum::Pinned(pin),
-                )
-            }),
-            manual_hint: None,
-            model: Some(transcriber::model()),
-        },
+            transcriber::EXE,
+            transcriber::REPO,
+            transcriber::VERSION,
+            transcriber::program(platform),
+            Some(transcriber::model()),
+        ),
+        DepId::Translator => own(
+            id,
+            translator::EXE,
+            translator::REPO,
+            translator::VERSION,
+            translator::program(platform),
+            None,
+        ),
     }
 }
 
@@ -496,11 +525,8 @@ mod tests {
     #[test]
     fn every_platform_without_source_has_a_hint() {
         for p in PLATFORMS {
-            // Nobody else has the transcriber: the screen says that there is none.
-            for id in DepId::ALL
-                .into_iter()
-                .filter(|id| *id != DepId::Transcriber)
-            {
+            // Nobody else has those of ymd: the screen says that there is none.
+            for id in DepId::ALL.into_iter().filter(|id| !id.is_own()) {
                 let s = spec(id, p, YTDLP_STABLE_REPO);
                 assert_eq!(s.source.is_none(), s.manual_hint.is_some(), "{id:?} {p:?}");
             }

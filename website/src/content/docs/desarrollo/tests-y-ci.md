@@ -26,7 +26,7 @@ Los tests de integración de Rust no usan la red: ejecutan `src-tauri/tests/supp
 | `FAKE_YTDLP_SCRIPT`    | Guion propio, con una instrucción por línea (`out`, `err`, `sleep`, `hang`, `touch`, `cat`, `exit`)                                                                                                                                                                                                    |
 | `FAKE_YTDLP_ARGV_FILE` | Archivo donde registra los argumentos recibidos                                                                                                                                                                                                                                                        |
 
-Copiado con el nombre `ffprobe`, `ffmpeg` o `ymd-transcribe`, hace de ese programa. La cabecera del archivo documenta el resto de opciones.
+Copiado con el nombre `ffprobe`, `ffmpeg`, `ymd-transcribe` o `ymd-translate`, hace de ese programa. La cabecera del archivo documenta el resto de opciones.
 
 ## CI (`ci.yml`)
 

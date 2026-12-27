@@ -1,7 +1,14 @@
 // IPC contract — mirror of `src-tauri/src/model.rs`. Change both in the same commit.
 
 // ───────────── Dependencies ─────────────
-export type DepId = "ytdlp" | "ffmpeg" | "node" | "aria2c" | "atomicparsley" | "transcriber";
+export type DepId =
+  | "ytdlp"
+  | "ffmpeg"
+  | "node"
+  | "aria2c"
+  | "atomicparsley"
+  | "transcriber"
+  | "translator";
 export type DepLevel = "required" | "recommended" | "optional";
 export type DepState = "installed" | "system" | "missing" | "installing" | "error";
 
@@ -16,8 +23,11 @@ export interface DepStatus {
   verified: boolean;
   canInstall: boolean;
   manualHint: string | null;
-  /** bytes it takes on disk, or to download while it is missing; only for the transcriber */
+  /** bytes it takes on disk, or to download while it is missing; only for the transcriber and
+   * the translator */
   size: number | null;
+  /** models the translator has, such as "en-es"; empty for every other tool */
+  languages: string[];
   error: string | null;
 }
 
@@ -297,6 +307,12 @@ export type ErrorCode =
   | "language_unsupported"
   | "no_speech"
   | "transcribe_failed"
+  /** the translator or a language of it is not installed: `TranscriptJob.missing` says what */
+  | "translator_missing"
+  /** the original is saved */
+  | "translate_failed"
+  /** the text is in the language it was going to be translated to; it is saved */
+  | "same_language"
   | "unknown";
 
 export interface JobError {
@@ -408,6 +424,8 @@ export interface TranscribeRequest {
   language: string | null;
   /** whether the captions of the site are good enough, if it has them */
   useCaptions: boolean;
+  /** language to translate it to ("es"); a file that has its text already is only translated */
+  translateTo: string | null;
 }
 
 export type TranscriptStage =
@@ -419,6 +437,8 @@ export type TranscriptStage =
   | "audio"
   /** speech to text on this computer */
   | "transcribing"
+  /** into another language, also on this computer */
+  | "translating"
   | "saving"
   /** there are files with those names: `transcriptResolve` decides */
   | "conflict"
@@ -429,6 +449,15 @@ export type TranscriptStage =
 /** Captions a person wrote, the site's own speech recognition, or the transcriber. */
 export type TranscriptSource = "captions" | "auto_captions" | "local";
 
+/** What has to be downloaded to translate. */
+export interface MissingModels {
+  /** such as "en-es"; empty while the language of the text is not known, which only the
+   * translator can tell */
+  pairs: string[];
+  /** bytes, with the translator itself if it is not there */
+  size: number;
+}
+
 /** One request to transcribe a catalog entry. */
 export interface TranscriptJob {
   /** new on every attempt */
@@ -436,13 +465,16 @@ export interface TranscriptJob {
   itemId: number;
   title: string;
   stage: TranscriptStage;
-  /** from 0 to 1, in `transcribing` */
+  /** from 0 to 1, in `transcribing` and `translating` */
   progress: number | null;
   /** known before there is any text: a failed run says with it where it was */
   source: TranscriptSource | null;
   /** why it isn't using the captions of the site, when it was asked to */
   skipped: ErrorCode | null;
   language: string | null;
+  translateTo: string | null;
+  /** with `translator_missing`: `translatorInstall` gets it */
+  missing: MissingModels | null;
   /** names (never paths) of the files in the way, in `conflict` */
   conflicts: string[];
   error: JobError | null;

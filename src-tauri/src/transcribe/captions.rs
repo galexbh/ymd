@@ -6,8 +6,9 @@
 //! `-orig` for each dub, so more than one means asking which language is spoken.
 //!
 //! yt-dlp runs twice, without retries: the first says which tracks there are and the second
-//! downloads one. What goes from one to the other on disk is only that track: the whole answer
-//! can carry the session's cookies.
+//! downloads one. A third downloads the translation somebody wrote, if there is one and it was
+//! asked for. What goes from one to the other on disk is only that track: the whole answer can
+//! carry the session's cookies.
 
 use super::cues::{self, Cue};
 use crate::deps::Tools;
@@ -21,7 +22,7 @@ use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
-/// Each of the two times yt-dlp runs.
+/// Each of the times yt-dlp runs.
 const LIMIT: Duration = Duration::from_secs(60);
 /// How far the file may be from the video of the site (milliseconds). Past it something was cut
 /// out and every caption after it would be late. YouTube rounds its durations to a second.
@@ -35,6 +36,13 @@ pub struct Captions {
     pub cues: Vec<Cue>,
     pub source: TranscriptSource,
     pub language: Option<String>,
+}
+
+/// What a site has for a video.
+pub struct Found {
+    pub spoken: Result<Captions, Miss>,
+    /// What a person wrote in the language to translate to.
+    pub translated: Option<Vec<Cue>>,
 }
 
 /// Why there are none.
@@ -57,6 +65,8 @@ pub struct Request<'a> {
     pub item: &'a Recording,
     /// The language the person says is spoken.
     pub spoken: Option<&'a str>,
+    /// The language to translate to.
+    pub translate_to: Option<&'a str>,
     /// How long the file is, in milliseconds.
     pub duration: u64,
     /// Folder of this run, already there.
@@ -72,7 +82,7 @@ fn none(why: impl Into<String>) -> CommandError {
 
 /// Downloads and reads the captions of `req.item`. `cancel` makes a future that ends when they
 /// are no longer wanted.
-pub async fn fetch<F>(req: &Request<'_>, cancel: impl Fn() -> F) -> Result<Captions, Miss>
+pub async fn fetch<F>(req: &Request<'_>, cancel: impl Fn() -> F) -> Result<Found, Miss>
 where
     F: Future<Output = ()>,
 {
@@ -85,12 +95,26 @@ where
     let info = probe::json_of(&answer.stdout)?;
     same_video(&info, req.item.video_id.as_deref()).map_err(none)?;
     let track = choose(&info, req.spoken);
-    let language = spoken_in(&info).or_else(|| track.as_ref().ok().map(|t| t.language.clone()));
-    let found = match track {
-        Ok(track) => download(req, ytdlp, &info, track, cancel).await,
+    // What the person says goes before what the site does.
+    let language = req.spoken.map(primary).or_else(|| spoken_in(&info));
+    let language = language.or_else(|| track.as_ref().ok().map(|t| t.language.clone()));
+    let written = req
+        .translate_to
+        .filter(|to| language.as_deref() != Some(to) && !mixes_machines(&info))
+        .and_then(|to| written_in(&info, to, None));
+    let translated = match written {
+        // Without it, what there is can still be translated.
+        Some(track) => download(req, ytdlp, &info, track, &cancel).await.ok(),
+        None => None,
+    };
+    let spoken = match track {
+        Ok(track) => download(req, ytdlp, &info, track, &cancel).await,
         Err(why) => Err(none(why)),
     };
-    found.map_err(|error| Miss { error, language })
+    Ok(Found {
+        spoken: spoken.map_err(|error| Miss { error, language }),
+        translated: translated.map(|captions| captions.cues),
+    })
 }
 
 /// Downloads and reads one track of the video `info` describes.
@@ -99,7 +123,7 @@ async fn download<F>(
     ytdlp: &Path,
     info: &Value,
     track: Track,
-    cancel: impl Fn() -> F,
+    cancel: &impl Fn() -> F,
 ) -> CmdResult<Captions>
 where
     F: Future<Output = ()>,
@@ -218,30 +242,38 @@ fn same_video(info: &Value, video_id: Option<&str>) -> Result<(), &'static str> 
     Ok(())
 }
 
+/// The best track a person wrote in `language`. `site` is how the site calls the language of the
+/// video.
+fn written_in(info: &Value, language: &str, site: Option<&str>) -> Option<Track> {
+    let mut same = readable(info, "subtitles");
+    same.retain(|key| primary(key) == language);
+    // `es` before `es-419`, and the site's own variant before any other.
+    let exact = same.iter().find(|key| key.eq_ignore_ascii_case(language));
+    let own = || same.iter().find(|key| Some(**key) == site);
+    let key = exact.or_else(own).or(same.first())?;
+    Some(Track {
+        key: key.to_string(),
+        auto: false,
+        language: language.to_string(),
+    })
+}
+
+/// Whether the site lists its machine translations among what people write. yt-dlp doesn't tell
+/// them apart in those of TikTok.
+fn mixes_machines(info: &Value) -> bool {
+    let site = probe::str_of(info, "extractor_key").unwrap_or_default();
+    ["TikTok", "Douyin"].iter().any(|s| site.starts_with(s))
+}
+
 /// The best track of a video for the language spoken in it. The error says why there is none.
 fn choose(info: &Value, spoken: Option<&str>) -> Result<Track, &'static str> {
     let site = probe::str_of(info, "language");
     let spoken = spoken.map(primary).or_else(|| spoken_in(info));
-    let written = readable(info, "subtitles");
-    if let Some(spoken) = &spoken {
-        let same: Vec<&str> = written
-            .iter()
-            .copied()
-            .filter(|key| primary(key) == *spoken)
-            .collect();
-        // `es` before `es-419`, and the site's own variant before any other.
-        let best = same
-            .iter()
-            .find(|key| key.eq_ignore_ascii_case(spoken))
-            .or_else(|| same.iter().find(|key| Some(**key) == site.as_deref()))
-            .or(same.first());
-        if let Some(key) = best {
-            return Ok(Track {
-                key: key.to_string(),
-                auto: false,
-                language: spoken.clone(),
-            });
-        }
+    if let Some(track) = spoken
+        .as_deref()
+        .and_then(|spoken| written_in(info, spoken, site.as_deref()))
+    {
+        return Ok(track);
     }
     let original: Vec<&str> = readable(info, "automatic_captions")
         .into_iter()
@@ -332,7 +364,8 @@ fn primary(tag: &str) -> String {
         "msa" | "may" => "ms",
         "mlt" => "mt",
         "nld" | "dut" => "nl",
-        "nor" => "no",
+        // The two ways of writing it have a code each.
+        "nor" | "nb" | "nob" | "nn" | "nno" => "no",
         "pol" => "pl",
         "por" => "pt",
         "ron" | "rum" => "ro",

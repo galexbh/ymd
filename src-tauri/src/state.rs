@@ -3,6 +3,7 @@
 use crate::auth::keychain::SecretStore;
 use crate::deps::manager::DepsManager;
 use crate::deps::transcriber::Transcriber;
+use crate::deps::translator::Translator;
 use crate::deps::Tools;
 use crate::history::History;
 use crate::jobs::{JobEnv, JobManager};
@@ -207,7 +208,17 @@ impl TranscriptEnv for Core {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Transcriber> + Send + '_>> {
         Box::pin(async {
             let deps = self.deps.read().await.clone();
-            deps.transcriber()
+            let found = tokio::task::spawn_blocking(move || deps.transcriber()).await;
+            found.unwrap_or(Transcriber::Missing)
+        })
+    }
+    fn translator(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Translator> + Send + '_>> {
+        Box::pin(async {
+            let deps = self.deps.read().await.clone();
+            let found = tokio::task::spawn_blocking(move || deps.translator()).await;
+            found.unwrap_or(Translator::Missing)
         })
     }
     fn auth_args(&self) -> Vec<String> {

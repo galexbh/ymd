@@ -75,6 +75,10 @@ fn without_a_language_only_the_original_counts() {
 
 #[test]
 fn old_language_codes_are_the_same_language() {
+    // The two ways of writing Norwegian are one language for everybody else.
+    let v = info(Some("nb-NO"), &["nn"], &[]);
+    assert_eq!(key(choose(&v, None)), some("nn", false));
+    assert_eq!(spoken_in(&v).as_deref(), Some("no"));
     let v = info(Some("iw"), &["he"], &["iw-orig"]);
     assert_eq!(key(choose(&v, None)), some("he", false));
     let v = info(None, &[], &["iw-orig"]);

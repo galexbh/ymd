@@ -19,17 +19,25 @@ pub enum DepId {
     Atomicparsley,
     /// Speech to text on this computer: the `ymd-transcribe` program and its model.
     Transcriber,
+    /// Translation on this computer: the `ymd-translate` program and a model for each language.
+    Translator,
 }
 
 impl DepId {
-    pub const ALL: [DepId; 6] = [
+    pub const ALL: [DepId; 7] = [
         DepId::Ytdlp,
         DepId::Ffmpeg,
         DepId::Node,
         DepId::Aria2c,
         DepId::Atomicparsley,
         DepId::Transcriber,
+        DepId::Translator,
     ];
+
+    /// Whether it is a program of ymd's own. The system never has a copy of it.
+    pub fn is_own(self) -> bool {
+        matches!(self, DepId::Transcriber | DepId::Translator)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,8 +77,10 @@ pub struct DepStatus {
     /// Copyable package-manager command when `can_install` is false (e.g. `brew install aria2`).
     pub manual_hint: Option<String>,
     /// Bytes it takes on disk, or to download while it is missing. Only for what is large enough
-    /// to say it before: the transcriber.
+    /// to say it before: the transcriber and the translator.
     pub size: Option<u64>,
+    /// Models the translator has, such as `en-es`. Empty for every other tool.
+    pub languages: Vec<String>,
     pub error: Option<String>,
 }
 
@@ -563,6 +573,12 @@ pub enum ErrorCode {
     NoSpeech,
     /// A transcript failed for a reason without a code of its own.
     TranscribeFailed,
+    /// The translator or a language of it is not installed: `TranscriptJob::missing` says what.
+    TranslatorMissing,
+    /// A translation failed. The original is saved.
+    TranslateFailed,
+    /// The text is in the language it was going to be translated to. It is saved.
+    SameLanguage,
     Unknown,
 }
 
@@ -718,6 +734,9 @@ pub struct TranscribeRequest {
     pub language: Option<String>,
     /// Whether the captions of the site are good enough, if it has them.
     pub use_captions: bool,
+    /// Language to translate it to ("es"). A file that has its text already is only translated.
+    #[serde(default)]
+    pub translate_to: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -731,6 +750,8 @@ pub enum TranscriptStage {
     Audio,
     /// Speech to text on this computer.
     Transcribing,
+    /// Into another language, also on this computer.
+    Translating,
     Saving,
     /// There are files with those names: `transcript_resolve` decides.
     Conflict,
@@ -751,6 +772,17 @@ pub enum TranscriptSource {
     Local,
 }
 
+/// What has to be downloaded to translate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissingModels {
+    /// Models such as `en-es`. Empty while the language of the text is not known: only the
+    /// translator can tell it.
+    pub pairs: Vec<String>,
+    /// Bytes, with the translator itself if it is not there.
+    pub size: u64,
+}
+
 /// One request to transcribe a file of the catalog.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -760,13 +792,16 @@ pub struct TranscriptJob {
     pub item_id: i64,
     pub title: String,
     pub stage: TranscriptStage,
-    /// From 0 to 1, in `Transcribing`.
+    /// From 0 to 1, in `Transcribing` and `Translating`.
     pub progress: Option<f64>,
     /// Known before there is any text: a failed run says with it where it was.
     pub source: Option<TranscriptSource>,
     /// Why it isn't using the captions of the site, when it was asked to.
     pub skipped: Option<ErrorCode>,
     pub language: Option<String>,
+    pub translate_to: Option<String>,
+    /// With `TranslatorMissing`: `translator_install` gets it.
+    pub missing: Option<MissingModels>,
     /// Names (never paths) of the files in the way, in `Conflict`.
     pub conflicts: Vec<String>,
     pub error: Option<JobError>,

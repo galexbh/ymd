@@ -18,14 +18,16 @@ export function onTranscriptChange(fn: TranscriptListener): () => void {
 
 interface TranscriptsState {
   byItem: Record<number, TranscriptJob>;
-  /** runs that go on by themselves once the transcriber is installed, by catalog entry */
+  /** runs that go on by themselves once what they need is installed, by catalog entry */
   waiting: Record<number, string>;
-  /** Resolves once the backend has it; the updates arrive as events. */
-  start: (req: TranscribeRequest) => Promise<void>;
+  /** Resolves to the id of the run once the backend has it; the updates arrive as events. */
+  start: (req: TranscribeRequest) => Promise<string>;
   /** The same again. What was going to be made on this computer doesn't ask the site twice. */
-  retry: (run: TranscriptJob) => Promise<void>;
-  /** Installs the transcriber a run needs, and goes on with it. */
+  retry: (run: TranscriptJob) => Promise<string>;
+  /** Installs the add-on, or the languages, a run needs and goes on with it. */
   installAndRetry: (run: TranscriptJob) => Promise<void>;
+  /** Stops waiting for it. What is being downloaded for another run goes on. */
+  giveUp: (run: TranscriptJob) => Promise<void>;
   resolve: (runId: string, replace: boolean) => Promise<void>;
   /** stops a run, or dismisses one that failed */
   cancel: (runId: string) => Promise<void>;
@@ -33,28 +35,65 @@ interface TranscriptsState {
   load: () => Promise<void>;
 }
 
+/** Catalog entries whose languages are downloaded without asking again: the translator had to be
+ * there to tell which ones they are. */
+const agreed = new Set<number>();
+
+const needsLanguages = (run: TranscriptJob) => run.error?.code === "translator_missing";
+
+/** Goes on with one of `agreed` that ended because of them. */
+function goOn(job: TranscriptJob) {
+  if (!["done", "error", "canceled"].includes(job.stage)) return;
+  if (agreed.delete(job.itemId) && needsLanguages(job) && job.missing?.pairs.length) {
+    void useTranscripts
+      .getState()
+      .installAndRetry(job)
+      .catch(() => {});
+  }
+}
+
 export const useTranscripts = create<TranscriptsState>((set, get) => ({
   byItem: {},
   waiting: {},
 
   start: async (req) => {
-    await api.transcriptStart(req);
+    const { runId } = await api.transcriptStart(req);
+    return runId;
   },
 
-  retry: ({ itemId, language, source }) =>
-    get().start({ itemId, language, useCaptions: source !== "local" }),
+  retry: ({ itemId, language, source, translateTo }) =>
+    get().start({ itemId, language, useCaptions: source !== "local", translateTo }),
 
   installAndRetry: async (run) => {
     const { itemId, runId } = run;
+    const translator = needsLanguages(run);
+    const deps = useDeps.getState();
     set({ waiting: { ...get().waiting, [itemId]: runId } });
+    // It may be given up, dismissed, or started again, meanwhile.
+    const wanted = () => get().waiting[itemId] === runId && get().byItem[itemId]?.runId === runId;
     try {
-      const ready = await useDeps.getState().install("transcriber");
-      // It may have been dismissed, or started again, meanwhile.
-      if (ready && get().byItem[itemId]?.runId === runId) await get().retry(run);
+      const install = () =>
+        translator ? deps.installForRun(run, wanted) : deps.install("transcriber");
+      if (!(await install()) || !wanted()) return;
+      // Before it starts: it can end before its id arrives.
+      if (translator && run.missing?.pairs.length === 0) agreed.add(itemId);
+      await get().retry(run);
+    } catch (e) {
+      agreed.delete(itemId);
+      throw e;
     } finally {
-      const { [itemId]: _done, ...waiting } = get().waiting;
-      set({ waiting });
+      const { [itemId]: done, ...waiting } = get().waiting;
+      if (done === runId) set({ waiting });
     }
+  },
+
+  giveUp: async (run) => {
+    const { [run.itemId]: _gone, ...waiting } = get().waiting;
+    set({ waiting });
+    const deps = useDeps.getState();
+    if (needsLanguages(run)) return deps.cancelForRun(run.runId);
+    const others = Object.keys(waiting).map((id) => get().byItem[Number(id)]);
+    if (!others.some((other) => other && !needsLanguages(other))) await deps.cancel("transcriber");
   },
 
   resolve: async (runId, replace) => {
@@ -79,6 +118,7 @@ export const useTranscripts = create<TranscriptsState>((set, get) => ({
     } else {
       set({ byItem: { ...byItem, [job.itemId]: job } });
     }
+    goOn(job);
     listeners.forEach((fn) => fn(job, prev?.runId === job.runId ? prev : undefined));
   },
 
@@ -102,6 +142,7 @@ export async function connectTranscripts(): Promise<() => void> {
 
 export function resetTranscriptsStore() {
   listeners.clear();
+  agreed.clear();
   useTranscripts.setState({ byItem: {}, waiting: {} });
 }
 
@@ -109,4 +150,12 @@ export function resetTranscriptsStore() {
 export const needsTranscriber = (byItem: Record<number, TranscriptJob>) =>
   Object.values(byItem).some((r) =>
     ["queued", "captions", "audio", "transcribing"].includes(r.stage),
+  );
+
+/** The same of the translator. */
+export const needsTranslator = (byItem: Record<number, TranscriptJob>) =>
+  Object.values(byItem).some(
+    (r) =>
+      r.translateTo !== null &&
+      ["queued", "captions", "audio", "transcribing", "translating"].includes(r.stage),
   );

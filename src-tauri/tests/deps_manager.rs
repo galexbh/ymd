@@ -3,6 +3,7 @@
 
 use httpmock::prelude::*;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -13,6 +14,7 @@ use ymd_lib::deps::manager::{Canceled, DepsManager, ProgressFn};
 use ymd_lib::deps::manifest::Manifest;
 use ymd_lib::deps::nodejs;
 use ymd_lib::deps::transcriber::Transcriber;
+use ymd_lib::deps::translator::{self, Translator};
 use ymd_lib::model::{DepId, DepPhase, DepProgress, DepState, UpdateChannel};
 use ymd_lib::paths::{exe_name, AppPaths};
 
@@ -1115,4 +1117,210 @@ async fn real_node_smoke() {
     let rt = mgr.tools().await.js_runtime.unwrap();
     println!("js_runtime={rt:?}");
     assert!(rt.managed);
+}
+
+// ───────────────────────────── Translator ─────────────────────────────
+
+const PAIRS: [&str; 3] = ["fr-en", "en-es", "en-ja"];
+
+/// Files of the test instead of the real ones, for the entry of Linux.
+struct WithTranslator {
+    server: MockServer,
+    _dir: TempDir,
+    bin: PathBuf,
+    mgr: DepsManager,
+    archive: Vec<u8>,
+    models: HashMap<String, Vec<u8>>,
+}
+
+fn with_translator(version: &str) -> WithTranslator {
+    let e = env();
+    let linux = Platform {
+        os: catalog::Os::Linux,
+        arch: catalog::Arch::X86_64,
+    };
+    let mut spec = catalog::spec(DepId::Translator, linux, catalog::channel_repo(CHANNEL));
+    let exe = format!("./{}", exe_name("ymd-translate"));
+    let archive = tar_gz_bytes(&[(exe, version.as_bytes().to_vec())]);
+    let pin = |name: String, path: String, body: &[u8]| Pin {
+        name: name.into(),
+        url: e.server.url(path).into(),
+        bytes: body.len() as u64,
+        sha256: sha(body).into(),
+    };
+    let source = spec.source.as_mut().unwrap();
+    source.tag = Some(version.into());
+    let program = pin("program.tar.gz".into(), PROGRAM.into(), &archive);
+    source.checksum = Checksum::Pinned(program);
+    let models: HashMap<String, Vec<u8>> = PAIRS
+        .iter()
+        .map(|pair| {
+            let file = |name: String| (format!("./{name}"), format!("{pair} {name}").into_bytes());
+            let files: Vec<_> = translator::files(pair).into_iter().map(file).collect();
+            (pair.to_string(), tar_gz_bytes(&files))
+        })
+        .collect();
+    let pins = models
+        .iter()
+        .map(|(pair, body)| {
+            (
+                pair.clone(),
+                pin(format!("{pair}.tar.gz"), language(pair), body),
+            )
+        })
+        .collect();
+    WithTranslator {
+        server: e.server,
+        _dir: e._dir,
+        bin: e.bin,
+        mgr: e.mgr.with_spec(spec).with_languages(pins),
+        archive,
+        models,
+    }
+}
+
+fn language(pair: &str) -> String {
+    format!("/pinned/{pair}")
+}
+
+async fn translator_status(mgr: &DepsManager) -> ymd_lib::model::DepStatus {
+    let report = mgr.report(false).await.unwrap();
+    let mut deps = report.deps.into_iter();
+    deps.find(|d| d.id == DepId::Translator).unwrap()
+}
+
+fn pairs(of: &[&str]) -> Vec<String> {
+    of.iter().map(ToString::to_string).collect()
+}
+
+#[tokio::test]
+async fn languages_are_added_one_by_one_and_leave_with_the_translator() {
+    let WithTranslator {
+        server,
+        _dir,
+        bin,
+        mgr,
+        archive,
+        models,
+    } = with_translator("v0.1.0");
+    let program = serve(&server, PROGRAM, &archive);
+    let served: HashMap<&str, _> = PAIRS
+        .iter()
+        .map(|pair| (*pair, serve(&server, &language(pair), &models[*pair])))
+        .collect();
+
+    // From its card only the program is downloaded: nobody needs 72 models.
+    assert_eq!(mgr.translator(), Translator::Missing);
+    let before = translator_status(&mgr).await;
+    assert_eq!(before.size, Some(archive.len() as u64));
+    mgr.install(DepId::Translator, Events::default().callback())
+        .await
+        .unwrap();
+    let empty = translator_status(&mgr).await;
+    assert_eq!(empty.state, DepState::Installed);
+    assert!(empty.verified && empty.languages.is_empty());
+    assert_eq!(empty.size, Some("v0.1.0".len() as u64));
+
+    // The program that is there stays.
+    let events = Events::default();
+    mgr.install_languages(&pairs(&["fr-en", "en-es"]), events.callback())
+        .await
+        .unwrap();
+    assert_eq!(events.last().phase, DepPhase::Done);
+    // Also when a run doesn't know yet which ones it needs.
+    mgr.install_languages(&[], Events::default().callback())
+        .await
+        .unwrap();
+    assert_eq!(program.calls(), 1);
+    let Translator::Ready(engine) = mgr.translator() else {
+        panic!("it is installed");
+    };
+    assert_eq!(engine.exe, bin.join(exe_name("ymd-translate")));
+    let model = |pair: &str| engine.models.join(pair).join("model.bin");
+    assert_eq!(std::fs::read(model("en-es")).unwrap(), b"en-es model.bin");
+    let two = translator_status(&mgr).await;
+    assert_eq!(two.languages, ["en-es", "fr-en"]);
+    assert!(two.size > empty.size);
+
+    // Only what is missing.
+    mgr.install_languages(&pairs(&["fr-en", "en-ja"]), Events::default().callback())
+        .await
+        .unwrap();
+    assert!(engine.models.join("en-ja/target.spm").is_file());
+    let calls: Vec<_> = PAIRS.iter().map(|pair| served[pair].calls()).collect();
+    assert_eq!((program.calls(), calls), (1, vec![1, 1, 1]));
+    no_leftovers(&bin);
+
+    // Something of the person's in that folder stays.
+    std::fs::write(engine.models.join("mine.txt"), "mine").unwrap();
+    mgr.remove(DepId::Translator).await.unwrap();
+    assert!(!engine.exe.exists());
+    assert_eq!(mgr.translator(), Translator::Missing);
+    let left: Vec<_> = std::fs::read_dir(&engine.models).unwrap().collect();
+    assert_eq!(left.len(), 1);
+}
+
+/// A run asks for both at once when nothing is installed.
+#[tokio::test]
+async fn the_translator_arrives_with_the_languages_of_a_run() {
+    let e = with_translator("v0.1.0");
+    serve(&e.server, PROGRAM, &e.archive);
+    serve(&e.server, &language("en-es"), &e.models["en-es"]);
+    e.mgr
+        .install_languages(&pairs(&["en-es"]), Events::default().callback())
+        .await
+        .unwrap();
+    assert!(matches!(e.mgr.translator(), Translator::Ready(_)));
+    assert_eq!(translator_status(&e.mgr).await.languages, ["en-es"]);
+    e.mgr.remove(DepId::Translator).await.unwrap();
+    assert!(!translator::models_dir(&e.bin).exists());
+}
+
+/// Like those of the transcriber: ymd carries the size and the checksum, and takes nothing else.
+#[tokio::test]
+async fn a_language_that_is_not_the_pinned_one_is_refused() {
+    let e = with_translator("v0.1.0");
+    let mut program = serve(&e.server, PROGRAM, &e.archive);
+    let good = &e.models["en-es"];
+    let mut altered = good.clone();
+    altered[20] ^= 1;
+    for body in [altered, [&good[..], b"more"].concat(), good[..50].to_vec()] {
+        let mut model = serve(&e.server, &language("en-es"), &body);
+        let events = Events::default();
+        let wanted = pairs(&["en-es"]);
+        assert!(e
+            .mgr
+            .install_languages(&wanted, events.callback())
+            .await
+            .is_err());
+        assert_eq!(events.last().phase, DepPhase::Error);
+        assert_eq!(std::fs::read_dir(&e.bin).unwrap().count(), 0);
+        model.delete();
+    }
+    // One ymd doesn't carry is not even asked for.
+    for unknown in ["en-xx", "../en-es"] {
+        let wanted = pairs(&[unknown]);
+        let failed = e
+            .mgr
+            .install_languages(&wanted, Events::default().callback());
+        assert!(failed.await.is_err(), "{unknown}");
+    }
+    program.delete();
+}
+
+/// The languages are not run, but the program is: a copy ymd didn't make is not used.
+#[tokio::test]
+async fn a_translator_ymd_did_not_install_is_not_run() {
+    let e = with_translator("v0.1.0");
+    std::fs::create_dir_all(&e.bin).unwrap();
+    std::fs::write(e.bin.join(exe_name("ymd-translate")), b"another").unwrap();
+    assert_eq!(e.mgr.translator(), Translator::Missing);
+    serve(&e.server, PROGRAM, &e.archive);
+    serve(&e.server, &language("en-es"), &e.models["en-es"]);
+    e.mgr
+        .install_languages(&pairs(&["en-es"]), Events::default().callback())
+        .await
+        .unwrap();
+    let exe = std::fs::read(e.bin.join(exe_name("ymd-translate"))).unwrap();
+    assert_eq!(exe, b"v0.1.0");
 }

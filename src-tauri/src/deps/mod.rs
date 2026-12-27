@@ -1,4 +1,5 @@
-//! Managed toolchain: yt-dlp, ffmpeg/ffprobe, Node.js, aria2c, AtomicParsley, the transcriber.
+//! Managed toolchain: yt-dlp, ffmpeg/ffprobe, Node.js, aria2c, AtomicParsley, the transcriber,
+//! the translator.
 //! Owner: deps agent (A).
 
 pub mod archive;
@@ -10,6 +11,8 @@ pub mod manager;
 pub mod manifest;
 pub mod nodejs;
 pub mod transcriber;
+pub mod translator;
+mod translator_models;
 pub mod verify;
 pub mod version;
 

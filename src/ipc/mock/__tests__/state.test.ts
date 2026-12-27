@@ -25,7 +25,7 @@ describe("mock backend — dependencies", () => {
   it("first-run: everything missing, no JS runtime, not onboarded, empty history", async () => {
     installMockBackend({ scenario: "first-run", clock: "manual" });
     const r = await api.depsReport();
-    expect(r.deps.map((d) => d.state)).toEqual(Array(6).fill("missing"));
+    expect(r.deps.map((d) => d.state)).toEqual(Array(7).fill("missing"));
     expect(r.jsRuntime).toBeNull();
     expect(r.binDir).toBe("C:\\Users\\ana\\AppData\\Local\\ymd\\bin");
     expect((await api.settingsGet()).onboarded).toBe(false);
@@ -198,11 +198,23 @@ describe("mock backend — transcripts", () => {
     const be = installMockBackend({ scenario: "ready", clock: "manual" });
     const seen = await listen();
     const item = await entry(free);
-    const run = await api.transcriptStart({ itemId: item.id, language: null, useCaptions: true });
+    const run = await api.transcriptStart({
+      itemId: item.id,
+      language: null,
+      useCaptions: true,
+      translateTo: null,
+    });
     expect(run).toMatchObject({ itemId: item.id, title: item.title, stage: "queued" });
     // asking again answers with the same run
     expect(
-      (await api.transcriptStart({ itemId: item.id, language: "en", useCaptions: true })).runId,
+      (
+        await api.transcriptStart({
+          itemId: item.id,
+          language: "en",
+          useCaptions: true,
+          translateTo: null,
+        })
+      ).runId,
     ).toBe(run.runId);
     await be.manualClock.advanceAsync(5000);
     expect(seen.map((j) => j.stage)).toEqual(["queued", "captions", "saving", "done"]);
@@ -219,6 +231,7 @@ describe("mock backend — transcripts", () => {
       itemId: item.id,
       language: "pt",
       useCaptions: true,
+      translateTo: null,
     });
     await be.manualClock.advanceAsync(5000);
     const [run] = await api.transcriptsList();
@@ -233,7 +246,12 @@ describe("mock backend — transcripts", () => {
     const be = installMockBackend({ scenario: "ready", clock: "manual" });
     const seen = await listen();
     const item = await entry((h) => h.exists && h.extractor !== "youtube");
-    const first = await api.transcriptStart({ itemId: item.id, language: null, useCaptions: true });
+    const first = await api.transcriptStart({
+      itemId: item.id,
+      language: null,
+      useCaptions: true,
+      translateTo: null,
+    });
     await be.manualClock.advanceAsync(5000);
     expect((await api.transcriptsList())[0]).toMatchObject({
       source: "local",
@@ -244,6 +262,7 @@ describe("mock backend — transcripts", () => {
       itemId: item.id,
       language: null,
       useCaptions: true,
+      translateTo: null,
     });
     expect(second.runId).not.toBe(first.runId);
 
@@ -251,7 +270,12 @@ describe("mock backend — transcripts", () => {
     expect(await api.transcriptsList()).toEqual([]);
     expect(seen.slice(-1)[0]).toMatchObject({ runId: second.runId, stage: "canceled" });
     await expect(
-      api.transcriptStart({ itemId: item.id, language: null, useCaptions: true }),
+      api.transcriptStart({
+        itemId: item.id,
+        language: null,
+        useCaptions: true,
+        translateTo: null,
+      }),
     ).rejects.toMatchObject({
       code: "file_changed",
     });
@@ -261,7 +285,12 @@ describe("mock backend — transcripts", () => {
     const be = installMockBackend({ scenario: "complete", clock: "manual" });
     const seen = await listen();
     const item = await entry((h) => h.exists && !h.transcript && h.extractor !== "youtube");
-    await api.transcriptStart({ itemId: item.id, language: null, useCaptions: true });
+    await api.transcriptStart({
+      itemId: item.id,
+      language: null,
+      useCaptions: true,
+      translateTo: null,
+    });
     await be.manualClock.advanceAsync(3500);
     expect((await api.transcriptsList())[0]).toMatchObject({
       stage: "transcribing",
@@ -288,7 +317,7 @@ describe("mock backend — transcripts", () => {
     const be = installMockBackend({ scenario: "complete", clock: "manual" });
     const seen = await listen();
     const item = await entry(free);
-    const ask = { itemId: item.id, useCaptions: false };
+    const ask = { itemId: item.id, useCaptions: false, translateTo: null };
     await api.transcriptStart({ ...ask, language: "ja" });
     await be.manualClock.advanceAsync(1);
     expect(seen.slice(-1)[0].error?.code).toBe("language_unsupported");
@@ -299,9 +328,14 @@ describe("mock backend — transcripts", () => {
   });
 
   it("a system without a transcriber only has what the site has", async () => {
-    const be = installMockBackend({ clock: "manual", noTranscriber: true });
+    const be = installMockBackend({ clock: "manual", noAddons: true });
     const item = await entry((h) => h.exists && h.extractor !== "youtube");
-    await api.transcriptStart({ itemId: item.id, language: null, useCaptions: true });
+    await api.transcriptStart({
+      itemId: item.id,
+      language: null,
+      useCaptions: true,
+      translateTo: null,
+    });
     await be.manualClock.advanceAsync(5000);
     const [run] = await api.transcriptsList();
     expect(run).toMatchObject({ source: null, error: { code: "no_captions" } });

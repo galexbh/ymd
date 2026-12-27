@@ -46,14 +46,37 @@ pub fn parse(ext: &str, body: &str, total: u64) -> Option<Vec<Cue>> {
 /// Captions out of the words the transcriber heard: start, end and text. `total` is how long the
 /// file is.
 pub fn spoken(heard: Vec<(u64, u64, String)>, total: u64) -> Vec<Cue> {
-    let mut words: Vec<Word> = Vec::with_capacity(heard.len());
-    for (start, end, text) in heard {
-        let start = start.min(total);
-        let end = Some(end.clamp(start, total));
-        words.extend(clean(&text).split_whitespace().map(|text| Word {
+    let said = |(start, end, text)| Said {
+        start,
+        end,
+        text,
+        goes_on: false,
+    };
+    of_words(heard.into_iter().map(said).collect(), total)
+}
+
+/// A word, or a part of one that can be cut.
+pub struct Said {
+    pub start: u64,
+    pub end: u64,
+    pub text: String,
+    /// It is the same word as the one before.
+    pub goes_on: bool,
+}
+
+/// The same out of words in parts.
+pub fn of_words(said: Vec<Said>, total: u64) -> Vec<Cue> {
+    let mut words: Vec<Word> = Vec::with_capacity(said.len());
+    for said in said {
+        let start = said.start.min(total);
+        let end = Some(said.end.clamp(start, total));
+        let text = clean(&said.text);
+        let texts = text.split_whitespace().enumerate();
+        words.extend(texts.map(|(n, text)| Word {
             start,
             end,
             text: text.to_string(),
+            goes_on: said.goes_on && n == 0,
         }));
     }
     words.sort_by_key(|w| w.start);
@@ -162,6 +185,8 @@ struct Word {
     /// YouTube doesn't say it.
     end: Option<u64>,
     text: String,
+    /// It is the same word as the one before, cut to make captions of it.
+    goes_on: bool,
 }
 
 impl Word {
@@ -194,6 +219,7 @@ fn words(events: &[Event]) -> Vec<Word> {
                         start,
                         end: None,
                         text: text.to_string(),
+                        goes_on: false,
                     }),
                 }
             }
@@ -205,6 +231,14 @@ fn words(events: &[Event]) -> Vec<Word> {
 
 /// Words into captions: one ends with its sentence, at a pause, or when it is full.
 fn group(words: &[Word]) -> Vec<Cue> {
+    let space = |text: &str, next: &Word| {
+        let apart = !next.goes_on && spaced(text, &next.text);
+        if apart {
+            " "
+        } else {
+            ""
+        }
+    };
     let mut cues = Vec::new();
     let mut from = 0;
     let mut text = String::new();
@@ -212,17 +246,15 @@ fn group(words: &[Word]) -> Vec<Cue> {
         if text.is_empty() {
             text.push_str(&word.text);
         } else {
-            let space = if spaced(&text, &word.text) { " " } else { "" };
-            text = format!("{text}{space}{}", word.text);
+            text = format!("{text}{}{}", space(&text, word), word.text);
         }
         let start = words[from].start;
         let next = words.get(i + 1);
         let ends = next.is_none_or(|next| {
-            let space = if spaced(&text, &next.text) { " " } else { "" };
             next.start.saturating_sub(word.end()) >= PAUSE_MS
                 || next.end().saturating_sub(start) > MAX_MS
                 || ends_sentence(&text) && word.end().saturating_sub(start) >= MIN_MS
-                || !fits(&format!("{text}{space}{}", next.text))
+                || !fits(&format!("{text}{}{}", space(&text, next), next.text))
         });
         if ends {
             let end = word.end().clamp(start + MIN_MS, start + MAX_MS);
@@ -333,7 +365,7 @@ fn tidy(mut cues: Vec<Cue>, total: u64) -> Vec<Cue> {
 }
 
 /// Text without tags, styles or control characters, with single spaces and no blank lines.
-fn clean(text: &str) -> String {
+pub(super) fn clean(text: &str) -> String {
     let text = without_tags(text);
     let lines = text.lines().map(|line| {
         let words = line
@@ -437,9 +469,15 @@ fn break_at(text: &str, width: usize) -> Option<usize> {
         let space = c == ' ';
         // Between two wide characters, but never leaving a mark at the start of a line.
         let wide = is_wide(before) && is_wide(c) && !is_mark(c);
+        // It can be the middle of a word: only when there is nothing better.
+        let syllable = starts_syllable(before, c);
         let longest = n.max(total - n - usize::from(space));
-        if (space || wide) && longest <= width && best.is_none_or(|(len, _)| longest < len) {
-            best = Some((longest, at));
+        let place = (syllable, longest);
+        if (space || wide || syllable)
+            && longest <= width
+            && best.is_none_or(|(so_far, _)| place < so_far)
+        {
+            best = Some((place, at));
         }
         before = c;
     }
@@ -456,7 +494,7 @@ fn width_of(text: &str) -> usize {
 }
 
 /// Whether a space goes between two pieces of text: not next to Chinese or Japanese.
-fn spaced(before: &str, after: &str) -> bool {
+pub(super) fn spaced(before: &str, after: &str) -> bool {
     let joins = |c: Option<char>| c.is_some_and(|c| is_wide(c) && !is_hangul(c));
     !joins(before.chars().last()) && !joins(after.chars().next())
 }
@@ -471,14 +509,21 @@ fn is_wide(c: char) -> bool {
             | '\u{ff00}'..='\u{ff60}' | '\u{20000}'..='\u{3ffff}')
 }
 
-fn is_mark(c: char) -> bool {
+/// Whether a syllable of Thai starts at `c`. It only puts spaces between phrases, and what tells
+/// is a vowel that goes before its consonant.
+pub(super) fn starts_syllable(before: char, c: char) -> bool {
+    let thai = matches!(before, '\u{e01}'..='\u{e3a}' | '\u{e45}'..='\u{e4e}');
+    thai && matches!(c, '\u{e40}'..='\u{e44}')
+}
+
+pub(super) fn is_mark(c: char) -> bool {
     matches!(
         c,
         '、' | '。' | '，' | '．' | '！' | '？' | '：' | '；' | '」' | '』' | '）' | 'ー'
     )
 }
 
-fn ends_sentence(text: &str) -> bool {
+pub(super) fn ends_sentence(text: &str) -> bool {
     text.trim_end_matches(['"', '\'', '»', '”', '’', ')', '」', '』'])
         .ends_with(['.', '?', '!', '…', '。', '？', '！', '؟', '।'])
 }

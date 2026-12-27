@@ -1,6 +1,7 @@
 // Display names for presets and tools, shared by every screen.
 import type { TFunction } from "i18next";
 import type { DepId, Preset } from "../../ipc/types";
+import { isAddon, type AddonId } from "../../store/deps";
 import { isBuiltinId } from "../../store/settings";
 
 type BuiltinId = "best" | "mp4-1080" | "mp4-720" | "mp3-320" | "m4a" | "audio-original";
@@ -34,7 +35,7 @@ export function formatCode(t: TFunction, p: Preset | undefined): string {
   return `${c} · ${h}`;
 }
 
-const DEP_NAMES: Record<Exclude<DepId, "transcriber">, string> = {
+const DEP_NAMES: Record<Exclude<DepId, AddonId>, string> = {
   ytdlp: "yt-dlp",
   ffmpeg: "ffmpeg",
   node: "Node.js",
@@ -42,9 +43,9 @@ const DEP_NAMES: Record<Exclude<DepId, "transcriber">, string> = {
   atomicparsley: "AtomicParsley",
 };
 
-/** Name of a tool. The transcriber is ymd's own, so its name is translated. */
+/** Name of a tool. Those of Add-ons are ymd's own, so their names are translated. */
 export const depName = (t: TFunction, id: DepId): string =>
-  id === "transcriber" ? t("deps.transcriber.name") : DEP_NAMES[id];
+  isAddon(id) ? t(`deps.${id}.name`) : DEP_NAMES[id];
 
 export const JS_RUNTIME_NAMES = {
   deno: "Deno",

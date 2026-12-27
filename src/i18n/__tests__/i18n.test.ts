@@ -43,6 +43,9 @@ const ERROR_CODES = {
   language_unsupported: true,
   no_speech: true,
   transcribe_failed: true,
+  translator_missing: true,
+  translate_failed: true,
+  same_language: true,
   unknown: true,
 } satisfies Record<ErrorCode, true>;
 

@@ -88,7 +88,7 @@ describe("Transcribir", () => {
     const { be, user, tick, video } = app;
     await transcribe(app, video, "pt");
     expect(calls(be, "transcript_start")[0].args).toEqual({
-      req: { itemId: video.id, language: "pt", useCaptions: true },
+      req: { itemId: video.id, language: "pt", useCaptions: true, translateTo: null },
     });
     expect(within(row(video)).getByRole("status")).toHaveTextContent(
       `${video.title}: Buscando subtítulos`,
@@ -126,7 +126,7 @@ describe("Transcribir", () => {
   });
 
   it("where there is no transcriber, says that the site has no captions", async () => {
-    const app = await catalog({ noTranscriber: true });
+    const app = await catalog({ noAddons: true });
     const { be, user, tick, bare } = app;
     await user.click(button(bare, `Transcribir ${bare.title}`));
     const first = await screen.findByRole("dialog", { name: "Transcribir" });
@@ -198,7 +198,7 @@ describe("Transcribir", () => {
     await user.click(within(await notice()).getByRole("button", { name: /^Reintentar: / }));
     await tick(0);
     expect(calls(be, "transcript_start")[1].args).toEqual({
-      req: { itemId: video.id, language: "en", useCaptions: true },
+      req: { itemId: video.id, language: "en", useCaptions: true, translateTo: null },
     });
 
     be.failTranscript(video.id, "file_changed");
@@ -236,7 +236,7 @@ describe("Transcribir", () => {
 
     // The site was already asked: not again.
     expect(calls(be, "transcript_start")[1].args).toEqual({
-      req: { itemId: bare.id, language: "pt", useCaptions: false },
+      req: { itemId: bare.id, language: "pt", useCaptions: false, translateTo: null },
     });
     await tick(2000);
     expect(within(row(bare)).getByRole("status")).toHaveTextContent("Transcribiendo");
@@ -295,6 +295,23 @@ describe("Transcribir", () => {
     expect(within(row(video)).getByRole("status")).toHaveTextContent("En cola");
   });
 
+  it("canceling one of two that wait for it leaves the download for the other", async () => {
+    const app = await catalog();
+    const { be, user, tick, bare, video } = app;
+    await transcribe(app, bare);
+    await tick(3000);
+    await transcribe(app, video, undefined, false);
+    await tick(0);
+    const press = async (item: HistoryItem, name: RegExp) =>
+      user.click(within(await notice(item)).getByRole("button", { name }));
+    await press(bare, /^Instalar y seguir: /);
+    await press(video, /^Instalar y seguir: /);
+    await press(video, /^Cancelar: /);
+    expect(calls(be, "deps_cancel")).toHaveLength(0);
+    await press(bare, /^Cancelar: /);
+    expect(calls(be, "deps_cancel")).toHaveLength(1);
+  });
+
   it("with the transcriber, the row says why it isn't using the captions", async () => {
     const app = await catalog({ scenario: "complete" });
     const { tick, bare, video } = app;
@@ -339,7 +356,7 @@ describe("Transcribir", () => {
     await user.click(within(failed).getByRole("button", { name: /^Reintentar: / }));
     await tick(0);
     expect(calls(be, "transcript_start").slice(-1)[0].args).toEqual({
-      req: { itemId: video.id, language: null, useCaptions: false },
+      req: { itemId: video.id, language: null, useCaptions: false, translateTo: null },
     });
 
     be.failTranscript(video.id, "no_speech");
@@ -359,7 +376,7 @@ describe("Transcribir", () => {
     await user.click(within(await notice(video)).getByRole("button", { name: /^Reintentar: / }));
     await tick(0);
     expect(calls(be, "transcript_start").slice(-1)[0].args).toEqual({
-      req: { itemId: video.id, language: null, useCaptions: false },
+      req: { itemId: video.id, language: null, useCaptions: false, translateTo: null },
     });
   });
 

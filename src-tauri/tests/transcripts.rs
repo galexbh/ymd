@@ -10,13 +10,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use ymd_lib::deps::transcriber::{Engine, Transcriber};
+use ymd_lib::deps::translator::{self, Translator};
 use ymd_lib::deps::Tools;
 use ymd_lib::history::History;
 use ymd_lib::model::{
     ErrorCode, HistoryItem, HistoryQuery, Job, JobStage, MediaKind, Settings, TranscribeRequest,
     TranscriptJob, TranscriptSource, TranscriptStage as Stage,
 };
-use ymd_lib::transcribe::engine::Limits;
+use ymd_lib::transcribe::program::Limits;
 use ymd_lib::transcribe::{TranscriptEnv, Transcripts};
 use ymd_lib::ytdlp::progress::SavedFile;
 
@@ -27,7 +28,7 @@ fn ffmpeg_dir() -> PathBuf {
     static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
     let dir = DIR.get_or_init(|| {
         let dir = tempfile::tempdir().unwrap();
-        for name in ["ffprobe", "ffmpeg", "ymd-transcribe"] {
+        for name in ["ffprobe", "ffmpeg", "ymd-transcribe", "ymd-translate"] {
             let name = ymd_lib::paths::exe_name(name);
             std::fs::copy(FAKE, dir.path().join(name)).unwrap();
         }
@@ -40,6 +41,7 @@ struct FakeEnv {
     settings: Arc<Settings>,
     tools: Mutex<Tools>,
     transcriber: Mutex<Transcriber>,
+    translator: Mutex<Translator>,
     root: PathBuf,
     history: History,
     events: Mutex<Vec<TranscriptJob>>,
@@ -57,6 +59,11 @@ impl TranscriptEnv for FakeEnv {
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Transcriber> + Send + '_>> {
         Box::pin(async move { self.transcriber.lock().unwrap().clone() })
+    }
+    fn translator(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Translator> + Send + '_>> {
+        Box::pin(async move { self.translator.lock().unwrap().clone() })
     }
     fn auth_args(&self) -> Vec<String> {
         match self.cookies.lock().unwrap().as_ref() {
@@ -112,6 +119,7 @@ fn harness_with(limits: Limits) -> Harness {
         }),
         // As if there were none for this system, except in the tests about it.
         transcriber: Mutex::new(Transcriber::Unavailable),
+        translator: Mutex::new(Translator::Unavailable),
         history: History::open(&root.join("history.sqlite3")).unwrap(),
         root: root.clone(),
         events: Mutex::default(),
@@ -221,6 +229,7 @@ impl Harness {
             item_id: item.id,
             language: None,
             use_captions: false,
+            translate_to: None,
         };
         self.transcripts.start(req).await.unwrap()
     }
@@ -252,8 +261,58 @@ impl Harness {
             item_id: item.id,
             language: language.map(String::from),
             use_captions: true,
+            translate_to: None,
         };
         self.transcripts.start(req).await.unwrap()
+    }
+
+    async fn translate(&self, item: &HistoryItem, to: &str) -> TranscriptJob {
+        self.translate_from(item, None, to).await
+    }
+
+    async fn translate_from(
+        &self,
+        item: &HistoryItem,
+        language: Option<&str>,
+        to: &str,
+    ) -> TranscriptJob {
+        let req = TranscribeRequest {
+            item_id: item.id,
+            language: language.map(String::from),
+            use_captions: true,
+            translate_to: Some(to.into()),
+        };
+        self.transcripts.start(req).await.unwrap()
+    }
+
+    /// Installs the translator with those models.
+    fn with_translator(self, pairs: &[&str]) -> Self {
+        let models = self.root.join("Módulos de idioma");
+        for pair in pairs {
+            std::fs::create_dir_all(models.join(pair)).unwrap();
+            std::fs::write(models.join(pair).join("model.bin"), "").unwrap();
+        }
+        *self.env.translator.lock().unwrap() = Translator::Ready(translator::Engine {
+            exe: ffmpeg_dir().join(ymd_lib::paths::exe_name("ymd-translate")),
+            models,
+        });
+        self
+    }
+
+    /// What the translator does from now on.
+    fn translator_does(&self, script: &str) {
+        std::fs::write(self.root.join("Módulos de idioma/script"), script).unwrap();
+    }
+
+    /// The argv of every time the translator ran.
+    fn translator_argv(&self) -> Vec<Vec<String>> {
+        let argv = self.lines("Módulos de idioma/argv").into_iter();
+        argv.map(|l| serde_json::from_str(&l).unwrap()).collect()
+    }
+
+    /// Path of the text the catalog opens.
+    fn opens(&self, item: &HistoryItem) -> Option<PathBuf> {
+        ymd_lib::transcribe::text_of(&self.env.history, item.id).unwrap()
     }
 
     fn events_of(&self, job: &TranscriptJob) -> Vec<TranscriptJob> {
@@ -628,6 +687,7 @@ async fn an_entry_that_leaves_the_catalog_stops_its_transcript() {
         item_id: again.id,
         language: None,
         use_captions: true,
+        translate_to: None,
     };
     let e = h.transcripts.start(req).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::FileChanged);
@@ -663,6 +723,7 @@ async fn quitting_stops_everything() {
         item_id: item.id,
         language: None,
         use_captions: true,
+        translate_to: None,
     };
     assert!(h.transcripts.start(req).await.is_err());
 }
@@ -676,6 +737,7 @@ async fn a_language_that_is_not_one_is_refused() {
             item_id: item.id,
             language: Some(odd.into()),
             use_captions: true,
+            translate_to: None,
         };
         assert!(h.transcripts.start(req).await.is_err(), "{odd}");
     }
@@ -1004,6 +1066,520 @@ async fn quitting_closes_the_transcriber() {
     assert!(!is_running(h.lines("pid")[0].parse().unwrap()));
     assert_eq!(h.events_of(&job).pop().unwrap().stage, Stage::Canceled);
     h.tmp_is_empty().await;
+}
+
+// ───────────────────────────── Translation ─────────────────────────────
+
+const ORIGINAL: &str = "1\n00:00:01,000 --> 00:00:02,000\nHola a todos.\n\n";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_video_gets_its_captions_in_both_languages() {
+    let h = harness().with_translator(&["es-en"]);
+    let item = h.save("Año nuevo.mp4", &h.publish("a", site(&h)), |_| {});
+    let job = h.translate(&item, "en").await;
+    assert_eq!(job.translate_to.as_deref(), Some("en"));
+    let done = h.until(&job, Stage::Done).await;
+    assert_eq!(
+        (done.language.as_deref(), done.translate_to.as_deref()),
+        (Some("es"), Some("en"))
+    );
+    let mut stages: Vec<Stage> = h.events_of(&job).iter().map(|e| e.stage).collect();
+    stages.dedup();
+    use Stage::*;
+    assert_eq!(stages, [Queued, Captions, Translating, Saving, Done]);
+    let progress = h.events_of(&job).iter().rev().find_map(|e| e.progress);
+    assert_eq!(progress, Some(1.0));
+
+    assert_eq!(
+        h.files(),
+        [
+            "Año nuevo.en.srt",
+            "Año nuevo.en.txt",
+            "Año nuevo.es.srt",
+            "Año nuevo.es.txt",
+            "Año nuevo.mp4",
+        ]
+    );
+    assert_eq!(h.read("Año nuevo.es.srt"), ORIGINAL);
+    // Said when the original is.
+    assert_eq!(
+        h.read("Año nuevo.en.srt"),
+        ORIGINAL.replace("Hola a todos", "HOLA A TODOS")
+    );
+    assert_eq!(h.read("Año nuevo.en.txt"), "HOLA A TODOS.\n");
+    assert_eq!(h.opens(&item), Some(h.video("Año nuevo.en.txt")));
+
+    // Any program can read the arguments of another.
+    let argv = h.translator_argv();
+    assert_eq!(argv.len(), 1);
+    assert!(
+        !argv.concat().iter().any(|a| a.contains("Hola")),
+        "{argv:?}"
+    );
+    assert!(
+        argv[0].windows(2).any(|w| w == ["--from", "es"]),
+        "{argv:?}"
+    );
+    h.tmp_is_empty().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_song_gets_the_text_in_both_languages() {
+    let h = harness().with_translator(&["es-en", "en-fr"]);
+    let song = |job: &mut Job| job.kind = MediaKind::Audio;
+    let item = h.save("Canción.m4a", &h.publish("a", site(&h)), song);
+    let job = h.translate(&item, "fr").await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(
+        h.files(),
+        ["Canción.es.txt", "Canción.fr.txt", "Canción.m4a"]
+    );
+    assert_eq!(h.read("Canción.fr.txt"), "HOLA A TODOS.\n");
+}
+
+/// What a person wrote is better, and there is nothing to install for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_translation_of_the_site_comes_first() {
+    let h = harness().with_translator(&["es-en"]);
+    std::fs::write(
+        h.root.join("site/english.vtt"),
+        "WEBVTT\n\n00:01.000 --> 00:03.000\nHi, everybody.\n",
+    )
+    .unwrap();
+    let mut info = site(&h);
+    info["subtitles"] = json!({ "en-GB": [{"ext": "vtt", "url": h.copy("english.vtt")}] });
+    let item = h.save("Dos.mp4", &h.publish("a", info.clone()), |_| {});
+    let job = h.translate(&item, "en").await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.read("Dos.es.srt"), ORIGINAL);
+    assert_eq!(h.read("Dos.en.txt"), "Hi, everybody.\n");
+    assert_eq!(h.opens(&item), Some(h.video("Dos.en.txt")));
+
+    // Even if there are none in the language that is spoken.
+    info["automatic_captions"] = json!({});
+    let item = h.save("Una.mp4", &h.publish("b", info), |_| {});
+    let job = h.translate(&item, "en").await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.read("Una.en.txt"), "Hi, everybody.\n");
+    assert!(!h.files().contains(&"Una.es.txt".into()));
+    assert!(h.translator_argv().is_empty());
+
+    // With the transcriber there is an original too.
+    let h = harness_with_transcriber().with_translator(&["es-en"]);
+    std::fs::write(
+        h.root.join("site/english.vtt"),
+        "WEBVTT\n\n00:01.000 --> 00:03.000\nHi, everybody.\n",
+    )
+    .unwrap();
+    let mut info = site(&h);
+    info["automatic_captions"] = json!({});
+    info["subtitles"] = json!({ "en": [{"ext": "vtt", "url": h.copy("english.vtt")}] });
+    let item = h.save("Tres.mp4", &h.publish("c", info.clone()), |_| {});
+    std::fs::write(h.video("Tres.mp4"), format!("100.02 s\n{}\n", hello())).unwrap();
+    let job = h.translate(&item, "en").await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.read("Tres.es.txt"), "Hola a todos.\n");
+    assert_eq!(h.read("Tres.en.txt"), "Hi, everybody.\n");
+
+    // TikTok lists what a machine translated among them.
+    info["extractor_key"] = "TikTok".into();
+    let item = h.save("Cuatro.mp4", &h.publish("d", info), |_| {});
+    std::fs::write(h.video("Cuatro.mp4"), format!("100.02 s\n{}\n", hello())).unwrap();
+    let job = h.translate(&item, "en").await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.read("Cuatro.en.txt"), "HOLA A TODOS.\n");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_with_its_text_is_only_translated() {
+    let h = harness().with_translator(&["es-en", "en-fr"]);
+    let item = h.save("Uno.mp4", &h.publish("a", site(&h)), |_| {});
+    let job = h.start(&item).await;
+    h.until(&job, Stage::Done).await;
+    let asked = h.argv("a").len();
+    let fixed = ORIGINAL.replace("todos", "todas");
+    std::fs::write(h.video("Uno.es.srt"), &fixed).unwrap();
+
+    let job = h.translate(&item, "en").await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.read("Uno.en.txt"), "HOLA A TODAS.\n");
+    assert_eq!(h.read("Uno.es.srt"), fixed);
+    assert_eq!(h.argv("a").len(), asked);
+    let mut stages: Vec<Stage> = h.events_of(&job).iter().map(|e| e.stage).collect();
+    stages.dedup();
+    use Stage::*;
+    assert_eq!(stages, [Queued, Translating, Saving, Done]);
+
+    // From the original, not from the translation the catalog opens now.
+    assert_eq!(h.opens(&item), Some(h.video("Uno.en.txt")));
+    let job = h.translate(&item, "fr").await;
+    h.until(&job, Stage::Done).await;
+    let argv = h.translator_argv().pop().unwrap();
+    assert!(argv.windows(2).any(|w| w == ["--from", "es"]), "{argv:?}");
+
+    // Again to the same one, after another correction: only the translation is in the way.
+    std::fs::write(h.video("Uno.es.srt"), ORIGINAL).unwrap();
+    let job = h.translate(&item, "en").await;
+    let asked = h.until(&job, Stage::Conflict).await;
+    assert_eq!(asked.conflicts, ["Uno.en.srt", "Uno.en.txt"]);
+    assert_eq!(h.read("Uno.en.txt"), "HOLA A TODAS.\n");
+    h.transcripts.resolve(&job.run_id, true).await.unwrap();
+    assert_eq!(h.read("Uno.en.txt"), "HOLA A TODOS.\n");
+
+    // The original is what it is: translating its translation back would replace it.
+    let job = h.translate(&item, "es").await;
+    let ended = h.until(&job, Stage::Error).await;
+    assert_eq!(ended.error.unwrap().code, ErrorCode::SameLanguage);
+    assert_eq!(h.read("Uno.es.srt"), ORIGINAL);
+
+    // Files with those names that ymd did not make don't count.
+    let other = h.save("Otro.mp4", &h.publish("b", site(&h)), |_| {});
+    std::fs::write(h.video("Otro.fr.srt"), ORIGINAL).unwrap();
+    let job = h.translate(&other, "en").await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.argv("b").len(), 2);
+}
+
+/// Whatever happens to the files, the text to translate is what is said and not a translation.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_original_is_not_mistaken_for_a_translation() {
+    let h = harness().with_translator(&["es-en", "en-fr"]);
+    let from = |h: &Harness| {
+        let argv = h.translator_argv().pop().unwrap();
+        let at = argv.iter().position(|a| a == "--from").unwrap();
+        argv[at + 1].clone()
+    };
+    let item = h.save("Uno.mp4", &h.publish("a", site(&h)), |_| {});
+    let job = h.translate(&item, "en").await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.opens(&item), Some(h.video("Uno.en.txt")));
+
+    // Made again, the original is newer than its translation.
+    let job = h.start(&item).await;
+    h.until(&job, Stage::Conflict).await;
+    h.transcripts.resolve(&job.run_id, true).await.unwrap();
+    assert_eq!(h.opens(&item), Some(h.video("Uno.es.txt")));
+    let job = h.translate(&item, "fr").await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(from(&h), "es");
+    assert_eq!(h.opens(&item), Some(h.video("Uno.fr.txt")));
+
+    // Without its last translation, the original is still there, with what was corrected.
+    let asked = h.argv("a").len();
+    let fixed = ORIGINAL.replace("todos", "todas");
+    std::fs::write(h.video("Uno.es.srt"), &fixed).unwrap();
+    for file in ["Uno.fr.srt", "Uno.fr.txt", "Uno.en.srt", "Uno.en.txt"] {
+        std::fs::remove_file(h.video(file)).unwrap();
+    }
+    assert!(h.item("Uno.mp4").unwrap().transcript);
+    let job = h.translate(&item, "en").await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.read("Uno.en.txt"), "HOLA A TODAS.\n");
+    assert_eq!(h.read("Uno.es.srt"), fixed);
+    assert_eq!(h.argv("a").len(), asked);
+
+    // A text of the person's with the name of the song is not a transcript.
+    let song = |job: &mut Job| job.kind = MediaKind::Audio;
+    let item = h.save("Canción.m4a", &h.publish("b", site(&h)), song);
+    std::fs::write(h.video("Canción.txt"), "Mis notas.").unwrap();
+    for to in ["en", "fr"] {
+        let job = h.translate(&item, to).await;
+        h.until(&job, Stage::Done).await;
+        assert_eq!(h.read(&format!("Canción.{to}.txt")), "HOLA A TODOS.\n");
+    }
+}
+
+/// Swahili has no model, but its text is there: trying again must not make it again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_language_nobody_translates_is_told_and_nothing_else() {
+    let h = harness().with_translator(&["es-en"]);
+    let mut info = site(&h);
+    info["language"] = "sw".into();
+    info["automatic_captions"] = json!({
+        "sw-orig": [{"ext": "json3", "url": h.copy("speech.json3")}],
+    });
+    let item = h.save("Uno.mp4", &h.publish("a", info), |_| {});
+    let mut asked = None;
+    for _ in 0..2 {
+        let job = h.translate(&item, "en").await;
+        let ended = h.until(&job, Stage::Error).await;
+        assert_eq!(ended.error.unwrap().code, ErrorCode::TranslateFailed);
+        assert_eq!(h.read("Uno.sw.srt"), ORIGINAL);
+        let times = h.argv("a").len();
+        assert_eq!(*asked.get_or_insert(times), times);
+    }
+    assert!(h.translator_argv().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_person_can_say_the_language() {
+    let h = harness_with_transcriber().with_translator(&["es-en", "en-fr"]);
+    let item = h.save_speech("Uno.mp4", &hello());
+    let job = h.translate_from(&item, Some("es"), "en").await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.read("Uno.es.txt"), "Hola a todos.\n");
+    let from_spanish = |argv: &Vec<String>| argv.windows(2).any(|w| w == ["--from", "es"]);
+    assert!(from_spanish(&h.translator_argv()[0]));
+
+    // Also of a text that is there without it.
+    let mut info = site(&h);
+    info["automatic_captions"] = json!({});
+    info["language"] = Value::Null;
+    let item = h.save("Dos.mp4", &h.publish("b", info), |_| {});
+    std::fs::write(h.video("Dos.mp4"), format!("100.02 s\n{}\n", hello())).unwrap();
+    let job = h.start(&item).await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.read("Dos.txt"), "Hola a todos.\n");
+    let asked = h.argv("b").len();
+    let job = h.translate_from(&item, Some("es"), "fr").await;
+    h.until(&job, Stage::Done).await;
+    assert!(from_spanish(&h.translator_argv()[1]));
+    assert_eq!(h.read("Dos.fr.txt"), "HOLA A TODOS.\n");
+    assert_eq!(h.argv("b").len(), asked);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_text_that_is_in_that_language_is_saved_and_told() {
+    let h = harness_with_transcriber().with_translator(&["en-es"]);
+    let known = h.save("Uno.mp4", &h.publish("a", site(&h)), |_| {});
+    let job = h.translate(&known, "es").await;
+    let ended = h.until(&job, Stage::Error).await;
+    assert_eq!(ended.error.unwrap().code, ErrorCode::SameLanguage);
+    assert_eq!(h.read("Uno.es.srt"), ORIGINAL);
+    assert!(h.translator_argv().is_empty());
+    // Once it is there, there is nothing to do.
+    let job = h.translate(&known, "es").await;
+    let ended = h.until(&job, Stage::Error).await;
+    assert_eq!(ended.error.unwrap().code, ErrorCode::SameLanguage);
+
+    // Only the text tells it: the site doesn't, and nobody else either.
+    let mut info = site(&h);
+    info["automatic_captions"] = json!({});
+    info["language"] = Value::Null;
+    let heard = h.save("Dos.mp4", &h.publish("b", info), |_| {});
+    std::fs::write(h.video("Dos.mp4"), format!("100.02 s\n{}\n", hello())).unwrap();
+    let job = h.translate(&heard, "en").await;
+    let ended = h.until(&job, Stage::Error).await;
+    assert_eq!(ended.error.unwrap().code, ErrorCode::SameLanguage);
+    assert_eq!(ended.language.as_deref(), Some("en"));
+    assert_eq!(h.read("Dos.en.txt"), "Hola a todos.\n");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_the_translator_the_original_is_saved_and_the_rest_waits() {
+    let h = harness();
+    *h.env.translator.lock().unwrap() = Translator::Missing;
+    let item = h.save("Uno.mp4", &h.publish("a", site(&h)), |_| {});
+    let job = h.translate(&item, "fr").await;
+    let ended = h.until(&job, Stage::Error).await;
+    assert_eq!(ended.error.unwrap().code, ErrorCode::TranslatorMissing);
+    let missing = ended.missing.unwrap();
+    assert_eq!(missing.pairs, ["es-en", "en-fr"]);
+    assert!(missing.size > 20_000_000, "{}", missing.size);
+    assert_eq!(
+        h.transcripts.missing_models(&job.run_id),
+        Some(missing.pairs)
+    );
+    assert_eq!(h.read("Uno.es.srt"), ORIGINAL);
+    assert_eq!(h.opens(&item), Some(h.video("Uno.es.txt")));
+
+    // With the program and one of the two, the other one is still missing.
+    let h = h.with_translator(&["es-en"]);
+    let job = h.translate(&item, "fr").await;
+    let ended = h.until(&job, Stage::Error).await;
+    let less = ended.missing.unwrap();
+    assert_eq!(less.pairs, ["en-fr"]);
+    assert!(less.size < missing.size);
+
+    // Trying again doesn't ask the site.
+    let h = h.with_translator(&["en-fr"]);
+    let asked = h.argv("a").len();
+    let job = h.translate(&item, "fr").await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.argv("a").len(), asked);
+    assert_eq!(h.read("Uno.fr.txt"), "HOLA A TODOS.\n");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_translator_that_misbehaves_leaves_the_original() {
+    let h = harness().with_translator(&["es-en"]);
+    const READY: &str = r#"{"type":"ready","protocol":1,"from":"es","route":["es-en"]}"#;
+    const DONE: &str = r#"{"type":"done"}"#;
+    let said = |id: usize, text: &str| {
+        let line = json!({ "type": "sentence", "id": id, "text": text });
+        format!("{READY}\n{line}\n{DONE}")
+    };
+    for (n, script) in [
+        "nonsense".into(),
+        READY.replace(":1,", ":2,"),
+        READY.replace("\"es\"", "\"../es\""),
+        format!("{READY}\n{READY}"),
+        format!("{READY}\n{DONE}"),
+        DONE.into(),
+        said(1, "Hi."),
+        format!("{}\nexit 3", said(0, "Hi.")),
+        format!("{READY}\nexit 0"),
+        format!("{READY}\nhang"),
+        r#"{"type":"error","kind":"model","detail":"a model is damaged"}"#.into(),
+        r#"{"type":"error","kind":"missing","pairs":["../../es"]}"#.into(),
+        r#"{"type":"error","kind":"missing","from":"es","pairs":["fr-en","../es"]}"#.into(),
+        format!(r#"{{"type":"error","kind":"{}"}}"#, "Hi".repeat(9_000)),
+    ]
+    .iter()
+    .enumerate()
+    {
+        h.translator_does(script);
+        let name = format!("Video {n}");
+        let link = h.publish(&name, site(&h));
+        let item = h.save(&format!("{name}.mp4"), &link, |_| {});
+        let job = h.translate(&item, "en").await;
+        let ended = h.until(&job, Stage::Error).await;
+        let error = ended.error.unwrap();
+        assert_eq!(
+            error.code,
+            ErrorCode::TranslateFailed,
+            "{script}: {error:?}"
+        );
+        assert!(!error.detail.contains("Hola"), "{error:?}");
+        assert!(error.detail.len() < 400, "{error:?}");
+        assert_eq!(h.read(&format!("{name}.es.srt")), ORIGINAL, "{script}");
+        assert!(!h.files().contains(&format!("{name}.en.txt")), "{script}");
+    }
+    // Trying again only translates.
+    let (item, asked) = (h.item("Video 0.mp4").unwrap(), h.argv("Video 0").len());
+    h.translator_does(&said(0, "Hi, everybody."));
+    let job = h.translate(&item, "en").await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.read("Video 0.en.txt"), "Hi, everybody.\n");
+    assert_eq!(h.argv("Video 0").len(), asked);
+
+    // One sentence that makes no sense is left as it was, and what is in a good one is cleaned.
+    let round = "and the world ".repeat(12);
+    for (n, (text, want)) in [
+        ("", "Hola a todos."),
+        (&*round, "Hola a todos."),
+        ("<b>Hi</b>,\u{7}\n everybody.", "Hi, everybody."),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        h.translator_does(&said(0, text));
+        let name = format!("Bien {n}");
+        let link = h.publish(&name, site(&h));
+        let item = h.save(&format!("{name}.mp4"), &link, |_| {});
+        let job = h.translate(&item, "en").await;
+        h.until(&job, Stage::Done).await;
+        assert_eq!(h.read(&format!("{name}.en.txt")), format!("{want}\n"));
+    }
+    h.tmp_is_empty().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn canceling_closes_the_translator_and_leaves_nothing() {
+    let h = harness_with(Limits {
+        ready: Duration::from_secs(60),
+        quiet: Duration::from_secs(60),
+    })
+    .with_translator(&["es-en"]);
+    let pid = h.root.join("pid");
+    h.translator_does(&format!("pid {}\nhang", pid.to_string_lossy()));
+    let item = h.save("Uno.mp4", &h.publish("a", site(&h)), |_| {});
+    let job = h.translate(&item, "en").await;
+    let started = Instant::now();
+    while h.lines("pid").is_empty() {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(h.transcripts.needs_translator());
+    assert!(!h.transcripts.needs_transcriber());
+    let canceled = Instant::now();
+    h.transcripts.cancel(&job.run_id);
+    h.tmp_is_empty().await;
+    assert!(canceled.elapsed() < Duration::from_secs(4));
+    assert!(!is_running(h.lines("pid")[0].parse().unwrap()));
+    assert_eq!(h.files(), ["Uno.mp4"]);
+    assert!(!h.transcripts.needs_translator());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn files_in_the_way_are_one_question() {
+    let h = harness().with_translator(&["es-en"]);
+    let item = h.save("Uno.mp4", &h.publish("a", site(&h)), |_| {});
+    std::fs::write(h.video("Uno.es.srt"), "mine").unwrap();
+    std::fs::write(h.video("Uno.en.txt"), "mine").unwrap();
+    let job = h.translate(&item, "en").await;
+    let asked = h.until(&job, Stage::Conflict).await;
+    assert_eq!(asked.conflicts, ["Uno.es.srt", "Uno.en.txt"]);
+    assert_eq!(h.files(), ["Uno.en.txt", "Uno.es.srt", "Uno.mp4"]);
+    h.transcripts.resolve(&job.run_id, true).await.unwrap();
+    assert_eq!(h.until(&job, Stage::Done).await.stage, Stage::Done);
+    assert_eq!(h.read("Uno.es.srt"), ORIGINAL);
+    assert_eq!(h.read("Uno.en.txt"), "HOLA A TODOS.\n");
+
+    // Without the translation the question is about the original, and then it is told.
+    *h.env.translator.lock().unwrap() = Translator::Missing;
+    let item = h.save("Dos.mp4", &h.publish("b", site(&h)), |_| {});
+    std::fs::write(h.video("Dos.es.txt"), "mine").unwrap();
+    let job = h.translate(&item, "en").await;
+    let asked = h.until(&job, Stage::Conflict).await;
+    assert_eq!(asked.conflicts, ["Dos.es.txt"]);
+    h.transcripts.resolve(&job.run_id, true).await.unwrap();
+    let ended = h.until(&job, Stage::Error).await;
+    assert_eq!(ended.error.unwrap().code, ErrorCode::TranslatorMissing);
+    assert!(ended.missing.is_some());
+    assert_eq!(h.read("Dos.es.txt"), "Hola a todos.\n");
+}
+
+/// A translator needs to know where sentences end, and automatic captions may not tell.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn captions_without_punctuation_are_heard_again_to_translate_them() {
+    let h = harness_with_transcriber().with_translator(&["es-en"]);
+    let word = |n: u64| json!({"tStartMs": n * 1000, "dDurationMs": 1000, "segs": [{"utf8": "hola", "tOffsetMs": 0}]});
+    let events: Vec<Value> = (0..90).map(word).collect();
+    let speech = json!({ "events": events }).to_string();
+    std::fs::write(h.root.join("site/speech.json3"), speech).unwrap();
+    let save = |name: &str, script: &str| {
+        let item = h.save(name, &h.publish(name, site(&h)), |_| {});
+        std::fs::write(h.video(name), format!("100.02 s\n{script}\n")).unwrap();
+        item
+    };
+    let item = save("Uno.mp4", &hello());
+    let job = h.translate(&item, "en").await;
+    let done = h.until(&job, Stage::Done).await;
+    assert_eq!(
+        (done.source, done.skipped),
+        (Some(TranscriptSource::Local), None)
+    );
+    assert_eq!(h.read("Uno.en.txt"), "HOLA A TODOS.\n");
+    assert_eq!(h.read("Uno.es.txt"), "Hola a todos.\n");
+
+    // To read them they are good enough.
+    let item = save("Dos.mp4", &hello());
+    let job = h.start(&item).await;
+    let done = h.until(&job, Stage::Done).await;
+    assert_eq!(done.source, Some(TranscriptSource::AutoCaptions));
+
+    // And to translate them, if the transcriber can't.
+    let item = save("Tres.mp4", "exit 3");
+    let job = h.translate(&item, "en").await;
+    let done = h.until(&job, Stage::Done).await;
+    assert_eq!(done.source, Some(TranscriptSource::AutoCaptions));
+    assert!(h.read("Tres.en.txt").starts_with("HOLA HOLA"));
+}
+
+#[tokio::test]
+async fn nothing_is_translated_to_a_language_without_a_model() {
+    let h = harness().with_translator(&["es-en"]);
+    let item = h.save("Uno.mp4", &h.publish("a", site(&h)), |_| {});
+    for to in ["mt", "../en", "english"] {
+        let req = TranscribeRequest {
+            item_id: item.id,
+            language: None,
+            use_captions: true,
+            translate_to: Some(to.into()),
+        };
+        assert!(h.transcripts.start(req).await.is_err(), "{to}");
+    }
 }
 
 /// The samples keep the times of the file with the real FFmpeg, which leaves out the silence of a
