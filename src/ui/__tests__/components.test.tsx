@@ -82,7 +82,8 @@ describe("ProgressBar", () => {
   it("does not round odd fractions", () => {
     render(<ProgressBar value={1} max={3} />);
     const fill = screen.getByRole("progressbar").firstElementChild as HTMLElement;
-    expect(parseFloat(fill.style.width)).toBeCloseTo(100 / 3, 10);
+    // Browsers and jsdom keep four decimals of a CSS percentage.
+    expect(parseFloat(fill.style.width)).toBeCloseTo(100 / 3, 3);
   });
 
   it("is indeterminate with no fill when the total is unknown", () => {
