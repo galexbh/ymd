@@ -4,6 +4,21 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Separar voz**: en el menú de cada archivo del **Catálogo**, guarda junto a él el instrumental, solo la voz o un video de karaoke. El original no se toca, y se conservan la carátula, las etiquetas, los subtítulos y los capítulos.
+- **Separador**: add-on nuevo que lo hace en tu equipo, sin conexión. **Rápida** separa una canción de 4 minutos en alrededor de 1 minuto; **Mejor** tarda más, separa más limpio y necesita una tarjeta gráfica compatible, aunque sea la integrada. Usa modelos de KUIELab y de Kimberley Jensen (MIT).
+
+### Cambios
+
+- **Catálogo**: cada fila deja a la vista **Abrir archivo** y **Mostrar en la carpeta**. Lo demás está en el menú **⋯**.
+
+### Correcciones
+
+- **Transcribir**: **Reemplazar** solo cambia los archivos que nombró la pregunta. Si otro con uno de esos nombres aparece antes de responder, ymd vuelve a preguntar.
+- Si falta uno de los archivos de un add-on, por ejemplo porque lo retiró el antivirus, ymd lo muestra como no instalado y ofrece instalarlo de nuevo.
+- La descripción de un botón ya no se queda a la vista después de usarlo con el ratón.
+
 ## [0.15.0] - 2026-12-27
 
 ### Novedades

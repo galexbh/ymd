@@ -26,7 +26,7 @@ ymd es una aplicación [Tauri 2](https://v2.tauri.app/): un backend en Rust (`sr
 - **`deps/`**: herramientas gestionadas.
   - `catalog.rs`: datos puros; qué archivo descargar por sistema y arquitectura, y cómo verificarlo.
   - `manager.rs`: descarga, verificación SHA-256, reemplazo atómico y cancelación. `download.rs` corta una descarga que trae más bytes de los previstos.
-  - `transcriber.rs` y `translator.rs`: los programas y modelos del Transcriptor y del Traductor, con su tamaño y su suma fijos.
+  - `transcriber.rs`, `translator.rs` y `separator.rs`: los programas y modelos de los add-ons, con su tamaño y su suma fijos.
   - `jsruntime.rs`: detección de Node (el gestionado primero), Deno, Bun y QuickJS; `nodejs.rs`: la última LTS de Node desde `nodejs.org/dist/index.json`.
 - **`ytdlp/`**: integración con yt-dlp.
   - `args.rs`: construye la lista argv (función pura, con snapshots de `insta`).
@@ -35,11 +35,15 @@ ymd es una aplicación [Tauri 2](https://v2.tauri.app/): un backend en Rust (`sr
   - `probe.rs`: convierte la salida de `-J` en la ficha del enlace. `run.rs`: una ejecución corta, con límite de tiempo y cancelación.
 - **`jobs.rs`**: la cola FIFO, con un límite de descargas simultáneas (1 a 8); cancelar mata el árbol de procesos. `jobs/run.rs` ejecuta cada descarga y `jobs/names.rs` le da su nombre final. Ver el [ciclo de una descarga](#ciclo-de-una-descarga).
 - **`history.rs`**: el catálogo, en SQLite.
+- **`addon/`**: lo que comparten los add-ons. `program.rs` ejecuta su programa con prioridad baja, lo lee línea a línea, con límites, y lo cierra; `media.rs` mide la duración con ffprobe y saca el audio con ffmpeg; `files.rs` guarda el resultado junto al original sin pisar nada.
 - **`transcribe/`**: subtítulos y texto de un archivo del catálogo, uno a la vez y fuera de la cola de descargas.
   - `captions.rs`: elige la pista y la pide con yt-dlp, sin reintentos.
-  - `engine.rs`: sin subtítulos, ejecuta [ymd-transcribe](https://github.com/galexbh/ymd-transcribe) con prioridad baja y lee lo que oye. Su `PROTOCOL.md` describe la conversación.
-  - `translate.rs`: lo mismo con [ymd-translate](https://github.com/galexbh/ymd-translate), frase a frase. `sentences.rs` junta los subtítulos en frases y reparte la traducción en el mismo tramo; `program.rs` es lo común a los dos programas: leerlos línea a línea, con límites, y cerrarlos.
-  - `cues.rs`: convierte `json3`, VTT, SRT o las palabras oídas en los dos archivos. `files.rs` los escribe sin pisar nada; `media.rs` mide la duración con ffprobe y saca el audio con ffmpeg.
+  - `engine.rs`: sin subtítulos, ejecuta [ymd-transcribe](https://github.com/galexbh/ymd-transcribe) y lee lo que oye. Su `PROTOCOL.md` describe la conversación.
+  - `translate.rs`: lo mismo con [ymd-translate](https://github.com/galexbh/ymd-translate), frase a frase. `sentences.rs` junta los subtítulos en frases y reparte la traducción en el mismo tramo.
+  - `cues.rs`: convierte `json3`, VTT, SRT o las palabras oídas en los dos archivos; `files.rs` les da nombre.
+- **`separate/`**: la voz y la música de un archivo del catálogo, por turnos con las transcripciones.
+  - `engine.rs`: ejecuta [ymd-separate](https://github.com/galexbh/ymd-separate) y comprueba lo que devuelve. Su `PROTOCOL.md` describe la conversación.
+  - `media.rs`: hace los archivos con ffmpeg, con las etiquetas y la carátula del original. `names.rs` les da nombre, y por él reconoce lo que un archivo ya tiene hecho.
 - **`settings.rs`**: ajustes en JSON, saneados al leer.
 - **`auth/`**: navegadores y perfiles, cookies, llavero del sistema, ayudante `--netrc-cmd`, y el host nativo del [puente de cookies](/ymd/desarrollo/puente-de-cookies/) con su registro en los navegadores.
 - **`diagnostics/`**: registros locales en JSON, sin datos sensibles, su retención y el zip de **Exportar diagnóstico**. Nada se envía por red.

@@ -3,7 +3,7 @@ title: Dependencies
 description: The tools ymd installs, where they're stored and how they're verified.
 ---
 
-ymd installs the tools it needs in your user folder, checks their SHA-256 checksum when the author publishes one, and keeps them up to date. It installs nothing system-wide. The **Dependencies** screen lists each tool with its level, status (**Installed**, **System**, **Missing**), version and verification. The [**Transcriber**](/ymd/en/guia/transcribir/#on-your-computer-with-the-transcriber) and the [**Translator**](/ymd/en/guia/transcribir/#in-another-language-with-the-translator) have their own section, **Add-ons**.
+ymd installs the tools it needs in your user folder, checks their SHA-256 checksum when the author publishes one, and keeps them up to date. It installs nothing system-wide. The **Dependencies** screen lists each tool with its level, status (**Installed**, **System**, **Missing**), version and verification. The [**Transcriber**](/ymd/en/guia/transcribir/#on-your-computer-with-the-transcriber), the [**Translator**](/ymd/en/guia/transcribir/#in-another-language-with-the-translator) and the [**Separator**](/ymd/en/guia/separar/) have their own section, **Add-ons**.
 
 ## Tools
 

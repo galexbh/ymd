@@ -17,10 +17,10 @@ Up to version 0.11.0, a playlist left only the entry of its last file. The other
 
 ## Actions
 
-For each entry:
+Each entry has **Open file** and **Show in folder** in sight. The **⋯** menu (**More actions**) has the rest:
 
-- **Open file** or **Show in folder**.
 - [**Transcribe**](/ymd/en/guia/transcribir/): saves the captions and the text of what is said. **Open text** appears afterwards.
+- [**Separate voice**](/ymd/en/guia/separar/): saves the instrumental, the voice or a karaoke video. It appears with the **Separator** add-on installed.
 - **Download again**, with the same link. For a playlist, only that video.
 - **Delete from catalog**: removes the entry, not the file.
 

@@ -54,7 +54,7 @@ translator_install(runId)      → DepsReport
 - **Instalación:** `DepId` `translator`. El programa pesa menos de 1 MiB; cada modelo, de 14 a 48 MiB, y traduce en un solo sentido entre el inglés y otro idioma. Son 72, en `deps/translator_models.rs`, con su tamaño y su SHA-256. Están en la versión `models-1` de `ymd-translate`, sin modificar.
 - **Rutas:** directa si uno de los dos idiomas es el inglés; si no, pasa por él y hacen falta dos modelos.
 - **Dónde quedan:** en `ymd-translate-models-1/<par>/`, dentro de la carpeta de herramientas. Cada carpeta llega entera, por cambio de nombre, así que añadir un idioma no molesta a una traducción en curso.
-- **Ejecución:** prioridad baja, con los mismos límites y cierre que el Transcriptor (`transcribe/program.rs`). Hay éxito solo con todas las frases, `done` y código 0.
+- **Ejecución:** prioridad baja, con los mismos límites y cierre que el Transcriptor (`addon/program.rs`). Hay éxito solo con todas las frases, `done` y código 0.
 
 ### Por qué estos modelos
 

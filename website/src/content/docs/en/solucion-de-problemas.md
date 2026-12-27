@@ -113,7 +113,7 @@ If they're already on, click **Test cookies** on that same screen: it tells you 
 
 **Fix:** choose another destination folder in **Settings → Downloads**.
 
-## Transcripts
+## Transcripts and separations
 
 ### The site has no captions that can be used
 
@@ -139,13 +139,13 @@ If they're already on, click **Test cookies** on that same screen: it tells you 
 
 ### The file changed or is gone
 
-`file_changed`. The file or its catalog entry changed while it was being transcribed. Nothing was saved.
+`file_changed`. The file or its catalog entry changed while ymd was working on it. Nothing was saved.
 
-**Fix:** check that the file is still in its folder and transcribe it again.
+**Fix:** check that the file is still in its folder and try again.
 
 ### The file's folder can't be written to
 
-`folder_not_writable`. The text is saved next to the file, and your user can't write there.
+`folder_not_writable`. The result is saved next to the file, and your user can't write there.
 
 **Fix:** the **Open folder** button takes you to it. Check that it isn't read-only and press **Retry**.
 
@@ -174,6 +174,22 @@ If it failed on your computer, the fix is in the Transcriber: remove it in **Add
 `translate_failed`. The Translator didn't recognize the language of the text, has none for it, or failed. The original is saved.
 
 **Fix:** press **Retry** or use **Choose the language**. If it fails again, remove the Translator in **Add-ons** and install it again. On Windows, **Smart App Control** can block it, because the program isn't signed.
+
+### The Separator is missing
+
+`separator_missing`. The program that separates the voice, or the model for **Best**, is missing.
+
+**Fix:** press **Install and continue**. ymd downloads only what is missing and goes on with the [separation](/ymd/en/guia/separar/).
+
+### The file has no sound
+
+`no_audio`. There is nothing to separate. It happens with videos downloaded without audio.
+
+### Couldn't separate the voice
+
+`separate_failed`. The Separator failed, ran out of memory or the graphics card stopped answering. Nothing was saved.
+
+**Fix:** press **Retry**. If you were using **Best**, **Use Fast** doesn't need the graphics card; updating its driver can fix it too. If there is little free memory, close other programs. If it fails again, remove the Separator in **Add-ons** and install it again. On Windows, **Smart App Control** can block it, because the program isn't signed.
 
 ## Other
 

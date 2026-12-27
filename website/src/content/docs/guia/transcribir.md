@@ -9,10 +9,10 @@ description: Subtítulos y texto de lo que ya descargaste, también en otro idio
 
 ## Cómo se hace
 
-1. En el [**Catálogo**](/ymd/guia/catalogo/), pulsa **Transcribir** en la fila del archivo. No sale si el archivo se movió o se borró.
+1. En el [**Catálogo**](/ymd/guia/catalogo/), abre el menú **⋯** (**Más acciones**) de la fila y elige **Transcribir**. No sale si el archivo se movió o se borró.
 2. Deja **Idioma hablado** en **Detectar** y pulsa **Transcribir**.
 
-La fila muestra cómo va, con el porcentaje cuando el texto se hace en tu equipo, y la **X** lo cancela. Si pides varios, se hacen uno por uno, sin ocupar el turno de una descarga. Al terminar, ymd avisa y en la fila aparece el botón **Abrir texto**.
+La fila muestra cómo va, con el porcentaje cuando el texto se hace en tu equipo, y la **X** lo cancela. Si pides varios, se hacen uno por uno, sin ocupar el turno de una descarga. Al terminar, ymd avisa y el menú de la fila gana **Abrir texto**.
 
 ## Qué se guarda
 

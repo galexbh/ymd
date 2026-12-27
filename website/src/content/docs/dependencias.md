@@ -3,7 +3,7 @@ title: Dependencias
 description: Las herramientas que ymd instala, dónde se guardan y cómo se verifican.
 ---
 
-ymd instala las herramientas que necesita en tu carpeta de usuario, comprueba su suma SHA-256 cuando el autor la publica y las mantiene actualizadas. No instala nada a nivel de sistema. La pantalla **Dependencias** muestra cada herramienta con su nivel, estado (**Instalado**, **Del sistema**, **Falta**), versión y verificación. El [**Transcriptor**](/ymd/guia/transcribir/#en-tu-equipo-con-el-transcriptor) y el [**Traductor**](/ymd/guia/transcribir/#en-otro-idioma-con-el-traductor) están en su propia sección, **Add-ons**.
+ymd instala las herramientas que necesita en tu carpeta de usuario, comprueba su suma SHA-256 cuando el autor la publica y las mantiene actualizadas. No instala nada a nivel de sistema. La pantalla **Dependencias** muestra cada herramienta con su nivel, estado (**Instalado**, **Del sistema**, **Falta**), versión y verificación. El [**Transcriptor**](/ymd/guia/transcribir/#en-tu-equipo-con-el-transcriptor), el [**Traductor**](/ymd/guia/transcribir/#en-otro-idioma-con-el-traductor) y el [**Separador**](/ymd/guia/separar/) están en su propia sección, **Add-ons**.
 
 ## Herramientas
 

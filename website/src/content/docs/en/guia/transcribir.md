@@ -9,10 +9,10 @@ description: Captions and text for what you already downloaded, also in another 
 
 ## How to do it
 
-1. In the [**Catalog**](/ymd/en/guia/catalogo/), press **Transcribe** in the file's row. It isn't there if the file was moved or deleted.
+1. In the [**Catalog**](/ymd/en/guia/catalogo/), open the **⋯** menu (**More actions**) of the row and choose **Transcribe**. It isn't there if the file was moved or deleted.
 2. Leave **Spoken language** on **Detect** and press **Transcribe**.
 
-The row shows its progress, with a percentage when the text is made on your computer, and the **X** cancels it. If you ask for several, they are done one by one, without taking up a download slot. When it finishes, ymd tells you and the **Open text** button appears in the row.
+The row shows its progress, with a percentage when the text is made on your computer, and the **X** cancels it. If you ask for several, they are done one by one, without taking up a download slot. When it finishes, ymd tells you and the menu of the row gains **Open text**.
 
 ## What is saved
 
