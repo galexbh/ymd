@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use ymd_lib::addon::program::Limits;
 use ymd_lib::deps::transcriber::{Engine, Transcriber};
 use ymd_lib::deps::translator::{self, Translator};
 use ymd_lib::deps::Tools;
@@ -17,7 +18,6 @@ use ymd_lib::model::{
     ErrorCode, HistoryItem, HistoryQuery, Job, JobStage, MediaKind, Settings, TranscribeRequest,
     TranscriptJob, TranscriptSource, TranscriptStage as Stage,
 };
-use ymd_lib::transcribe::program::Limits;
 use ymd_lib::transcribe::{TranscriptEnv, Transcripts};
 use ymd_lib::ytdlp::progress::SavedFile;
 
@@ -1511,6 +1511,15 @@ async fn files_in_the_way_are_one_question() {
     let asked = h.until(&job, Stage::Conflict).await;
     assert_eq!(asked.conflicts, ["Uno.es.srt", "Uno.en.txt"]);
     assert_eq!(h.files(), ["Uno.en.txt", "Uno.es.srt", "Uno.mp4"]);
+    // The yes is for those two: one that came later is asked about too.
+    std::fs::write(h.video("Uno.es.txt"), "mine").unwrap();
+    h.transcripts.resolve(&job.run_id, true).await.unwrap();
+    let asked = h.transcripts.list().remove(0);
+    assert_eq!(asked.stage, Stage::Conflict);
+    assert_eq!(asked.conflicts, ["Uno.es.srt", "Uno.es.txt", "Uno.en.txt"]);
+    for name in ["Uno.es.srt", "Uno.es.txt", "Uno.en.txt"] {
+        assert_eq!(h.read(name), "mine", "{name}");
+    }
     h.transcripts.resolve(&job.run_id, true).await.unwrap();
     assert_eq!(h.until(&job, Stage::Done).await.stage, Stage::Done);
     assert_eq!(h.read("Uno.es.srt"), ORIGINAL);
@@ -1614,9 +1623,16 @@ async fn real_ffmpeg_keeps_the_times() {
             .status();
         assert!(made.unwrap().success());
         let never = std::future::pending();
-        ymd_lib::transcribe::media::samples(&file, &pcm, total, &tools, never)
-            .await
-            .unwrap();
+        ymd_lib::addon::media::samples(
+            &file,
+            &pcm,
+            total,
+            &ymd_lib::transcribe::AUDIO,
+            &tools,
+            never,
+        )
+        .await
+        .unwrap();
         let pcm = std::fs::read(&pcm).unwrap();
         let loud = |ms: u64| {
             let samples = pcm

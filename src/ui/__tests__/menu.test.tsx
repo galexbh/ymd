@@ -1,0 +1,145 @@
+import "./helpers";
+import { useState } from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Captions, Download, Trash2 } from "lucide-react";
+import { describe, expect, it, vi } from "vitest";
+import { Dialog } from "../Dialog";
+import { Menu } from "../Menu";
+
+function setup(onSelect = vi.fn()) {
+  const item = (label: string, icon = Captions) => ({
+    label,
+    icon,
+    onSelect: () => onSelect(label),
+  });
+  render(
+    <>
+      <Menu
+        label="Más acciones de Canción"
+        tooltip="Más acciones"
+        items={[item("Transcribir"), item("Descargar", Download), item("Borrar", Trash2)]}
+      />
+      <button>Después</button>
+    </>,
+  );
+  const button = screen.getByRole("button", { name: "Más acciones de Canción" });
+  const at = (name: string) => screen.getByRole("menuitem", { name });
+  return { user: userEvent.setup(), onSelect, button, at };
+}
+
+describe("Menu", () => {
+  it("opens on its first action, and gives the focus back before doing it", async () => {
+    const { user, button, at, onSelect } = setup();
+    expect(button).toHaveAttribute("aria-haspopup", "menu");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    onSelect.mockImplementation(() => expect(button).toHaveFocus());
+    await user.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    // The hint would lie over the rows for as long as the menu is open.
+    expect(screen.getByRole("tooltip").parentElement).toHaveAttribute("data-dismissed", "true");
+    expect(screen.getByRole("menu", { name: "Más acciones de Canción" })).toBeInTheDocument();
+    expect(at("Transcribir")).toHaveFocus();
+    await user.click(at("Descargar"));
+    expect(onSelect.mock.calls).toEqual([["Descargar"]]);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("moves with the arrows, Home, End and the first letter", async () => {
+    const { user, button, at, onSelect } = setup();
+    button.focus();
+    await user.keyboard("{ArrowUp}");
+    expect(at("Borrar")).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(at("Transcribir")).toHaveFocus();
+    await user.keyboard("{ArrowUp}{ArrowUp}");
+    expect(at("Descargar")).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(at("Transcribir")).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(at("Borrar")).toHaveFocus();
+    await user.keyboard("d");
+    expect(at("Descargar")).toHaveFocus();
+    await user.keyboard("x");
+    expect(at("Descargar")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(onSelect).toHaveBeenCalledWith("Descargar");
+    expect(button).toHaveFocus();
+  });
+
+  it("closes without doing anything", async () => {
+    const { user, button, onSelect } = setup();
+    const closed = () => expect(screen.queryByRole("menu")).toBeNull();
+    const shortcuts = vi.fn();
+    window.addEventListener("keydown", shortcuts);
+    await user.click(button);
+    await user.keyboard("{Escape}");
+    closed();
+    expect(button).toHaveFocus();
+    // What the window does with Escape is not for the menu.
+    expect(shortcuts).not.toHaveBeenCalled();
+    window.removeEventListener("keydown", shortcuts);
+
+    await user.click(button);
+    await user.click(button);
+    closed();
+
+    await user.click(button);
+    await user.tab();
+    closed();
+    expect(screen.getByRole("button", { name: "Después" })).toHaveFocus();
+
+    await user.click(button);
+    await user.click(document.body);
+    closed();
+
+    await user.click(button);
+    fireEvent.scroll(document);
+    closed();
+
+    await user.click(button);
+    act(() => void window.dispatchEvent(new Event("resize")));
+    closed();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("keeps the keyboard when the action that had it goes away", async () => {
+    const item = (label: string) => ({ label, icon: Captions, onSelect: () => {} });
+    const menu = (...labels: string[]) => (
+      <Menu label="Más" tooltip="Más" items={labels.map(item)} />
+    );
+    const user = userEvent.setup();
+    const { rerender } = render(menu("Cancelar", "Borrar"));
+    rerender(menu("Cancelar", "Borrar"));
+    expect(document.body).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Más" }));
+    expect(screen.getByRole("menuitem", { name: "Cancelar" })).toHaveFocus();
+    rerender(menu("Descargar", "Borrar"));
+    expect(screen.getByRole("menuitem", { name: "Descargar" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("button", { name: "Más" })).toHaveFocus();
+  });
+
+  it("the dialog it opens gives the focus back to its button", async () => {
+    function Row() {
+      const [open, setOpen] = useState(false);
+      const items = [{ label: "Separar", icon: Captions, onSelect: () => setOpen(true) }];
+      return (
+        <>
+          <Menu label="Más" tooltip="Más" items={items} />
+          <Dialog open={open} onClose={() => setOpen(false)} title="Separar">
+            <button>Sí</button>
+          </Dialog>
+        </>
+      );
+    }
+    render(<Row />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Más" }));
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Sí" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Más" })).toHaveFocus();
+  });
+});

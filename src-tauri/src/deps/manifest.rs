@@ -15,7 +15,7 @@ pub const FILE_NAME: &str = ".ymd-manifest.json";
 /// Serializes read-modify-write cycles across concurrent installs in this process.
 static LOCK: Mutex<()> = Mutex::new(());
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     /// Release tag (`2026.08.19`, `v2.9.7`, `latest`).
@@ -46,6 +46,7 @@ pub fn key(id: DepId) -> &'static str {
         DepId::Atomicparsley => "atomicparsley",
         DepId::Transcriber => "transcriber",
         DepId::Translator => "translator",
+        DepId::Separator => "separator",
     }
 }
 

@@ -6,8 +6,8 @@
 //! - The times it says are put in order by [`cues::spoken`].
 
 use super::cues::{self, Cue};
-use super::program::{self, Failure, Limits, Lines, Silence, PROTOCOL};
-use super::Stop;
+use crate::addon::program::{self, Failure, Limits, Lines, Silence, PROTOCOL};
+use crate::addon::Stop;
 use crate::deps::transcriber::Engine;
 use crate::model::{CommandError, ErrorCode};
 use serde::Deserialize;
@@ -19,7 +19,7 @@ const NAME: &str = "the transcriber";
 
 pub struct Request<'a> {
     pub engine: &'a Engine,
-    /// Samples as [`super::media::samples`] leaves them.
+    /// Samples as [`crate::addon::media::samples`] leaves them.
     pub audio: &'a Path,
     /// The language that is spoken, if it is known.
     pub language: Option<&'a str>,
@@ -78,7 +78,7 @@ where
     match heard {
         Ok(words) => {
             let total = req.total;
-            Ok(super::blocking(move || Ok(cues::spoken(words, total))).await?)
+            Ok(crate::addon::blocking(move || Ok(cues::spoken(words, total))).await?)
         }
         Err(Failure::Broken(why) | Failure::Failed(why)) => {
             Err(CommandError::new(ErrorCode::TranscribeFailed, why).into())

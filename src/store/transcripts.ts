@@ -73,7 +73,9 @@ export const useTranscripts = create<TranscriptsState>((set, get) => ({
     const wanted = () => get().waiting[itemId] === runId && get().byItem[itemId]?.runId === runId;
     try {
       const install = () =>
-        translator ? deps.installForRun(run, wanted) : deps.install("transcriber");
+        translator
+          ? deps.installForRun("translator", { runId, pairs: run.missing?.pairs }, wanted)
+          : deps.install("transcriber");
       if (!(await install()) || !wanted()) return;
       // Before it starts: it can end before its id arrives.
       if (translator && run.missing?.pairs.length === 0) agreed.add(itemId);

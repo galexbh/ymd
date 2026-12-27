@@ -21,10 +21,12 @@ pub enum DepId {
     Transcriber,
     /// Translation on this computer: the `ymd-translate` program and a model for each language.
     Translator,
+    /// Voice and music apart on this computer: the `ymd-separate` programs and their models.
+    Separator,
 }
 
 impl DepId {
-    pub const ALL: [DepId; 7] = [
+    pub const ALL: [DepId; 8] = [
         DepId::Ytdlp,
         DepId::Ffmpeg,
         DepId::Node,
@@ -32,11 +34,15 @@ impl DepId {
         DepId::Atomicparsley,
         DepId::Transcriber,
         DepId::Translator,
+        DepId::Separator,
     ];
 
     /// Whether it is a program of ymd's own. The system never has a copy of it.
     pub fn is_own(self) -> bool {
-        matches!(self, DepId::Transcriber | DepId::Translator)
+        matches!(
+            self,
+            DepId::Transcriber | DepId::Translator | DepId::Separator
+        )
     }
 }
 
@@ -77,7 +83,7 @@ pub struct DepStatus {
     /// Copyable package-manager command when `can_install` is false (e.g. `brew install aria2`).
     pub manual_hint: Option<String>,
     /// Bytes it takes on disk, or to download while it is missing. Only for what is large enough
-    /// to say it before: the transcriber and the translator.
+    /// to say it before: the programs of ymd's own.
     pub size: Option<u64>,
     /// Models the translator has, such as `en-es`. Empty for every other tool.
     pub languages: Vec<String>,
@@ -579,6 +585,13 @@ pub enum ErrorCode {
     TranslateFailed,
     /// The text is in the language it was going to be translated to. It is saved.
     SameLanguage,
+    /// The separator or the model of the quality asked for is not installed:
+    /// `SeparationJob::missing` says how much it takes.
+    SeparatorMissing,
+    /// A separation failed for a reason without a code of its own.
+    SeparateFailed,
+    /// The file has no sound.
+    NoAudio,
     Unknown,
 }
 
@@ -658,6 +671,12 @@ pub enum OpenTarget {
     History { id: i64 },
     /// The text of a download in the history.
     Transcript { id: i64 },
+    /// What was separated from a download in the history, or the folder it is in.
+    Separation {
+        id: i64,
+        output: SeparationOutput,
+        folder: bool,
+    },
     /// The folder with the managed tools.
     BinDir,
     /// ymd's own data folder: history, logs, encrypted cookies.
@@ -805,6 +824,97 @@ pub struct TranscriptJob {
     /// Names (never paths) of the files in the way, in `Conflict`.
     pub conflicts: Vec<String>,
     pub error: Option<JobError>,
+}
+
+// ───────────────────────────── Separations ─────────────────────────────
+
+/// What can be saved of a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeparationOutput {
+    /// The music, without the voice.
+    Instrumental,
+    /// The voice, without the music.
+    Vocals,
+    /// The same video, without the voice.
+    Karaoke,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeparationQuality {
+    Fast,
+    /// Cleaner. It needs a graphics card and a model of its own.
+    Best,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeparateRequest {
+    /// `HistoryItem::id`.
+    pub item_id: i64,
+    pub outputs: Vec<SeparationOutput>,
+    pub quality: SeparationQuality,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeparationStage {
+    /// Waiting for the one before it, which can be a transcript.
+    Queued,
+    /// Taking the audio out of the file.
+    Audio,
+    Separating,
+    Saving,
+    /// There are files with those names: `separation_resolve` decides.
+    Conflict,
+    Done,
+    Error,
+    Canceled,
+}
+
+/// One request to separate a file of the catalog.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeparationJob {
+    /// New on every attempt, so a late event of the previous one is told apart.
+    pub run_id: JobId,
+    pub item_id: i64,
+    pub title: String,
+    pub outputs: Vec<SeparationOutput>,
+    pub quality: SeparationQuality,
+    pub stage: SeparationStage,
+    /// From 0 to 1, in `Separating`.
+    pub progress: Option<f64>,
+    /// Seconds left of `Separating`, once there is a way to tell.
+    pub eta: Option<u64>,
+    /// With `SeparatorMissing`, bytes to download: `separator_install` gets it.
+    pub missing: Option<u64>,
+    /// Names (never paths) of the files in the way, in `Conflict`.
+    pub conflicts: Vec<String>,
+    pub error: Option<JobError>,
+}
+
+/// Whether `SeparationQuality::Best` can be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BestQuality {
+    Ready,
+    /// Its model has to be downloaded.
+    Missing,
+    /// This computer has no graphics card it can use, and without one it takes half an hour.
+    Unsupported,
+}
+
+/// What there is to choose from before separating a file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeparationOptions {
+    /// What the file has already, next to it.
+    pub made: Vec<SeparationOutput>,
+    pub best: BestQuality,
+    /// Bytes of its model.
+    pub best_size: u64,
 }
 
 // ───────────────────────────── Auth ─────────────────────────────
@@ -961,6 +1071,8 @@ pub const EVT_JOB_REMOVED: &str = "job://removed";
 /// `QueueSchedule`.
 pub const EVT_QUEUE_SCHEDULE: &str = "queue://schedule";
 pub const EVT_TRANSCRIPT_UPDATE: &str = "transcript://update";
+/// Payload: `SeparationJob`.
+pub const EVT_SEPARATION_UPDATE: &str = "separation://update";
 pub const EVT_DEPS_PROGRESS: &str = "deps://progress";
 pub const EVT_DEPS_CHANGED: &str = "deps://changed";
 /// A link from the browser is waiting (`take_pending_url`); no payload.

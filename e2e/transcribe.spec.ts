@@ -6,46 +6,55 @@ import { expect, test } from "./fixtures";
 const row = (page: Page, title: string) =>
   page.getByTestId(/^catalog-row-/).filter({ hasText: title });
 
+/** Opens the «⋯» of a row, or chooses one of its actions. */
+const more = (row: Locator) => row.getByRole("button", { name: /^Más acciones de / });
+async function choose(page: Page, row: Locator, action: string) {
+  await more(row).click();
+  await page.getByRole("menuitem", { name: action }).click();
+}
+
 test("a video gets its text, one click away from the row", async ({ page, app }) => {
   await app.open({ scenario: "ready" });
   await page.getByTestId("nav-catalog").click();
   const video = row(page, "Cómo hacer pan de masa madre");
-  await video.getByRole("button", { name: /^Transcribir / }).click();
+  await choose(page, video, "Transcribir");
   const dialog = page.getByRole("dialog", { name: "Transcribir" });
   await dialog.getByLabel("Idioma hablado").selectOption({ label: "Español" });
   await dialog.getByRole("button", { name: "Transcribir" }).click();
   await expect(dialog).toBeHidden();
-  await expect(video.getByRole("button", { name: /^Abrir el texto de / })).toBeVisible();
   await expect(page.getByText("Texto guardado")).toBeVisible();
+  await more(video).click();
+  await expect(page.getByRole("menuitem", { name: "Abrir texto" })).toBeInViewport({ ratio: 1 });
 });
 
 test("with the keyboard, the focus stays on the row", async ({ page, app }) => {
   await app.open({ scenario: "ready", speed: 1 });
   await page.getByTestId("nav-catalog").click();
   const video = row(page, "Cómo hacer pan de masa madre");
-  await video.getByRole("button", { name: /^Transcribir / }).focus();
+  await more(video).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Transcribir" })).toBeFocused();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Transcribir" });
   await expect(dialog.getByLabel("Idioma hablado")).toBeFocused();
   await dialog.getByRole("button", { name: "Transcribir" }).press("Enter");
-  const cancel = video.getByRole("button", { name: /^Cancelar la transcripción de / });
-  await expect(cancel).toBeFocused();
+  await expect(more(video)).toBeFocused();
   await expect(video.getByRole("status")).toContainText("Buscando subtítulos");
-  await page.keyboard.press("Enter");
+  await video.getByRole("button", { name: /^Cancelar la transcripción de / }).press("Enter");
   await expect(video.getByRole("status")).toBeHidden();
-  await expect(video.getByRole("button", { name: /^Transcribir / })).toBeFocused();
+  await expect(more(video)).toBeFocused();
 });
 
 test("a site without captions: installs the transcriber and goes on", async ({ page, app }) => {
   await app.open({ scenario: "ready" });
   await page.getByTestId("nav-catalog").click();
   const podcast = row(page, "Podcast Ep. 42");
-  await podcast.getByRole("button", { name: /^Transcribir / }).click();
+  await choose(page, podcast, "Transcribir");
   await page.getByRole("dialog").getByRole("button", { name: "Transcribir" }).click();
   const notice = page.getByTestId(/^catalog-transcript-/);
   await notice.getByRole("button", { name: "Instalar y seguir" }).click();
   await expect(notice.getByRole("progressbar")).toBeVisible();
-  await expect(podcast.getByRole("button", { name: /^Abrir el texto de / })).toBeVisible();
+  await expect(page.getByText("Texto guardado")).toBeVisible();
   await expect(notice).toHaveCount(0);
 
   await page.getByTestId("nav-addons").click();
@@ -63,7 +72,7 @@ test("a video in another language: installs the translator and goes on", async (
   await app.open({ scenario: "ready" });
   await page.getByTestId("nav-catalog").click();
   const video = row(page, "Cómo hacer pan de masa madre");
-  await video.getByRole("button", { name: /^Transcribir / }).click();
+  await choose(page, video, "Transcribir");
   const dialog = page.getByRole("dialog", { name: "Transcribir" });
   await dialog.getByLabel("Traducir a").selectOption({ label: "Francés" });
   await dialog.getByRole("button", { name: "Transcribir" }).click();
@@ -87,9 +96,7 @@ test("the dialog fits the smallest window with every field", async ({ page, app 
   await page.setViewportSize({ width: 880, height: 560 });
   await app.open({ scenario: "ready" });
   await page.getByTestId("nav-catalog").click();
-  await row(page, "Cómo hacer pan de masa madre")
-    .getByRole("button", { name: /^Transcribir / })
-    .click();
+  await choose(page, row(page, "Cómo hacer pan de masa madre"), "Transcribir");
   const dialog = page.getByRole("dialog", { name: "Transcribir" });
   await dialog.getByLabel("Traducir a").selectOption({ label: "Francés" });
   await expect(dialog.getByRole("button", { name: "Transcribir" })).toBeInViewport({ ratio: 1 });
@@ -125,9 +132,7 @@ for (const width of [880, 1174]) {
     await app.open({ scenario: "ready" });
     await page.getByTestId("nav-catalog").click();
     for (const title of ["Conferencia: El futuro", "Podcast Ep. 42"]) {
-      await row(page, title)
-        .getByRole("button", { name: /^Transcribir / })
-        .click();
+      await choose(page, row(page, title), "Transcribir");
       await page.getByRole("dialog").getByRole("button", { name: "Transcribir" }).click();
     }
     const notices = page.getByTestId(/^catalog-transcript-/);

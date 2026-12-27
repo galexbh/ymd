@@ -6,9 +6,9 @@
 //!   can't be a translation is left as it was.
 
 use super::cues;
-use super::program::{self, Failure, Limits, Lines, Silence, PROTOCOL};
 use super::sentences::{makes_sense, Sentence};
-use super::Stop;
+use crate::addon::program::{self, Failure, Limits, Lines, Silence, PROTOCOL};
+use crate::addon::Stop;
 use crate::deps::translator::{self, Engine};
 use crate::model::{CommandError, ErrorCode};
 use serde::Deserialize;
@@ -99,7 +99,7 @@ pub async fn translate(
     cancel: impl Future<Output = ()>,
 ) -> Result<Translated, Miss> {
     let (file, sentences) = (req.dir.join("sentences.jsonl"), Arc::clone(&req.sentences));
-    let text = super::blocking(move || write(&sentences, file)).await?;
+    let text = crate::addon::blocking(move || write(&sentences, file)).await?;
     let mut command = crate::process::command(&req.engine.exe);
     command
         .args(["--protocol", "1", "--to", req.to, "--text"])

@@ -20,6 +20,9 @@ import type {
   OwnedItem,
   PendingJob,
   ProbeResult,
+  SeparateRequest,
+  SeparationJob,
+  SeparationOptions,
   Settings,
   SiteCredential,
   TranscribeRequest,
@@ -44,6 +47,8 @@ export const api = {
   /** what a transcript could not be translated without: the translator, if it is not there, and
    * the languages it said; canceled like any other install */
   translatorInstall: (runId: string) => invoke<DepsReport>("translator_install", { runId }),
+  /** the same of a separation: the separator, and the model of the quality it asked for */
+  separatorInstall: (runId: string) => invoke<DepsReport>("separator_install", { runId }),
   depsCancel: (id: DepId) => invoke<void>("deps_cancel", { id }),
   depsRemove: (id: DepId) => invoke<DepsReport>("deps_remove", { id }),
   depsInstallRecommended: () => invoke<DepsReport>("deps_install_recommended"),
@@ -95,6 +100,21 @@ export const api = {
   transcriptCancel: (runId: string) => invoke<void>("transcript_cancel", { runId }),
   /** the runs under way, waiting for an answer or failed */
   transcriptsList: () => invoke<TranscriptJob[]>("transcripts_list"),
+
+  // separations
+  /** what there is to choose from; the first time it asks the graphics card, which takes a moment */
+  separationOptions: (itemId: number) =>
+    invoke<SeparationOptions>("separation_options", { itemId }),
+  /** asks for the voice and the music of a catalog entry; one already being worked on answers with
+   * the run it has */
+  separationStart: (req: SeparateRequest) => invoke<SeparationJob>("separation_start", { req }),
+  /** answers a `conflict`: replace those files, or leave them and forget it */
+  separationResolve: (runId: string, replace: boolean) =>
+    invoke<void>("separation_resolve", { runId, replace }),
+  /** stops a run, or forgets one that failed */
+  separationCancel: (runId: string) => invoke<void>("separation_cancel", { runId }),
+  /** the runs under way, waiting for an answer or failed */
+  separationsList: () => invoke<SeparationJob[]>("separations_list"),
 
   // settings
   settingsGet: () => invoke<Settings>("settings_get"),

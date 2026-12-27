@@ -13,6 +13,7 @@ use ymd_lib::deps::download::{self, Size};
 use ymd_lib::deps::manager::{Canceled, DepsManager, ProgressFn};
 use ymd_lib::deps::manifest::Manifest;
 use ymd_lib::deps::nodejs;
+use ymd_lib::deps::separator::Separator;
 use ymd_lib::deps::transcriber::Transcriber;
 use ymd_lib::deps::translator::{self, Translator};
 use ymd_lib::model::{DepId, DepPhase, DepProgress, DepState, UpdateChannel};
@@ -1323,4 +1324,189 @@ async fn a_translator_ymd_did_not_install_is_not_run() {
         .unwrap();
     let exe = std::fs::read(e.bin.join(exe_name("ymd-translate"))).unwrap();
     assert_eq!(exe, b"v0.1.0");
+}
+
+// ───────────────────────────── Separator ─────────────────────────────
+
+const BEST: &str = "/pinned/best";
+
+/// Files of the test instead of the real ones, for the entry of Linux.
+struct WithSeparator {
+    server: MockServer,
+    _dir: TempDir,
+    bin: PathBuf,
+    mgr: DepsManager,
+    spec: DepSpec,
+    archive: Vec<u8>,
+    fast: Vec<u8>,
+    best: Vec<u8>,
+}
+
+fn with_separator(version: &str) -> WithSeparator {
+    let e = env();
+    let linux = Platform {
+        os: catalog::Os::Linux,
+        arch: catalog::Arch::X86_64,
+    };
+    let mut spec = catalog::spec(DepId::Separator, linux, catalog::channel_repo(CHANNEL));
+    let file = |name: &str| (format!("./{}", exe_name(name)), version.as_bytes().to_vec());
+    let archive = tar_gz_bytes(&[file("ymd-separate"), file("ymd-separate-gpu")]);
+    let (fast, best) = (b"small".repeat(1000), b"large".repeat(3000));
+    let pin = |name: &str, path: &str, body: &[u8]| Pin {
+        name: name.to_string().into(),
+        url: e.server.url(path).into(),
+        bytes: body.len() as u64,
+        sha256: sha(body).into(),
+    };
+    let source = spec.source.as_mut().unwrap();
+    source.tag = Some(version.into());
+    source.checksum = Checksum::Pinned(pin("program.tar.gz", PROGRAM, &archive));
+    spec.model = Some(pin("small.onnx", MODEL, &fast));
+    spec.extra = Some(pin("large.gguf", BEST, &best));
+    WithSeparator {
+        server: e.server,
+        _dir: e._dir,
+        bin: e.bin,
+        mgr: e.mgr.with_spec(spec.clone()),
+        spec,
+        archive,
+        fast,
+        best,
+    }
+}
+
+async fn separator_status(mgr: &DepsManager) -> ymd_lib::model::DepStatus {
+    let report = mgr.report(false).await.unwrap();
+    let mut deps = report.deps.into_iter();
+    deps.find(|d| d.id == DepId::Separator).unwrap()
+}
+
+fn best_of(mgr: &DepsManager) -> Option<PathBuf> {
+    match mgr.separator() {
+        Separator::Ready(engine) => engine.best,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn the_large_model_only_comes_when_it_is_asked_for() {
+    let e = with_separator("v0.1.0");
+    let program = serve(&e.server, PROGRAM, &e.archive);
+    let fast = serve(&e.server, MODEL, &e.fast);
+    let best = serve(&e.server, BEST, &e.best);
+    let mgr = &e.mgr;
+
+    assert_eq!(mgr.separator(), Separator::Missing);
+    let size = (e.archive.len() + e.fast.len()) as u64;
+    assert_eq!(separator_status(mgr).await.size, Some(size));
+    mgr.install(DepId::Separator, Events::default().callback())
+        .await
+        .unwrap();
+    assert_eq!((best.calls(), best_of(mgr)), (0, None));
+    assert!(e.bin.join(exe_name("ymd-separate-gpu")).is_file());
+    let before = separator_status(mgr).await;
+    assert_eq!(before.state, DepState::Installed);
+    assert_eq!(
+        before.size,
+        Some((2 * "v0.1.0".len() + e.fast.len()) as u64)
+    );
+
+    // Nothing is missing for the other quality.
+    mgr.install_separator(false, Events::default().callback())
+        .await
+        .unwrap();
+    assert_eq!((program.calls(), fast.calls(), best.calls()), (1, 1, 0));
+
+    let events = Events::default();
+    mgr.install_separator(true, events.callback())
+        .await
+        .unwrap();
+    assert_eq!(events.last().phase, DepPhase::Done);
+    assert_eq!((program.calls(), fast.calls(), best.calls()), (1, 1, 1));
+    let model = e.bin.join("large.gguf");
+    assert_eq!(best_of(mgr), Some(model.clone()));
+    assert_eq!(std::fs::read(&model).unwrap(), e.best);
+    let after = separator_status(mgr).await;
+    assert_eq!(after.size, before.size.map(|s| s + e.best.len() as u64));
+    assert!(after.verified);
+    no_leftovers(&e.bin);
+
+    // Cut short, it is as if it were not there.
+    std::fs::write(&model, &e.best[1..]).unwrap();
+    assert_eq!(best_of(mgr), None);
+    mgr.install_separator(true, Events::default().callback())
+        .await
+        .unwrap();
+    assert_eq!(best_of(mgr), Some(model.clone()));
+
+    // It stays with a new version of the programs, and leaves with them.
+    let mut spec = e.spec.clone();
+    let newer = tar_gz_bytes(&["ymd-separate", "ymd-separate-gpu"].map(|name| {
+        let name = format!("./{}", exe_name(name));
+        (name, b"v0.2.0".to_vec())
+    }));
+    let source = spec.source.as_mut().unwrap();
+    source.tag = Some("v0.2.0".into());
+    source.checksum = Checksum::Pinned(Pin {
+        name: "program.tar.gz".into(),
+        url: e.server.url("/pinned/newer").into(),
+        bytes: newer.len() as u64,
+        sha256: sha(&newer).into(),
+    });
+    serve(&e.server, "/pinned/newer", &newer);
+    let mgr =
+        DepsManager::with_api_base(mgr.paths.clone(), CHANNEL, e.server.base_url()).with_spec(spec);
+    assert!(separator_status(&mgr).await.update_available);
+    mgr.install(DepId::Separator, Events::default().callback())
+        .await
+        .unwrap();
+    assert_eq!(best_of(&mgr), Some(model.clone()));
+    let exe = std::fs::read(e.bin.join(exe_name("ymd-separate-gpu"))).unwrap();
+    assert_eq!(exe, b"v0.2.0");
+    std::fs::write(e.bin.join("mine.gguf"), "mine").unwrap();
+    mgr.remove(DepId::Separator).await.unwrap();
+    let mut left: Vec<_> = std::fs::read_dir(&e.bin)
+        .unwrap()
+        .map(|f| f.unwrap().file_name().into_string().unwrap())
+        .filter(|name| !name.starts_with('.'))
+        .collect();
+    left.sort();
+    assert_eq!(left, ["mine.gguf"]);
+}
+
+/// A run can ask for everything at once.
+#[tokio::test]
+async fn the_separator_arrives_with_its_large_model() {
+    let e = with_separator("v0.1.0");
+    serve(&e.server, PROGRAM, &e.archive);
+    serve(&e.server, MODEL, &e.fast);
+    let mut altered = e.best.clone();
+    altered[20] ^= 1;
+    for body in [
+        altered,
+        [&e.best[..], b"more"].concat(),
+        e.best[..50].to_vec(),
+    ] {
+        let mut best = serve(&e.server, BEST, &body);
+        let asked = e.mgr.install_separator(true, Events::default().callback());
+        assert!(asked.await.is_err());
+        assert_eq!(std::fs::read_dir(&e.bin).unwrap().count(), 0);
+        best.delete();
+    }
+    serve(&e.server, BEST, &e.best);
+    e.mgr
+        .install_separator(true, Events::default().callback())
+        .await
+        .unwrap();
+    assert_eq!(best_of(&e.mgr), Some(e.bin.join("large.gguf")));
+
+    // An antivirus may take one of the two programs: without it, the other finds no graphics card.
+    std::fs::remove_file(e.bin.join(exe_name("ymd-separate-gpu"))).unwrap();
+    assert!(matches!(e.mgr.separator(), Separator::Missing));
+    assert_eq!(separator_status(&e.mgr).await.state, DepState::Missing);
+    let again = e
+        .mgr
+        .install(DepId::Separator, Events::default().callback());
+    again.await.unwrap();
+    assert_eq!(best_of(&e.mgr), Some(e.bin.join("large.gguf")));
 }

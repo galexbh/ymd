@@ -1,5 +1,5 @@
 // Shared harness for screen tests: real App, real stores, the stateful mock backend.
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "../../App";
 import { setupI18n } from "../../i18n";
@@ -12,6 +12,7 @@ import { resetNav, useNav, type Route, type SettingsSection } from "../../store/
 import { resetPendingStore } from "../../store/pending";
 import { resetClipboardStore } from "../../store/clipboard";
 import { resetReceiveStore } from "../../store/receive";
+import { resetSeparationsStore } from "../../store/separations";
 import { resetSettingsStore } from "../../store/settings";
 import { resetTranscriptsStore } from "../../store/transcripts";
 import { useShortcutHelp } from "../shortcuts";
@@ -24,6 +25,7 @@ export function resetStores() {
   resetClipboardStore();
   resetHistoryStore();
   resetTranscriptsStore();
+  resetSeparationsStore();
   resetPendingStore();
   resetNav();
   useToasts.setState({ toasts: [] });
@@ -66,6 +68,22 @@ export async function renderApp(
 export function pasteLink(url: string) {
   const input = screen.getByRole("textbox", { name: "Enlace" });
   fireEvent.paste(input, { clipboardData: { getData: () => url } });
+}
+
+/** The «⋯» of a catalog entry. */
+export const more = (title: string) =>
+  screen.getByRole("button", { name: `Más acciones de ${title}` });
+
+/** Opens it, to look at what it has. */
+export async function openMore({ user }: Pick<Harness, "user">, title: string) {
+  await user.click(more(title));
+  return screen.findByRole("menu", { name: `Más acciones de ${title}` });
+}
+
+/** Chooses one of its actions. */
+export async function choose({ user }: Pick<Harness, "user">, title: string, action: string) {
+  const menu = await openMore({ user }, title);
+  await user.click(within(menu).getByRole("menuitem", { name: action }));
 }
 
 export function calls(be: MockBackend, cmd: string) {

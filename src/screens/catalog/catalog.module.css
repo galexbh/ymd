@@ -11,9 +11,9 @@
 .cSize {
   width: 6.5rem;
 }
-/* six buttons, their gaps and the cell's padding, at any text size and density */
+/* four buttons, their gaps and the cell's padding, at any text size and density */
 .cActions {
-  width: calc(6 * var(--control-h-sm) + 5 * 2px + 2 * var(--space-3) + 1px);
+  width: calc(4 * var(--control-h-sm) + 3 * 2px + 2 * var(--space-3) + 1px);
 }
 @media (max-width: 1000px) {
   .cPreset {
@@ -54,28 +54,28 @@
   color: var(--text-muted);
 }
 .gone,
-.transcript {
+.running {
   display: flex;
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
   font-size: var(--text-xs);
   color: var(--text-muted);
-  /* the percentage of a transcript */
+  /* the percentage */
   font-variant-numeric: tabular-nums;
 }
 .gone > svg,
-.transcript > svg {
+.running > svg {
   flex-shrink: 0;
 }
 .gone > span,
-.transcript > span {
+.running > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* why there are no captions: in full, on as many lines as it takes */
-.skipped {
+/* why there are no captions, or how long is left: in full, on as many lines as it takes */
+.aside {
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
@@ -107,6 +107,25 @@
 .dialogNote {
   font-size: var(--text-sm);
   color: var(--text-muted);
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.choicesTitle {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.quality {
+  align-self: flex-start;
 }
 
 .pager {

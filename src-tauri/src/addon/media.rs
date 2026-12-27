@@ -10,10 +10,10 @@ use std::path::Path;
 use std::time::Duration;
 
 /// A file on a sleeping or network drive takes a while to answer.
-const LIMIT: Duration = Duration::from_secs(30);
+pub const LIMIT: Duration = Duration::from_secs(30);
 
 /// Runs one of the programs that come with FFmpeg.
-async fn ask(
+pub async fn ask(
     program: &str,
     args: &[String],
     limit: Duration,
@@ -63,13 +63,23 @@ pub async fn duration(
     }
 }
 
-/// Writes the audio of `file` to `to` as the transcriber takes it: samples of 16 bits, mono, at
-/// 16 kHz and without a header. That is 115 MB an hour, and `total` keeps it from being more
-/// than the file said.
+/// The audio a program takes: samples of 16 bits without a header.
+pub struct Samples {
+    pub channels: u8,
+    /// In a second.
+    pub rate: u32,
+    /// The error of a file without sound, and any other.
+    pub silent: ErrorCode,
+    pub failed: ErrorCode,
+}
+
+/// Writes the audio of `file` to `to`. `total`, in milliseconds, keeps it from being more than the
+/// file said.
 pub async fn samples(
     file: &Path,
     to: &Path,
     total: u64,
+    kind: &Samples,
     tools: &Tools,
     cancel: impl Future<Output = ()>,
 ) -> Result<(), Stop> {
@@ -89,9 +99,9 @@ pub async fn samples(
         "-t".into(),
         seconds.to_string(),
         "-ac".into(),
-        "1".into(),
+        kind.channels.to_string(),
         "-ar".into(),
-        "16000".into(),
+        kind.rate.to_string(),
         "-f".into(),
         "s16le".into(),
         "-y".into(),
@@ -105,11 +115,11 @@ pub async fn samples(
     }
     let said = |what: &str| done.stderr.contains(what);
     let code = if said("matches no streams") {
-        ErrorCode::NoSpeech
+        kind.silent
     } else if said("No space left on device") {
         ErrorCode::DiskFull
     } else {
-        ErrorCode::TranscribeFailed
+        kind.failed
     };
     let last = done.stderr.lines().last().unwrap_or("no reason given");
     Err(CommandError::new(code, format!("FFmpeg: {last}")).into())

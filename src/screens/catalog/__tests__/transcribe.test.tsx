@@ -1,7 +1,7 @@
 // Transcribing from the Catálogo: the dialog, the row while it works, and how it ends.
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { calls, renderApp } from "../../../app/__tests__/harness";
+import { calls, choose, more, openMore, renderApp } from "../../../app/__tests__/harness";
 import type { HistoryItem } from "../../../ipc/types";
 import type { MockBackendOptions } from "../../../ipc/mock";
 import { useNav } from "../../../store/nav";
@@ -39,7 +39,7 @@ async function transcribe(
   language?: string,
   useCaptions = true,
 ) {
-  await user.click(button(item, `Transcribir ${item.title}`));
+  await choose({ user }, item.title, "Transcribir");
   const dialog = await screen.findByRole("dialog", { name: "Transcribir" });
   if (language) {
     await user.selectOptions(within(dialog).getByLabelText("Idioma hablado"), language);
@@ -56,11 +56,12 @@ describe("Transcribir", () => {
   it("only offers it for a file that is there, and says what it will save", async () => {
     const app = await catalog();
     const { user, video, song, gone } = app;
-    expect(
-      within(row(gone)).queryByRole("button", { name: `Transcribir ${gone.title}` }),
-    ).toBeNull();
+    const menu = await openMore(app, gone.title);
+    const names = within(menu).getAllByRole("menuitem");
+    expect(names.map((i) => i.textContent)).toEqual(["Volver a descargar", "Borrar del catálogo"]);
+    await user.keyboard("{Escape}");
 
-    await user.click(button(video, `Transcribir ${video.title}`));
+    await choose(app, video.title, "Transcribir");
     let dialog = await screen.findByRole("dialog", { name: "Transcribir" });
     // The focus goes straight to the language, past what the dialog is about.
     expect(dialog).toHaveAccessibleDescription(expect.stringContaining(video.title));
@@ -68,17 +69,17 @@ describe("Transcribir", () => {
     expect(within(dialog).getByText(/un archivo \.srt para verlos y uno \.txt/)).toBeVisible();
     const languages = within(dialog).getByLabelText("Idioma hablado");
     expect(languages).toHaveDisplayValue("Detectar");
-    const names = within(languages)
+    const known = within(languages)
       .getAllByRole("option")
       .map((o) => o.textContent ?? "");
-    expect(names).toContain("Español");
-    expect(names).toContain("Japonés (solo con subtítulos)");
-    const sorted = [...names.slice(1)].sort((a, b) => a.localeCompare(b, "es"));
-    expect(names.slice(1)).toEqual(sorted);
+    expect(known).toContain("Español");
+    expect(known).toContain("Japonés (solo con subtítulos)");
+    const sorted = [...known.slice(1)].sort((a, b) => a.localeCompare(b, "es"));
+    expect(known.slice(1)).toEqual(sorted);
     await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
     expect(calls(app.be, "transcript_start")).toHaveLength(0);
 
-    await user.click(button(song, `Transcribir ${song.title}`));
+    await choose(app, song.title, "Transcribir");
     dialog = await screen.findByRole("dialog", { name: "Transcribir" });
     expect(within(dialog).queryByText(/\.srt/)).toBeNull();
   });
@@ -93,12 +94,13 @@ describe("Transcribir", () => {
     expect(within(row(video)).getByRole("status")).toHaveTextContent(
       `${video.title}: Buscando subtítulos`,
     );
-    expect(within(row(video)).queryByRole("button", { name: /^Abrir el texto/ })).toBeNull();
+    let menu = await openMore(app, video.title);
+    expect(within(menu).queryByRole("menuitem", { name: "Abrir texto" })).toBeNull();
+    await user.keyboard("{Escape}");
 
     await tick(3000);
-    await user.click(
-      await within(row(video)).findByRole("button", { name: `Abrir el texto de ${video.title}` }),
-    );
+    menu = await openMore(app, video.title);
+    await user.click(within(menu).getByRole("menuitem", { name: "Abrir texto" }));
     expect(calls(be, "open_item").slice(-1)[0].args).toEqual({
       target: { kind: "transcript", id: video.id },
     });
@@ -116,8 +118,8 @@ describe("Transcribir", () => {
     await user.click(button(video, `Cancelar la transcripción de ${video.title}`));
     await tick(1);
     expect(within(row(video)).queryByRole("status")).toBeNull();
-    // the same button, so the keyboard stays where it was
-    expect(button(video, `Transcribir ${video.title}`)).toHaveFocus();
+    // the button is gone, and the keyboard stays in the row
+    expect(more(video.title)).toHaveFocus();
     expect(within(row(song)).getByRole("status")).toHaveTextContent("Buscando");
     await tick(3000);
     const saved = be.snapshot().history.filter((h) => h.transcript);
@@ -128,7 +130,7 @@ describe("Transcribir", () => {
   it("where there is no transcriber, says that the site has no captions", async () => {
     const app = await catalog({ noAddons: true });
     const { be, user, tick, bare } = app;
-    await user.click(button(bare, `Transcribir ${bare.title}`));
+    await choose(app, bare.title, "Transcribir");
     const first = await screen.findByRole("dialog", { name: "Transcribir" });
     expect(within(first).queryByRole("checkbox")).toBeNull();
     expect(within(first).queryByText(/en tu equipo/)).toBeNull();
@@ -141,25 +143,25 @@ describe("Transcribir", () => {
     // the row already says it
     expect(screen.queryByText(/^No se pudo transcribir «/)).toBeNull();
 
-    const choose = { name: `Elegir el idioma: ${bare.title}` };
-    await user.click(within(notice).getByRole("button", choose));
+    const other = { name: `Elegir el idioma: ${bare.title}` };
+    await user.click(within(notice).getByRole("button", other));
     let dialog = await screen.findByRole("dialog", { name: "Transcribir" });
     await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
 
     // Starting again takes the notice away, and the keyboard goes on from the row.
-    await user.click(within(notice).getByRole("button", choose));
+    await user.click(within(notice).getByRole("button", other));
     dialog = await screen.findByRole("dialog", { name: "Transcribir" });
     await user.click(within(dialog).getByRole("button", { name: "Transcribir" }));
     await tick(1);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(button(bare, `Cancelar la transcripción de ${bare.title}`)).toHaveFocus();
+    expect(more(bare.title)).toHaveFocus();
 
     await tick(3000);
     const again = await screen.findByTestId(`catalog-transcript-${bare.id}`);
     await user.click(within(again).getByRole("button", { name: `Descartar aviso: ${bare.title}` }));
     await tick(0);
     expect(screen.queryByTestId(`catalog-transcript-${bare.id}`)).toBeNull();
-    expect(button(bare, `Transcribir ${bare.title}`)).toHaveFocus();
+    expect(more(bare.title)).toHaveFocus();
     expect(be.snapshot().transcripts).toEqual([]);
   });
 
@@ -247,7 +249,8 @@ describe("Transcribir", () => {
     // The percentage isn't read out at every step.
     expect(within(row(bare)).getByRole("status")).not.toHaveTextContent("%");
     await tick(6000);
-    expect(button(bare, `Abrir el texto de ${bare.title}`)).toBeVisible();
+    const menu = await openMore(app, bare.title);
+    expect(within(menu).getByRole("menuitem", { name: "Abrir texto" })).toBeVisible();
   });
 
   it("an install can be canceled, and one that fails can be tried again", async () => {
@@ -383,7 +386,7 @@ describe("Transcribir", () => {
   it("keeps the dialog open when it can't even start", async () => {
     const app = await catalog();
     const { be, user, tick, video } = app;
-    await user.click(button(video, `Transcribir ${video.title}`));
+    await choose(app, video.title, "Transcribir");
     const dialog = await screen.findByRole("dialog", { name: "Transcribir" });
     await be.invoke("history_delete", { id: video.id });
     await user.click(within(dialog).getByRole("button", { name: "Transcribir" }));

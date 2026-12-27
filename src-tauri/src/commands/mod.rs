@@ -7,6 +7,7 @@ pub mod diagnostics;
 pub mod history;
 pub mod jobs;
 pub mod open;
+pub mod separate;
 pub mod settings;
 pub mod transcribe;
 
