@@ -126,6 +126,11 @@ tr:has(+ .sub) > td {
 .block > :last-child {
   flex: 1;
 }
+/* the information icon goes right after the title it explains */
+.block > :first-child {
+  justify-content: flex-start;
+  gap: var(--space-1);
+}
 .runtime {
   display: flex;
   flex-direction: column;

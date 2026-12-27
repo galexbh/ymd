@@ -1,7 +1,18 @@
 import { useId, useState } from "react";
 import { Download, FolderOpen, Info, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button, Dialog, ErrorNotice, Figure, Notice, Section, Skeleton, Tag } from "../../ui";
+import {
+  Button,
+  Dialog,
+  ErrorNotice,
+  Figure,
+  IconButton,
+  Notice,
+  Section,
+  Skeleton,
+  Tag,
+  Tooltip,
+} from "../../ui";
 import { openItem } from "../../app/native";
 import { isAddon, recommendedMissing, useDeps } from "../../store/deps";
 import { useNav } from "../../store/nav";
@@ -18,16 +29,15 @@ function MoreInfo({ about, children }: { about: string; children: string }) {
   const text = useId();
   return (
     <>
-      <Button
-        size="sm"
-        variant="ghost"
-        leadingIcon={Info}
-        aria-haspopup="dialog"
-        aria-label={`${t("common.moreInfo")}: ${about}`}
-        onClick={() => setOpen(true)}
-      >
-        {t("common.moreInfo")}
-      </Button>
+      <Tooltip content={t("common.moreInfo")}>
+        <IconButton
+          icon={Info}
+          size="sm"
+          aria-haspopup="dialog"
+          aria-label={`${t("common.moreInfo")}: ${about}`}
+          onClick={() => setOpen(true)}
+        />
+      </Tooltip>
       <Dialog
         open={open}
         onClose={() => setOpen(false)}

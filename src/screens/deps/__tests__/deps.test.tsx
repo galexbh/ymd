@@ -140,6 +140,8 @@ describe("Dependencias", () => {
     ] as const) {
       expect(screen.queryByText(text)).toBeNull();
       const more = screen.getByRole("button", { name: `Más información: ${card}` });
+      // only an icon: its name is for the tooltip and the screen reader
+      expect(more).toHaveTextContent("");
       await user.click(more);
       const dialog = await screen.findByRole("dialog", { name: card });
       expect(dialog).toHaveAccessibleDescription(text);
