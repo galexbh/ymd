@@ -113,6 +113,32 @@ If they're already on, click **Test cookies** on that same screen: it tells you 
 
 **Fix:** choose another destination folder in **Settings → Downloads**.
 
+## Transcripts
+
+### The site has no captions that can be used
+
+`no_captions`. ymd found no captions in the spoken language, or the ones there are don't fit your file because it is a section or isn't as long as the original.
+
+**Fix:** if the video is dubbed, or if you know which language they speak, use **Choose the language**. If the site has no captions, ymd can't transcribe it. See [When it can't be done](/ymd/en/guia/transcribir/#when-it-cant-be-done).
+
+### The file changed or is gone
+
+`file_changed`. The file or its catalog entry changed while it was being transcribed. Nothing was saved.
+
+**Fix:** check that the file is still in its folder and transcribe it again.
+
+### The file's folder can't be written to
+
+`folder_not_writable`. The text is saved next to the file, and your user can't write there.
+
+**Fix:** the **Open folder** button takes you to it. Check that it isn't read-only and press **Retry**.
+
+### It could not be transcribed
+
+`transcribe_failed`. Something failed while asking for the captions or saving them, for a reason ymd doesn't recognize.
+
+**Fix:** press **Retry**. If it fails again, update yt-dlp in **Dependencies** and copy the technical detail if you need to report it.
+
 ## Other
 
 ### The download failed for an unexpected reason

@@ -1,0 +1,88 @@
+// The notice of a transcript in the running app: a toast in the window, a system notification
+// in the background, and nothing twice.
+import { act, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../../ipc/commands";
+import { useNav } from "../../store/nav";
+import { useSettings } from "../../store/settings";
+import { useTranscripts } from "../../store/transcripts";
+import type * as UpdateNotice from "../updateNotice";
+import { calls, renderApp, type Harness } from "./harness";
+
+const notifySystem = vi.hoisted(() => vi.fn(async (_title: string, _body: string) => {}));
+vi.mock("../updateNotice", async (orig) => ({
+  ...(await orig<typeof UpdateNotice>()),
+  notifySystem,
+}));
+
+function background(on: boolean) {
+  vi.spyOn(document, "hasFocus").mockReturnValue(!on);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(on ? "hidden" : "visible");
+}
+
+/** Transcribes an entry from outside the Catálogo until it ends. */
+async function run({ be, tick }: Harness, kind: "free" | "taken" | "bare") {
+  const item = be.snapshot().history.find((h) => {
+    if (kind === "taken") return h.transcript;
+    return h.exists && !h.transcript && (h.extractor === "youtube") === (kind === "free");
+  })!;
+  await act(() => api.transcriptStart({ itemId: item.id, language: null }).then(() => {}));
+  await tick(5000);
+  return item;
+}
+
+describe("transcript notice", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    notifySystem.mockClear();
+  });
+
+  it("in the window, a finished text can be opened from the toast", async () => {
+    const app = await renderApp();
+    background(false);
+    const item = await run(app, "free");
+    expect(screen.getAllByText("Texto guardado")).toHaveLength(1);
+    await app.user.click(await screen.findByRole("button", { name: "Abrir texto" }));
+    expect(calls(app.be, "open_item").slice(-1)[0].args).toEqual({
+      target: { kind: "transcript", id: item.id },
+    });
+    expect(notifySystem).not.toHaveBeenCalled();
+  });
+
+  it("a failure or a question leads to the Catálogo", async () => {
+    const app = await renderApp();
+    background(false);
+    const failed = await run(app, "bare");
+    expect(screen.getByText(`No se pudo transcribir «${failed.title}»`)).toBeInTheDocument();
+    expect(screen.getByText("El sitio no tiene subtítulos que sirvan")).toBeInTheDocument();
+    await run(app, "taken");
+    expect(screen.getByText("Falta tu respuesta para guardar un texto")).toBeInTheDocument();
+    await app.user.click(screen.getAllByRole("button", { name: "Ver en el Catálogo" })[0]);
+    expect(useNav.getState().route).toBe("catalog");
+    // both are still waiting there
+    expect(await screen.findAllByTestId(/^catalog-transcript-/)).toHaveLength(2);
+  });
+
+  it("in the background it follows the setting of the downloads", async () => {
+    const app = await renderApp();
+    background(true);
+    const item = await run(app, "free");
+    await waitFor(() => expect(notifySystem).toHaveBeenCalledTimes(1));
+    expect(notifySystem).toHaveBeenCalledWith("Texto guardado", item.title);
+
+    act(() => useSettings.getState().update({ notifyDownloads: false }));
+    await run(app, "bare");
+    expect(notifySystem).toHaveBeenCalledTimes(1);
+  });
+
+  it("starting the app again finds what was waiting", async () => {
+    const app = await renderApp();
+    const item = await run(app, "taken");
+    act(() => useTranscripts.setState({ byItem: {} }));
+    await act(() => useTranscripts.getState().load());
+    expect(useTranscripts.getState().byItem[item.id].stage).toBe("conflict");
+    // an answer that comes late, when the run is gone, only refreshes the list
+    await act(() => useTranscripts.getState().resolve("run-0", true));
+    expect(Object.keys(useTranscripts.getState().byItem)).toHaveLength(1);
+  });
+});

@@ -20,6 +20,7 @@ Up to version 0.11.0, a playlist left only the entry of its last file. The other
 For each entry:
 
 - **Open file** or **Show in folder**.
+- [**Transcribe**](/ymd/en/guia/transcribir/): saves the captions and the text of what is said. **Open text** appears afterwards.
 - **Download again**, with the same link. For a playlist, only that video.
 - **Delete from catalog**: removes the entry, not the file.
 

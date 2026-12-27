@@ -115,6 +115,22 @@
       "title": "Falta una herramienta necesaria",
       "action": "Abre Dependencias e instala lo que aparece como faltante."
     },
+    "no_captions": {
+      "title": "El sitio no tiene subtítulos que sirvan",
+      "action": "Pasa si no los hay en el idioma hablado, si el archivo es un tramo o si no dura lo mismo que el original. Si el video está doblado, elige el idioma."
+    },
+    "file_changed": {
+      "title": "El archivo cambió o ya no está",
+      "action": "No se guardó ningún texto. Comprueba que el archivo siga en su carpeta y vuelve a transcribirlo."
+    },
+    "folder_not_writable": {
+      "title": "No se puede guardar en la carpeta del archivo",
+      "action": "Revisa que la carpeta no sea de solo lectura y vuelve a intentarlo."
+    },
+    "transcribe_failed": {
+      "title": "No se pudo transcribir",
+      "action": "Reintenta. Si vuelve a fallar, copia el detalle técnico si necesitas reportarlo."
+    },
     "unknown": {
       "title": "La descarga falló por un motivo inesperado",
       "action": "Reintenta. Si vuelve a fallar, actualiza yt-dlp en Dependencias y copia el detalle técnico si necesitas reportarlo."
@@ -210,7 +226,11 @@
     "jobFailed": "No se pudo descargar «{{title}}»",
     "jobsDone": "{{count}} descargas terminadas",
     "jobsMixed": "{{count}} descargas terminaron: {{failed}} con error",
-    "jobsMixedBody": "Abre ymd para ver qué falló en el Registro."
+    "jobsMixedBody": "Abre ymd para ver qué falló en el Registro.",
+    "transcriptDone": "Texto guardado",
+    "transcriptFailed": "No se pudo transcribir «{{title}}»",
+    "transcriptConflict": "Falta tu respuesta para guardar un texto",
+    "openCatalog": "Ver en el Catálogo"
   },
   "presets": {
     "builtin": {
@@ -237,7 +257,8 @@
     "closedRetryNamed": "Ya cerré {{browser}}, reintentar",
     "cookieSource": "Elegir el origen de las cookies",
     "folders": "Cambiar carpeta en Ajustes",
-    "updateYtdlp": "Revisar yt-dlp en Dependencias"
+    "updateYtdlp": "Revisar yt-dlp en Dependencias",
+    "chooseLanguage": "Elegir el idioma"
   },
   "receive": {
     "counter": "Mostrador de ingreso",
@@ -446,6 +467,35 @@
       "body_one": "Se quita del catálogo {{count}} anotación cuyo archivo ya no está donde ymd lo guardó. Si un archivo está en un disco sin conectar, su anotación se conserva.",
       "body_other": "Se quitan del catálogo {{count}} anotaciones cuyo archivo ya no está donde ymd lo guardó. Si un archivo está en un disco sin conectar, su anotación se conserva.",
       "action": "Limpiar"
+    }
+  },
+  "transcript": {
+    "action": "Transcribir",
+    "actionNamed": "Transcribir {{title}}",
+    "open": "Abrir texto",
+    "openNamed": "Abrir el texto de {{title}}",
+    "cancel": "Cancelar la transcripción",
+    "cancelNamed": "Cancelar la transcripción de {{title}}",
+    "stage": {
+      "queued": "En cola para transcribir",
+      "captions": "Buscando subtítulos",
+      "saving": "Guardando el texto"
+    },
+    "dialog": {
+      "video": "ymd busca los subtítulos que ya tiene el sitio y guarda, junto al video, un archivo .srt para verlos y uno .txt para leer.",
+      "audio": "ymd busca los subtítulos que ya tiene el sitio y guarda el texto en un archivo .txt junto al audio.",
+      "language": "Idioma hablado",
+      "languageHint": "Elígelo si el video está doblado o si ymd no encuentra los subtítulos.",
+      "detect": "Detectar",
+      "review": "Los subtítulos automáticos pueden fallar en nombres y cifras: conviene revisarlos."
+    },
+    "conflict": {
+      "title_one": "Ya hay un archivo con ese nombre",
+      "title_other": "Ya hay archivos con esos nombres",
+      "body_one": "Si lo reemplazas, se pierde lo que contiene.",
+      "body_other": "Si los reemplazas, se pierde lo que contienen.",
+      "replace": "Reemplazar",
+      "discard": "Descartar"
     }
   },
   "deps": {

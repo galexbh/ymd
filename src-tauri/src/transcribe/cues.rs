@@ -1,0 +1,458 @@
+//! From what a site gives as captions to what ymd writes: an `.srt` and a text to read.
+//!
+//! - YouTube's own recognition (`json3`) times every word and repeats lines as they scroll: the
+//!   words are regrouped into captions of up to two lines that end where a sentence or a pause
+//!   does. Any other caption was split by a person: its blocks stay as they are.
+//! - The site's text is not trusted: tags, control characters and lines that could pass for a
+//!   time are removed, and the times are put in order, without overlaps, within the file.
+
+use serde::Deserialize;
+
+/// Characters in a line, and lines in a caption.
+const WIDTH: usize = 42;
+/// The same for writing whose characters are twice as wide (Chinese, Japanese, Korean).
+const WIDE_WIDTH: usize = 20;
+/// Longest caption made out of words, in milliseconds.
+const MAX_MS: u64 = 7_000;
+/// Shortest one, unless the next comes sooner.
+const MIN_MS: u64 = 1_000;
+/// Silence that ends a caption, and the one that starts a paragraph.
+const PAUSE_MS: u64 = 600;
+const PARAGRAPH_MS: u64 = 2_000;
+/// A paragraph this long ends with its sentence, for people who never pause.
+const PARAGRAPH_CHARS: usize = 600;
+
+/// One caption, in milliseconds. Its text may have several lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cue {
+    pub start: u64,
+    pub end: u64,
+    pub text: String,
+}
+
+/// Reads a captions file of the given extension; `total` is how long the video is. `None` when
+/// it is not one of `ytdlp::args::CAPTION_FORMATS`.
+pub fn parse(ext: &str, body: &str, total: u64) -> Option<Vec<Cue>> {
+    let cues = match ext {
+        "json3" => json3(body)?,
+        "vtt" | "srt" => blocks(body),
+        _ => return None,
+    };
+    Some(tidy(cues, total))
+}
+
+/// The captions as an `.srt` file.
+pub fn srt(cues: &[Cue]) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    for (n, cue) in (1..).zip(cues) {
+        let (start, end) = (clock(cue.start), clock(cue.end));
+        let _ = write!(out, "{n}\n{start} --> {end}\n{}\n\n", cue.text);
+    }
+    out
+}
+
+/// The same as text to read, in paragraphs. Empty when nobody speaks.
+pub fn plain(cues: &[Cue]) -> String {
+    let mut out = String::new();
+    let mut end = 0;
+    let mut paragraph = 0;
+    for cue in cues {
+        for line in without_sounds(&cue.text).lines().filter(|l| !l.is_empty()) {
+            let new_speaker = line.starts_with(['-', '–', '—', '>']);
+            let pause = cue.start.saturating_sub(end) >= PARAGRAPH_MS;
+            let separator = if out.is_empty() {
+                ""
+            } else if pause || paragraph >= PARAGRAPH_CHARS && ends_sentence(&out) {
+                paragraph = 0;
+                "\n\n"
+            } else if new_speaker {
+                "\n"
+            } else if spaced(&out, line) {
+                " "
+            } else {
+                ""
+            };
+            out.push_str(separator);
+            out.push_str(line);
+            paragraph += line.chars().count();
+            end = cue.end;
+        }
+    }
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out
+}
+
+// ───────────────────────────── json3 ─────────────────────────────
+
+#[derive(Deserialize)]
+struct Json3 {
+    #[serde(default)]
+    events: Vec<Event>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Event {
+    #[serde(default)]
+    t_start_ms: i64,
+    #[serde(default)]
+    d_duration_ms: i64,
+    /// The line break that makes the text scroll, not text.
+    #[serde(default)]
+    a_append: i64,
+    #[serde(default)]
+    segs: Vec<Seg>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Seg {
+    #[serde(default)]
+    utf8: String,
+    /// From the start of its event. Only recognized speech has it.
+    t_offset_ms: Option<i64>,
+}
+
+fn json3(body: &str) -> Option<Vec<Cue>> {
+    let mut events = serde_json::from_str::<Json3>(body).ok()?.events;
+    events.retain(|e| e.a_append == 0);
+    let timed = |e: &Event| e.segs.iter().any(|s| s.t_offset_ms.is_some());
+    if events.iter().any(timed) {
+        return Some(group(&words(&events)));
+    }
+    let cue = |e: &Event| Cue {
+        start: ms(e.t_start_ms),
+        end: ms(e.t_start_ms.saturating_add(e.d_duration_ms)),
+        text: clean(&e.segs.iter().map(|s| s.utf8.as_str()).collect::<String>()),
+    };
+    Some(events.iter().map(cue).collect())
+}
+
+fn ms(n: i64) -> u64 {
+    u64::try_from(n).unwrap_or(0)
+}
+
+/// A word, or a character where they are not separated by spaces.
+struct Word {
+    start: u64,
+    text: String,
+}
+
+impl Word {
+    /// When it has been said, as far as its length tells: only the start is known.
+    fn end(&self) -> u64 {
+        let letters = self.text.chars().count() as u64;
+        self.start + (letters * 80).clamp(200, 1_000)
+    }
+}
+
+fn words(events: &[Event]) -> Vec<Word> {
+    let mut words: Vec<Word> = Vec::new();
+    for event in events {
+        for (i, seg) in event.segs.iter().enumerate() {
+            let start = ms(event
+                .t_start_ms
+                .saturating_add(seg.t_offset_ms.unwrap_or(0)));
+            // Inside an event, a piece without a space before it goes on with the last word.
+            let goes_on = i > 0 && !seg.utf8.starts_with(char::is_whitespace);
+            let text = clean(&seg.utf8);
+            for (n, text) in text.split_whitespace().enumerate() {
+                match words.last_mut() {
+                    Some(last) if goes_on && n == 0 && spaced(&last.text, text) => {
+                        last.text.push_str(text);
+                    }
+                    _ => words.push(Word {
+                        start,
+                        text: text.to_string(),
+                    }),
+                }
+            }
+        }
+    }
+    words.sort_by_key(|w| w.start);
+    words
+}
+
+/// Words into captions: one ends with its sentence, at a pause, or when it is full.
+fn group(words: &[Word]) -> Vec<Cue> {
+    let mut cues = Vec::new();
+    let mut from = 0;
+    let mut text = String::new();
+    for (i, word) in words.iter().enumerate() {
+        if text.is_empty() {
+            text.push_str(&word.text);
+        } else {
+            let space = if spaced(&text, &word.text) { " " } else { "" };
+            text = format!("{text}{space}{}", word.text);
+        }
+        let start = words[from].start;
+        let next = words.get(i + 1);
+        let ends = next.is_none_or(|next| {
+            let space = if spaced(&text, &next.text) { " " } else { "" };
+            next.start.saturating_sub(word.end()) >= PAUSE_MS
+                || next.end().saturating_sub(start) > MAX_MS
+                || ends_sentence(&text) && word.end().saturating_sub(start) >= MIN_MS
+                || !fits(&format!("{text}{space}{}", next.text))
+        });
+        if ends {
+            let end = word.end().clamp(start + MIN_MS, start + MAX_MS);
+            cues.push(Cue {
+                start,
+                end: next.map_or(end, |next| end.min(next.start)),
+                text: wrap(&text),
+            });
+            text.clear();
+            from = i + 1;
+        }
+    }
+    cues
+}
+
+// ───────────────────────────── WebVTT and SubRip ─────────────────────────────
+
+/// Every block with a line of times. Headers, notes, styles and numbers have none.
+fn blocks(body: &str) -> Vec<Cue> {
+    let mut cues = Vec::new();
+    let mut lines = body.lines();
+    while let Some(line) = lines.next() {
+        let Some((start, end)) = times(line) else {
+            continue;
+        };
+        let text: Vec<&str> = lines
+            .by_ref()
+            .take_while(|l| !l.trim().is_empty())
+            .collect();
+        cues.push(Cue {
+            start,
+            end,
+            text: clean(&entities(&text.join("\n"))),
+        });
+    }
+    cues
+}
+
+/// `00:01:02.345 --> 00:01:04.000 align:start`, in milliseconds.
+fn times(line: &str) -> Option<(u64, u64)> {
+    let (start, rest) = line.split_once("-->")?;
+    let end = rest.split_whitespace().next()?;
+    Some((millis(start.trim())?, millis(end)?))
+}
+
+/// `[hh:]mm:ss.mmm`, with a comma in SubRip.
+fn millis(clock: &str) -> Option<u64> {
+    let mut total = 0.0;
+    for part in clock.split(':') {
+        let n: f64 = part.replace(',', ".").parse().ok()?;
+        total = total * 60.0 + n;
+    }
+    let plausible = clock.contains(':') && (0.0..1e9).contains(&total);
+    plausible.then(|| (total * 1000.0).round() as u64)
+}
+
+fn entities(text: &str) -> String {
+    const NAMED: [(&str, &str); 8] = [
+        ("&nbsp;", " "),
+        ("&lrm;", ""),
+        ("&rlm;", ""),
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&#39;", "'"),
+        // Last, so `&amp;lt;` stays the `&lt;` it says.
+        ("&amp;", "&"),
+    ];
+    let mut out = text.to_string();
+    for (name, is) in NAMED {
+        out = out.replace(name, is);
+    }
+    out
+}
+
+// ───────────────────────────── Both ─────────────────────────────
+
+/// In order, inside the video and one at a time.
+fn tidy(mut cues: Vec<Cue>, total: u64) -> Vec<Cue> {
+    cues.retain(|c| !c.text.is_empty() && c.start < total);
+    cues.sort_by_key(|c| c.start);
+    let mut out: Vec<Cue> = Vec::with_capacity(cues.len());
+    for mut cue in cues {
+        if cue.end <= cue.start {
+            cue.end = cue.start + MIN_MS;
+        }
+        cue.end = cue.end.min(total);
+        match out.last_mut() {
+            // Sites that cut the captions in pieces repeat the one on the border.
+            Some(last) if last.text == cue.text && cue.start < last.end => {
+                last.end = last.end.max(cue.end);
+            }
+            // Two people at once.
+            Some(last) if last.start == cue.start => {
+                last.text = format!("{}\n{}", last.text, cue.text);
+                last.end = last.end.max(cue.end);
+            }
+            last => {
+                if let Some(last) = last {
+                    last.end = last.end.min(cue.start);
+                }
+                out.push(cue);
+            }
+        }
+    }
+    out
+}
+
+/// Text without tags, styles or control characters, with single spaces and no blank lines.
+fn clean(text: &str) -> String {
+    let text = without_tags(text);
+    let lines = text.lines().map(|line| {
+        let words = line
+            .split(|c: char| c.is_whitespace() || c.is_control())
+            .map(|w| w.trim_matches(['\u{feff}', '\u{200b}']))
+            .filter(|w| !w.is_empty());
+        // The mark that separates the times of a caption.
+        words.collect::<Vec<_>>().join(" ").replace("-->", "->")
+    });
+    lines
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Drops `<b>`, `</i>`, `<c.color>`, `<00:01:02.345>` and `{\an8}`. A lone `<` is text.
+fn without_tags(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(['<', '{']) {
+        let (before, tag) = rest.split_at(at);
+        out.push_str(before);
+        let close = if tag.starts_with('<') { '>' } else { '}' };
+        let inside = tag.find(close).map(|end| &tag[1..end]).filter(|inside| {
+            let first = inside.chars().next().unwrap_or(' ');
+            match close {
+                '>' => first.is_alphabetic() || first == '/' || millis(inside).is_some(),
+                _ => first == '\\',
+            }
+        });
+        // One byte for each bracket.
+        let skip = inside.map_or(1, |inside| inside.len() + 2);
+        if inside.is_none() {
+            out.push_str(&tag[..1]);
+        }
+        rest = &tag[skip..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Without `[Music]` marks or musical notes: they are for who cannot hear the video. A word the
+/// site hides, `[ __ ]`, stays.
+fn without_sounds(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('[') {
+        let (before, mark) = rest.split_at(at);
+        out.push_str(before);
+        let sound = mark
+            .find(']')
+            .filter(|end| mark[..*end].contains(char::is_alphabetic));
+        let skip = sound.map_or(1, |end| end + 1);
+        if sound.is_none() {
+            out.push('[');
+        }
+        rest = &mark[skip..];
+    }
+    out.push_str(rest);
+    clean(&out.replace(['♪', '♫'], " "))
+}
+
+/// Whether the text can go in two lines.
+fn fits(text: &str) -> bool {
+    let width = width_of(text);
+    text.chars().count() <= width || break_at(text, width).is_some()
+}
+
+/// The text in one line, or in two as even as they can be.
+fn wrap(text: &str) -> String {
+    let width = width_of(text);
+    if text.chars().count() <= width {
+        return text.to_string();
+    }
+    // A single word longer than a line stays whole.
+    let Some(at) = break_at(text, width) else {
+        return text.to_string();
+    };
+    let (first, second) = text.split_at(at);
+    format!("{}\n{}", first.trim_end(), second.trim_start())
+}
+
+/// Where to break it so that neither line passes `width`: the most even place.
+fn break_at(text: &str, width: usize) -> Option<usize> {
+    let total = text.chars().count();
+    let mut best = None;
+    let mut before = ' ';
+    for (n, (at, c)) in text.char_indices().enumerate() {
+        let space = c == ' ';
+        // Between two wide characters, but never leaving a mark at the start of a line.
+        let wide = is_wide(before) && is_wide(c) && !is_mark(c);
+        let longest = n.max(total - n - usize::from(space));
+        if (space || wide) && longest <= width && best.is_none_or(|(len, _)| longest < len) {
+            best = Some((longest, at));
+        }
+        before = c;
+    }
+    best.map(|(_, at)| at)
+}
+
+fn width_of(text: &str) -> usize {
+    let wide = text.chars().filter(|c| is_wide(*c)).count();
+    if wide * 2 > text.chars().count() {
+        WIDE_WIDTH
+    } else {
+        WIDTH
+    }
+}
+
+/// Whether a space goes between two pieces of text: not next to Chinese or Japanese.
+fn spaced(before: &str, after: &str) -> bool {
+    let joins = |c: Option<char>| c.is_some_and(|c| is_wide(c) && !is_hangul(c));
+    !joins(before.chars().last()) && !joins(after.chars().next())
+}
+
+fn is_hangul(c: char) -> bool {
+    matches!(c, '\u{1100}'..='\u{11ff}' | '\u{3130}'..='\u{318f}' | '\u{ac00}'..='\u{d7af}')
+}
+
+fn is_wide(c: char) -> bool {
+    is_hangul(c)
+        || matches!(c, '\u{2e80}'..='\u{312f}' | '\u{31a0}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
+            | '\u{ff00}'..='\u{ff60}' | '\u{20000}'..='\u{3ffff}')
+}
+
+fn is_mark(c: char) -> bool {
+    matches!(
+        c,
+        '、' | '。' | '，' | '．' | '！' | '？' | '：' | '；' | '」' | '』' | '）' | 'ー'
+    )
+}
+
+fn ends_sentence(text: &str) -> bool {
+    text.trim_end_matches(['"', '\'', '»', '”', '’', ')', '」', '』'])
+        .ends_with(['.', '?', '!', '…', '。', '？', '！', '؟', '।'])
+}
+
+/// `hh:mm:ss,mmm`
+fn clock(ms: u64) -> String {
+    let (secs, ms) = (ms / 1000, ms % 1000);
+    format!(
+        "{:02}:{:02}:{:02},{ms:03}",
+        secs / 3600,
+        secs / 60 % 60,
+        secs % 60
+    )
+}
+
+#[cfg(test)]
+mod tests;

@@ -8,6 +8,7 @@ import {
   EVT_JOB_REMOVED,
   EVT_JOB_UPDATE,
   EVT_QUEUE_SCHEDULE,
+  EVT_TRANSCRIPT_UPDATE,
   TERMINAL_STAGES,
   type Browser,
   type BrowserInfo,
@@ -43,6 +44,8 @@ import {
   type QueueSchedule,
   type Settings,
   type SiteCredential,
+  type TranscribeRequest,
+  type TranscriptJob,
 } from "../types";
 import {
   RETRIES_MAX,
@@ -334,6 +337,9 @@ export function sanitizeSettings(input: Settings, fallback: Settings): Settings 
   return s;
 }
 
+/** How long a site takes to hand over its captions. */
+const TRANSCRIPT_MS = 2500;
+
 /** Bytes per second of `limitRateMbps` (yt-dlp's `M` suffix is a mebibyte). */
 const MIB = 1024 * 1024;
 
@@ -369,6 +375,9 @@ export class MockBackend {
   private scheduleTimer: TimerId | null = null;
   private history: HistoryItem[] = [];
   private nextHistoryId = 1;
+  /** transcripts under way, waiting for an answer or failed, in order */
+  private transcripts: TranscriptJob[] = [];
+  private nextRun = 1;
   private cookies: CookieFileInfo | null = null;
   private cookiesRefused: JobError | null = null;
   private credentials = new Map<string, { username: string; password: string }>();
@@ -593,6 +602,13 @@ export class MockBackend {
     else this.failDeps.delete(id);
   }
 
+  /** Ends the transcript of a catalog entry with an error, whatever it was doing. */
+  failTranscript(itemId: number, code: ErrorCode, detail = ""): void {
+    const run = this.transcripts.find((r) => r.itemId === itemId);
+    if (!run) throw new Error(`item ${itemId} has no transcript under way`);
+    this.setTranscript(run, { stage: "error", error: { code, detail } });
+  }
+
   /** Snapshot of the internal state (deep copies). */
   snapshot() {
     return {
@@ -601,6 +617,7 @@ export class MockBackend {
       jobs: [...this.jobs.values()].map((j) => clone(j.job)),
       queueStartAt: this.scheduleString(),
       history: clone(this.history),
+      transcripts: clone(this.transcripts),
       cookies: clone(this.cookies),
       credentials: this.credentialList(),
       extension: clone(this.extension),
@@ -676,17 +693,30 @@ export class MockBackend {
         return this.historyQuery(a.query as HistoryQuery);
       case "history_delete":
         this.history = this.history.filter((h) => h.id !== a.id);
+        this.forgetTranscripts();
         return null;
       case "history_clear":
         this.history = [];
+        this.forgetTranscripts();
         return null;
       case "history_missing":
         return this.history.filter((h) => !h.exists).length;
       case "history_clear_missing":
         this.history = this.history.filter((h) => h.exists);
+        this.forgetTranscripts();
         return null;
       case "history_owned":
         return this.owned(a.videos as MediaRef[]);
+      // transcripts
+      case "transcript_start":
+        return this.transcriptStart(a.req as TranscribeRequest);
+      case "transcript_resolve":
+        return this.transcriptResolve(String(a.runId), a.replace === true);
+      case "transcript_cancel":
+        this.dropTranscripts((r) => r.runId === a.runId);
+        return null;
+      case "transcripts_list":
+        return clone(this.transcripts);
       // settings
       case "settings_get":
         return clone(this.settings);
@@ -1302,7 +1332,9 @@ export class MockBackend {
       extractor: siteFor(j.url),
       completedAt: new Date(this.clock.now()).toISOString(),
       exists: true,
+      transcript: false,
     });
+    this.forgetTranscripts();
   }
 
   /** Like `JobManager`: keep only the newest MAX_FINISHED_JOBS finished rows in memory. */
@@ -1459,6 +1491,100 @@ export class MockBackend {
     );
   }
 
+  // ───────────── Transcripts ─────────────
+
+  /** YouTube has captions for everything and the other sites for nothing. */
+  private transcriptStart(req: TranscribeRequest): TranscriptJob {
+    const item = this.history.find((h) => h.id === req.itemId);
+    if (!item) throw commandError("file_changed", "it is no longer in the catalog");
+    const busy = this.transcripts.find((r) => r.itemId === item.id && r.stage !== "error");
+    if (busy) return clone(busy);
+    this.transcripts = this.transcripts.filter((r) => r.itemId !== item.id);
+    const run: TranscriptJob = {
+      runId: `run-${this.nextRun++}`,
+      itemId: item.id,
+      title: item.title,
+      stage: "queued",
+      source: null,
+      language: req.language,
+      conflicts: [],
+      error: null,
+    };
+    this.transcripts.push(run);
+    this.setTranscript(run, {});
+    this.clock.setTimeout(() => this.nextTranscript(), 0);
+    return clone(run);
+  }
+
+  /** One at a time, in the order they were asked for. */
+  private nextTranscript(): void {
+    if (this.transcripts.some((r) => r.stage === "captions" || r.stage === "saving")) return;
+    const run = this.transcripts.find((r) => r.stage === "queued");
+    const item = run && this.history.find((h) => h.id === run.itemId);
+    if (!run || !item) return;
+    this.setTranscript(run, { stage: "captions" });
+    this.clock.setTimeout(() => {
+      if (run.stage !== "captions" || !this.transcripts.includes(run)) return;
+      const language = run.language ?? "es";
+      if (item.extractor !== "youtube") {
+        const detail = "the site has no captions in the spoken language";
+        this.setTranscript(run, { stage: "error", error: { code: "no_captions", detail } });
+      } else if (item.transcript) {
+        const name = item.filepath
+          .split(this.paths.sep)
+          .pop()!
+          .replace(/\.[^.]+$/, "");
+        const exts = item.kind === "video" ? ["srt", "txt"] : ["txt"];
+        const conflicts = exts.map((ext) => `${name}.${language}.${ext}`);
+        this.setTranscript(run, {
+          stage: "conflict",
+          source: "auto_captions",
+          language,
+          conflicts,
+        });
+      } else {
+        this.saveTranscript(run, { source: "auto_captions", language });
+      }
+      this.nextTranscript();
+    }, TRANSCRIPT_MS);
+  }
+
+  private saveTranscript(run: TranscriptJob, found: Partial<TranscriptJob>): void {
+    this.setTranscript(run, { ...found, stage: "saving", conflicts: [] });
+    const item = this.history.find((h) => h.id === run.itemId);
+    if (item) item.transcript = true;
+    this.setTranscript(run, { stage: "done" });
+  }
+
+  private transcriptResolve(runId: string, replace: boolean): null {
+    const run = this.transcripts.find((r) => r.runId === runId && r.stage === "conflict");
+    if (!replace) this.dropTranscripts((r) => r === run);
+    else if (run) this.saveTranscript(run, {});
+    else throw commandError("unknown", "there is nothing to replace");
+    return null;
+  }
+
+  /** Changes a run and announces it; a finished one leaves the list, like in the backend. */
+  private setTranscript(run: TranscriptJob, change: Partial<TranscriptJob>): void {
+    Object.assign(run, change);
+    if (run.stage === "done" || run.stage === "canceled") {
+      this.transcripts = this.transcripts.filter((r) => r !== run);
+    }
+    this.emit(EVT_TRANSCRIPT_UPDATE, clone(run));
+  }
+
+  private dropTranscripts(which: (run: TranscriptJob) => boolean): void {
+    for (const run of this.transcripts.filter(which)) {
+      this.setTranscript(run, { stage: "canceled" });
+    }
+    this.clock.setTimeout(() => this.nextTranscript(), 0);
+  }
+
+  /** Like `Transcripts::forget_gone`. */
+  private forgetTranscripts(): void {
+    this.dropTranscripts((r) => !this.history.some((h) => h.id === r.itemId));
+  }
+
   // ───────────── Settings ─────────────
 
   /** Like the backend: opens what it knows about, by id, and rejects anything else. */
@@ -1468,7 +1594,9 @@ export class MockBackend {
         ? this.jobs.get(target.id)?.job.stage === "done"
         : target.kind === "history"
           ? this.history.some((h) => h.id === target.id)
-          : target.kind === "binDir" || target.kind === "dataDir";
+          : target.kind === "transcript"
+            ? this.history.some((h) => h.id === target.id && h.transcript)
+            : target.kind === "binDir" || target.kind === "dataDir";
     if (!known) throw commandError("unknown", "there is nothing to open for this item");
     return null;
   }

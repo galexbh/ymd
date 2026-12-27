@@ -75,16 +75,32 @@ const MIGRATIONS: &[&str] = &[
     INSERT INTO last_number SELECT MAX(
         COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'downloads'), 0),
         COALESCE((SELECT MAX(seq) FROM downloads), 0));",
+    // v6: path of the text of a download's last transcript.
+    "ALTER TABLE downloads ADD COLUMN transcript TEXT;",
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// What [`history_item`] reads, in its order.
 const ITEM_COLUMNS: &str = "id, url, title, filepath, kind, preset_name, size, thumbnail, \
-                            extractor, completed_at, seq, preset_id";
+                            extractor, completed_at, seq, preset_id, transcript";
 
 pub struct History {
     conn: Mutex<Connection>,
+}
+
+/// What it takes to transcribe a recorded download.
+#[derive(Debug, Clone)]
+pub struct Recording {
+    pub id: i64,
+    pub url: String,
+    pub title: String,
+    pub filepath: String,
+    pub kind: MediaKind,
+    /// The site's id of the video; `None` before v5.
+    pub video_id: Option<String>,
+    /// A section, not the whole video.
+    pub clip: bool,
 }
 
 impl History {
@@ -335,11 +351,12 @@ impl History {
         let mut items = rows.collect::<Result<Vec<_>, _>>()?;
         drop(stmt);
         drop(conn);
-        for it in &mut items {
+        for (it, transcript) in &mut items {
             it.exists = Path::new(&it.filepath).exists();
+            it.transcript = is_there(transcript);
         }
         Ok(HistoryPage {
-            items,
+            items: items.into_iter().map(|(item, _)| item).collect(),
             total: total.max(0) as u64,
         })
     }
@@ -359,8 +376,8 @@ impl History {
                  WHERE clip = 0 ORDER BY completed_at DESC, id DESC"
             ))?;
             let rows = stmt.query_map([], |r| {
-                let item = history_item(r)?;
-                let own_id: Option<String> = r.get(12)?;
+                let (item, transcript) = history_item(r)?;
+                let own_id: Option<String> = r.get(13)?;
                 let video = match &own_id {
                     Some(id) => wanted
                         .get(id.as_str())
@@ -368,7 +385,7 @@ impl History {
                         .filter(|v| same_site(v.site.as_deref(), item.extractor.as_deref())),
                     None => mentioned(&item, &wanted),
                 };
-                Ok(video.map(|v| (v.id.as_str(), item)))
+                Ok(video.map(|v| (v.id.as_str(), item, transcript)))
             })?;
             rows.filter_map(Result::transpose)
                 .collect::<Result<Vec<_>, _>>()?
@@ -377,7 +394,7 @@ impl History {
         let mut drives = Drives::default();
         let mut seen = HashSet::new();
         let mut owned = Vec::new();
-        for (video_id, mut item) in found {
+        for (video_id, mut item, transcript) in found {
             let key = (video_id, kind_str(item.kind));
             let file = Path::new(&item.filepath);
             if seen.contains(&key) || !drives.connected(file) || !file.exists() {
@@ -385,6 +402,7 @@ impl History {
             }
             seen.insert(key);
             item.exists = true;
+            item.transcript = is_there(&transcript);
             owned.push(OwnedItem {
                 video_id: video_id.to_string(),
                 item,
@@ -401,6 +419,51 @@ impl History {
                 r.get(0)
             })
             .optional()?)
+    }
+
+    /// The recorded download `id`, to transcribe it.
+    pub fn recording(&self, id: i64) -> anyhow::Result<Option<Recording>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT id, url, title, filepath, kind, video_id, clip FROM downloads WHERE id = ?1",
+                [id],
+                |r| {
+                    let kind: String = r.get(4)?;
+                    Ok(Recording {
+                        id: r.get(0)?,
+                        url: r.get(1)?,
+                        title: r.get(2)?,
+                        filepath: r.get(3)?,
+                        kind: parse_kind(&kind),
+                        video_id: r.get(5)?,
+                        clip: r.get(6)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Path of the text of a recorded download's last transcript.
+    pub fn transcript_of(&self, id: i64) -> anyhow::Result<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT transcript FROM downloads WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    /// Notes where the text of a recorded download is.
+    pub fn set_transcript(&self, id: i64, text: &Path) -> anyhow::Result<()> {
+        self.conn().execute(
+            "UPDATE downloads SET transcript = ?2 WHERE id = ?1",
+            params![id, text.to_string_lossy()],
+        )?;
+        Ok(())
     }
 
     pub fn delete(&self, id: i64) -> anyhow::Result<()> {
@@ -453,11 +516,17 @@ impl History {
     }
 }
 
-fn history_item(r: &Row) -> rusqlite::Result<HistoryItem> {
+fn is_there(file: &Option<String>) -> bool {
+    file.as_deref().is_some_and(|f| Path::new(f).is_file())
+}
+
+/// The item and the path of its transcript. Whether the files are there is for the caller to
+/// fill in, once it has let go of the database.
+fn history_item(r: &Row) -> rusqlite::Result<(HistoryItem, Option<String>)> {
     let kind: String = r.get(4)?;
     let size: Option<i64> = r.get(6)?;
     let seq: Option<i64> = r.get(10)?;
-    Ok(HistoryItem {
+    let item = HistoryItem {
         id: r.get(0)?,
         seq: seq.and_then(|s| u64::try_from(s).ok()),
         preset_id: r.get(11)?,
@@ -471,7 +540,9 @@ fn history_item(r: &Row) -> rusqlite::Result<HistoryItem> {
         extractor: r.get(8)?,
         completed_at: r.get(9)?,
         exists: false,
-    })
+        transcript: false,
+    };
+    Ok((item, r.get(12)?))
 }
 
 /// Ids repeat between sites, so both must agree when both are known.

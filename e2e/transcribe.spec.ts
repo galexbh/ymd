@@ -1,0 +1,62 @@
+// Transcribing from the Catálogo in a real browser: the whole path, the keyboard, and the notices
+// under a row in the narrowest window.
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
+
+const row = (page: Page, title: string) =>
+  page.getByTestId(/^catalog-row-/).filter({ hasText: title });
+
+test("a video gets its text, one click away from the row", async ({ page, app }) => {
+  await app.open({ scenario: "ready" });
+  await page.getByTestId("nav-catalog").click();
+  const video = row(page, "Cómo hacer pan de masa madre");
+  await video.getByRole("button", { name: /^Transcribir / }).click();
+  const dialog = page.getByRole("dialog", { name: "Transcribir" });
+  await dialog.getByLabel("Idioma hablado").selectOption({ label: "Español" });
+  await dialog.getByRole("button", { name: "Transcribir" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(video.getByRole("button", { name: /^Abrir el texto de / })).toBeVisible();
+  await expect(page.getByText("Texto guardado")).toBeVisible();
+});
+
+test("with the keyboard, the focus stays on the row", async ({ page, app }) => {
+  await app.open({ scenario: "ready", speed: 1 });
+  await page.getByTestId("nav-catalog").click();
+  const video = row(page, "Cómo hacer pan de masa madre");
+  await video.getByRole("button", { name: /^Transcribir / }).focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Transcribir" });
+  await expect(dialog.getByLabel("Idioma hablado")).toBeFocused();
+  await dialog.getByRole("button", { name: "Transcribir" }).press("Enter");
+  const cancel = video.getByRole("button", { name: /^Cancelar la transcripción de / });
+  await expect(cancel).toBeFocused();
+  await expect(video.getByRole("status")).toContainText("Buscando subtítulos");
+  await page.keyboard.press("Enter");
+  await expect(video.getByRole("status")).toBeHidden();
+  await expect(video.getByRole("button", { name: /^Transcribir / })).toBeFocused();
+});
+
+test("the notices fit under their row at 880px", async ({ page, app }) => {
+  await page.setViewportSize({ width: 880, height: 760 });
+  await app.open({ scenario: "ready" });
+  await page.getByTestId("nav-catalog").click();
+  for (const title of ["Conferencia: El futuro", "Podcast Ep. 42"]) {
+    await row(page, title)
+      .getByRole("button", { name: /^Transcribir / })
+      .click();
+    await page.getByRole("dialog").getByRole("button", { name: "Transcribir" }).click();
+  }
+  const notices = page.getByTestId(/^catalog-transcript-/);
+  await expect(notices).toHaveCount(2);
+  await expect(notices.first()).toContainText("Ya hay archivos con esos nombres");
+  await expect(notices.last()).toContainText("El sitio no tiene subtítulos que sirvan");
+  const spill = await page.getByTestId("catalog-ledger").evaluate((el) => {
+    const wrap = el.parentElement!;
+    return wrap.scrollWidth - wrap.clientWidth;
+  });
+  expect(spill).toBeLessThanOrEqual(0);
+
+  await notices.first().getByRole("button", { name: "Reemplazar" }).click();
+  await notices.last().getByRole("button", { name: "Descartar aviso" }).click();
+  await expect(notices).toHaveCount(0);
+});

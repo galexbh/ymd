@@ -13,6 +13,7 @@ import { resetPendingStore } from "../../store/pending";
 import { resetClipboardStore } from "../../store/clipboard";
 import { resetReceiveStore } from "../../store/receive";
 import { resetSettingsStore } from "../../store/settings";
+import { resetTranscriptsStore } from "../../store/transcripts";
 import { useShortcutHelp } from "../shortcuts";
 
 export function resetStores() {
@@ -22,6 +23,7 @@ export function resetStores() {
   resetReceiveStore();
   resetClipboardStore();
   resetHistoryStore();
+  resetTranscriptsStore();
   resetPendingStore();
   resetNav();
   useToasts.setState({ toasts: [] });

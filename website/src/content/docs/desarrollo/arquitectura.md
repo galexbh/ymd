@@ -31,9 +31,12 @@ ymd es una aplicación [Tauri 2](https://v2.tauri.app/): un backend en Rust (`sr
   - `args.rs`: construye la lista argv (función pura, con snapshots de `insta`).
   - `progress.rs`: interpreta las marcas de progreso de la salida estándar.
   - `errors.rs`: traduce stderr a un `ErrorCode` (ver [Solución de problemas](/ymd/solucion-de-problemas/)).
-  - `probe.rs`: convierte la salida de `-J` en la ficha del enlace.
+  - `probe.rs`: convierte la salida de `-J` en la ficha del enlace. `run.rs`: una ejecución corta, con límite de tiempo y cancelación.
 - **`jobs.rs`**: la cola FIFO, con un límite de descargas simultáneas (1 a 8); cancelar mata el árbol de procesos. `jobs/run.rs` ejecuta cada descarga. Ver el [ciclo de una descarga](#ciclo-de-una-descarga).
 - **`history.rs`**: el catálogo, en SQLite.
+- **`transcribe/`**: subtítulos y texto de un archivo del catálogo, uno a la vez y fuera de la cola de descargas.
+  - `captions.rs`: elige la pista y la pide con yt-dlp, en dos ejecuciones sin reintentos.
+  - `cues.rs`: convierte `json3`, VTT o SRT en los dos archivos. `files.rs` los escribe sin pisar nada; `media.rs` mide la duración con ffprobe.
 - **`settings.rs`**: ajustes en JSON, saneados al leer.
 - **`auth/`**: navegadores y perfiles, cookies, llavero del sistema, ayudante `--netrc-cmd`, y el host nativo del [puente de cookies](/ymd/desarrollo/puente-de-cookies/) con su registro en los navegadores.
 - **`diagnostics/`**: registros locales en JSON, sin datos sensibles, su retención y el zip de **Exportar diagnóstico**. Nada se envía por red.

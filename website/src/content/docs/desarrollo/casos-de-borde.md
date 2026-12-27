@@ -131,6 +131,20 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Solución:** cuando yt-dlp sale con 0, `refusal` lee sus avisos. Es un rechazo si la sesión caducó, o si no quedó ningún formato y un aviso explica por qué. Un 429 suelto no cuenta si el video se puede reproducir.
 - **Dónde está:** `test_url` y `refusal` en `src-tauri/src/auth/cookies.rs`; muestras en `src-tauri/tests/fixtures/stderr/cookie_test/`.
 
+## Los subtítulos de un video podían ser una traducción
+
+- **Síntoma:** ninguno; se evitó al diseñar **Transcribir**.
+- **Causa:** YouTube ofrece más de cien idiomas en `automatic_captions`, y casi todos son traducciones automáticas de los demás. Pedir `es` en un video en inglés devuelve texto que nadie dijo. Además, un video doblado tiene una pista original por cada doblaje.
+- **Solución:** solo cuentan las pistas de `subtitles` en el idioma hablado y las automáticas que terminan en `-orig`. Con varias `-orig` y sin saber el idioma, ymd pide elegirlo.
+- **Dónde está:** `choose` en `src-tauri/src/transcribe/captions.rs`.
+
+## Los datos de un video podían llevar las cookies al disco
+
+- **Síntoma:** ninguno; se evitó al diseñar **Transcribir**.
+- **Causa:** yt-dlp puede partir de los datos de una consulta anterior (`--load-info-json`), y así no pregunta dos veces al sitio. Pero la salida de `-J` incluye las cookies de la sesión y las cabeceras de cada formato, en texto plano.
+- **Solución:** la salida completa se queda en memoria. El `info.json` temporal solo lleva la pista elegida, sin `cookies` ni cabeceras de sesión, y se borra al terminar.
+- **Dónde está:** `only` y `anonymous` en `src-tauri/src/transcribe/captions.rs`.
+
 ## Reanudar descargas sin guardar secretos
 
 - **Síntoma:** al cerrar ymd con descargas a medias, se perdían; guardarlas tal cual habría dejado contraseñas de video o códigos 2FA en disco.

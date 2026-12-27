@@ -8,6 +8,7 @@ pub mod history;
 pub mod jobs;
 pub mod open;
 pub mod settings;
+pub mod transcribe;
 
 use crate::model::{CmdResult, CommandError};
 use crate::state::AppState;

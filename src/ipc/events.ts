@@ -8,11 +8,13 @@ import {
   EVT_JOB_UPDATE,
   EVT_OPEN_URL,
   EVT_QUEUE_SCHEDULE,
+  EVT_TRANSCRIPT_UPDATE,
   type DepProgress,
   type DepsReport,
   type Job,
   type JobId,
   type QueueSchedule,
+  type TranscriptJob,
 } from "./types";
 
 export const events = {
@@ -22,6 +24,8 @@ export const events = {
     listen<JobId>(EVT_JOB_REMOVED, (e) => cb(e.payload)),
   onQueueSchedule: (cb: (s: QueueSchedule) => void): Promise<UnlistenFn> =>
     listen<QueueSchedule>(EVT_QUEUE_SCHEDULE, (e) => cb(e.payload)),
+  onTranscriptUpdate: (cb: (job: TranscriptJob) => void): Promise<UnlistenFn> =>
+    listen<TranscriptJob>(EVT_TRANSCRIPT_UPDATE, (e) => cb(e.payload)),
   onDepsProgress: (cb: (p: DepProgress) => void): Promise<UnlistenFn> =>
     listen<DepProgress>(EVT_DEPS_PROGRESS, (e) => cb(e.payload)),
   onDepsChanged: (cb: (r: DepsReport) => void): Promise<UnlistenFn> =>

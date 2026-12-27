@@ -726,6 +726,7 @@ export function seedHistory(now: number, platform: MockPlatform): HistoryItem[] 
       extractor: s.extractor,
       completedAt: new Date(t).toISOString(),
       exists: ![3, 9, 16, 21].includes(i),
+      transcript: i === 2,
     };
   });
 }

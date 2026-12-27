@@ -439,6 +439,86 @@ pub fn probe_args(
     a
 }
 
+/// The site is asked once: insisting only makes its limits last longer.
+const NO_RETRIES: [&str; 6] = [
+    "--retries",
+    "0",
+    "--fragment-retries",
+    "0",
+    "--extractor-retries",
+    "0",
+];
+
+/// Caption formats ymd reads, best first: `json3` (YouTube) has a time for every word.
+pub const CAPTION_FORMATS: [&str; 3] = ["json3", "vtt", "srt"];
+/// Name of the captions file, before the language and the extension yt-dlp adds.
+pub const CAPTION_NAME: &str = "captions";
+
+/// argv to read what the site says of one video, its captions among it. The formats are not
+/// needed, so a video without them is no error.
+pub fn info_args(
+    url: &str,
+    tools: &Tools,
+    network: &NetworkSettings,
+    auth_args: &[String],
+) -> Vec<String> {
+    let mut a = base_args();
+    a.extend(["-J", "--no-playlist", "--ignore-no-formats-error"].map(s));
+    a.extend(network_args(network));
+    a.extend(tool_args(tools));
+    a.extend(auth_args.iter().cloned());
+    a.extend(NO_RETRIES.map(s));
+    a.push(s("--"));
+    a.push(url.to_string());
+    a
+}
+
+/// One caption track of a video whose data is already in `info`.
+pub struct CaptionSpec<'a> {
+    /// What `-J` printed (`--load-info-json`), so the site is not asked again.
+    pub info: &'a Path,
+    /// Where `captions.<key>.<ext>` goes.
+    pub dir: &'a Path,
+    /// The track's name in `subtitles` or `automatic_captions`.
+    pub key: &'a str,
+    pub auto: bool,
+}
+
+/// argv to download one caption track and nothing else.
+pub fn caption_args(
+    spec: &CaptionSpec,
+    tools: &Tools,
+    network: &NetworkSettings,
+    auth_args: &[String],
+) -> Vec<String> {
+    let mut a = base_args();
+    a.extend([
+        s("--load-info-json"),
+        p(spec.info),
+        s("--skip-download"),
+        s("--ignore-no-formats-error"),
+        s(if spec.auto {
+            "--write-auto-subs"
+        } else {
+            "--write-subs"
+        }),
+        // yt-dlp takes each language for a regular expression.
+        s("--sub-langs"),
+        regex::escape(spec.key),
+        s("--sub-format"),
+        CAPTION_FORMATS.join("/"),
+        s("-P"),
+        format!("home:{}", p(spec.dir)),
+        s("-o"),
+        format!("{CAPTION_NAME}.%(ext)s"),
+    ]);
+    a.extend(network_args(network));
+    a.extend(tool_args(tools));
+    a.extend(auth_args.iter().cloned());
+    a.extend(NO_RETRIES.map(s));
+    a
+}
+
 /// Network flags shared by downloads, link analysis and the cookie test: `--proxy <url>`,
 /// `-4`/`-6`, `--socket-timeout N`, `--retries N --fragment-retries N`. Defaults add nothing.
 ///

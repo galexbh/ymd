@@ -898,3 +898,48 @@ fn migrates_a_v4_database_and_recognizes_its_videos() {
         ]
     );
 }
+
+#[test]
+fn the_text_of_a_download_counts_only_while_it_is_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let media = dir.path().join("Charla.mp4");
+    let text = dir.path().join("Charla.es.txt");
+    std::fs::write(&media, b"x").unwrap();
+    std::fs::write(&text, "Hola.").unwrap();
+    let h = History::open_in_memory().unwrap();
+    let j = job(1, Some("Charla"), media.to_str(), MediaKind::Video);
+    let file = saved(&media, "YE7VzlLtp-4");
+    h.record(&j, &preset(), &file).unwrap();
+
+    let entry = || h.query(&q(None, None, 1, 0)).unwrap().items.remove(0);
+    let first = entry();
+    assert!(!first.transcript);
+    assert_eq!(h.transcript_of(first.id).unwrap(), None);
+    let recording = h.recording(first.id).unwrap().unwrap();
+    assert_eq!(recording.url, j.url);
+    assert_eq!(recording.filepath, media.to_str().unwrap());
+    assert_eq!(recording.video_id.as_deref(), Some("YE7VzlLtp-4"));
+    assert!(!recording.clip);
+
+    h.set_transcript(first.id, &text).unwrap();
+    assert!(entry().transcript);
+    assert_eq!(h.transcript_of(first.id).unwrap().as_deref(), text.to_str());
+    let known = h.owned(&[video(None, "YE7VzlLtp-4")]).unwrap();
+    assert!(known[0].item.transcript);
+
+    // The file is what counts: without it there is nothing to open.
+    std::fs::remove_file(&text).unwrap();
+    assert!(!entry().transcript);
+
+    // Downloading over the same file makes a new entry, without a transcript.
+    std::fs::write(&text, "Hola.").unwrap();
+    h.record(&j, &preset(), &file).unwrap();
+    let again = entry();
+    assert!(!again.transcript);
+    assert_ne!(again.id, first.id);
+    assert!(h.recording(first.id).unwrap().is_none());
+    assert_eq!(h.transcript_of(first.id).unwrap(), None);
+    // The old entry is gone, so its text has nowhere to go.
+    h.set_transcript(first.id, &text).unwrap();
+    assert!(!entry().transcript);
+}

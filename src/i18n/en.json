@@ -115,6 +115,22 @@
       "title": "A required tool is missing",
       "action": "Open Dependencies and install whatever is marked as missing."
     },
+    "no_captions": {
+      "title": "The site has no captions that can be used",
+      "action": "It happens when there are none in the spoken language, when the file is a section, or when it is not as long as the original. If the video is dubbed, choose the language."
+    },
+    "file_changed": {
+      "title": "The file changed or is gone",
+      "action": "No text was saved. Check that the file is still in its folder and transcribe it again."
+    },
+    "folder_not_writable": {
+      "title": "The file’s folder can’t be written to",
+      "action": "Check that the folder is not read-only and try again."
+    },
+    "transcribe_failed": {
+      "title": "It could not be transcribed",
+      "action": "Try again. If it keeps failing, copy the technical detail in case you need to report it."
+    },
     "unknown": {
       "title": "The download failed for an unexpected reason",
       "action": "Retry. If it fails again, update yt-dlp in Dependencies and copy the technical detail if you need to report it."
@@ -210,7 +226,11 @@
     "jobFailed": "Couldn’t download “{{title}}”",
     "jobsDone": "{{count}} downloads finished",
     "jobsMixed": "{{count}} downloads ended: {{failed}} failed",
-    "jobsMixedBody": "Open ymd to see what failed in the Ledger."
+    "jobsMixedBody": "Open ymd to see what failed in the Ledger.",
+    "transcriptDone": "Text saved",
+    "transcriptFailed": "Couldn’t transcribe “{{title}}”",
+    "transcriptConflict": "A text needs your answer to be saved",
+    "openCatalog": "See it in the Catalog"
   },
   "presets": {
     "builtin": {
@@ -237,7 +257,8 @@
     "closedRetryNamed": "I closed {{browser}}, retry",
     "cookieSource": "Choose the cookie source",
     "folders": "Change folder in Settings",
-    "updateYtdlp": "Check yt-dlp in Dependencies"
+    "updateYtdlp": "Check yt-dlp in Dependencies",
+    "chooseLanguage": "Choose the language"
   },
   "receive": {
     "counter": "Intake counter",
@@ -446,6 +467,35 @@
       "body_one": "{{count}} entry whose file is no longer where ymd saved it is removed from the catalog. If a file is on a drive that isn't connected, its entry stays.",
       "body_other": "{{count}} entries whose file is no longer where ymd saved it are removed from the catalog. If a file is on a drive that isn't connected, its entry stays.",
       "action": "Clear"
+    }
+  },
+  "transcript": {
+    "action": "Transcribe",
+    "actionNamed": "Transcribe {{title}}",
+    "open": "Open text",
+    "openNamed": "Open the text of {{title}}",
+    "cancel": "Cancel the transcript",
+    "cancelNamed": "Cancel the transcript of {{title}}",
+    "stage": {
+      "queued": "Waiting to transcribe",
+      "captions": "Looking for captions",
+      "saving": "Saving the text"
+    },
+    "dialog": {
+      "video": "ymd looks for the captions the site already has and saves, next to the video, an .srt file to watch them and a .txt one to read.",
+      "audio": "ymd looks for the captions the site already has and saves the text in a .txt file next to the audio.",
+      "language": "Spoken language",
+      "languageHint": "Choose it if the video is dubbed or if ymd can’t find the captions.",
+      "detect": "Detect",
+      "review": "Automatic captions can get names and figures wrong, so give them a check."
+    },
+    "conflict": {
+      "title_one": "There is already a file with that name",
+      "title_other": "There are already files with those names",
+      "body_one": "If you replace it, what it contains is lost.",
+      "body_other": "If you replace them, what they contain is lost.",
+      "replace": "Replace",
+      "discard": "Discard"
     }
   },
   "deps": {

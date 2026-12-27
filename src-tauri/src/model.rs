@@ -541,6 +541,14 @@ pub enum ErrorCode {
     DiskFull,
     PermissionDenied,
     BinaryMissing,
+    /// The site has no captions that can be used for this file.
+    NoCaptions,
+    /// The file (or its catalog entry) changed or is gone since the work on it began.
+    FileChanged,
+    /// The folder of the file does not accept new files.
+    FolderNotWritable,
+    /// A transcript failed for a reason without a code of its own.
+    TranscribeFailed,
     Unknown,
 }
 
@@ -618,6 +626,8 @@ pub enum OpenTarget {
     Job { id: JobId },
     /// The file of a download in the history.
     History { id: i64 },
+    /// The text of a download in the history.
+    Transcript { id: i64 },
     /// The folder with the managed tools.
     BinDir,
     /// ymd's own data folder: history, logs, encrypted cookies.
@@ -646,6 +656,8 @@ pub struct HistoryItem {
     pub completed_at: String,
     /// File still exists on disk.
     pub exists: bool,
+    /// It has a transcript, and the text file is still there.
+    pub transcript: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -679,6 +691,58 @@ pub struct OwnedItem {
     /// `MediaRef::id` it answers.
     pub video_id: String,
     pub item: HistoryItem,
+}
+
+// ───────────────────────────── Transcripts ─────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscribeRequest {
+    /// `HistoryItem::id`.
+    pub item_id: i64,
+    /// Spoken language ("es"); `None` = whatever the site says.
+    pub language: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TranscriptStage {
+    /// Waiting for the one before it.
+    Queued,
+    /// Asking the site for its captions.
+    Captions,
+    Saving,
+    /// There are files with those names: `transcript_resolve` decides.
+    Conflict,
+    Done,
+    Error,
+    Canceled,
+}
+
+/// Where the text came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TranscriptSource {
+    /// Captions a person wrote.
+    Captions,
+    /// The site's own speech recognition.
+    AutoCaptions,
+}
+
+/// One request to transcribe a file of the catalog.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptJob {
+    /// New on every attempt, so a late event of the previous one is told apart.
+    pub run_id: JobId,
+    pub item_id: i64,
+    pub title: String,
+    pub stage: TranscriptStage,
+    pub source: Option<TranscriptSource>,
+    pub language: Option<String>,
+    /// Names (never paths) of the files in the way, in `Conflict`.
+    pub conflicts: Vec<String>,
+    pub error: Option<JobError>,
 }
 
 // ───────────────────────────── Auth ─────────────────────────────
@@ -834,6 +898,7 @@ pub const EVT_JOB_REMOVED: &str = "job://removed";
 /// The scheduled queue start changed (set, replaced, cleared or reached); payload
 /// `QueueSchedule`.
 pub const EVT_QUEUE_SCHEDULE: &str = "queue://schedule";
+pub const EVT_TRANSCRIPT_UPDATE: &str = "transcript://update";
 pub const EVT_DEPS_PROGRESS: &str = "deps://progress";
 pub const EVT_DEPS_CHANGED: &str = "deps://changed";
 /// A link from the browser is waiting (`take_pending_url`); no payload.

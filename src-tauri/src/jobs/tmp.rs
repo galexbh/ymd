@@ -52,7 +52,7 @@ pub fn sweep_orphan_tmp(tmp_dir: &Path, keep: &HashSet<JobId>) -> usize {
 
 /// Removes a job's tmp dir. Windows may keep handles open briefly after a kill, so retry.
 /// `false` when the dir is still there (the caller remembers it for `sweep_tmp`).
-pub(super) async fn remove_dir_retrying(dir: &Path) -> bool {
+pub(crate) async fn remove_dir_retrying(dir: &Path) -> bool {
     for _ in 0..20 {
         match tokio::fs::remove_dir_all(dir).await {
             Ok(()) => return true,

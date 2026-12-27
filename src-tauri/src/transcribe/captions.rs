@@ -1,0 +1,325 @@
+//! The captions a site already has for a video of the catalog, through yt-dlp.
+//!
+//! Only what says **what is spoken** counts: a track somebody wrote in the spoken language, or
+//! the site's own recognition of the original audio (`es-orig`). YouTube lists over a hundred
+//! more under `automatic_captions`, and they are machine translations. A dubbed video has one
+//! `-orig` for each dub, so more than one means asking which language is spoken.
+//!
+//! yt-dlp runs twice, without retries: the first says which tracks there are and the second
+//! downloads one. What goes from one to the other on disk is only that track: the whole answer
+//! can carry the session's cookies.
+
+use super::cues::{self, Cue};
+use crate::deps::Tools;
+use crate::history::Recording;
+use crate::model::{CmdResult, CommandError, ErrorCode, NetworkSettings, TranscriptSource};
+use crate::ytdlp::args::{self, CaptionSpec, CAPTION_FORMATS, CAPTION_NAME};
+use crate::ytdlp::{probe, run};
+use serde_json::{json, Value};
+use std::future::Future;
+use std::io::Read;
+use std::path::Path;
+use std::time::Duration;
+
+/// Each of the two times yt-dlp runs.
+const LIMIT: Duration = Duration::from_secs(60);
+/// How far the file may be from the video of the site (milliseconds). Past it something was cut
+/// out and every caption after it would be late. YouTube rounds its durations to a second.
+const MAX_DRIFT_MS: u64 = 1_000;
+/// Largest captions file ymd reads.
+const MAX_BYTES: u64 = 20 * 1024 * 1024;
+/// Marks the site's own recognition of the original audio.
+const ORIGINAL: &str = "-orig";
+
+pub struct Captions {
+    pub cues: Vec<Cue>,
+    pub source: TranscriptSource,
+    pub language: Option<String>,
+}
+
+pub struct Request<'a> {
+    pub item: &'a Recording,
+    /// The language the person says is spoken.
+    pub spoken: Option<&'a str>,
+    /// How long the file is, in milliseconds.
+    pub duration: u64,
+    /// Folder of this run, already there.
+    pub dir: &'a Path,
+    pub tools: &'a Tools,
+    pub network: &'a NetworkSettings,
+    pub auth_args: &'a [String],
+}
+
+fn none(why: impl Into<String>) -> CommandError {
+    CommandError::new(ErrorCode::NoCaptions, why)
+}
+
+/// Downloads and reads the captions of `req.item`. `cancel` makes a future that ends when they
+/// are no longer wanted.
+pub async fn fetch<F>(req: &Request<'_>, cancel: impl Fn() -> F) -> CmdResult<Captions>
+where
+    F: Future<Output = ()>,
+{
+    let Some(ytdlp) = req.tools.ytdlp.as_deref() else {
+        return Err(CommandError::new(
+            ErrorCode::BinaryMissing,
+            "yt-dlp is not installed",
+        ));
+    };
+    let ask = |args: Vec<String>| {
+        let stopped = cancel();
+        async move {
+            let env = args::child_env(req.tools);
+            let done = run::output(ytdlp, &args, env, LIMIT, stopped).await?;
+            if done.status.success() {
+                Ok(done)
+            } else {
+                Err(probe::failure(&done))
+            }
+        }
+    };
+
+    let answer = ask(args::info_args(
+        &req.item.url,
+        req.tools,
+        req.network,
+        req.auth_args,
+    ))
+    .await?;
+    let info = probe::json_of(&answer.stdout)?;
+    let track = choose(&info, req.item.video_id.as_deref(), req.spoken).map_err(none)?;
+    same_length(&info, req.duration).map_err(none)?;
+
+    let file = req.dir.join("info.json");
+    std::fs::write(&file, only(&info, &track).to_string()).map_err(CommandError::unknown)?;
+    let spec = CaptionSpec {
+        info: &file,
+        dir: req.dir,
+        key: &track.key,
+        auto: track.auto,
+    };
+    let done = ask(args::caption_args(
+        &spec,
+        req.tools,
+        req.network,
+        req.auth_args,
+    ))
+    .await?;
+    let Some((ext, body)) = read(req.dir, &track.key)? else {
+        // yt-dlp can fail to download them and still end well: it says why in a warning.
+        let failed = probe::failure(&done);
+        return Err(match failed.code {
+            ErrorCode::Unknown => none(format!("yt-dlp saved no captions for {}", track.key)),
+            _ => failed,
+        });
+    };
+    let cues = cues::parse(ext, &body, req.duration)
+        .ok_or_else(|| none(format!("the {ext} captions could not be read")))?;
+    Ok(Captions {
+        cues,
+        source: if track.auto {
+            TranscriptSource::AutoCaptions
+        } else {
+            TranscriptSource::Captions
+        },
+        language: Some(track.language),
+    })
+}
+
+/// A caption track that says what is spoken.
+#[derive(Debug, PartialEq, Eq)]
+struct Track {
+    /// Its name in `subtitles` or `automatic_captions`.
+    key: String,
+    auto: bool,
+    /// Without region or script: `es`.
+    language: String,
+}
+
+/// The best track of a video for the language spoken in it. The error says why there is none.
+fn choose(
+    info: &Value,
+    video_id: Option<&str>,
+    spoken: Option<&str>,
+) -> Result<Track, &'static str> {
+    if probe::is_playlist(info) {
+        return Err("the link is a playlist, not a video");
+    }
+    let id = probe::str_of(info, "id");
+    if video_id.is_some() && video_id != id.as_deref() {
+        return Err("the link now leads to a different video");
+    }
+    let site = probe::str_of(info, "language");
+    let spoken = spoken.or(site.as_deref()).map(primary);
+    let written = readable(info, "subtitles");
+    if let Some(spoken) = &spoken {
+        let same: Vec<&str> = written
+            .iter()
+            .copied()
+            .filter(|key| primary(key) == *spoken)
+            .collect();
+        // `es` before `es-419`, and the site's own variant before any other.
+        let best = same
+            .iter()
+            .find(|key| key.eq_ignore_ascii_case(spoken))
+            .or_else(|| same.iter().find(|key| Some(**key) == site.as_deref()))
+            .or(same.first());
+        if let Some(key) = best {
+            return Ok(Track {
+                key: key.to_string(),
+                auto: false,
+                language: spoken.clone(),
+            });
+        }
+    }
+    let original: Vec<&str> = readable(info, "automatic_captions")
+        .into_iter()
+        .filter(|key| key.ends_with(ORIGINAL))
+        .collect();
+    let track = |key: &str| Track {
+        key: key.to_string(),
+        auto: true,
+        language: primary(key),
+    };
+    match (&spoken, original.as_slice()) {
+        (_, []) => Err("the site has no captions in the spoken language"),
+        (Some(spoken), all) => all
+            .iter()
+            .find(|key| primary(key) == *spoken)
+            .map(|key| track(key))
+            .ok_or("the site has no captions in the spoken language"),
+        (None, [only]) => Ok(track(only)),
+        (None, _) => Err("the site does not say which language is spoken"),
+    }
+}
+
+/// Names of the tracks in `list` that come in a format ymd reads, in order. A name also ends up
+/// in a file name, so only plain ones are taken.
+fn readable<'v>(info: &'v Value, list: &str) -> Vec<&'v str> {
+    let plain = |key: &str| {
+        key.starts_with(|c: char| c.is_ascii_alphabetic())
+            && key.len() <= 40
+            && key
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    };
+    let known = |entry: &Value| {
+        let ext = entry.get("ext").and_then(Value::as_str);
+        ext.is_some_and(|ext| CAPTION_FORMATS.contains(&ext))
+    };
+    let mut keys: Vec<&str> = info
+        .get(list)
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(key, entries)| {
+            // A live stream's chat is listed among the captions.
+            plain(key)
+                && *key != "live_chat"
+                && entries.as_array().is_some_and(|all| all.iter().any(known))
+        })
+        .map(|(key, _)| key.as_str())
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+/// The language of a tag: `es` for `es-419` or `es-orig`. YouTube still uses some old codes.
+fn primary(tag: &str) -> String {
+    let main = tag.split(['-', '_']).next().unwrap_or(tag);
+    match main.to_ascii_lowercase().as_str() {
+        "iw" => "he".into(),
+        "in" => "id".into(),
+        "ji" => "yi".into(),
+        other => other.into(),
+    }
+}
+
+/// Whether nothing was cut out of the file.
+fn same_length(info: &Value, file: u64) -> Result<(), String> {
+    let Some(site) = probe::f64_of(info, "duration") else {
+        return Err("the site does not say how long the video is".into());
+    };
+    let site = (site.max(0.0) * 1000.0).round() as u64;
+    if site.abs_diff(file) > MAX_DRIFT_MS {
+        let secs = |ms: u64| ms as f64 / 1000.0;
+        return Err(format!(
+            "the file lasts {:.1} s and the video of the site {:.1} s",
+            secs(file),
+            secs(site)
+        ));
+    }
+    Ok(())
+}
+
+/// What yt-dlp needs to download `track`, and nothing else of its answer.
+fn only(info: &Value, track: &Track) -> Value {
+    let list = if track.auto {
+        "automatic_captions"
+    } else {
+        "subtitles"
+    };
+    let entries = info[list][&track.key].as_array();
+    let entries: Vec<Value> = entries
+        .into_iter()
+        .flatten()
+        .cloned()
+        .map(anonymous)
+        .collect();
+    let mut only = json!({
+        "_type": "video",
+        "title": CAPTION_NAME,
+        "ext": "mp4",
+        list: { track.key.as_str(): entries },
+    });
+    for key in [
+        "id",
+        "extractor",
+        "extractor_key",
+        "webpage_url",
+        "http_headers",
+    ] {
+        if let Some(value) = info.get(key).filter(|v| !v.is_null()) {
+            only[key] = value.clone();
+        }
+    }
+    anonymous(only)
+}
+
+/// Without what identifies the session.
+fn anonymous(mut data: Value) -> Value {
+    if let Some(fields) = data.as_object_mut() {
+        fields.remove("cookies");
+        let headers = fields
+            .get_mut("http_headers")
+            .and_then(Value::as_object_mut);
+        if let Some(headers) = headers {
+            headers.retain(|name, _| {
+                !name.eq_ignore_ascii_case("cookie") && !name.eq_ignore_ascii_case("authorization")
+            });
+        }
+    }
+    data
+}
+
+/// The file yt-dlp saved and its extension; `None` when it saved none.
+fn read(dir: &Path, key: &str) -> CmdResult<Option<(&'static str, String)>> {
+    for ext in CAPTION_FORMATS {
+        let file = dir.join(format!("{CAPTION_NAME}.{key}.{ext}"));
+        let Ok(file) = std::fs::File::open(file) else {
+            continue;
+        };
+        let mut body = Vec::new();
+        file.take(MAX_BYTES + 1)
+            .read_to_end(&mut body)
+            .map_err(CommandError::unknown)?;
+        if body.len() as u64 > MAX_BYTES {
+            return Err(none("the captions are too large"));
+        }
+        return Ok(Some((ext, String::from_utf8_lossy(&body).into_owned())));
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests;

@@ -6,16 +6,18 @@ use crate::deps::Tools;
 use crate::history::History;
 use crate::jobs::{JobEnv, JobManager};
 use crate::model::{
-    EnqueueRequest, Job, JobId, PendingJob, Preset, QueueSchedule, Settings, EVT_JOB_REMOVED,
-    EVT_JOB_UPDATE, EVT_QUEUE_SCHEDULE,
+    EnqueueRequest, Job, JobId, PendingJob, Preset, QueueSchedule, Settings, TranscriptJob,
+    EVT_JOB_REMOVED, EVT_JOB_UPDATE, EVT_QUEUE_SCHEDULE, EVT_TRANSCRIPT_UPDATE,
 };
 use crate::paths::AppPaths;
+use crate::transcribe::{TranscriptEnv, Transcripts};
 use crate::ytdlp::progress::SavedFile;
 use std::path::PathBuf;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 use tauri::{AppHandle, Emitter};
 
-/// Everything but the job queue, which runs on top of it (see the `JobEnv` impl).
+/// Everything but the job queue and the transcripts, which run on top of it (see the `JobEnv`
+/// and `TranscriptEnv` impls).
 pub struct Core {
     pub app: AppHandle,
     pub deps: tokio::sync::RwLock<Arc<DepsManager>>,
@@ -25,19 +27,26 @@ pub struct Core {
     pub saving_settings: tokio::sync::Mutex<()>,
     paths: RwLock<Arc<AppPaths>>,
     settings: RwLock<Arc<Settings>>,
+    /// Told when a download replaces a file of the catalog. Weak: it owns this `Core`.
+    transcripts: OnceLock<Weak<Transcripts>>,
 }
 
 /// What the commands get.
 pub struct AppState {
     pub core: Arc<Core>,
     pub jobs: Arc<JobManager>,
+    pub transcripts: Arc<Transcripts>,
 }
 
 impl AppState {
     pub fn new(core: Core) -> Self {
         let core = Arc::new(core);
+        let transcripts = Transcripts::new(core.clone());
+        // Never set before: `core` was made just now.
+        let _ = core.transcripts.set(Arc::downgrade(&transcripts));
         Self {
             jobs: JobManager::new(core.clone()),
+            transcripts,
             core,
         }
     }
@@ -60,6 +69,7 @@ impl Core {
             saving_settings: tokio::sync::Mutex::new(()),
             paths: RwLock::new(Arc::new(paths)),
             settings: RwLock::new(Arc::new(settings)),
+            transcripts: OnceLock::new(),
         }
     }
 
@@ -148,6 +158,10 @@ impl JobEnv for Core {
         if let Err(e) = self.history.record(job, preset, file) {
             log::warn!("history record failed: {e:#}");
         }
+        // The entry of a file that was downloaded again is a new one.
+        if let Some(transcripts) = self.transcripts.get().and_then(Weak::upgrade) {
+            transcripts.forget_gone();
+        }
     }
     fn pending_save(&self, pending: &PendingJob) {
         if let Err(e) = self.history.pending_save(pending) {
@@ -162,5 +176,27 @@ impl JobEnv for Core {
     /// An old finished job was evicted from the list: the UI drops its row too.
     fn removed(&self, id: &JobId) {
         let _ = self.app.emit(EVT_JOB_REMOVED, id);
+    }
+}
+
+/// The transcripts' view of the live app.
+impl TranscriptEnv for Core {
+    fn settings(&self) -> Arc<Settings> {
+        Core::settings(self)
+    }
+    fn tools(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Tools> + Send + '_>> {
+        Box::pin(Core::tools(self))
+    }
+    fn auth_args(&self) -> Vec<String> {
+        Core::auth_args(self, None)
+    }
+    fn tmp_dir(&self) -> PathBuf {
+        self.paths().tmp_dir()
+    }
+    fn history(&self) -> &History {
+        &self.history
+    }
+    fn emit(&self, job: &TranscriptJob) {
+        let _ = self.app.emit(EVT_TRANSCRIPT_UPDATE, job);
     }
 }

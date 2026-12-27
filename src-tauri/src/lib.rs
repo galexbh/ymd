@@ -14,6 +14,7 @@ pub mod process;
 pub mod settings;
 pub mod state;
 pub mod timers;
+pub mod transcribe;
 pub mod tray;
 pub mod ytdlp;
 
@@ -263,14 +264,18 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// One periodic clean-up of `tmp/`: job dirs of no active or resumable job, and cookie copies
-/// no probe, cookie test or running job can still be using.
+/// One periodic clean-up of `tmp/`: dirs of no active or resumable job and no transcript under
+/// way, and cookie copies no probe, cookie test or running job can still be using.
 fn sweep_temporaries(state: &AppState) -> (usize, usize) {
     let tmp = state.core.paths().tmp_dir();
     let dirs = state
         .jobs
         .sweep_tmp(|| match state.core.history.pending_list() {
-            Ok(rows) => rows.into_iter().map(|p| p.id).collect(),
+            Ok(rows) => rows
+                .into_iter()
+                .map(|p| p.id)
+                .chain(state.transcripts.ids())
+                .collect(),
             // Unknown rows: keep every job dir this time.
             Err(_) => std::fs::read_dir(&tmp)
                 .map(|it| {
@@ -337,6 +342,10 @@ pub fn run() {
             commands::history::history_missing,
             commands::history::history_clear_missing,
             commands::history::history_owned,
+            commands::transcribe::transcript_start,
+            commands::transcribe::transcript_resolve,
+            commands::transcribe::transcript_cancel,
+            commands::transcribe::transcripts_list,
             commands::settings::settings_get,
             commands::settings::settings_set,
             commands::settings::take_pending_url,
@@ -366,7 +375,9 @@ pub fn run() {
             // downloads now, but keep their `.part` files and rows so they can be resumed.
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
                 if let Some(state) = app.try_state::<Arc<AppState>>() {
-                    tauri::async_runtime::block_on(state.jobs.shutdown());
+                    tauri::async_runtime::block_on(async {
+                        tokio::join!(state.jobs.shutdown(), state.transcripts.shutdown())
+                    });
                 }
                 if matches!(event, tauri::RunEvent::Exit) {
                     tracing::info!("ymd exiting");
