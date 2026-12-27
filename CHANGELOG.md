@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-27
+
 ### Novedades
 
 - **Transcribir**: en cada fila del **Catálogo**, guarda junto al archivo lo que se dice en él, en `.srt` para verlo con subtítulos y en `.txt` para leer o copiar. Usa los subtítulos que ya tiene el sitio: los hechos a mano o los automáticos del idioma original, nunca una traducción.
@@ -340,7 +342,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/galexbh/ymd/compare/v0.12.2...HEAD
+[Unreleased]: https://github.com/galexbh/ymd/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/galexbh/ymd/releases/tag/v0.13.0
 [0.12.2]: https://github.com/galexbh/ymd/releases/tag/v0.12.2
 [0.12.1]: https://github.com/galexbh/ymd/releases/tag/v0.12.1
 [0.12.0]: https://github.com/galexbh/ymd/releases/tag/v0.12.0
