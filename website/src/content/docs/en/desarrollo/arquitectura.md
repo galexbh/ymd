@@ -36,7 +36,7 @@ ymd is a [Tauri 2](https://v2.tauri.app/) app: a Rust backend (`src-tauri/`) and
 - **`jobs.rs`**: the FIFO queue, with a limit on simultaneous downloads (1 to 8); cancel kills the process tree. `jobs/run.rs` runs each download and `jobs/names.rs` gives it its final name. See the [download lifecycle](#download-lifecycle).
 - **`history.rs`**: the catalog, in SQLite.
 - **`transcribe/`**: captions and text of a file in the catalog, one at a time and outside the download queue.
-  - `captions.rs`: picks the track and asks yt-dlp for it, in two runs without retries.
+  - `captions.rs`: picks the track and asks yt-dlp for it, without retries.
   - `engine.rs`: without captions, runs [ymd-transcribe](https://github.com/galexbh/ymd-transcribe) with low priority and reads what it hears. Its `PROTOCOL.md` describes the conversation.
   - `translate.rs`: the same with [ymd-translate](https://github.com/galexbh/ymd-translate), sentence by sentence. `sentences.rs` joins the captions into sentences and spreads the translation over the same stretch; `program.rs` is what both programs share: reading them line by line, with limits, and closing them.
   - `cues.rs`: turns `json3`, VTT, SRT or the words that were heard into the two files. `files.rs` writes them without overwriting anything; `media.rs` measures the length with ffprobe and takes the audio out with ffmpeg.
