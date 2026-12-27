@@ -451,6 +451,9 @@ async fn a_playlist_canceled_halfway_keeps_the_files_it_saved() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrency_limit_is_respected() {
     let h = harness(2);
+    // Held until all five are in: on a slow machine the first would finish before the last arrives.
+    h.jobs
+        .set_start_at(Some(chrono::Utc::now() + chrono::Duration::hours(1)));
     let mut ids = vec![];
     for _ in 0..5 {
         ids.push(
@@ -462,6 +465,7 @@ async fn concurrency_limit_is_respected() {
         );
     }
     assert_eq!(h.jobs.active_count(), 5);
+    h.jobs.set_start_at(None);
     for id in &ids {
         assert_eq!(h.wait_terminal(id).await.stage, JobStage::Done);
     }
