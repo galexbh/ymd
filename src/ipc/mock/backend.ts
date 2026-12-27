@@ -46,6 +46,7 @@ import {
   type SiteCredential,
   type TranscribeRequest,
   type TranscriptJob,
+  type TranscriptSource,
 } from "../types";
 import {
   RETRIES_MAX,
@@ -124,6 +125,8 @@ export interface MockBackendOptions {
   firefoxInstalled?: boolean;
   /** Dependencies whose install fails at the verification step (checksum mismatch). */
   failDeps?: DepId[];
+  /** a system the transcriber is not built for */
+  noTranscriber?: boolean;
   /** Simulated latencies. Default all 0 (tests); the dev boot uses realistic values. */
   delays?: Partial<MockDelays>;
   /** Overrides merged into the default settings (then sanitized). */
@@ -339,6 +342,8 @@ export function sanitizeSettings(input: Settings, fallback: Settings): Settings 
 
 /** How long a site takes to hand over its captions. */
 const TRANSCRIPT_MS = 2500;
+/** Each tenth of a transcript made on this computer. */
+const TRANSCRIBE_STEP_MS = 400;
 
 /** Bytes per second of `limitRateMbps` (yt-dlp's `M` suffix is a mebibyte). */
 const MIB = 1024 * 1024;
@@ -357,12 +362,14 @@ export class MockBackend {
   private pendingUrl: string | null = null;
   private readonly delays: MockDelays;
   private readonly failDeps: Set<DepId>;
+  private readonly noTranscriber: boolean;
   private settings: Settings;
   private readonly settingsFallback: Settings;
   private deps = new Map<DepId, DepStatus>();
   private jsRuntimesFound: JsRuntimeInfo[] = [];
   private jsRuntime: JsRuntimeInfo | null = null;
-  private installing = new Set<DepId>();
+  /** what stops each install under way */
+  private installing = new Map<DepId, () => void>();
   private jobs = new Map<JobId, SimJob>();
   /** downloads a "previous session" left unfinished (`simulateRestart`), by id */
   private pending = new Map<JobId, PendingJob>();
@@ -377,6 +384,8 @@ export class MockBackend {
   private nextHistoryId = 1;
   /** transcripts under way, waiting for an answer or failed, in order */
   private transcripts: TranscriptJob[] = [];
+  /** runs that were told not to use the captions of the site */
+  private withoutCaptions = new Set<string>();
   private nextRun = 1;
   private cookies: CookieFileInfo | null = null;
   private cookiesRefused: JobError | null = null;
@@ -403,6 +412,7 @@ export class MockBackend {
     this.paths = platformPaths(this.platform);
     this.delays = { command: 0, probe: 0, auth: 0, ...options.delays };
     this.failDeps = new Set(options.failDeps ?? []);
+    this.noTranscriber = options.noTranscriber ?? false;
     this.braveRunning = options.braveRunning ?? true;
     this.firefoxInstalled = options.firefoxInstalled ?? true;
     this.seed = options.seed ?? 7;
@@ -650,6 +660,9 @@ export class MockBackend {
         return this.report(Boolean(a.checkLatest));
       case "deps_install":
         return this.installDep(a.id as DepId);
+      case "deps_cancel":
+        this.installing.get(a.id as DepId)?.();
+        return null;
       case "deps_remove":
         return this.removeDep(a.id as DepId);
       case "deps_install_recommended":
@@ -794,7 +807,7 @@ export class MockBackend {
       this.deps.set("ytdlp", old);
     }
     if (scenario === "complete") {
-      for (const id of ["node", "aria2c", "atomicparsley"] as DepId[]) {
+      for (const id of ["node", "aria2c", "atomicparsley", "transcriber"] as DepId[]) {
         this.deps.set(id, this.depStatus(id, "installed", DEP_CATALOG[id].latest));
       }
       this.setNodeRuntime(true);
@@ -810,6 +823,7 @@ export class MockBackend {
   }
 
   private depCanInstall(id: DepId): boolean {
+    if (id === "transcriber") return !this.noTranscriber;
     return !(id === "aria2c" && this.platform !== "windows");
   }
 
@@ -827,11 +841,13 @@ export class MockBackend {
       updateAvailable: false,
       verified: installed && c.verified,
       canInstall,
-      manualHint: canInstall
-        ? null
-        : this.platform === "macos"
-          ? "brew install aria2"
-          : "sudo apt install aria2",
+      manualHint:
+        canInstall || id === "transcriber"
+          ? null
+          : this.platform === "macos"
+            ? "brew install aria2"
+            : "sudo apt install aria2",
+      size: id === "transcriber" ? c.size : null,
       error: null,
     };
   }
@@ -888,7 +904,12 @@ export class MockBackend {
     }
     if (id === "ytdlp" && this.activeJobs() > 0) {
       return Promise.reject(
-        commandError("unknown", "yt-dlp cannot be replaced while downloads are running"),
+        commandError("unknown", "yt-dlp cannot be changed while downloads are running"),
+      );
+    }
+    if (id === "transcriber" && this.transcribing()) {
+      return Promise.reject(
+        commandError("unknown", "the transcriber cannot be changed while it is in use"),
       );
     }
     const prev = this.deps.get(id)!;
@@ -897,7 +918,6 @@ export class MockBackend {
         commandError("unknown", prev.manualHint ?? `${id} cannot be installed`),
       );
     }
-    this.installing.add(id);
     this.deps.set(id, { ...prev, state: "installing", error: null });
 
     const progress = (p: Omit<DepProgress, "id">) => this.emit(EVT_DEPS_PROGRESS, { id, ...p });
@@ -906,9 +926,19 @@ export class MockBackend {
     const STEP_MS = 100;
 
     return new Promise<DepsReport>((resolve, reject) => {
+      let canceled = false;
+      this.installing.set(id, () => {
+        canceled = true;
+        this.installing.delete(id);
+        this.deps.set(id, prev);
+        progress({ phase: "canceled", received: 0, total: null, message: null });
+        const report = this.report(false);
+        this.emit(EVT_DEPS_CHANGED, report);
+        resolve(report);
+      });
       const at = (ms: number, fn: () => void) =>
         this.clock.setTimeout(() => {
-          if (!this.disposed) fn();
+          if (!this.disposed && !canceled) fn();
         }, ms);
       progress({ phase: "resolving", received: 0, total: null, message: null });
       for (let i = 1; i <= STEPS; i++) {
@@ -971,7 +1001,10 @@ export class MockBackend {
     if (!DEP_CATALOG[id]) throw commandError("unknown", `unknown dependency "${String(id)}"`);
     if (this.installing.has(id)) throw commandError("unknown", `${id} is being installed`);
     if (id === "ytdlp" && this.activeJobs() > 0) {
-      throw commandError("unknown", "yt-dlp cannot be removed while downloads are running");
+      throw commandError("unknown", "yt-dlp cannot be changed while downloads are running");
+    }
+    if (id === "transcriber" && this.transcribing()) {
+      throw commandError("unknown", "the transcriber cannot be changed while it is in use");
     }
     this.deps.set(id, this.depStatus(id, "missing", null));
     if (id === "node") {
@@ -1493,6 +1526,10 @@ export class MockBackend {
 
   // ───────────── Transcripts ─────────────
 
+  private transcribing(): boolean {
+    return this.transcripts.some((r) => r.stage === "audio" || r.stage === "transcribing");
+  }
+
   /** YouTube has captions for everything and the other sites for nothing. */
   private transcriptStart(req: TranscribeRequest): TranscriptJob {
     const item = this.history.find((h) => h.id === req.itemId);
@@ -1505,11 +1542,14 @@ export class MockBackend {
       itemId: item.id,
       title: item.title,
       stage: "queued",
+      progress: null,
       source: null,
+      skipped: null,
       language: req.language,
       conflicts: [],
       error: null,
     };
+    if (!req.useCaptions) this.withoutCaptions.add(run.runId);
     this.transcripts.push(run);
     this.setTranscript(run, {});
     this.clock.setTimeout(() => this.nextTranscript(), 0);
@@ -1518,39 +1558,74 @@ export class MockBackend {
 
   /** One at a time, in the order they were asked for. */
   private nextTranscript(): void {
-    if (this.transcripts.some((r) => r.stage === "captions" || r.stage === "saving")) return;
+    const busy = ["captions", "audio", "transcribing", "saving"];
+    if (this.transcripts.some((r) => busy.includes(r.stage))) return;
     const run = this.transcripts.find((r) => r.stage === "queued");
     const item = run && this.history.find((h) => h.id === run.itemId);
     if (!run || !item) return;
+    if (this.withoutCaptions.has(run.runId)) {
+      this.transcribeHere(run, item, null);
+      return;
+    }
     this.setTranscript(run, { stage: "captions" });
     this.clock.setTimeout(() => {
       if (run.stage !== "captions" || !this.transcripts.includes(run)) return;
-      const language = run.language ?? "es";
       if (item.extractor !== "youtube") {
-        const detail = "the site has no captions in the spoken language";
-        this.setTranscript(run, { stage: "error", error: { code: "no_captions", detail } });
-      } else if (item.transcript) {
-        const name = item.filepath
-          .split(this.paths.sep)
-          .pop()!
-          .replace(/\.[^.]+$/, "");
-        const exts = item.kind === "video" ? ["srt", "txt"] : ["txt"];
-        const conflicts = exts.map((ext) => `${name}.${language}.${ext}`);
-        this.setTranscript(run, {
-          stage: "conflict",
-          source: "auto_captions",
-          language,
-          conflicts,
-        });
+        this.transcribeHere(run, item, "no_captions");
       } else {
-        this.saveTranscript(run, { source: "auto_captions", language });
+        this.finishTranscript(run, item, "auto_captions", run.language ?? "es");
       }
-      this.nextTranscript();
     }, TRANSCRIPT_MS);
   }
 
+  /** The transcriber, or why it can't be. It knows every language but Japanese. */
+  private transcribeHere(run: TranscriptJob, item: HistoryItem, skipped: ErrorCode | null): void {
+    const fail = (code: ErrorCode, detail: string, source: "local" | null = "local") => {
+      this.setTranscript(run, { stage: "error", source, skipped, error: { code, detail } });
+      this.nextTranscript();
+    };
+    const transcriber = this.deps.get("transcriber")!;
+    const why = "the site has no captions in the spoken language";
+    if (!transcriber.canInstall) return fail(skipped ?? "transcribe_failed", why, null);
+    if (run.language === "ja") {
+      return fail("language_unsupported", "the transcriber does not know this language");
+    }
+    if (transcriber.state !== "installed") {
+      return fail("transcriber_missing", skipped ? why : "it is not installed");
+    }
+    this.setTranscript(run, { stage: "audio", source: "local", skipped });
+    const STEPS = 10;
+    const step = (n: number) =>
+      this.clock.setTimeout(() => {
+        if (run.stage === "error" || !this.transcripts.includes(run)) return;
+        if (n > STEPS) return this.finishTranscript(run, item, "local", run.language);
+        this.setTranscript(run, { stage: "transcribing", progress: n / STEPS });
+        step(n + 1);
+      }, TRANSCRIBE_STEP_MS);
+    step(0);
+  }
+
+  /** Saves the text, or asks first when the files are there. */
+  private finishTranscript(
+    run: TranscriptJob,
+    item: HistoryItem,
+    source: TranscriptSource,
+    language: string | null,
+  ): void {
+    if (item.transcript) {
+      const file = item.filepath.split(this.paths.sep).pop()!;
+      const name = file.replace(/\.[^.]+$/, "") + (language ? `.${language}` : "");
+      const exts = item.kind === "video" ? ["srt", "txt"] : ["txt"];
+      const conflicts = exts.map((ext) => `${name}.${ext}`);
+      this.setTranscript(run, { stage: "conflict", progress: null, source, language, conflicts });
+    } else {
+      this.saveTranscript(run, { source, language });
+    }
+    this.nextTranscript();
+  }
+
   private saveTranscript(run: TranscriptJob, found: Partial<TranscriptJob>): void {
-    this.setTranscript(run, { ...found, stage: "saving", conflicts: [] });
+    this.setTranscript(run, { ...found, stage: "saving", progress: null, conflicts: [] });
     const item = this.history.find((h) => h.id === run.itemId);
     if (item) item.transcript = true;
     this.setTranscript(run, { stage: "done" });

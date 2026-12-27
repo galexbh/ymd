@@ -7,17 +7,18 @@ ymd instala las herramientas que necesita en tu carpeta de usuario, comprueba su
 
 ## Herramientas
 
-| Herramienta                                           | Nivel       | Uso                                                                       | Origen                                                                                                                                                  |
-| ----------------------------------------------------- | ----------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [yt-dlp](https://github.com/yt-dlp/yt-dlp)            | requerida   | El motor de descargas.                                                    | Ejecutable oficial del canal elegido (estable, nightly o master), verificado con `SHA2-256SUMS`.                                                        |
-| [FFmpeg](https://ffmpeg.org/) (ffmpeg y ffprobe)      | requerida   | Une video y audio y convierte formatos.                                   | [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds) en Windows y Linux, verificado con `checksums.sha256`. En macOS: `brew install ffmpeg`. |
-| [Node.js](https://nodejs.org/)                        | recomendada | Entorno JavaScript (Node.js) que YouTube exige para obtener los formatos. | La última versión LTS (22 o posterior) de [nodejs.org](https://nodejs.org/dist/), verificada con `SHASUMS256.txt`. Solo se guarda el ejecutable `node`. |
-| [aria2c](https://aria2.github.io/)                    | opcional    | Descargas por varias conexiones a la vez.                                 | Windows: [aria2/aria2](https://github.com/aria2/aria2) (sin suma publicada). macOS: `brew install aria2`. Linux: `sudo apt install aria2`.              |
-| [AtomicParsley](https://github.com/wez/atomicparsley) | opcional    | Incrusta portadas en archivos MP4 y M4A.                                  | [wez/atomicparsley](https://github.com/wez/atomicparsley) (sin suma publicada) en Windows, macOS Apple Silicon y Linux x64; si no, con Homebrew o apt.  |
+| Herramienta                                               | Nivel       | Uso                                                                                                | Origen                                                                                                                                                                                                                                                       |
+| --------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp)                | requerida   | El motor de descargas.                                                                             | Ejecutable oficial del canal elegido (estable, nightly o master), verificado con `SHA2-256SUMS`.                                                                                                                                                             |
+| [FFmpeg](https://ffmpeg.org/) (ffmpeg y ffprobe)          | requerida   | Une video y audio y convierte formatos.                                                            | [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds) en Windows y Linux, verificado con `checksums.sha256`. En macOS: `brew install ffmpeg`.                                                                                                      |
+| [Node.js](https://nodejs.org/)                            | recomendada | Entorno JavaScript (Node.js) que YouTube exige para obtener los formatos.                          | La última versión LTS (22 o posterior) de [nodejs.org](https://nodejs.org/dist/), verificada con `SHASUMS256.txt`. Solo se guarda el ejecutable `node`.                                                                                                      |
+| [aria2c](https://aria2.github.io/)                        | opcional    | Descargas por varias conexiones a la vez.                                                          | Windows: [aria2/aria2](https://github.com/aria2/aria2) (sin suma publicada). macOS: `brew install aria2`. Linux: `sudo apt install aria2`.                                                                                                                   |
+| [AtomicParsley](https://github.com/wez/atomicparsley)     | opcional    | Incrusta portadas en archivos MP4 y M4A.                                                           | [wez/atomicparsley](https://github.com/wez/atomicparsley) (sin suma publicada) en Windows, macOS Apple Silicon y Linux x64; si no, con Homebrew o apt.                                                                                                       |
+| [Transcriptor](https://github.com/galexbh/ymd-transcribe) | opcional    | [Convierte la voz en texto](/ymd/guia/transcribir/#en-tu-equipo-con-el-transcriptor) en tu equipo. | El programa, de GitHub, y el modelo [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf) de NVIDIA ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es)), de Hugging Face. Unos 710 MiB. Windows x64, macOS y Linux x64. |
 
 Cuando no hay una compilación descargable para tu sistema, la pantalla muestra el comando del gestor de paquetes en su lugar.
 
-Acciones: **Instalar todo lo recomendado**, **Buscar actualizaciones**, y por herramienta **Instalar**, **Actualizar** o **Quitar**. Si una instalación falla, la copia anterior, si existía, sigue intacta.
+Acciones: **Instalar todo lo recomendado**, **Buscar actualizaciones**, y por herramienta **Instalar**, **Actualizar** o **Quitar**. **Cancelar** detiene una instalación en curso. Si una instalación falla, la copia anterior, si existía, sigue intacta.
 
 ## Carpeta de herramientas
 
@@ -32,6 +33,8 @@ Las herramientas se guardan aquí, fuera de la instalación de ymd; borrarlas no
 ## Verificación
 
 Cada descarga se comprueba con la suma SHA-256 que publica el autor antes de reemplazar la copia instalada. La columna **Verificación** indica **verificado SHA-256** o **sin verificación** (aria2c y AtomicParsley no publican sumas). El reemplazo es atómico: una actualización a medias no deja una herramienta rota.
+
+El Transcriptor es una excepción: ymd lleva dentro el tamaño y la suma SHA-256 de su programa y de su modelo, así que solo acepta esos archivos. Sus versiones nuevas llegan con las de ymd. Mientras transcribe, no se puede actualizar ni quitar.
 
 ## Copias del sistema
 

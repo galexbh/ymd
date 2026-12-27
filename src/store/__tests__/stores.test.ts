@@ -157,6 +157,7 @@ describe("deps selectors", () => {
     verified: true,
     canInstall: true,
     manualHint: null,
+    size: null,
     error: null,
     ...p,
   });
@@ -197,6 +198,21 @@ describe("deps selectors", () => {
     expect(await p).toBe(false);
     expect(useDeps.getState().allError?.detail).toMatch(/SHA-256/);
     expect(useDeps.getState().installingAll).toBe(false);
+  });
+
+  it("an install asked for twice is one, and a canceled one isn't there", async () => {
+    resetDepsStore();
+    const be = installMockBackend({ scenario: "ready", clock: "manual" });
+    const { install, cancel } = useDeps.getState();
+    const both = [install("transcriber"), install("transcriber")];
+    await cancel("transcriber");
+    expect(await Promise.all(both)).toEqual([false, false]);
+    expect(useDeps.getState()).toMatchObject({ busy: {}, errors: {} });
+
+    const again = [install("transcriber"), install("transcriber")];
+    await be.manualClock.advanceAsync(3000);
+    expect(await Promise.all(again)).toEqual([true, true]);
+    expect(be.calls.filter((c) => c.cmd === "deps_install")).toHaveLength(2);
   });
 });
 

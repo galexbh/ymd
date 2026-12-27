@@ -1,30 +1,30 @@
 # Transcribir desde el Catálogo
 
-Subtítulos y texto de un archivo ya descargado, con un botón. Se entrega en dos partes:
+Subtítulos y texto de un archivo ya descargado, con un botón. Salen de dos sitios:
 
-1. **Subtítulos del sitio.** Hecho: es lo que describe esta spec, salvo lo marcado **parte 2**.
-2. **Transcriptor**, un programa opcional que transcribe en el equipo lo que no trae subtítulos. Vivirá en su propio repo. Depende de las mediciones de modelos y motores.
+1. **Subtítulos del sitio**, si los tiene y sirven.
+2. **Transcriptor**, un programa opcional que convierte la voz en texto en el equipo. Vive en su propio repo, [`ymd-transcribe`](https://github.com/galexbh/ymd-transcribe), y su `PROTOCOL.md` describe cómo se habla con él.
 
 ## Comportamiento
 
-| #   | Requisito                                                                                                                            | Prueba                                                                             |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| F1  | Botón **Transcribir** en cada fila del **Catálogo** con archivo presente                                                             | `transcribe.test.tsx`                                                              |
-| F2  | Diálogo con **Idioma hablado**, en **Detectar** de inicio. Dos clics de principio a fin                                              | `transcribe.test.tsx`                                                              |
-| F3  | Orden: subtítulos hechos a mano en el idioma hablado; automáticos originales. **Parte 2:** transcripción en el equipo                | `captions/tests.rs`                                                                |
-| F4  | Un **Tramo** nunca usa los del sitio. Los demás, solo si la duración difiere 1 s o menos                                             | `captions_that_do_not_fit_the_file_are_not_used`                                   |
-| F5  | Video: `.srt` y `.txt`. Audio: solo `.txt`. Se llaman `nombre.es.srt`, o `nombre.srt` si no se sabe el idioma                        | `the_captions_of_the_site_end_up_next_to_the_video`, `a_song_only_gets_the_text_…` |
-| F6  | La fila muestra la etapa, con **Cancelar**. El proceso termina en 4 s como mucho y no deja archivos. **Parte 2:** porcentaje         | `canceling_frees_the_turn_and_leaves_nothing`                                      |
-| F7  | Al terminar, **Abrir texto** en la fila, aviso en la ventana y aviso del sistema con las reglas de las descargas                     | `transcriptNotice.test.tsx`, `the_text_of_a_download_counts_only_while_…`          |
-| F8  | Si ya existe un archivo con ese nombre, pregunta al final: **Reemplazar** o **Descartar**. Nunca reemplaza sin ese clic              | `a_file_of_the_person_is_only_replaced_when_they_say_so`                           |
-| F9  | **Parte 2.** Sin subtítulos y sin Transcriptor: muestra el tamaño y **Instalar y seguir**. Hoy dice que el sitio no tiene subtítulos |                                                                                    |
-| F10 | **Parte 2.** **Transcriptor** en **Dependencias**, opcional                                                                          |                                                                                    |
+| #   | Requisito                                                                                                                                                      | Prueba                                                                                                           |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| F1  | Botón **Transcribir** en cada fila del **Catálogo** con archivo presente                                                                                       | `transcribe.test.tsx`                                                                                            |
+| F2  | Diálogo con **Idioma hablado**, en **Detectar** de inicio, y **Usar los subtítulos del sitio si los hay**, marcada. Dos clics de principio a fin               | `transcribe.test.tsx`                                                                                            |
+| F3  | Orden: subtítulos hechos a mano en el idioma hablado; automáticos originales; transcripción en el equipo. Con subtítulos que sirven no arranca el Transcriptor | `captions/tests.rs`, `without_captions_the_transcriber_does_it`, `the_transcriber_only_starts_when_it_is_needed` |
+| F4  | Un **Tramo** nunca usa los del sitio. Los demás, solo si la duración difiere 1 s o menos                                                                       | `captions_that_do_not_fit_the_file_are_not_used`                                                                 |
+| F5  | Video: `.srt` y `.txt`. Audio: solo `.txt`. Se llaman `nombre.es.srt`, o `nombre.srt` si no se sabe el idioma                                                  | `the_captions_of_the_site_end_up_next_to_the_video`, `a_song_only_gets_the_text_…`                               |
+| F6  | La fila muestra la etapa y el porcentaje, con **Cancelar**. El proceso termina en 4 s como mucho y no deja archivos                                            | `canceling_frees_the_turn_and_leaves_nothing`, `canceling_closes_the_transcriber`                                |
+| F7  | Al terminar, **Abrir texto** en la fila, aviso en la ventana y aviso del sistema con las reglas de las descargas                                               | `transcriptNotice.test.tsx`, `the_text_of_a_download_counts_only_while_…`                                        |
+| F8  | Si ya existe un archivo con ese nombre, pregunta al final: **Reemplazar** o **Descartar**. Nunca reemplaza sin ese clic                                        | `a_file_of_the_person_is_only_replaced_when_they_say_so`                                                         |
+| F9  | Sin subtítulos y sin Transcriptor: muestra el tamaño y **Instalar y seguir**. No descarga nada sin ese clic, y sigue sola al terminar                          | `transcribe.test.tsx`, `what_is_missing_is_told_apart`                                                           |
+| F10 | **Transcriptor** en **Dependencias**, opcional. Quitarlo borra también su modelo, y antes dice cuánto espacio libera                                           | `deps.test.tsx`, `installs_the_transcriber_with_its_model_and_removes_both`                                      |
 
 **Fuera de alcance:** transcribir al descargar, buscar frases, traducir, distinguir quién habla, letras de canciones, varios idiomas en un mismo video.
 
 ## Etapas y choques
 
-`queued → captions → saving → done`. Salidas: `conflict` (espera la respuesta sin frenar la cola), `error`, `canceled`. **Parte 2:** `audio` y `transcribing`.
+`queued → captions → audio → transcribing → saving → done`. Con subtítulos del sitio, `audio` y `transcribing` se saltan; si no se quieren, se salta `captions`. Salidas: `conflict` (espera la respuesta sin frenar la cola), `error`, `canceled`.
 
 - Una a la vez, y sin ocupar el turno de una descarga. Pedir dos veces el mismo archivo devuelve la que ya existe.
 - Quitar la entrada del Catálogo, vaciarlo, limpiar o volver a descargar sobre el mismo archivo cancela su transcripción.
@@ -35,9 +35,10 @@ Subtítulos y texto de un archivo ya descargado, con un botón. Se entrega en do
 ## Contrato IPC
 
 ```
-TranscribeRequest  { itemId, language? }
-TranscriptJob      { runId, itemId, title, stage, source?, language?, conflicts: string[], error? }
-TranscriptSource   "captions" | "auto_captions"
+TranscribeRequest  { itemId, language?, useCaptions }
+TranscriptJob      { runId, itemId, title, stage, progress?, source?, skipped?, language?,
+                     conflicts: string[], error? }
+TranscriptSource   "captions" | "auto_captions" | "local"
 
 transcript_start(req) → TranscriptJob        transcript_resolve(runId, replace)
 transcript_cancel(runId)                     transcripts_list() → TranscriptJob[]
@@ -45,7 +46,10 @@ evento transcript://update → TranscriptJob
 HistoryItem.transcript: bool                 OpenTarget { kind: "transcript", id }
 ```
 
-`conflicts` lleva nombres, no rutas. `runId` distingue un reintento de los avisos atrasados del anterior. **Parte 2:** `useCaptions`, `progress` y la fuente `local`.
+- `conflicts` lleva nombres, no rutas. `runId` distingue un reintento de los avisos atrasados del anterior.
+- `progress` va de 0 a 1 en `transcribing`, y solo se envía cuando cambia el porcentaje entero.
+- `skipped` es el código de por qué no se usan los subtítulos del sitio.
+- Un reintento de algo que ya iba por el Transcriptor (`source: "local"`) no vuelve a preguntar al sitio.
 
 ## Datos
 
@@ -58,9 +62,34 @@ HistoryItem.transcript: bool                 OpenTarget { kind: "transcript", id
 2. Se acepta una pista de `subtitles` en el idioma hablado o una de `automatic_captions` terminada en `-orig`. Ninguna otra: podría ser traducción.
 3. La salida de `-J` puede llevar cookies de sesión. No toca el disco: `info.json` solo lleva la pista elegida.
 
+4. Si no sirven, si el sitio limita la conexión o si pide iniciar sesión, sigue el Transcriptor cuando está instalado y conoce el idioma. Sin él, un fallo del sitio se muestra tal cual; que no haya subtítulos, como `transcriber_missing`.
+
+## Transcriptor
+
+- **Instalación:** `DepId` `transcriber`. Son dos archivos, programa y modelo, y solo cuenta como instalado con los dos. ymd lleva su versión, tamaño y SHA-256 en `deps/transcriber.rs`: no pregunta a GitHub ni acepta una copia del sistema. Una versión nueva llega con una de ymd, y si el modelo es el mismo no se vuelve a descargar.
+- **Descarga:** solo HTTPS, se corta si llegan más bytes de los previstos, reserva el espacio antes de empezar y se puede cancelar (`deps_cancel`). No se cambia ni se quita mientras transcribe.
+- **Modelo:** Parakeet Ultra Q8, de NVIDIA, CC BY 4.0. Conoce 25 idiomas europeos y no dice cuál oyó. Está en la carpeta de herramientas, junto al programa.
+- **Audio:** ffmpeg lo saca en PCM mono de 16 bits a 16 kHz, unos 115 MB por hora, en `tmp/<runId>/`.
+- **Ejecución:** prioridad baja. 2 minutos como mucho hasta `ready` y 5 sin que avance. Hay éxito solo con `done` y código 0.
+- **Fallo de la gráfica:** ante un error `gpu`, o si muere sin decir por qué mientras la usaba, repite una vez con `--backend cpu`.
+
+### Qué cambió frente a la propuesta
+
+| Propuesta                           | Hecho                              | Motivo                                                                         |
+| ----------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------ |
+| Whisper opcional para otros idiomas | No está                            | Se decidió empezar sin él; fuera de los 25 idiomas sale `language_unsupported` |
+| `--vad` con un modelo aparte        | `wavo` parte el audio por sí mismo | En las mediciones no inventó texto en los silencios                            |
+| `--backend gpu\|cpu`                | `auto\|cpu`                        | Elegir la gráfica es asunto del programa                                       |
+| Modelos en `models/`                | Junto al programa                  | La carpeta de herramientas puede ser una que ya usabas                         |
+| Palabras opcionales en cada frase   | Obligatorias                       | El modelo siempre las da, y con ellas se cortan las líneas                     |
+
+### Mediciones
+
+En un Ryzen 7 4750U de 2020, con 1 hora de audio en español: 92 s con la gráfica integrada y 183 s con el procesador, con 3,1 errores por cada 100 palabras y un pico de 953 MB de memoria.
+
 ## Escritura
 
-- `json3`: se quita el texto repetido y se agrupa por palabras, en 2 líneas de 42 caracteres (20 en chino, japonés y coreano) y 7 s como mucho. VTT y SRT: se respetan sus bloques y solo se limpian.
+- `json3`: se quita el texto repetido y se agrupa por palabras, en 2 líneas de 42 caracteres (20 en chino, japonés y coreano) y 7 s como mucho. VTT y SRT: se respetan sus bloques y solo se limpian. Las palabras del Transcriptor se agrupan igual que las de `json3`.
 - Los subtítulos nunca se solapan ni pasan del final. Sin etiquetas ni caracteres de control. Máximo 20 MB, y se corta la descarga al pasarlos.
 - **Archivo nuevo:** creación exclusiva; si alguien lo creó antes, `conflict`. Si falla el segundo, se borra el primero.
 - **Reemplazo:** los dos se preparan al lado y se renombran.
@@ -68,21 +97,27 @@ HistoryItem.transcript: bool                 OpenTarget { kind: "transcript", id
 
 ## Errores
 
-| Código                                                                 | Cuándo                                                     | Botones                           |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------- |
-| `no_captions`                                                          | Ninguna pista sirve, es un Tramo o no coincide la duración | **Elegir el idioma**              |
-| `file_changed`                                                         | El archivo o su entrada cambiaron o ya no están            | Ninguno                           |
-| `folder_not_writable`                                                  | No se puede escribir junto al archivo                      | **Abrir carpeta**, **Reintentar** |
-| `transcribe_failed`                                                    | Cualquier otro fallo                                       | **Reintentar**                    |
-| Los del sitio y las herramientas (`rate_limited`, `ffmpeg_missing`, …) | Los mismos que en una descarga                             | Los mismos que en una descarga    |
+| Código                                                                 | Cuándo                                                                                              | Botones                                     |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `no_captions`                                                          | Ninguna pista sirve, es un Tramo o no coincide la duración, y no hay Transcriptor para este sistema | **Elegir el idioma**                        |
+| `transcriber_missing`                                                  | Hace falta el Transcriptor y no está instalado                                                      | **Instalar y seguir**, **Elegir el idioma** |
+| `language_unsupported`                                                 | El modelo no conoce el idioma                                                                       | **Elegir el idioma**                        |
+| `no_speech`                                                            | El Transcriptor no oyó palabras                                                                     | Ninguno                                     |
+| `file_changed`                                                         | El archivo o su entrada cambiaron o ya no están                                                     | Ninguno                                     |
+| `folder_not_writable`                                                  | No se puede escribir junto al archivo                                                               | **Abrir carpeta**, **Reintentar**           |
+| `transcribe_failed`                                                    | Cualquier otro fallo                                                                                | **Reintentar**                              |
+| Los del sitio y las herramientas (`rate_limited`, `ffmpeg_missing`, …) | Los mismos que en una descarga                                                                      | Los mismos que en una descarga              |
 
 ## Seguridad y rendimiento
 
-| #   | Requisito                                                                                       | Prueba                                                       |
-| --- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| S3  | Argumentos en lista, nunca por shell. El nombre de una pista no se interpreta como patrón       | `captions_ask_once_for_one_track`                            |
-| S4  | Fuera de las carpetas de ymd, solo se escribe junto al archivo del Catálogo                     | `files/tests.rs`                                             |
-| S5  | Lo que devuelve el sitio se trata como ajeno: etiquetas, tiempos desordenados, archivos enormes | `cues/tests.rs`, `captions/tests.rs`                         |
-| S6  | Los registros guardan etapa y código, no texto, título ni ruta                                  | Revisión del código                                          |
-| S8  | Las cookies de la sesión no llegan al disco                                                     | `yt_dlp_runs_twice_without_retries_and_with_its_own_cookies` |
-| P5  | Dos ejecuciones de yt-dlp como mucho, sin reintentos                                            | `yt_dlp_runs_twice_…`, `captions_ask_once_for_one_track`     |
+| #   | Requisito                                                                                                                   | Prueba                                                                                          |
+| --- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| S1  | El programa y el modelo solo se instalan si coinciden con la suma que lleva ymd                                             | `a_file_that_is_not_the_pinned_one_is_refused`, `plain_http_is_refused`                         |
+| S2  | El Transcriptor no usa la red                                                                                               | CI de `ymd-transcribe`: transcribe con la red cortada y revisa sus dependencias                 |
+| S3  | Argumentos en lista, nunca por shell. El nombre de una pista no se interpreta como patrón                                   | `captions_ask_once_for_one_track`                                                               |
+| S4  | Fuera de las carpetas de ymd, solo se escribe junto al archivo del Catálogo                                                 | `files/tests.rs`                                                                                |
+| S5  | Lo que devuelven el sitio y el Transcriptor se trata como ajeno: etiquetas, tiempos desordenados, archivos y líneas enormes | `cues/tests.rs`, `captions/tests.rs`, `a_transcriber_that_misbehaves_is_closed`                 |
+| S7  | Si el Transcriptor falla o se cuelga, ymd sigue                                                                             | `a_transcriber_that_misbehaves_is_closed`, `when_the_graphics_card_fails_the_processor_does_it` |
+| S6  | Los registros guardan etapa y código, no texto, título ni ruta                                                              | Revisión del código                                                                             |
+| S8  | Las cookies de la sesión no llegan al disco                                                                                 | `yt_dlp_runs_twice_without_retries_and_with_its_own_cookies`                                    |
+| P5  | Dos ejecuciones de yt-dlp como mucho, sin reintentos                                                                        | `yt_dlp_runs_twice_…`, `captions_ask_once_for_one_track`                                        |

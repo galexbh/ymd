@@ -3,7 +3,14 @@ import { create } from "zustand";
 import { api, toCommandError } from "../ipc/commands";
 import { events } from "../ipc/events";
 import { settleListeners } from "./listen";
-import type { CommandError, DepId, DepProgress, DepsReport, DepStatus } from "../ipc/types";
+import type {
+  CommandError,
+  DepId,
+  DepPhase,
+  DepProgress,
+  DepsReport,
+  DepStatus,
+} from "../ipc/types";
 
 export type DepBusy = "install" | "remove";
 
@@ -18,12 +25,18 @@ interface DepsState {
   busy: Partial<Record<DepId, DepBusy>>;
   errors: Partial<Record<DepId, CommandError>>;
   load: (checkLatest?: boolean) => Promise<void>;
+  /** Resolves to whether it is there. Asked again while it is under way, joins it. */
   install: (id: DepId) => Promise<boolean>;
+  /** stops an install; `install` resolves then */
+  cancel: (id: DepId) => Promise<void>;
   remove: (id: DepId) => Promise<void>;
   installRecommended: () => Promise<boolean>;
   setReport: (r: DepsReport) => void;
   onProgress: (p: DepProgress) => void;
 }
+
+/** Installs started from the window. */
+const installs = new Map<DepId, Promise<boolean>>();
 
 export const useDeps = create<DepsState>((set, get) => ({
   report: null,
@@ -48,21 +61,29 @@ export const useDeps = create<DepsState>((set, get) => ({
     }
   },
 
-  install: async (id) => {
-    const { [id]: _e, ...errors } = get().errors;
-    set({ busy: { ...get().busy, [id]: "install" }, errors });
-    try {
-      const report = await api.depsInstall(id);
-      set({ report });
-      return true;
-    } catch (e) {
-      set({ errors: { ...get().errors, [id]: toCommandError(e) } });
-      return false;
-    } finally {
-      const { [id]: _b, ...busy } = get().busy;
-      set({ busy });
-    }
+  install: (id) => {
+    const install = async () => {
+      const { [id]: _e, ...errors } = get().errors;
+      set({ busy: { ...get().busy, [id]: "install" }, errors });
+      try {
+        const report = await api.depsInstall(id);
+        set({ report });
+        return isPresent(depById(report, id));
+      } catch (e) {
+        set({ errors: { ...get().errors, [id]: toCommandError(e) } });
+        return false;
+      } finally {
+        installs.delete(id);
+        const { [id]: _b, ...busy } = get().busy;
+        set({ busy });
+      }
+    };
+    const running = installs.get(id) ?? install();
+    installs.set(id, running);
+    return running;
   },
+
+  cancel: (id) => api.depsCancel(id),
 
   remove: async (id) => {
     set({ busy: { ...get().busy, [id]: "remove" } });
@@ -114,6 +135,7 @@ export async function connectDeps(): Promise<() => void> {
 }
 
 export function resetDepsStore() {
+  installs.clear();
   useDeps.setState({
     report: null,
     loading: false,
@@ -132,6 +154,12 @@ export function resetDepsStore() {
 export function depById(r: DepsReport | null, id: DepId): DepStatus | undefined {
   return r?.deps.find((d) => d.id === id);
 }
+
+type LivePhase = Exclude<DepPhase, "done" | "canceled" | "error">;
+
+/** Whether this is the progress of an install that is still going. */
+export const isInstalling = (p: DepProgress | undefined): p is DepProgress & { phase: LivePhase } =>
+  !!p && p.phase !== "done" && p.phase !== "canceled" && p.phase !== "error";
 
 export const isPresent = (d: DepStatus | undefined) =>
   !!d && (d.state === "installed" || d.state === "system");

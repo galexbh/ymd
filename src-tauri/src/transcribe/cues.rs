@@ -2,7 +2,8 @@
 //!
 //! - YouTube's own recognition (`json3`) times every word and repeats lines as they scroll: the
 //!   words are regrouped into captions of up to two lines that end where a sentence or a pause
-//!   does. Any other caption was split by a person: its blocks stay as they are.
+//!   does. So are the words of the transcriber. Any other caption was split by a person: its
+//!   blocks stay as they are.
 //! - The site's text is not trusted: tags, control characters and lines that could pass for a
 //!   time are removed, and the times are put in order, without overlaps, within the file. It can
 //!   be 20 MB made to be slow, so nothing here goes over the same text again and again.
@@ -40,6 +41,23 @@ pub fn parse(ext: &str, body: &str, total: u64) -> Option<Vec<Cue>> {
         _ => return None,
     };
     Some(tidy(cues, total))
+}
+
+/// Captions out of the words the transcriber heard: start, end and text. `total` is how long the
+/// file is.
+pub fn spoken(heard: Vec<(u64, u64, String)>, total: u64) -> Vec<Cue> {
+    let mut words: Vec<Word> = Vec::with_capacity(heard.len());
+    for (start, end, text) in heard {
+        let start = start.min(total);
+        let end = Some(end.clamp(start, total));
+        words.extend(clean(&text).split_whitespace().map(|text| Word {
+            start,
+            end,
+            text: text.to_string(),
+        }));
+    }
+    words.sort_by_key(|w| w.start);
+    tidy(group(&words), total)
 }
 
 /// The captions as an `.srt` file.
@@ -141,12 +159,17 @@ fn ms(n: i64) -> u64 {
 /// A word, or a character where they are not separated by spaces.
 struct Word {
     start: u64,
+    /// YouTube doesn't say it.
+    end: Option<u64>,
     text: String,
 }
 
 impl Word {
-    /// When it has been said, as far as its length tells: only the start is known.
+    /// When it has been said, or as far as its length tells.
     fn end(&self) -> u64 {
+        if let Some(end) = self.end {
+            return end;
+        }
         let letters = self.text.chars().count() as u64;
         self.start + (letters * 80).clamp(200, 1_000)
     }
@@ -169,6 +192,7 @@ fn words(events: &[Event]) -> Vec<Word> {
                     }
                     _ => words.push(Word {
                         start,
+                        end: None,
                         text: text.to_string(),
                     }),
                 }

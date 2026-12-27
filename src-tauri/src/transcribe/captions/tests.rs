@@ -33,21 +33,21 @@ fn a_written_track_in_the_spoken_language_goes_first() {
         &["en", "es-419", "es"],
         &["es-orig", "en", "ab"],
     );
-    assert_eq!(key(choose(&v, Some("v"), None)), some("es", false));
+    assert_eq!(key(choose(&v, None)), some("es", false));
     let v = info(Some("es-419"), &["es-ES", "es-419"], &["es-orig"]);
-    assert_eq!(key(choose(&v, None, None)), some("es-419", false));
+    assert_eq!(key(choose(&v, None)), some("es-419", false));
     // YouTube names some after the person: `en-<name>`.
     let v = info(Some("en"), &["en-nP7-2PuUl7o"], &["en-orig"]);
-    assert_eq!(key(choose(&v, None, None)), some("en-nP7-2PuUl7o", false));
+    assert_eq!(key(choose(&v, None)), some("en-nP7-2PuUl7o", false));
 }
 
 /// Most of `automatic_captions` are translations: only the `-orig` one says what is spoken.
 #[test]
 fn a_translation_is_never_taken() {
     let v = info(Some("es"), &["en"], &["aa", "en", "es", "es-orig"]);
-    assert_eq!(key(choose(&v, None, None)), some("es-orig", true));
+    assert_eq!(key(choose(&v, None)), some("es-orig", true));
     let v = info(Some("es"), &["en"], &["aa", "en", "es"]);
-    assert_eq!(key(choose(&v, None, None)), None);
+    assert_eq!(key(choose(&v, None)), None);
 }
 
 /// A dubbed video has one `-orig` per dub (seen on YouTube with ar, en, es, id, pt and ru).
@@ -55,38 +55,40 @@ fn a_translation_is_never_taken() {
 fn in_a_dubbed_video_the_spoken_language_decides() {
     let dubs = ["ar-orig", "en-orig", "es-orig", "pt-orig"];
     let v = info(Some("es-US"), &[], &dubs);
-    assert_eq!(key(choose(&v, None, None)), some("es-orig", true));
+    assert_eq!(key(choose(&v, None)), some("es-orig", true));
     // What the person says wins over what the site says.
-    assert_eq!(key(choose(&v, None, Some("pt"))), some("pt-orig", true));
-    assert_eq!(key(choose(&v, None, Some("fr"))), None);
+    assert_eq!(key(choose(&v, Some("pt"))), some("pt-orig", true));
+    assert_eq!(key(choose(&v, Some("fr"))), None);
     let v = info(None, &[], &dubs);
-    assert_eq!(key(choose(&v, None, None)), None);
+    assert_eq!(key(choose(&v, None)), None);
 }
 
 #[test]
 fn without_a_language_only_the_original_counts() {
     let v = info(None, &["es"], &["es-orig", "en"]);
-    let track = choose(&v, None, None).unwrap();
+    let track = choose(&v, None).unwrap();
     assert_eq!((track.key.as_str(), track.auto), ("es-orig", true));
     assert_eq!(track.language, "es");
     // It could be in any language: nothing says that `es` is the spoken one.
-    assert_eq!(key(choose(&info(None, &["es"], &[]), None, None)), None);
+    assert_eq!(key(choose(&info(None, &["es"], &[]), None)), None);
 }
 
 #[test]
 fn old_language_codes_are_the_same_language() {
     let v = info(Some("iw"), &["he"], &["iw-orig"]);
-    assert_eq!(key(choose(&v, None, None)), some("he", false));
+    assert_eq!(key(choose(&v, None)), some("he", false));
     let v = info(None, &[], &["iw-orig"]);
-    assert_eq!(choose(&v, None, Some("he")).unwrap().language, "he");
+    assert_eq!(choose(&v, Some("he")).unwrap().language, "he");
 }
 
 #[test]
 fn another_video_or_a_playlist_has_none() {
     let v = info(Some("es"), &["es"], &[]);
-    assert!(choose(&v, Some("other"), None).is_err());
+    assert_eq!(same_video(&v, Some("v")), Ok(()));
+    assert_eq!(same_video(&v, None), Ok(()));
+    assert!(same_video(&v, Some("other")).is_err());
     let list = json!({"_type": "playlist", "id": "v", "entries": []});
-    assert!(choose(&list, Some("v"), Some("es")).is_err());
+    assert!(same_video(&list, Some("v")).is_err());
 }
 
 /// The name of a track goes to the command line and to a file name.
@@ -119,7 +121,7 @@ fn only_the_track_goes_to_the_disk() {
     v["formats"] = json!([{"url": "https://x", "cookies": "SID=top-secret"}]);
     v["subtitles"]["es"][0]["cookies"] = json!("SID=top-secret");
     v["subtitles"]["es"][0]["http_headers"] = json!({"authorization": "top-secret"});
-    let track = choose(&v, None, None).unwrap();
+    let track = choose(&v, None).unwrap();
     assert_eq!(
         only(&v, &track),
         json!({

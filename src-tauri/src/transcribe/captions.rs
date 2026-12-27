@@ -37,6 +37,22 @@ pub struct Captions {
     pub language: Option<String>,
 }
 
+/// Why there are none.
+pub struct Miss {
+    pub error: CommandError,
+    /// What the site says is spoken: it helps to transcribe the file.
+    pub language: Option<String>,
+}
+
+impl From<CommandError> for Miss {
+    fn from(error: CommandError) -> Self {
+        Self {
+            error,
+            language: None,
+        }
+    }
+}
+
 pub struct Request<'a> {
     pub item: &'a Recording,
     /// The language the person says is spoken.
@@ -56,24 +72,42 @@ fn none(why: impl Into<String>) -> CommandError {
 
 /// Downloads and reads the captions of `req.item`. `cancel` makes a future that ends when they
 /// are no longer wanted.
-pub async fn fetch<F>(req: &Request<'_>, cancel: impl Fn() -> F) -> CmdResult<Captions>
+pub async fn fetch<F>(req: &Request<'_>, cancel: impl Fn() -> F) -> Result<Captions, Miss>
 where
     F: Future<Output = ()>,
 {
     let Some(ytdlp) = req.tools.ytdlp.as_deref() else {
-        return Err(CommandError::new(
-            ErrorCode::BinaryMissing,
-            "yt-dlp is not installed",
-        ));
+        let error = CommandError::new(ErrorCode::BinaryMissing, "yt-dlp is not installed");
+        return Err(error.into());
     };
     let args = args::info_args(&req.item.url, req.tools, req.network, req.auth_args);
     let answer = ask(ytdlp, req.tools, &args, cancel()).await?;
     let info = probe::json_of(&answer.stdout)?;
-    let track = choose(&info, req.item.video_id.as_deref(), req.spoken).map_err(none)?;
-    same_length(&info, req.duration).map_err(none)?;
+    same_video(&info, req.item.video_id.as_deref()).map_err(none)?;
+    let track = choose(&info, req.spoken);
+    let site = probe::str_of(&info, "language").map(|tag| primary(&tag));
+    let language = site.or_else(|| track.as_ref().ok().map(|t| t.language.clone()));
+    let found = match track {
+        Ok(track) => download(req, ytdlp, &info, track, cancel).await,
+        Err(why) => Err(none(why)),
+    };
+    found.map_err(|error| Miss { error, language })
+}
 
+/// Downloads and reads one track of the video `info` describes.
+async fn download<F>(
+    req: &Request<'_>,
+    ytdlp: &Path,
+    info: &Value,
+    track: Track,
+    cancel: impl Fn() -> F,
+) -> CmdResult<Captions>
+where
+    F: Future<Output = ()>,
+{
+    same_length(info, req.duration).map_err(none)?;
     let file = req.dir.join("info.json");
-    std::fs::write(&file, only(&info, &track).to_string()).map_err(CommandError::unknown)?;
+    std::fs::write(&file, only(info, &track).to_string()).map_err(CommandError::unknown)?;
     let spec = CaptionSpec {
         info: &file,
         dir: req.dir,
@@ -171,12 +205,8 @@ struct Track {
     language: String,
 }
 
-/// The best track of a video for the language spoken in it. The error says why there is none.
-fn choose(
-    info: &Value,
-    video_id: Option<&str>,
-    spoken: Option<&str>,
-) -> Result<Track, &'static str> {
+/// Whether `info` still talks about the video of the file.
+fn same_video(info: &Value, video_id: Option<&str>) -> Result<(), &'static str> {
     if probe::is_playlist(info) {
         return Err("the link is a playlist, not a video");
     }
@@ -184,6 +214,11 @@ fn choose(
     if video_id.is_some() && video_id != id.as_deref() {
         return Err("the link now leads to a different video");
     }
+    Ok(())
+}
+
+/// The best track of a video for the language spoken in it. The error says why there is none.
+fn choose(info: &Value, spoken: Option<&str>) -> Result<Track, &'static str> {
     let site = probe::str_of(info, "language");
     let spoken = spoken.or(site.as_deref()).map(primary);
     let written = readable(info, "subtitles");

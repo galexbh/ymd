@@ -127,6 +127,18 @@
       "title": "The file’s folder can’t be written to",
       "action": "Check that the folder is not read-only and try again."
     },
+    "transcriber_missing": {
+      "title": "The Transcriber is missing",
+      "action": "Install it in Dependencies and transcribe the file again."
+    },
+    "language_unsupported": {
+      "title": "The Transcriber doesn’t understand that language",
+      "action": "It understands 25 European languages, among them Spanish, English and Portuguese. If the file is in one of them, choose it."
+    },
+    "no_speech": {
+      "title": "No speech was found in the file",
+      "action": "No text was saved."
+    },
     "transcribe_failed": {
       "title": "Couldn’t transcribe the file",
       "action": "Retry. If it fails again, update yt-dlp in Dependencies and copy the technical detail if you need to report it."
@@ -479,15 +491,26 @@
     "stage": {
       "queued": "Waiting to transcribe",
       "captions": "Looking for captions",
+      "audio": "Preparing the audio",
+      "transcribing": "Transcribing",
       "saving": "Saving the text"
     },
     "dialog": {
-      "video": "ymd looks for the captions the site already has and saves, next to the video, an .srt file to watch them and a .txt one to read.",
-      "audio": "ymd looks for the captions the site already has and saves the text in a .txt file next to the audio.",
+      "any": {
+        "video": "ymd uses the captions the site already has or, if there are none, turns the speech into text on your computer. It saves, next to the video, an .srt file to watch them and a .txt one to read.",
+        "audio": "ymd uses the captions the site already has or, if there are none, turns the speech into text on your computer. It saves the text in a .txt file next to the audio.",
+        "languageHint": "Choose it if the file is dubbed or comes out in another language. Without captions, 25 European languages are understood, among them Spanish, English and Portuguese."
+      },
+      "site": {
+        "video": "ymd looks for the captions the site already has and saves, next to the video, an .srt file to watch them and a .txt one to read.",
+        "audio": "ymd looks for the captions the site already has and saves the text in a .txt file next to the audio.",
+        "languageHint": "Choose it if the file is dubbed or if ymd can’t find the captions."
+      },
       "language": "Spoken language",
-      "languageHint": "Choose it if the file is dubbed or if ymd can’t find the captions.",
       "detect": "Detect",
-      "review": "Automatic captions can get names and figures wrong, so give them a check."
+      "useCaptions": "Use the captions of the site if it has them",
+      "useCaptionsHint": "It is faster. Unchecked, the text is made on your computer even if the site has them.",
+      "review": "Automatic text can get names and figures wrong, so give it a check."
     },
     "conflict": {
       "title_one": "A file with that name already exists",
@@ -496,6 +519,15 @@
       "body_other": "If you replace them, what they contain is lost.",
       "replace": "Replace",
       "discard": "Discard"
+    },
+    "localFailed": "Retry. If it fails again, remove the Transcriber in Dependencies, install it again, and copy the technical detail if you need to report it.",
+    "progressNamed": "Progress of the transcription of {{title}}",
+    "install": {
+      "action": "Install and continue",
+      "body": "It turns speech into text on your computer: neither the audio nor the text leave it. It takes {{size}} and is downloaded only once.",
+      "working": "Installing the Transcriber. The transcription will go on by itself",
+      "ready": "The Transcriber is now installed",
+      "failed": "Check your connection and the free space, and retry."
     }
   },
   "deps": {
@@ -536,7 +568,8 @@
       "ffmpeg": "Merges video and audio and converts formats.",
       "node": "JavaScript runtime (Node.js) YouTube requires to hand out formats.",
       "aria2c": "Downloads over several connections at once.",
-      "atomicparsley": "Embeds cover art in MP4 and M4A files."
+      "atomicparsley": "Embeds cover art in MP4 and M4A files.",
+      "transcriber": "Turns speech into text on your computer, with the Parakeet Ultra model by NVIDIA (CC BY 4.0)."
     },
     "phase": {
       "resolving": "Looking up {{name}}…",
@@ -561,7 +594,17 @@
     },
     "latest": "Available:",
     "installManaged": "Install an up-to-date copy",
-    "systemOutdated": "The system {{name}} ({{version}}) is out of date. ymd can install its own copy, which takes precedence; the system file is left untouched."
+    "systemOutdated": "The system {{name}} ({{version}}) is out of date. ymd can install its own copy, which takes precedence; the system file is left untouched.",
+    "size": "Takes {{size}}.",
+    "unavailable": "Not available for this system.",
+    "transcriber": {
+      "name": "Transcriber",
+      "locked": "The Transcriber can’t be changed while it is transcribing. Wait for it to finish or cancel the transcription in the Catalog."
+    },
+    "confirmRemove": {
+      "title": "Remove {{name}}",
+      "body": "The program and its model are deleted, which frees {{size}}. The texts you already saved are not touched."
+    }
   },
   "onboarding": {
     "title": "Before the first accession",

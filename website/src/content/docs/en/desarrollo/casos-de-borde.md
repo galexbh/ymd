@@ -145,6 +145,20 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 - **Fix:** the whole answer stays in memory. The temporary `info.json` only has the chosen track, without `cookies` or session headers, and is deleted at the end.
 - **Where it lives:** `only` and `anonymous` in `src-tauri/src/transcribe/captions.rs`.
 
+## The graphics card can fail halfway through a transcript
+
+- **Symptom:** none; it was avoided when the **Transcriber** was designed.
+- **Cause:** a graphics driver can fail, run out of memory or end the program without a word. With the same file, the processor does finish.
+- **Fix:** if the program says that the graphics card failed, or dies without explaining itself while using it, ymd drops what it got and tries once more with `--backend cpu`. It doesn't repeat it if it was already on the processor or if you canceled it. If it takes 2 minutes to load the model, or 5 without getting further, ymd closes it.
+- **Where:** `transcribe` and `attempt` in `src-tauri/src/transcribe/engine.rs`.
+
+## The file name didn't carry the language
+
+- **Symptom:** `Talk.srt` instead of `Talk.en.srt` when transcribing on the computer with **Detect**.
+- **Cause:** the model understands 25 languages, but doesn't say which one it heard. Asking another model gets it right less than nine times out of ten.
+- **Fix:** ymd doesn't guess. The language is only written if the site says it or you choose it.
+- **Where:** `speaks` in `src-tauri/src/deps/transcriber.rs` and `listen` in `src-tauri/src/transcribe/mod.rs`.
+
 ## Resuming downloads without storing secrets
 
 - **Symptom:** quitting ymd mid-download lost those downloads; saving them as-is would have left video passwords or 2FA codes on disk.

@@ -1,5 +1,5 @@
 use super::State;
-use crate::deps::manager::ProgressFn;
+use crate::deps::manager::{Canceled, ProgressFn};
 use crate::model::{
     CmdResult, CommandError, DepId, DepLevel, DepState, DepStatus, DepsReport, ErrorCode,
     EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS,
@@ -20,23 +20,45 @@ pub async fn deps_report(state: State<'_>, check_latest: bool) -> CmdResult<Deps
     Ok(deps.report(check_latest).await?)
 }
 
+/// Whether nothing is using the files of `id`.
+fn free_to_change(state: &State<'_>, id: DepId) -> CmdResult<()> {
+    let why = match id {
+        DepId::Ytdlp if state.jobs.active_count() > 0 => {
+            "yt-dlp cannot be changed while downloads are running"
+        }
+        DepId::Transcriber if state.transcripts.transcribing() => {
+            "the transcriber cannot be changed while it is in use"
+        }
+        _ => return Ok(()),
+    };
+    Err(CommandError::new(ErrorCode::Unknown, why))
+}
+
+/// Installs or updates `id`. Canceled with `deps_cancel`, the report says that it is still as it
+/// was.
 #[tauri::command]
 pub async fn deps_install(app: AppHandle, state: State<'_>, id: DepId) -> CmdResult<DepsReport> {
-    if id == DepId::Ytdlp && state.jobs.active_count() > 0 {
-        return Err(CommandError::new(
-            ErrorCode::Unknown,
-            "yt-dlp cannot be replaced while downloads are running",
-        ));
-    }
+    free_to_change(&state, id)?;
     let deps = state.core.deps.read().await.clone();
-    deps.install(id, progress_fn(&app)).await?;
+    match deps.install(id, progress_fn(&app)).await {
+        Err(e) if e.is::<Canceled>() => {}
+        done => done?,
+    }
     let report = deps.report(false).await?;
     let _ = app.emit(EVT_DEPS_CHANGED, &report);
     Ok(report)
 }
 
+/// Stops the install of `id`; `deps_install` answers then.
+#[tauri::command]
+pub async fn deps_cancel(state: State<'_>, id: DepId) -> CmdResult<()> {
+    state.core.deps.read().await.cancel(id);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn deps_remove(app: AppHandle, state: State<'_>, id: DepId) -> CmdResult<DepsReport> {
+    free_to_change(&state, id)?;
     let deps = state.core.deps.read().await.clone();
     deps.remove(id).await?;
     let report = deps.report(false).await?;
@@ -115,6 +137,7 @@ mod tests {
             verified: false,
             can_install: true,
             manual_hint: None,
+            size: None,
             error: None,
         }
     }

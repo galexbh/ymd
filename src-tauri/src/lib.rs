@@ -319,6 +319,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::deps::deps_report,
             commands::deps::deps_install,
+            commands::deps::deps_cancel,
             commands::deps::deps_remove,
             commands::deps::deps_install_recommended,
             commands::jobs::probe,

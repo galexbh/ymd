@@ -1,6 +1,7 @@
-//! `Transcripts` end to end against `fake-ytdlp` and a fake `ffprobe` (the same program, see
-//! `tests/support/fake_ytdlp.rs`). The video of each test is a text file that starts with its
-//! duration, and its link leads to a JSON file with what the site says of it.
+//! `Transcripts` end to end against `fake-ytdlp` and a fake `ffprobe`, `ffmpeg` and transcriber
+//! (the same program, see `tests/support/fake_ytdlp.rs`). The video of each test is a text file
+//! that starts with its duration and goes on with what the transcriber will do with it, and its
+//! link leads to a JSON file with what the site says of it.
 #![cfg(feature = "test-support")]
 
 use pretty_assertions::assert_eq;
@@ -8,24 +9,28 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use ymd_lib::deps::transcriber::{Engine, Transcriber};
 use ymd_lib::deps::Tools;
 use ymd_lib::history::History;
 use ymd_lib::model::{
     ErrorCode, HistoryItem, HistoryQuery, Job, JobStage, MediaKind, Settings, TranscribeRequest,
     TranscriptJob, TranscriptSource, TranscriptStage as Stage,
 };
+use ymd_lib::transcribe::engine::Limits;
 use ymd_lib::transcribe::{TranscriptEnv, Transcripts};
 use ymd_lib::ytdlp::progress::SavedFile;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 
-/// Folder with the fake under the name `ffprobe`, one for every test.
+/// Folder with the fake under the names of the other programs, one for every test.
 fn ffmpeg_dir() -> PathBuf {
     static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
     let dir = DIR.get_or_init(|| {
         let dir = tempfile::tempdir().unwrap();
-        let name = ymd_lib::paths::exe_name("ffprobe");
-        std::fs::copy(FAKE, dir.path().join(name)).unwrap();
+        for name in ["ffprobe", "ffmpeg", "ymd-transcribe"] {
+            let name = ymd_lib::paths::exe_name(name);
+            std::fs::copy(FAKE, dir.path().join(name)).unwrap();
+        }
         dir
     });
     dir.path().to_path_buf()
@@ -34,6 +39,7 @@ fn ffmpeg_dir() -> PathBuf {
 struct FakeEnv {
     settings: Arc<Settings>,
     tools: Mutex<Tools>,
+    transcriber: Mutex<Transcriber>,
     root: PathBuf,
     history: History,
     events: Mutex<Vec<TranscriptJob>>,
@@ -46,6 +52,11 @@ impl TranscriptEnv for FakeEnv {
     }
     fn tools(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Tools> + Send + '_>> {
         Box::pin(async move { self.tools.lock().unwrap().clone() })
+    }
+    fn transcriber(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Transcriber> + Send + '_>> {
+        Box::pin(async move { self.transcriber.lock().unwrap().clone() })
     }
     fn auth_args(&self) -> Vec<String> {
         match self.cookies.lock().unwrap().as_ref() {
@@ -78,6 +89,13 @@ const SPEECH: &str = r#"{"events": [
 ]}"#;
 
 fn harness() -> Harness {
+    harness_with(Limits {
+        ready: Duration::from_secs(3),
+        quiet: Duration::from_secs(1),
+    })
+}
+
+fn harness_with(limits: Limits) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
     for name in ["tmp", "Vídeos", "site"] {
@@ -92,6 +110,8 @@ fn harness() -> Harness {
             ffmpeg_dir: Some(ffmpeg_dir()),
             ..Tools::default()
         }),
+        // As if there were none for this system, except in the tests about it.
+        transcriber: Mutex::new(Transcriber::Unavailable),
         history: History::open(&root.join("history.sqlite3")).unwrap(),
         root: root.clone(),
         events: Mutex::default(),
@@ -100,9 +120,31 @@ fn harness() -> Harness {
     Harness {
         _dir: dir,
         root,
-        transcripts: Transcripts::new(env.clone()),
+        transcripts: Transcripts::with_limits(env.clone(), limits),
         env,
     }
+}
+
+/// The same with the transcriber installed.
+fn harness_with_transcriber() -> Harness {
+    let h = harness();
+    *h.env.transcriber.lock().unwrap() = Transcriber::Ready(Engine {
+        exe: ffmpeg_dir().join(ymd_lib::paths::exe_name("ymd-transcribe")),
+        model: "Módulo de voz.gguf".into(),
+    });
+    h
+}
+
+const READY: &str = r#"{"type":"ready","protocol":1,"device":"gpu","total_ms":100000}"#;
+const HELLO: &str = r#"{"type":"segment","t0":1000,"t1":2600,"text":"Hola a todos.",
+"words":[[1000,1300,"Hola"],[1400,1500,"a"],[1600,2600,"todos."]]}"#;
+const DONE: &str = r#"{"type":"done"}"#;
+
+/// What the transcriber does when all goes well.
+fn hello() -> String {
+    let progress = |ms: u32| format!(r#"{{"type":"progress","done_ms":{ms}}}"#);
+    let (half, all) = (progress(50_000), progress(100_000));
+    [READY, &HELLO.replace('\n', ""), &half, &all, DONE].join("\n")
 }
 
 /// What a site says of a video of 100 s spoken in Spanish, with recognized speech.
@@ -164,6 +206,31 @@ impl Harness {
         self.item(name).expect("just recorded")
     }
 
+    /// A video without captions; `script` is what the transcriber does with it.
+    fn save_speech(&self, name: &str, script: &str) -> HistoryItem {
+        let mut info = site(self);
+        info["automatic_captions"] = json!({});
+        let item = self.save(name, &self.publish(name, info), |_| {});
+        std::fs::write(self.video(name), format!("100.02 s\n{script}\n")).unwrap();
+        item
+    }
+
+    /// The same that `start` with the captions of the site turned off.
+    async fn start_here(&self, item: &HistoryItem) -> TranscriptJob {
+        let req = TranscribeRequest {
+            item_id: item.id,
+            language: None,
+            use_captions: false,
+        };
+        self.transcripts.start(req).await.unwrap()
+    }
+
+    /// Lines a program left in `name`, a file of the test's folder.
+    fn lines(&self, name: &str) -> Vec<String> {
+        let text = std::fs::read_to_string(self.root.join(name)).unwrap_or_default();
+        text.lines().map(String::from).collect()
+    }
+
     fn item(&self, name: &str) -> Option<HistoryItem> {
         let all = HistoryQuery {
             search: None,
@@ -184,6 +251,7 @@ impl Harness {
         let req = TranscribeRequest {
             item_id: item.id,
             language: language.map(String::from),
+            use_captions: true,
         };
         self.transcripts.start(req).await.unwrap()
     }
@@ -559,6 +627,7 @@ async fn an_entry_that_leaves_the_catalog_stops_its_transcript() {
     let req = TranscribeRequest {
         item_id: again.id,
         language: None,
+        use_captions: true,
     };
     let e = h.transcripts.start(req).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::FileChanged);
@@ -593,6 +662,7 @@ async fn quitting_stops_everything() {
     let req = TranscribeRequest {
         item_id: item.id,
         language: None,
+        use_captions: true,
     };
     assert!(h.transcripts.start(req).await.is_err());
 }
@@ -605,9 +675,336 @@ async fn a_language_that_is_not_one_is_refused() {
         let req = TranscribeRequest {
             item_id: item.id,
             language: Some(odd.into()),
+            use_captions: true,
         };
         assert!(h.transcripts.start(req).await.is_err(), "{odd}");
     }
+}
+
+// ───────────────────────────── Transcriber ─────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_captions_the_transcriber_does_it() {
+    let h = harness_with_transcriber();
+    let argv = h.root.join("argv");
+    let script = format!("argv {}\n{}", argv.to_string_lossy(), hello());
+    let item = h.save_speech("Año «1».mp4", &script);
+    let job = h.start(&item).await;
+    let done = h.until(&job, Stage::Done).await;
+
+    assert_eq!(done.source, Some(TranscriptSource::Local));
+    assert_eq!(done.skipped, Some(ErrorCode::NoCaptions));
+    // The site has no captions, but it says what is spoken.
+    assert_eq!(done.language.as_deref(), Some("es"));
+    assert_eq!(h.read("Año «1».es.txt"), "Hola a todos.\n");
+    assert_eq!(
+        h.read("Año «1».es.srt"),
+        "1\n00:00:01,000 --> 00:00:02,600\nHola a todos.\n\n"
+    );
+    assert!(h.item("Año «1».mp4").unwrap().transcript);
+
+    let mut steps: Vec<(Stage, Option<f64>)> = Vec::new();
+    for e in h.events_of(&job) {
+        let step = (e.stage, e.progress);
+        if steps.last() != Some(&step) {
+            steps.push(step);
+        }
+    }
+    assert_eq!(
+        steps,
+        [
+            (Stage::Queued, None),
+            (Stage::Captions, None),
+            (Stage::Audio, None),
+            (Stage::Transcribing, None),
+            (Stage::Transcribing, Some(0.0)),
+            (Stage::Transcribing, Some(0.49)),
+            (Stage::Transcribing, Some(0.99)),
+            (Stage::Saving, None),
+            (Stage::Done, None),
+        ]
+    );
+    h.tmp_is_empty().await;
+
+    let argv: Vec<String> = serde_json::from_str(&h.lines("argv")[0]).unwrap();
+    let after = |flag: &str| {
+        let at = argv.iter().position(|a| a == flag).expect(flag);
+        argv[at + 1].as_str()
+    };
+    assert_eq!(after("--protocol"), "1");
+    assert_eq!(after("--backend"), "auto");
+    assert_eq!(after("--language"), "es");
+    assert_eq!(after("--model"), "Módulo de voz.gguf");
+    assert!(after("--audio").ends_with("audio.pcm"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_transcriber_only_starts_when_it_is_needed() {
+    let h = harness_with_transcriber();
+    // Good captions: it does not even get the audio.
+    let item = h.save("a.mp4", &h.publish("a", site(&h)), |_| {});
+    let done = h.until(&h.start(&item).await, Stage::Done).await;
+    assert_eq!(done.source, Some(TranscriptSource::AutoCaptions));
+    assert_eq!(done.skipped, None);
+
+    // A section, or a person who doesn't want the captions: the site is not asked.
+    let clip = h.save("b.mp4", &h.publish("b", site(&h)), |job| {
+        job.clip = Some(serde_json::from_value(json!({"start": 0.0, "end": 100.0})).unwrap());
+    });
+    let whole = h.save("c.mp4", &h.publish("c", site(&h)), |_| {});
+    for name in ["b.mp4", "c.mp4"] {
+        std::fs::write(h.video(name), format!("100.02 s\n{}\n", hello())).unwrap();
+    }
+    let done = h.until(&h.start(&clip).await, Stage::Done).await;
+    assert_eq!(done.source, Some(TranscriptSource::Local));
+    let job = h.start_here(&whole).await;
+    let done = h.until(&job, Stage::Done).await;
+    assert_eq!((done.skipped, done.language), (None, None));
+    assert_eq!(h.argv("b").len() + h.argv("c").len(), 0);
+    assert_eq!(h.read("c.txt"), "Hola a todos.\n");
+    assert!(h.events_of(&job).iter().all(|e| e.stage != Stage::Captions));
+
+    // A site that fails is no reason to go without the text.
+    let mut info = site(&h);
+    info["automatic_captions"]["es-orig"][0]["url"] = "error:rate_limited".into();
+    let item = h.save("d.mp4", &h.publish("d", info), |_| {});
+    std::fs::write(h.video("d.mp4"), format!("100.02 s\n{}\n", hello())).unwrap();
+    let done = h.until(&h.start(&item).await, Stage::Done).await;
+    assert_eq!(done.skipped, Some(ErrorCode::RateLimited));
+}
+
+/// Without it, the advice is about whatever can be done: installing it, or the site.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_missing_is_told_apart() {
+    let h = harness();
+    let speech = h.save_speech("a.mp4", &hello());
+    let mut info = site(&h);
+    info["automatic_captions"]["es-orig"][0]["url"] = "error:rate_limited".into();
+    let limited = h.save("b.mp4", &h.publish("b", info), |_| {});
+    let failed = async |item: &HistoryItem| {
+        let job = h.until(&h.start(item).await, Stage::Error).await;
+        (job.error.unwrap().code, job.source)
+    };
+
+    assert_eq!(failed(&speech).await, (ErrorCode::NoCaptions, None));
+    let ended = h.until(&h.start_here(&speech).await, Stage::Error).await;
+    assert_eq!(ended.error.unwrap().code, ErrorCode::TranscribeFailed);
+
+    *h.env.transcriber.lock().unwrap() = Transcriber::Missing;
+    let local = Some(TranscriptSource::Local);
+    let missing = ErrorCode::TranscriberMissing;
+    assert_eq!(failed(&speech).await, (missing, local));
+    // What the site said is kept, to go on from there once it is installed.
+    let kept = h.transcripts.list().pop().unwrap();
+    assert_eq!(kept.language.as_deref(), Some("es"));
+    assert_eq!(failed(&limited).await, (ErrorCode::RateLimited, None));
+
+    // Installing it would be of no use for this one.
+    let job = h.start_in(&speech, Some("ja")).await;
+    let ended = h.until(&job, Stage::Error).await;
+    assert_eq!(ended.error.unwrap().code, ErrorCode::LanguageUnsupported);
+    h.tmp_is_empty().await;
+}
+
+/// The processor gets one chance, and only when it can do better.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn when_the_graphics_card_fails_the_processor_does_it() {
+    let h = harness_with_transcriber();
+    let argv = h.root.join("argv").to_string_lossy().into_owned();
+    let error = |kind: &str| format!(r#"{{"type":"error","kind":"{kind}","detail":"lost"}}"#);
+    let on_cpu = READY.replace("gpu", "cpu");
+    let said_twice = HELLO.replace('\n', "");
+    for (n, (script, runs, ends)) in [
+        // It says so, before and after having started, or dies without a word.
+        (
+            format!("auto:{}\nauto:exit 1\n{}", error("gpu"), hello()),
+            2,
+            Ok(()),
+        ),
+        (
+            format!(
+                "auto:{READY}\nauto:{said_twice}\nauto:{}\n{}",
+                error("gpu"),
+                hello()
+            ),
+            2,
+            Ok(()),
+        ),
+        (format!("auto:{READY}\nauto:exit 3\n{}", hello()), 2, Ok(())),
+        ("exit 3".into(), 2, Err(ErrorCode::TranscribeFailed)),
+        // Nothing the processor would do better.
+        (error("model"), 1, Err(ErrorCode::TranscribeFailed)),
+        (error("language"), 1, Err(ErrorCode::LanguageUnsupported)),
+        (
+            format!("{on_cpu}\nexit 3"),
+            1,
+            Err(ErrorCode::TranscribeFailed),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let _ = std::fs::remove_file(&argv);
+        let name = format!("{n}.mp4");
+        let item = h.save_speech(&name, &format!("argv {argv}\n{script}"));
+        let job = h.start_here(&item).await;
+        match ends {
+            Ok(()) => {
+                h.until(&job, Stage::Done).await;
+                // What was heard before it failed is not there twice.
+                assert_eq!(h.read(&format!("{n}.txt")), "Hola a todos.\n", "{script}");
+            }
+            Err(code) => {
+                let ended = h.until(&job, Stage::Error).await;
+                assert_eq!(ended.error.unwrap().code, code, "{script}");
+            }
+        }
+        let runs_of = h.lines("argv");
+        assert_eq!(runs_of.len(), runs, "{script}");
+        assert!(runs_of[0].contains("\"auto\""));
+        assert!(runs_of[1..].iter().all(|argv| argv.contains("\"cpu\"")));
+    }
+}
+
+/// Whatever it does, the run ends, says it and takes the program with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_transcriber_that_misbehaves_is_closed() {
+    let h = harness_with_transcriber();
+    let hello = hello();
+    let progress = r#"{"type":"progress","done_ms":0}"#;
+    for (n, script) in [
+        "hang".to_string(),
+        format!("{READY}\nhang"),
+        // Talking is not getting further.
+        format!("{READY}\n{progress}\n{progress}\nhang"),
+        "endless".into(),
+        format!("{READY}\nnot JSON\n{DONE}"),
+        READY.replace(":1,", ":2,") + "\n" + DONE,
+        format!("{READY}\n{READY}\n{DONE}"),
+        DONE.into(),
+        format!("{hello}\nexit 1"),
+        format!("{hello}\nhang"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let pid = h.root.join(format!("{n}.pid"));
+        let item = h.save_speech(
+            &format!("{n}.mp4"),
+            &format!("pid {}\n{script}", pid.to_string_lossy()),
+        );
+        let ended = h.until(&h.start_here(&item).await, Stage::Error).await;
+        assert_eq!(
+            ended.error.unwrap().code,
+            ErrorCode::TranscribeFailed,
+            "{script}"
+        );
+        let pid: u32 = h.lines(&format!("{n}.pid"))[0].parse().unwrap();
+        assert!(!is_running(pid), "{script}");
+    }
+    assert!(h.files().iter().all(|f| f.ends_with(".mp4")));
+    h.tmp_is_empty().await;
+}
+
+fn is_running(pid: u32) -> bool {
+    let (program, args) = if cfg!(windows) {
+        (
+            "tasklist",
+            vec!["/NH".into(), "/FI".into(), format!("PID eq {pid}")],
+        )
+    } else {
+        (
+            "ps",
+            vec!["-o".into(), "pid=".into(), "-p".into(), pid.to_string()],
+        )
+    };
+    let out = std::process::Command::new(program).args(args).output();
+    let out = String::from_utf8_lossy(&out.unwrap().stdout).into_owned();
+    out.split_whitespace().any(|word| word == pid.to_string())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_where_nobody_speaks_gets_nothing() {
+    let h = harness_with_transcriber();
+    for (name, script) in [
+        ("silence.mp4", format!("{READY}\n{DONE}")),
+        // No audio at all.
+        ("mute.mp4", "mute".into()),
+    ] {
+        let item = h.save_speech(name, &script);
+        let ended = h.until(&h.start(&item).await, Stage::Error).await;
+        assert_eq!(ended.error.unwrap().code, ErrorCode::NoSpeech, "{name}");
+    }
+    assert_eq!(h.files(), ["mute.mp4", "silence.mp4"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn canceling_closes_the_transcriber() {
+    let h = harness_with_transcriber();
+    let pid = h.root.join("pid");
+    let script = format!("{READY}\npid {}\nhang", pid.to_string_lossy());
+    let (first, second) = (
+        h.save_speech("a.mp4", &script),
+        h.save_speech("b.mp4", &hello()),
+    );
+    let job = h.start_here(&first).await;
+    let next = h.start_here(&second).await;
+    let started = Instant::now();
+    while h.lines("pid").is_empty() {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(h.transcripts.transcribing());
+    let canceled = Instant::now();
+    h.transcripts.cancel(&job.run_id);
+    h.until(&job, Stage::Canceled).await;
+    h.until(&next, Stage::Done).await;
+    assert!(canceled.elapsed() < Duration::from_secs(4) + Duration::from_secs(2));
+    assert!(!is_running(h.lines("pid")[0].parse().unwrap()));
+    assert!(!h.transcripts.transcribing());
+    assert_eq!(h.files(), ["a.mp4", "b.mp4", "b.srt", "b.txt"]);
+    h.tmp_is_empty().await;
+}
+
+/// The whole path with the real transcriber, without network. Run with `YMD_TEST_TRANSCRIBER`
+/// (the program), `YMD_TEST_MODEL`, `YMD_TEST_MEDIA` (what to transcribe) and `YMD_TEST_FFMPEG`
+/// (the folder with ffmpeg and ffprobe).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs YMD_TEST_TRANSCRIBER and its model"]
+async fn real_transcriber_smoke() {
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let (Some(exe), Some(model), Some(media), Some(ffmpeg)) = (
+        var("YMD_TEST_TRANSCRIBER"),
+        var("YMD_TEST_MODEL"),
+        var("YMD_TEST_MEDIA"),
+        var("YMD_TEST_FFMPEG"),
+    ) else {
+        return;
+    };
+    let h = harness_with(Limits::default());
+    *h.env.transcriber.lock().unwrap() = Transcriber::Ready(Engine { exe, model });
+    h.env.tools.lock().unwrap().ffmpeg_dir = Some(ffmpeg);
+    let extension = media.extension().unwrap().to_string_lossy();
+    let name = format!("Ñandú y «canción» [vid].{extension}");
+    let item = h.save(&name, "https://example.com/v", |_| {});
+    std::fs::copy(&media, h.video(&name)).unwrap();
+
+    let started = Instant::now();
+    let job = h.start_here(&item).await;
+    let ended = loop {
+        let last = h.events_of(&job).pop().unwrap();
+        if matches!(last.stage, Stage::Done | Stage::Error) {
+            break last;
+        }
+        assert!(started.elapsed() < Duration::from_secs(1200), "{last:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let steps = h.events_of(&job).len();
+    println!("{steps} updates in {:?}: {ended:?}", started.elapsed());
+    assert_eq!(ended.stage, Stage::Done);
+    let srt = h.read("Ñandú y «canción» [vid].srt");
+    println!("{}", srt.chars().take(1200).collect::<String>());
+    h.tmp_is_empty().await;
 }
 
 /// The whole path against a real site: downloads the audio of a video, puts it in the catalog as

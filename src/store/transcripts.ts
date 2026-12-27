@@ -3,7 +3,8 @@
 import { create } from "zustand";
 import { api, toCommandError } from "../ipc/commands";
 import { events } from "../ipc/events";
-import type { TranscriptJob } from "../ipc/types";
+import type { TranscribeRequest, TranscriptJob } from "../ipc/types";
+import { useDeps } from "./deps";
 import { settleListeners } from "./listen";
 
 type TranscriptListener = (job: TranscriptJob, prev: TranscriptJob | undefined) => void;
@@ -17,8 +18,14 @@ export function onTranscriptChange(fn: TranscriptListener): () => void {
 
 interface TranscriptsState {
   byItem: Record<number, TranscriptJob>;
+  /** runs that go on by themselves once the transcriber is installed, by catalog entry */
+  waiting: Record<number, string>;
   /** Resolves once the backend has it; the updates arrive as events. */
-  start: (itemId: number, language: string | null) => Promise<void>;
+  start: (req: TranscribeRequest) => Promise<void>;
+  /** The same again. What was going to be made on this computer doesn't ask the site twice. */
+  retry: (run: TranscriptJob) => Promise<void>;
+  /** Installs the transcriber a run needs, and goes on with it. */
+  installAndRetry: (run: TranscriptJob) => Promise<void>;
   resolve: (runId: string, replace: boolean) => Promise<void>;
   /** stops a run, or dismisses one that failed */
   cancel: (runId: string) => Promise<void>;
@@ -28,9 +35,26 @@ interface TranscriptsState {
 
 export const useTranscripts = create<TranscriptsState>((set, get) => ({
   byItem: {},
+  waiting: {},
 
-  start: async (itemId, language) => {
-    await api.transcriptStart({ itemId, language });
+  start: async (req) => {
+    await api.transcriptStart(req);
+  },
+
+  retry: ({ itemId, language, source }) =>
+    get().start({ itemId, language, useCaptions: source !== "local" }),
+
+  installAndRetry: async (run) => {
+    const { itemId, runId } = run;
+    set({ waiting: { ...get().waiting, [itemId]: runId } });
+    try {
+      const ready = await useDeps.getState().install("transcriber");
+      // It may have been dismissed, or started again, meanwhile.
+      if (ready && get().byItem[itemId]?.runId === runId) await get().retry(run);
+    } finally {
+      const { [itemId]: _done, ...waiting } = get().waiting;
+      set({ waiting });
+    }
   },
 
   resolve: async (runId, replace) => {
@@ -78,5 +102,9 @@ export async function connectTranscripts(): Promise<() => void> {
 
 export function resetTranscriptsStore() {
   listeners.clear();
-  useTranscripts.setState({ byItem: {} });
+  useTranscripts.setState({ byItem: {}, waiting: {} });
 }
+
+/** Whether the transcriber is in use: its files can't be changed. */
+export const isTranscribing = (byItem: Record<number, TranscriptJob>) =>
+  Object.values(byItem).some((r) => r.stage === "audio" || r.stage === "transcribing");

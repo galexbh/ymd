@@ -7,17 +7,18 @@ ymd installs the tools it needs in your user folder, checks their SHA-256 checks
 
 ## Tools
 
-| Tool                                                  | Level       | Purpose                                                            | Source                                                                                                                                                      |
-| ----------------------------------------------------- | ----------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [yt-dlp](https://github.com/yt-dlp/yt-dlp)            | required    | The download engine.                                               | Official executable from the chosen channel (stable, nightly or master), verified with `SHA2-256SUMS`.                                                      |
-| [FFmpeg](https://ffmpeg.org/) (ffmpeg and ffprobe)    | required    | Merges video and audio and converts formats.                       | [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds) on Windows and Linux, verified with `checksums.sha256`. On macOS: `brew install ffmpeg`.    |
-| [Node.js](https://nodejs.org/)                        | recommended | JavaScript runtime (Node.js) YouTube requires to hand out formats. | The latest LTS release (22 or later) from [nodejs.org](https://nodejs.org/dist/), verified with `SHASUMS256.txt`. Only the `node` executable is kept.       |
-| [aria2c](https://aria2.github.io/)                    | optional    | Downloads over several connections at once.                        | Windows: [aria2/aria2](https://github.com/aria2/aria2) (no published checksum). macOS: `brew install aria2`. Linux: `sudo apt install aria2`.               |
-| [AtomicParsley](https://github.com/wez/atomicparsley) | optional    | Embeds cover art in MP4 and M4A files.                             | [wez/atomicparsley](https://github.com/wez/atomicparsley) (no published checksum) on Windows, Apple Silicon macOS and x64 Linux; otherwise Homebrew or apt. |
+| Tool                                                     | Level       | Purpose                                                                                                     | Source                                                                                                                                                                                                                                                    |
+| -------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp)               | required    | The download engine.                                                                                        | Official executable from the chosen channel (stable, nightly or master), verified with `SHA2-256SUMS`.                                                                                                                                                    |
+| [FFmpeg](https://ffmpeg.org/) (ffmpeg and ffprobe)       | required    | Merges video and audio and converts formats.                                                                | [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds) on Windows and Linux, verified with `checksums.sha256`. On macOS: `brew install ffmpeg`.                                                                                                  |
+| [Node.js](https://nodejs.org/)                           | recommended | JavaScript runtime (Node.js) YouTube requires to hand out formats.                                          | The latest LTS release (22 or later) from [nodejs.org](https://nodejs.org/dist/), verified with `SHASUMS256.txt`. Only the `node` executable is kept.                                                                                                     |
+| [aria2c](https://aria2.github.io/)                       | optional    | Downloads over several connections at once.                                                                 | Windows: [aria2/aria2](https://github.com/aria2/aria2) (no published checksum). macOS: `brew install aria2`. Linux: `sudo apt install aria2`.                                                                                                             |
+| [AtomicParsley](https://github.com/wez/atomicparsley)    | optional    | Embeds cover art in MP4 and M4A files.                                                                      | [wez/atomicparsley](https://github.com/wez/atomicparsley) (no published checksum) on Windows, Apple Silicon macOS and x64 Linux; otherwise Homebrew or apt.                                                                                               |
+| [Transcriber](https://github.com/galexbh/ymd-transcribe) | optional    | [Turns speech into text](/ymd/en/guia/transcribir/#on-your-computer-with-the-transcriber) on your computer. | The program, from GitHub, and NVIDIA's [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf) model ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), from Hugging Face. About 710 MiB. x64 Windows, macOS and x64 Linux. |
 
 When there's no downloadable build for your system, the screen shows the package manager command instead.
 
-Actions: **Install everything recommended**, **Check for updates**, and per tool **Install**, **Update** or **Remove**. If an install fails, the previous copy, if any, is untouched.
+Actions: **Install everything recommended**, **Check for updates**, and per tool **Install**, **Update** or **Remove**. **Cancel** stops an install under way. If an install fails, the previous copy, if any, is untouched.
 
 ## Tools folder
 
@@ -32,6 +33,8 @@ The tools are stored here, outside ymd's installation; removing them doesn't aff
 ## Verification
 
 Every download is checked against the SHA-256 checksum the author publishes before it replaces the installed copy. The **Verification** column reads **SHA-256 verified** or **not verified** (aria2c and AtomicParsley publish no checksums). The swap is atomic: a half-finished update never leaves a broken tool.
+
+The Transcriber is an exception: ymd carries the size and the SHA-256 checksum of its program and its model, so it takes only those files. Its new versions arrive with ymd's. While it is transcribing, it can't be updated or removed.
 
 ## System copies
 

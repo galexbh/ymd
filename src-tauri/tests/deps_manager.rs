@@ -7,10 +7,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
-use ymd_lib::deps::catalog::{self, ArchiveKind, Checksum, Host, Platform, Source};
-use ymd_lib::deps::manager::{DepsManager, ProgressFn};
+use ymd_lib::deps::catalog::{self, ArchiveKind, Checksum, DepSpec, Host, Pin, Platform, Source};
+use ymd_lib::deps::manager::{Canceled, DepsManager, ProgressFn};
 use ymd_lib::deps::manifest::Manifest;
 use ymd_lib::deps::nodejs;
+use ymd_lib::deps::transcriber::Transcriber;
 use ymd_lib::model::{DepId, DepPhase, DepProgress, DepState, UpdateChannel};
 use ymd_lib::paths::{exe_name, AppPaths};
 
@@ -104,7 +105,7 @@ fn publish<'a>(
                 sha(b"unrelated")
             ),
         )),
-        Checksum::None => None,
+        Checksum::Pinned(_) | Checksum::None => None,
     };
     if let Some((name, text)) = checksum_file {
         assets.push(serde_json::json!({
@@ -658,6 +659,230 @@ async fn unverified_source_installs_but_reports_unverified() {
     assert_eq!(st.state, DepState::Installed);
     assert!(!st.verified);
     assert!(st.can_install);
+}
+
+// ───────────────────────────── Transcriber ─────────────────────────────
+
+const PROGRAM: &str = "/pinned/program";
+const MODEL: &str = "/pinned/model";
+
+/// The transcriber with files of the test instead of the real ones. It is the entry of Linux, so
+/// that it is the same on every system.
+fn transcriber(
+    server: &MockServer,
+    version: &str,
+    model_name: &str,
+) -> (DepSpec, Vec<u8>, Vec<u8>) {
+    let linux = Platform {
+        os: catalog::Os::Linux,
+        arch: catalog::Arch::X86_64,
+    };
+    let mut spec = catalog::spec(DepId::Transcriber, linux, catalog::channel_repo(CHANNEL));
+    let exe = exe_name("ymd-transcribe");
+    let license = ("./LICENSE".to_string(), b"MIT".to_vec());
+    let archive = tar_gz_bytes(&[license, (format!("./{exe}"), version.as_bytes().to_vec())]);
+    let model = b"a speech model".repeat(1000);
+    let pin = |name: &str, path: &str, body: &[u8]| Pin {
+        name: name.into(),
+        url: server.url(path),
+        bytes: body.len() as u64,
+        sha256: sha(body),
+    };
+    let source = spec.source.as_mut().unwrap();
+    source.tag = Some(version.into());
+    source.checksum = Checksum::Pinned(pin("program.tar.gz", PROGRAM, &archive));
+    spec.model = Some(pin(model_name, MODEL, &model));
+    (spec, archive, model)
+}
+
+fn serve<'a>(server: &'a MockServer, path: &str, body: &[u8]) -> httpmock::Mock<'a> {
+    let (path, body) = (path.to_string(), body.to_vec());
+    server.mock(|when, then| {
+        when.method(GET).path(path);
+        then.status(200).body(body);
+    })
+}
+
+async fn transcriber_status(mgr: &DepsManager) -> ymd_lib::model::DepStatus {
+    let report = mgr.report(false).await.unwrap();
+    let mut deps = report.deps.into_iter();
+    deps.find(|d| d.id == DepId::Transcriber).unwrap()
+}
+
+#[tokio::test]
+async fn installs_the_transcriber_with_its_model_and_removes_both() {
+    let e = env();
+    let (spec, archive, model) = transcriber(&e.server, "v0.1.0", "speech.gguf");
+    let mgr = e.mgr.with_spec(spec);
+    serve(&e.server, PROGRAM, &archive);
+    serve(&e.server, MODEL, &model);
+
+    let before = transcriber_status(&mgr).await;
+    assert_eq!(before.state, DepState::Missing);
+    // What is going to be downloaded, known without the network.
+    assert_eq!(before.size, Some((archive.len() + model.len()) as u64));
+    assert_eq!(mgr.transcriber(), Transcriber::Missing);
+
+    let events = Events::default();
+    mgr.install(DepId::Transcriber, events.callback())
+        .await
+        .unwrap();
+    assert_eq!(
+        events.phases(),
+        [
+            DepPhase::Resolving,
+            DepPhase::Downloading,
+            DepPhase::Verifying,
+            DepPhase::Extracting,
+            DepPhase::Downloading,
+            DepPhase::Verifying,
+            DepPhase::Done
+        ]
+    );
+    let exe = e.bin.join(exe_name("ymd-transcribe"));
+    assert_executable(&exe);
+    assert_eq!(std::fs::read(e.bin.join("speech.gguf")).unwrap(), model);
+    assert!(!e.bin.join("LICENSE").exists());
+    no_leftovers(&e.bin);
+    let Transcriber::Ready(engine) = mgr.transcriber() else {
+        panic!("it is installed");
+    };
+    assert_eq!(
+        (engine.exe, engine.model),
+        (exe.clone(), e.bin.join("speech.gguf"))
+    );
+    let after = transcriber_status(&mgr).await;
+    assert_eq!(after.state, DepState::Installed);
+    assert!(after.verified && !after.update_available);
+    assert_eq!(after.size, Some(("v0.1.0".len() + model.len()) as u64));
+
+    // One without the other is of no use.
+    std::fs::write(e.bin.join("speech.gguf"), b"cut").unwrap();
+    assert_eq!(mgr.transcriber(), Transcriber::Missing);
+    assert_eq!(transcriber_status(&mgr).await.state, DepState::Missing);
+
+    mgr.remove(DepId::Transcriber).await.unwrap();
+    assert!(!exe.exists() && !e.bin.join("speech.gguf").exists());
+}
+
+/// ymd carries the size and the checksum of both files, and takes nothing else.
+#[tokio::test]
+async fn a_file_that_is_not_the_pinned_one_is_refused() {
+    let e = env();
+    let (spec, archive, model) = transcriber(&e.server, "v0.1.0", "speech.gguf");
+    let mgr = e.mgr.with_spec(spec);
+    let altered = |body: &[u8]| {
+        let mut body = body.to_vec();
+        body[100] ^= 1;
+        body
+    };
+    let longer = |body: &[u8]| [body, b"more"].concat();
+    for (program, speech) in [
+        (altered(&archive), model.clone()),
+        (longer(&archive), model.clone()),
+        (archive.clone(), altered(&model)),
+        (archive.clone(), longer(&model)),
+        (archive.clone(), model[..100].to_vec()),
+    ] {
+        let mut program = serve(&e.server, PROGRAM, &program);
+        let mut speech = serve(&e.server, MODEL, &speech);
+        let events = Events::default();
+        let failed = mgr.install(DepId::Transcriber, events.callback()).await;
+        assert!(failed.is_err());
+        assert_eq!(events.last().phase, DepPhase::Error);
+        assert_eq!(std::fs::read_dir(&e.bin).unwrap().count(), 0);
+        program.delete();
+        speech.delete();
+    }
+}
+
+#[tokio::test]
+async fn an_update_keeps_a_good_model_and_drops_an_old_one() {
+    let e = env();
+    let install = async |version: &str, model_name: &str| {
+        let (spec, archive, model) = transcriber(&e.server, version, model_name);
+        let paths = AppPaths::new(
+            e.bin.join("data"),
+            e.bin.join("config"),
+            Some(e.bin.to_str().unwrap()),
+        );
+        let mgr = DepsManager::with_endpoints(paths, CHANNEL, e.server.base_url(), "".into());
+        let mgr = mgr.with_spec(spec);
+        let update = transcriber_status(&mgr).await.update_available;
+        let mut program = serve(&e.server, PROGRAM, &archive);
+        let mut speech = serve(&e.server, MODEL, &model);
+        mgr.install(DepId::Transcriber, Events::default().callback())
+            .await
+            .unwrap();
+        let downloads = (program.calls(), speech.calls());
+        program.delete();
+        speech.delete();
+        assert!(!transcriber_status(&mgr).await.update_available);
+        (update, downloads)
+    };
+    assert_eq!(install("v0.1.0", "a.gguf").await, (false, (1, 1)));
+    // Known without asking anybody whether there is something new.
+    assert_eq!(install("v0.2.0", "a.gguf").await, (true, (1, 0)));
+    let exe = e.bin.join(exe_name("ymd-transcribe"));
+    assert_eq!(std::fs::read(&exe).unwrap(), b"v0.2.0");
+    // A model that got damaged is downloaded again.
+    let damaged = b"A speech model".repeat(1000);
+    std::fs::write(e.bin.join("a.gguf"), damaged).unwrap();
+    assert_eq!(install("v0.2.0", "a.gguf").await, (false, (1, 1)));
+    install("v0.3.0", "b.gguf").await;
+    assert!(e.bin.join("b.gguf").is_file() && !e.bin.join("a.gguf").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_install_can_be_canceled() {
+    let e = env();
+    let (spec, archive, model) = transcriber(&e.server, "v0.1.0", "speech.gguf");
+    let mgr = Arc::new(e.mgr.with_spec(spec));
+    serve(&e.server, PROGRAM, &archive);
+    let mut slow = e.server.mock(|when, then| {
+        when.method(GET).path(MODEL);
+        then.status(200)
+            .delay(std::time::Duration::from_secs(20))
+            .body(&model);
+    });
+    // Nothing to cancel yet: it does not count for the next one.
+    mgr.cancel(DepId::Transcriber);
+    let events = Events::default();
+    let install = {
+        let (mgr, progress) = (Arc::clone(&mgr), events.callback());
+        tokio::spawn(async move { mgr.install(DepId::Transcriber, progress).await })
+    };
+    let started = std::time::Instant::now();
+    while !events.phases().contains(&DepPhase::Extracting) {
+        assert!(started.elapsed().as_secs() < 10);
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    // While it installs there is nothing to transcribe with.
+    assert_eq!(mgr.transcriber(), Transcriber::Missing);
+    mgr.cancel(DepId::Transcriber);
+    let ended = install.await.unwrap().unwrap_err();
+    assert!(ended.is::<Canceled>());
+    assert!(started.elapsed().as_secs() < 10);
+    assert_eq!(events.last().phase, DepPhase::Canceled);
+    assert_eq!(std::fs::read_dir(&e.bin).unwrap().count(), 0);
+
+    slow.delete();
+    serve(&e.server, MODEL, &model);
+    mgr.install(DepId::Transcriber, events.callback())
+        .await
+        .unwrap();
+}
+
+/// Outside the tests, where everything is served from this computer, nothing goes without HTTPS.
+#[tokio::test]
+async fn plain_http_is_refused() {
+    let e = env();
+    let (spec, archive, _) = transcriber(&e.server, "v0.1.0", "speech.gguf");
+    let program = serve(&e.server, PROGRAM, &archive);
+    let mgr = DepsManager::new(e.mgr.paths.clone(), CHANNEL).with_spec(spec);
+    let failed = mgr.install(DepId::Transcriber, Events::default().callback());
+    assert!(failed.await.is_err());
+    assert_eq!(program.calls(), 0);
 }
 
 #[tokio::test]

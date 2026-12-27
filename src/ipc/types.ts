@@ -1,7 +1,7 @@
 // IPC contract — mirror of `src-tauri/src/model.rs`. Change both in the same commit.
 
 // ───────────── Dependencies ─────────────
-export type DepId = "ytdlp" | "ffmpeg" | "node" | "aria2c" | "atomicparsley";
+export type DepId = "ytdlp" | "ffmpeg" | "node" | "aria2c" | "atomicparsley" | "transcriber";
 export type DepLevel = "required" | "recommended" | "optional";
 export type DepState = "installed" | "system" | "missing" | "installing" | "error";
 
@@ -16,6 +16,8 @@ export interface DepStatus {
   verified: boolean;
   canInstall: boolean;
   manualHint: string | null;
+  /** bytes it takes on disk, or to download while it is missing; only for the transcriber */
+  size: number | null;
   error: string | null;
 }
 
@@ -35,7 +37,15 @@ export interface DepsReport {
   jsRuntimesFound: JsRuntimeInfo[];
 }
 
-export type DepPhase = "resolving" | "downloading" | "verifying" | "extracting" | "done" | "error";
+export type DepPhase =
+  | "resolving"
+  | "downloading"
+  | "verifying"
+  | "extracting"
+  | "done"
+  /** `depsCancel` stopped it: nothing changed */
+  | "canceled"
+  | "error";
 
 export interface DepProgress {
   id: DepId;
@@ -281,6 +291,11 @@ export type ErrorCode =
   /** the file, or its catalog entry, changed or is gone */
   | "file_changed"
   | "folder_not_writable"
+  /** no captions that can be used, and the transcriber is not installed */
+  | "transcriber_missing"
+  /** the transcriber does not know the language that is spoken */
+  | "language_unsupported"
+  | "no_speech"
   | "transcribe_failed"
   | "unknown";
 
@@ -391,6 +406,8 @@ export interface TranscribeRequest {
   itemId: number;
   /** spoken language ("es"); null = whatever the site says */
   language: string | null;
+  /** whether the captions of the site are good enough, if it has them */
+  useCaptions: boolean;
 }
 
 export type TranscriptStage =
@@ -398,6 +415,10 @@ export type TranscriptStage =
   | "queued"
   /** asking the site for its captions */
   | "captions"
+  /** taking the audio out of the file */
+  | "audio"
+  /** speech to text on this computer */
+  | "transcribing"
   | "saving"
   /** there are files with those names: `transcriptResolve` decides */
   | "conflict"
@@ -405,8 +426,8 @@ export type TranscriptStage =
   | "error"
   | "canceled";
 
-/** Captions a person wrote, or the site's own speech recognition. */
-export type TranscriptSource = "captions" | "auto_captions";
+/** Captions a person wrote, the site's own speech recognition, or the transcriber. */
+export type TranscriptSource = "captions" | "auto_captions" | "local";
 
 /** One request to transcribe a catalog entry. */
 export interface TranscriptJob {
@@ -415,7 +436,12 @@ export interface TranscriptJob {
   itemId: number;
   title: string;
   stage: TranscriptStage;
+  /** from 0 to 1, in `transcribing` */
+  progress: number | null;
+  /** known before there is any text: a failed run says with it where it was */
   source: TranscriptSource | null;
+  /** why it isn't using the captions of the site, when it was asked to */
+  skipped: ErrorCode | null;
   language: string | null;
   /** names (never paths) of the files in the way, in `conflict` */
   conflicts: string[];

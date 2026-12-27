@@ -13,8 +13,11 @@
 //! - `aria2/aria2`: `aria2-<ver>-win-64bit-build1.zip` only (no checksums, no macOS/Linux).
 //! - `wez/atomicparsley`: `AtomicParsleyWindows.zip` (x64), `AtomicParsleyMacOS.zip` (arm64
 //!   Mach-O only), `AtomicParsleyLinux.zip` (x86_64 glibc). No checksums.
+//! - The transcriber is not looked up: [`super::transcriber`] says which files it takes.
 
+use super::transcriber;
 use crate::model::{DepId, DepLevel, UpdateChannel};
+use crate::paths::exe_name;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Os {
@@ -66,8 +69,20 @@ pub enum ArchiveKind {
 pub enum Checksum {
     /// A SHA2-256SUMS-style file in the same release (`<hex>  <name>` lines).
     SumsFile { asset: String },
+    /// ymd already knows the one file it takes, so there is nothing to look up.
+    Pinned(Pin),
     /// Source publishes none: served over HTTPS from the official host, shown as unverified.
     None,
+}
+
+/// A file ymd only accepts when it is byte for byte the one this version was made with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pin {
+    pub name: String,
+    pub url: String,
+    pub bytes: u64,
+    /// Lowercase hex.
+    pub sha256: String,
 }
 
 /// Where a source's releases are resolved.
@@ -139,15 +154,27 @@ pub struct DepSpec {
     pub source: Option<Source>,
     /// Copyable install command when `source` is `None`.
     pub manual_hint: Option<&'static str>,
+    /// A file it can't work without and that comes from somewhere else.
+    pub model: Option<Pin>,
 }
 
 impl DepSpec {
-    /// Executables ymd manages for this dep (base names). Falls back to `exe` when there is no
+    /// Names of the files ymd manages for this dep. Falls back to `exe` when there is no
     /// download source, so removal/probing still has something to look at.
-    pub fn binaries(&self) -> Vec<String> {
-        match &self.source {
-            Some(s) if !s.binaries.is_empty() => s.binaries.clone(),
-            _ => vec![self.exe.to_string()],
+    pub fn files(&self) -> Vec<String> {
+        let mut files: Vec<String> = match &self.source {
+            Some(s) if !s.binaries.is_empty() => s.binaries.iter().map(|b| exe_name(b)).collect(),
+            _ => vec![exe_name(self.exe)],
+        };
+        files.extend(self.model.iter().map(|m| m.name.clone()));
+        files
+    }
+
+    /// The archive of a tool whose files are pinned.
+    pub fn pin(&self) -> Option<&Pin> {
+        match &self.source.as_ref()?.checksum {
+            Checksum::Pinned(pin) => Some(pin),
+            _ => None,
         }
     }
 }
@@ -217,6 +244,7 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                     },
                 )),
                 manual_hint: None,
+                model: None,
             }
         }
         DepId::Ffmpeg => {
@@ -254,6 +282,7 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                     )
                 }),
                 manual_hint: (os == Macos).then_some("brew install ffmpeg"),
+                model: None,
             }
         }
         DepId::Node => {
@@ -285,6 +314,7 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                     )
                 }),
                 manual_hint: None,
+                model: None,
             }
         }
         DepId::Aria2c => {
@@ -314,6 +344,7 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                     Macos => Some("brew install aria2"),
                     Linux => Some("sudo apt install aria2"),
                 },
+                model: None,
             }
         }
         DepId::Atomicparsley => {
@@ -346,8 +377,27 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                     (Macos, None) => Some("brew install atomicparsley"),
                     _ => Some("sudo apt install atomicparsley"),
                 },
+                model: None,
             }
         }
+        DepId::Transcriber => DepSpec {
+            id,
+            level: DepLevel::Optional,
+            exe: transcriber::EXE,
+            version_args: &["--version"],
+            source: transcriber::program(platform).map(|(archive, pin)| {
+                src(
+                    transcriber::REPO,
+                    Some(transcriber::VERSION),
+                    pin.name.clone(),
+                    archive,
+                    &[transcriber::EXE],
+                    Checksum::Pinned(pin),
+                )
+            }),
+            manual_hint: None,
+            model: Some(transcriber::model()),
+        },
     }
 }
 
@@ -445,7 +495,11 @@ mod tests {
     #[test]
     fn every_platform_without_source_has_a_hint() {
         for p in PLATFORMS {
-            for id in DepId::ALL {
+            // Nobody else has the transcriber: the screen says that there is none.
+            for id in DepId::ALL
+                .into_iter()
+                .filter(|id| *id != DepId::Transcriber)
+            {
                 let s = spec(id, p, YTDLP_STABLE_REPO);
                 assert_eq!(s.source.is_none(), s.manual_hint.is_some(), "{id:?} {p:?}");
             }

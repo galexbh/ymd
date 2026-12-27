@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { CircleDashed, Copy, Download, Monitor, RefreshCw, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { DepPhase, DepStatus } from "../../ipc/types";
+import type { DepStatus } from "../../ipc/types";
 import {
   Button,
+  Dialog,
   Figure,
   Ledger,
   LedgerBody,
@@ -15,11 +16,14 @@ import {
   ProgressDeterminate,
   StatusChip,
   Tag,
+  formatBytes,
 } from "../../ui";
+import { currentLocale } from "../../i18n";
 import { copyText } from "../../app/native";
-import { useDeps } from "../../store/deps";
+import { isInstalling, useDeps } from "../../store/deps";
 import { jobTotals, useJobs } from "../../store/jobs";
-import { DEP_NAMES } from "../shared/labels";
+import { isTranscribing, useTranscripts } from "../../store/transcripts";
+import { depName } from "../shared/labels";
 import screen from "../shared/screen.module.css";
 import s from "./deps.module.css";
 
@@ -72,6 +76,8 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
     const x = jobTotals(st.jobs);
     return x.active + x.queued;
   });
+  const transcribing = useTranscripts((st) => isTranscribing(st.byItem));
+  const [removing, setRemoving] = useState(false);
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -80,15 +86,21 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
     },
     [],
   );
-  const { install, remove } = useDeps.getState();
+  const { install, cancel, remove } = useDeps.getState();
 
   // "install everything" runs server-side: live progress events are the signal
-  const live = !!progress && progress.phase !== "done" && progress.phase !== "error";
+  const live = isInstalling(progress);
   const installing = dep.state === "installing" || busy === "install" || live;
   const present = !live && (dep.state === "installed" || dep.state === "system");
-  const ytdlpLocked = dep.id === "ytdlp" && pendingJobs > 0;
-  const name = DEP_NAMES[dep.id];
-  const showProgress = live;
+  const name = depName(t, dep.id);
+  const size = dep.size === null ? null : formatBytes(dep.size, currentLocale());
+  /** why its files can't be changed now */
+  const locked =
+    dep.id === "ytdlp" && pendingJobs > 0
+      ? t("deps.ytdlpLocked", { n: pendingJobs })
+      : dep.id === "transcriber" && transcribing
+        ? t("deps.transcriber.locked")
+        : null;
 
   const status = installing
     ? { stage: "downloading" as const, label: t("deps.state.installing") }
@@ -111,7 +123,10 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
                 {t(`deps.level.${dep.level}`)}
               </Tag>
             </span>
-            <span className={s.toolDesc}>{t(`deps.desc.${dep.id}`)}</span>
+            <span className={s.toolDesc}>
+              {t(`deps.desc.${dep.id}`)}
+              {size && ` ${t("deps.size", { size })}`}
+            </span>
           </div>
         </LedgerCell>
         <LedgerCell>
@@ -166,13 +181,23 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
                 {dep.state === "error" ? t("common.retry") : t("deps.install")}
               </Button>
             )}
+            {live && !installingAll && (
+              <Button
+                size="sm"
+                variant="ghost"
+                data-testid={`deps-cancel-${dep.id}`}
+                onClick={() => void cancel(dep.id)}
+              >
+                {t("common.cancel")}
+              </Button>
+            )}
             {!compact && present && dep.updateAvailable && dep.state === "installed" && (
               <Button
                 size="sm"
                 variant="primary"
                 leadingIcon={RefreshCw}
                 loading={installing}
-                disabled={ytdlpLocked}
+                disabled={!!locked}
                 data-testid={`deps-update-${dep.id}`}
                 onClick={() => void install(dep.id)}
               >
@@ -188,7 +213,7 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
                   size="sm"
                   variant="primary"
                   leadingIcon={Download}
-                  disabled={ytdlpLocked}
+                  disabled={!!locked}
                   data-testid={`deps-install-managed-${dep.id}`}
                   onClick={() => void install(dep.id)}
                 >
@@ -201,23 +226,45 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
                 variant="ghost"
                 leadingIcon={Trash2}
                 loading={busy === "remove"}
-                disabled={installing || ytdlpLocked}
+                disabled={installing || !!locked}
                 data-testid={`deps-remove-${dep.id}`}
-                onClick={() => void remove(dep.id)}
+                // a large one takes long to download again
+                onClick={() => (size ? setRemoving(true) : void remove(dep.id))}
               >
                 {t("common.remove")}
               </Button>
             )}
           </div>
+          <Dialog
+            open={removing}
+            onClose={() => setRemoving(false)}
+            title={t("deps.confirmRemove.title", { name })}
+            footer={
+              <>
+                <Button variant="ghost" onClick={() => setRemoving(false)}>
+                  {t("common.cancel")}
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    setRemoving(false);
+                    void remove(dep.id);
+                  }}
+                >
+                  {t("common.remove")}
+                </Button>
+              </>
+            }
+          >
+            <p>{t("deps.confirmRemove.body", { size })}</p>
+          </Dialog>
         </LedgerCell>
       </LedgerRow>
-      {showProgress && (
+      {live && (
         <tr className={s.sub}>
           <td colSpan={cols}>
             <ProgressDeterminate
-              label={t(`deps.phase.${progress.phase as Exclude<DepPhase, "done" | "error">}`, {
-                name,
-              })}
+              label={t(`deps.phase.${progress.phase}`, { name })}
               value={progress.received}
               max={progress.total}
             />
@@ -225,10 +272,10 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
           </td>
         </tr>
       )}
-      {!compact && ytdlpLocked && (dep.updateAvailable || dep.state === "installed") && (
+      {!compact && locked && (dep.updateAvailable || dep.state === "installed") && (
         <tr className={s.sub}>
           <td colSpan={cols}>
-            <p className={s.subNote}>{t("deps.ytdlpLocked", { n: pendingJobs })}</p>
+            <p className={s.subNote}>{locked}</p>
           </td>
         </tr>
       )}
@@ -262,6 +309,13 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
             >
               {t("deps.failedHint")}
             </Notice>
+          </td>
+        </tr>
+      )}
+      {!present && !dep.canInstall && !dep.manualHint && (
+        <tr className={s.sub}>
+          <td colSpan={cols}>
+            <p className={s.subNote}>{t("deps.unavailable")}</p>
           </td>
         </tr>
       )}

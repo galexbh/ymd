@@ -25,7 +25,8 @@ ymd es una aplicación [Tauri 2](https://v2.tauri.app/): un backend en Rust (`sr
 - **`commands/`**: capa fina de `#[tauri::command]` (dependencias, trabajos, historial, ajustes, autenticación, diagnóstico). La interfaz nunca pasa rutas para abrir: `open_item` recibe un id o una carpeta conocida y busca la ruta en Rust.
 - **`deps/`**: herramientas gestionadas.
   - `catalog.rs`: datos puros; qué archivo descargar por sistema y arquitectura, y cómo verificarlo.
-  - `manager.rs`: descarga, verificación SHA-256 y reemplazo atómico.
+  - `manager.rs`: descarga, verificación SHA-256, reemplazo atómico y cancelación. `download.rs` corta una descarga que trae más bytes de los previstos.
+  - `transcriber.rs`: el programa y el modelo del Transcriptor, con su tamaño y su suma fijos.
   - `jsruntime.rs`: detección de Node (el gestionado primero), Deno, Bun y QuickJS; `nodejs.rs`: la última LTS de Node desde `nodejs.org/dist/index.json`.
 - **`ytdlp/`**: integración con yt-dlp.
   - `args.rs`: construye la lista argv (función pura, con snapshots de `insta`).
@@ -36,7 +37,8 @@ ymd es una aplicación [Tauri 2](https://v2.tauri.app/): un backend en Rust (`sr
 - **`history.rs`**: el catálogo, en SQLite.
 - **`transcribe/`**: subtítulos y texto de un archivo del catálogo, uno a la vez y fuera de la cola de descargas.
   - `captions.rs`: elige la pista y la pide con yt-dlp, en dos ejecuciones sin reintentos.
-  - `cues.rs`: convierte `json3`, VTT o SRT en los dos archivos. `files.rs` los escribe sin pisar nada; `media.rs` mide la duración con ffprobe.
+  - `engine.rs`: sin subtítulos, ejecuta [ymd-transcribe](https://github.com/galexbh/ymd-transcribe) con prioridad baja y lee lo que oye. Su `PROTOCOL.md` describe la conversación.
+  - `cues.rs`: convierte `json3`, VTT, SRT o las palabras oídas en los dos archivos. `files.rs` los escribe sin pisar nada; `media.rs` mide la duración con ffprobe y saca el audio con ffmpeg.
 - **`settings.rs`**: ajustes en JSON, saneados al leer.
 - **`auth/`**: navegadores y perfiles, cookies, llavero del sistema, ayudante `--netrc-cmd`, y el host nativo del [puente de cookies](/ymd/desarrollo/puente-de-cookies/) con su registro en los navegadores.
 - **`diagnostics/`**: registros locales en JSON, sin datos sensibles, su retención y el zip de **Exportar diagnóstico**. Nada se envía por red.

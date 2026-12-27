@@ -6,7 +6,9 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ### Novedades
 
-- **Transcribir**: en cada fila del **Catálogo**, guarda junto al archivo los subtítulos que ya tiene el sitio, en `.srt` para verlos y en `.txt` para leer o copiar. Usa los hechos a mano o los automáticos del idioma original, nunca una traducción. Si el sitio no los tiene, te lo dice.
+- **Transcribir**: en cada fila del **Catálogo**, guarda junto al archivo lo que se dice en él, en `.srt` para verlo con subtítulos y en `.txt` para leer o copiar. Usa los subtítulos que ya tiene el sitio: los hechos a mano o los automáticos del idioma original, nunca una traducción.
+- **Transcriptor**: si el sitio no tiene subtítulos, convierte la voz en texto en tu equipo, sin conexión. Es una herramienta opcional de unos 710 MiB que entiende 25 idiomas europeos. ymd ofrece instalarla cuando hace falta, y está en **Dependencias**. Usa el modelo Parakeet Ultra de NVIDIA (CC BY 4.0).
+- **Dependencias**: una instalación en curso se puede cancelar.
 
 ### Cambios
 

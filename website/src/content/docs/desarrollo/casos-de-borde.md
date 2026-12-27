@@ -145,6 +145,20 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Solución:** la salida completa se queda en memoria. El `info.json` temporal solo lleva la pista elegida, sin `cookies` ni cabeceras de sesión, y se borra al terminar.
 - **Dónde está:** `only` y `anonymous` en `src-tauri/src/transcribe/captions.rs`.
 
+## La tarjeta gráfica puede fallar a mitad de una transcripción
+
+- **Síntoma:** ninguno; se evitó al diseñar el **Transcriptor**.
+- **Causa:** un controlador gráfico puede fallar, quedarse sin memoria o cerrar el programa sin aviso. Con el mismo archivo, el procesador sí termina.
+- **Solución:** si el programa dice que falló la gráfica, o muere sin explicarse mientras la usaba, ymd descarta lo recibido y lo intenta una vez más con `--backend cpu`. No lo repite si ya estaba en el procesador ni si lo cancelaste. Si pasa 2 minutos sin cargar el modelo, o 5 sin avanzar, lo cierra.
+- **Dónde está:** `transcribe` y `attempt` en `src-tauri/src/transcribe/engine.rs`.
+
+## El nombre del archivo no llevaba el idioma
+
+- **Síntoma:** `Conferencia.srt` en lugar de `Conferencia.es.srt` al transcribir en el equipo con **Detectar**.
+- **Causa:** el modelo entiende 25 idiomas, pero no dice cuál oyó. Preguntárselo a otro modelo acierta menos de nueve veces de cada diez.
+- **Solución:** no se adivina. El idioma solo se escribe si lo dice el sitio o lo eliges tú.
+- **Dónde está:** `speaks` en `src-tauri/src/deps/transcriber.rs` y `listen` en `src-tauri/src/transcribe/mod.rs`.
+
 ## Reanudar descargas sin guardar secretos
 
 - **Síntoma:** al cerrar ymd con descargas a medias, se perdían; guardarlas tal cual habría dejado contraseñas de video o códigos 2FA en disco.

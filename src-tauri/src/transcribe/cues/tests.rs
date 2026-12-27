@@ -277,3 +277,40 @@ fn a_file_that_is_not_captions_is_refused() {
     assert_eq!(parse("ttml", "<tt/>", HOUR), None);
     assert_eq!(parse("vtt", "<html>nope", HOUR), Some(vec![]));
 }
+
+#[test]
+fn heard_words_become_captions_with_their_own_times() {
+    let word = |start, end, text: &str| (start, end, text.to_string());
+    let words = vec![
+        word(1_000, 1_300, "Hola"),
+        word(1_400, 2_600, "a todos."),
+        word(2_700, 3_000, "Adiós"),
+        // A pause, from the end of the last word and not from its start.
+        word(3_600, 3_900, "ya."),
+    ];
+    assert_eq!(
+        spoken(words, HOUR),
+        [
+            cue(1_000, 2_600, "Hola a todos."),
+            cue(2_700, 3_600, "Adiós"),
+            cue(3_600, 4_600, "ya."),
+        ]
+    );
+    assert_eq!(spoken(vec![], HOUR), []);
+}
+
+/// The program is another one, and what it says is not trusted.
+#[test]
+fn heard_words_are_kept_in_order_and_inside_the_file() {
+    let words = vec![
+        (9_000, 2_000, "<b>tarde</b>".to_string()),
+        (0, u64::MAX, "antes -->\u{7}".to_string()),
+        (u64::MAX, u64::MAX, "fuera".to_string()),
+        (5_000, 5_100, "  ".to_string()),
+    ];
+    let cues = spoken(words, 10_000);
+    let texts: Vec<&str> = cues.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!(texts, ["antes\n->", "tarde"]);
+    assert!(cues.windows(2).all(|two| two[0].end <= two[1].start));
+    assert!(cues.iter().all(|c| c.start < c.end && c.end <= 10_000));
+}

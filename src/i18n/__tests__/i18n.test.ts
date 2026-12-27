@@ -39,6 +39,9 @@ const ERROR_CODES = {
   no_captions: true,
   file_changed: true,
   folder_not_writable: true,
+  transcriber_missing: true,
+  language_unsupported: true,
+  no_speech: true,
   transcribe_failed: true,
   unknown: true,
 } satisfies Record<ErrorCode, true>;

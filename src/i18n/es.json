@@ -127,6 +127,18 @@
       "title": "No se puede guardar en la carpeta del archivo",
       "action": "Revisa que la carpeta no sea de solo lectura y vuelve a intentarlo."
     },
+    "transcriber_missing": {
+      "title": "Falta el Transcriptor",
+      "action": "Instálalo en Dependencias y vuelve a transcribir el archivo."
+    },
+    "language_unsupported": {
+      "title": "El Transcriptor no entiende ese idioma",
+      "action": "Entiende 25 idiomas europeos, entre ellos español, inglés y portugués. Si en el archivo hablan uno de ellos, elígelo."
+    },
+    "no_speech": {
+      "title": "No se encontró voz en el archivo",
+      "action": "No se guardó ningún texto."
+    },
     "transcribe_failed": {
       "title": "No se pudo transcribir",
       "action": "Reintenta. Si vuelve a fallar, actualiza yt-dlp en Dependencias y copia el detalle técnico si necesitas reportarlo."
@@ -479,15 +491,26 @@
     "stage": {
       "queued": "En cola para transcribir",
       "captions": "Buscando subtítulos",
+      "audio": "Preparando el audio",
+      "transcribing": "Transcribiendo",
       "saving": "Guardando el texto"
     },
     "dialog": {
-      "video": "ymd busca los subtítulos que ya tiene el sitio y guarda, junto al video, un archivo .srt para verlos y uno .txt para leer.",
-      "audio": "ymd busca los subtítulos que ya tiene el sitio y guarda el texto en un archivo .txt junto al audio.",
+      "any": {
+        "video": "ymd usa los subtítulos que ya tiene el sitio o, si no los hay, convierte la voz en texto en tu equipo. Guarda, junto al video, un archivo .srt para verlos y uno .txt para leer.",
+        "audio": "ymd usa los subtítulos que ya tiene el sitio o, si no los hay, convierte la voz en texto en tu equipo. Guarda el texto en un archivo .txt junto al audio.",
+        "languageHint": "Elígelo si el archivo está doblado o si sale en otro idioma. Sin subtítulos, se entienden 25 idiomas europeos, entre ellos español, inglés y portugués."
+      },
+      "site": {
+        "video": "ymd busca los subtítulos que ya tiene el sitio y guarda, junto al video, un archivo .srt para verlos y uno .txt para leer.",
+        "audio": "ymd busca los subtítulos que ya tiene el sitio y guarda el texto en un archivo .txt junto al audio.",
+        "languageHint": "Elígelo si el archivo está doblado o si ymd no encuentra los subtítulos."
+      },
       "language": "Idioma hablado",
-      "languageHint": "Elígelo si el archivo está doblado o si ymd no encuentra los subtítulos.",
       "detect": "Detectar",
-      "review": "Los subtítulos automáticos pueden fallar en nombres y cifras: conviene revisarlos."
+      "useCaptions": "Usar los subtítulos del sitio si los hay",
+      "useCaptionsHint": "Es más rápido. Sin marcar, el texto se hace en tu equipo aunque el sitio los tenga.",
+      "review": "El texto automático puede fallar en nombres y cifras: conviene revisarlo."
     },
     "conflict": {
       "title_one": "Ya hay un archivo con ese nombre",
@@ -496,6 +519,15 @@
       "body_other": "Si los reemplazas, se pierde lo que contienen.",
       "replace": "Reemplazar",
       "discard": "Descartar"
+    },
+    "localFailed": "Reintenta. Si vuelve a fallar, quita el Transcriptor en Dependencias, instálalo de nuevo y copia el detalle técnico si necesitas reportarlo.",
+    "progressNamed": "Avance de la transcripción de {{title}}",
+    "install": {
+      "action": "Instalar y seguir",
+      "body": "Convierte la voz en texto en tu equipo: ni el audio ni el texto salen de él. Ocupa {{size}} y se descarga una sola vez.",
+      "working": "Instalando el Transcriptor. La transcripción seguirá sola",
+      "ready": "El Transcriptor ya está instalado",
+      "failed": "Revisa tu conexión y el espacio libre, y reintenta."
     }
   },
   "deps": {
@@ -536,7 +568,8 @@
       "ffmpeg": "Une video y audio y convierte formatos.",
       "node": "Entorno JavaScript (Node.js) que YouTube exige para obtener los formatos.",
       "aria2c": "Descargas por varias conexiones a la vez.",
-      "atomicparsley": "Incrusta portadas en archivos MP4 y M4A."
+      "atomicparsley": "Incrusta portadas en archivos MP4 y M4A.",
+      "transcriber": "Convierte la voz en texto en tu equipo, con el modelo Parakeet Ultra de NVIDIA (CC BY 4.0)."
     },
     "phase": {
       "resolving": "Buscando {{name}}…",
@@ -561,7 +594,17 @@
     },
     "latest": "Disponible:",
     "installManaged": "Instalar copia actualizada",
-    "systemOutdated": "El {{name}} del sistema ({{version}}) está desactualizado. ymd puede instalar su propia copia, que tendrá prioridad; el archivo del sistema no se toca."
+    "systemOutdated": "El {{name}} del sistema ({{version}}) está desactualizado. ymd puede instalar su propia copia, que tendrá prioridad; el archivo del sistema no se toca.",
+    "size": "Ocupa {{size}}.",
+    "unavailable": "No está disponible para este sistema.",
+    "transcriber": {
+      "name": "Transcriptor",
+      "locked": "El Transcriptor no se puede cambiar mientras transcribe. Espera a que termine o cancela la transcripción en el Catálogo."
+    },
+    "confirmRemove": {
+      "title": "Quitar {{name}}",
+      "body": "Se borran el programa y su modelo, y se liberan {{size}}. Los textos que ya guardaste no se tocan."
+    }
   },
   "onboarding": {
     "title": "Antes del primer ingreso",
