@@ -119,7 +119,23 @@ If they're already on, click **Test cookies** on that same screen: it tells you 
 
 `no_captions`. ymd found no captions in the spoken language, or the ones there are don't fit your file because it is a section or isn't as long as the original.
 
-**Fix:** if the video is dubbed, or if you know which language they speak, use **Choose the language**. If the site has no captions, ymd can't transcribe it. See [When it can't be done](/ymd/en/guia/transcribir/#when-it-cant-be-done).
+**Fix:** if the video is dubbed, or if you know which language they speak, use **Choose the language**. You will only see this notice where the [Transcriber](/ymd/en/guia/transcribir/#on-your-computer-with-the-transcriber) isn't available; on the other systems, it makes the text.
+
+### The Transcriber is missing
+
+`transcriber_missing`. The site has no captions that can be used, or you asked not to use them, and the program that turns speech into text is missing.
+
+**Fix:** press **Install and continue**. ymd downloads it only once, about 710 MiB, and goes on with your file.
+
+### The Transcriber doesn't understand that language
+
+`language_unsupported`. You chose a language the [model doesn't cover](/ymd/en/guia/transcribir/#on-your-computer-with-the-transcriber), or it is the one the site says is spoken.
+
+**Fix:** if the file is in another language, use **Choose the language**.
+
+### No speech was found in the file
+
+`no_speech`. The Transcriber went through all the audio and heard no words. That is normal in instrumental music or in a video without sound. Nothing was saved.
 
 ### The file changed or is gone
 
@@ -135,9 +151,11 @@ If they're already on, click **Test cookies** on that same screen: it tells you 
 
 ### Couldn't transcribe the file
 
-`transcribe_failed`. Something failed while asking for the captions or saving them, for a reason ymd doesn't recognize.
+`transcribe_failed`. Something failed while asking for the captions, making the text or saving it, for a reason ymd doesn't recognize.
 
 **Fix:** press **Retry**. If it fails again, update yt-dlp in **Dependencies** and copy the technical detail if you need to report it.
+
+If it failed on your computer, the fix is in the Transcriber: remove it in **Dependencies** and install it again. If there is little free memory, close other programs before you retry. On Windows, **Smart App Control** can block it, because the program isn't signed.
 
 ## Other
 

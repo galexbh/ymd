@@ -36,18 +36,22 @@ import {
   LedgerHeaderCell,
   LedgerRow,
   Notice,
+  ProgressDeterminate,
   SegmentedControl,
   Skeleton,
   TextField,
   Thumb,
   Tooltip,
+  formatBytes,
   formatFiledDate,
+  formatPercent,
 } from "../../ui";
 import { currentLocale } from "../../i18n";
 import { openItem, showInFolder } from "../../app/native";
 import { PAGE_SIZE, useHistory } from "../../store/history";
 import { useNav } from "../../store/nav";
 import { useReceive } from "../../store/receive";
+import { depById, isInstalling, isPresent, useDeps } from "../../store/deps";
 import { useTranscripts } from "../../store/transcripts";
 import { useErrorFixes } from "../shared/errorFixes";
 import { ScreenHeader } from "../shared/ScreenHeader";
@@ -266,6 +270,105 @@ const onWidth = (changed: () => void) => {
 /** How many columns are on show: a cell that spans more than there are would add another. */
 const useColumns = () => (useSyncExternalStore(onWidth, () => matchMedia(NARROW).matches) ? 5 : 6);
 
+/** The transcriber is missing: how large it is, and the way to install it and go on. */
+function TranscriberNotice({
+  run,
+  item,
+  onChooseLanguage,
+  onDismiss,
+  backToRow,
+}: {
+  run: TranscriptJob;
+  item: HistoryItem;
+  onChooseLanguage: () => void;
+  onDismiss: () => void;
+  backToRow: () => void;
+}) {
+  const { t } = useTranslation();
+  const locale = currentLocale();
+  const name = t("deps.transcriber.name");
+  const transcriber = useDeps((st) => depById(st.report, "transcriber"));
+  const progress = useDeps((st) => st.progress.transcriber);
+  const failed = useDeps((st) => st.errors.transcriber);
+  const waiting = useTranscripts((st) => st.waiting[item.id] === run.runId);
+  const { retry, installAndRetry } = useTranscripts.getState();
+  const install = () => {
+    backToRow();
+    void installAndRetry(run).catch(() => {});
+  };
+  if (waiting) {
+    const live = isInstalling(progress) ? progress : null;
+    return (
+      <Notice
+        title={t("transcript.install.working")}
+        about={item.title}
+        actions={[
+          {
+            label: t("common.cancel"),
+            onClick: () => {
+              backToRow();
+              void useDeps.getState().cancel("transcriber");
+            },
+          },
+        ]}
+      >
+        {/* It changes all the time: only the title is read out. */}
+        <div aria-live="off">
+          <ProgressDeterminate
+            label={t(`deps.phase.${live?.phase ?? "resolving"}`, { name })}
+            value={live?.received ?? 0}
+            max={live?.total ?? null}
+          />
+        </div>
+      </Notice>
+    );
+  }
+  // Installed meanwhile, for another file or from Dependencias.
+  if (isPresent(transcriber)) {
+    const again = () => {
+      backToRow();
+      void retry(run).catch(() => {});
+    };
+    return (
+      <Notice
+        tone="success"
+        title={t("transcript.install.ready")}
+        about={item.title}
+        actions={[{ label: t("transcript.action"), primary: true, onClick: again }]}
+        onDismiss={onDismiss}
+      />
+    );
+  }
+  if (failed) {
+    return (
+      <Notice
+        tone="error"
+        title={t("deps.failed", { name })}
+        about={item.title}
+        detail={failed.detail}
+        actions={[{ label: t("common.retry"), primary: true, onClick: install }]}
+        onDismiss={onDismiss}
+      >
+        {t("transcript.install.failed")}
+      </Notice>
+    );
+  }
+  return (
+    <Notice
+      title={t("error.transcriber_missing.title")}
+      about={item.title}
+      actions={[
+        { label: t("transcript.install.action"), primary: true, onClick: install },
+        { label: t("fix.chooseLanguage"), onClick: onChooseLanguage },
+      ]}
+      onDismiss={onDismiss}
+    >
+      {run.skipped && <p>{t(`error.${run.skipped}.title`)}.</p>}
+      <p>{t("transcript.install.body", { size: formatBytes(transcriber?.size, locale) })}</p>
+    </Notice>
+  );
+}
+
 /** A transcript that failed or found files in its way: what happened and what to do. */
 function TranscriptNotice({
   run,
@@ -281,7 +384,7 @@ function TranscriptNotice({
 }) {
   const { t } = useTranslation();
   const fixes = useErrorFixes();
-  const { start, resolve, cancel } = useTranscripts.getState();
+  const { retry, resolve, cancel } = useTranscripts.getState();
   if (run.stage === "conflict") {
     const count = run.conflicts.length;
     return (
@@ -318,14 +421,45 @@ function TranscriptNotice({
   }
   if (!run.error) return null;
   const { code, detail } = run.error;
-  const retry = () => {
+  const dismiss = () => {
     backToRow();
-    void start(item.id, run.language).catch(() => {});
+    void cancel(run.runId);
   };
+  if (code === "transcriber_missing") {
+    return (
+      <TranscriberNotice
+        run={run}
+        item={item}
+        onChooseLanguage={onChooseLanguage}
+        onDismiss={dismiss}
+        backToRow={backToRow}
+      />
+    );
+  }
+  const again = () => {
+    backToRow();
+    void retry(run).catch(() => {});
+  };
+  if (code === "transcribe_failed" && run.source === "local") {
+    // What yt-dlp can't fix.
+    return (
+      <Notice
+        tone="error"
+        title={t("error.transcribe_failed.title")}
+        about={item.title}
+        detail={detail}
+        actions={[{ label: t("common.retry"), primary: true, onClick: again }]}
+        onDismiss={dismiss}
+      >
+        {t("transcript.localFailed")}
+      </Notice>
+    );
+  }
+  const useless = code === "file_changed" || code === "no_speech";
   const actions =
-    code === "no_captions"
+    code === "no_captions" || code === "language_unsupported"
       ? [{ label: t("fix.chooseLanguage"), primary: true, onClick: onChooseLanguage }]
-      : fixes(code, code === "file_changed" ? undefined : retry, item.url);
+      : fixes(code, useless ? undefined : again, item.url);
   if (code === "folder_not_writable") {
     actions.forEach((a) => (a.primary = false));
     actions.unshift({
@@ -340,11 +474,47 @@ function TranscriptNotice({
       about={item.title}
       detail={detail}
       actions={actions}
-      onDismiss={() => {
-        backToRow();
-        void cancel(run.runId);
-      }}
+      onDismiss={dismiss}
     />
+  );
+}
+
+/** What a transcript is doing, in place of the path of the file, and why it takes its time. */
+function TranscriptStatus({ run }: { run: TranscriptJob }) {
+  const { t } = useTranslation();
+  const stage = run.stage as "queued" | "captions" | "audio" | "transcribing" | "saving";
+  const percent = formatPercent(run.progress, currentLocale());
+  return (
+    <>
+      <span className={s.transcript}>
+        <Icon icon={stage === "queued" ? Clock : Captions} size={13} />
+        <span>
+          <span role="status">
+            <span className="visually-hidden">{run.title}: </span>
+            {t(`transcript.stage.${stage}`)}
+          </span>
+          {run.progress !== null && (
+            // not in the status: it would be read out at every step
+            <span
+              role="progressbar"
+              aria-label={t("transcript.progressNamed", { title: run.title })}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(run.progress * 100)}
+            >
+              {` · ${percent}`}
+            </span>
+          )}
+        </span>
+      </span>
+      {run.skipped && (
+        <span className={s.skipped}>
+          {run.skipped === "no_captions"
+            ? t("transcript.noCaptions")
+            : t(`error.${run.skipped}.title`)}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -384,13 +554,7 @@ function CatalogRow({ item }: { item: HistoryItem }) {
               {item.title}
             </span>
             {working ? (
-              <span className={s.transcript} role="status">
-                <Icon icon={run.stage === "queued" ? Clock : Captions} size={13} />
-                <span>
-                  <span className="visually-hidden">{item.title}: </span>
-                  {t(`transcript.stage.${run.stage as "queued" | "captions" | "saving"}`)}
-                </span>
-              </span>
+              <TranscriptStatus run={run} />
             ) : item.exists ? (
               <span className={s.file} title={item.filepath}>
                 {item.filepath}

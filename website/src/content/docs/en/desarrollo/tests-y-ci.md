@@ -26,7 +26,7 @@ Rust integration tests don't touch the network: they run `src-tauri/tests/suppor
 | `FAKE_YTDLP_SCRIPT`    | A custom script, one directive per line (`out`, `err`, `sleep`, `hang`, `touch`, `cat`, `exit`)                                                                                                                                                                                                 |
 | `FAKE_YTDLP_ARGV_FILE` | File where it records the arguments it received                                                                                                                                                                                                                                                 |
 
-Copied under the name `ffprobe`, it plays ffprobe. The header of that file documents the remaining options.
+Copied under the name `ffprobe`, `ffmpeg` or `ymd-transcribe`, it plays that program. The header of that file documents the remaining options.
 
 ## CI (`ci.yml`)
 

@@ -54,6 +54,12 @@
 //! `.argv` file.
 //!
 //! Named `ffprobe`, it prints the number the file it is asked about starts with: its duration.
+//! Named `ffmpeg`, it takes the audio out of that file: what comes after its first line, or
+//! nothing at all from a file that says `mute`.
+//! Named `ymd-transcribe`, it reads that audio and does what each line says: `{…}` is said as it
+//! is, `argv <path>` adds its arguments to a file as a JSON line, `pid <path>` its process id,
+//! `endless` says a line that never ends, and `hang` and `exit <code>` are those of the scripts.
+//! A line that starts with `auto:` is only for when it may use the graphics card.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -63,8 +69,12 @@ use std::time::Duration;
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let me = std::env::args().next().map(PathBuf::from);
-    if me.is_some_and(|me| me.file_stem().is_some_and(|name| name == "ffprobe")) {
-        std::process::exit(ffprobe(&argv));
+    let name = me.as_deref().and_then(Path::file_stem);
+    match name.and_then(|name| name.to_str()) {
+        Some("ffprobe") => std::process::exit(ffprobe(&argv)),
+        Some("ffmpeg") => std::process::exit(ffmpeg(&argv)),
+        Some("ymd-transcribe") => std::process::exit(transcriber(&argv)),
+        _ => {}
     }
 
     if let Some(file) = std::env::var_os("FAKE_YTDLP_ARGV_FILE") {
@@ -124,18 +134,61 @@ fn ffprobe(argv: &[String]) -> i32 {
     0
 }
 
+fn ffmpeg(argv: &[String]) -> i32 {
+    let path = |arg: &str| arg.strip_prefix("file:").unwrap_or(arg).to_string();
+    let from = path(arg_value(argv, "-i").expect("-i"));
+    let to = path(argv.last().expect("where to write"));
+    let text = std::fs::read_to_string(from).expect("read the video");
+    let audio = text.split_once('\n').map_or("", |(_, audio)| audio);
+    if audio.trim() == "mute" {
+        say_err("Stream map '0:a:0' matches no streams.");
+        return 1;
+    }
+    std::fs::write(to, audio).expect("write the audio");
+    0
+}
+
+fn transcriber(argv: &[String]) -> i32 {
+    let audio = arg_value(argv, "--audio").expect("--audio");
+    let script = std::fs::read_to_string(audio).expect("read the audio");
+    let auto = arg_value(argv, "--backend") == Some("auto");
+    for line in script.lines() {
+        let line = match line.strip_prefix("auto:") {
+            Some(_) if !auto => continue,
+            Some(line) => line,
+            None => line,
+        };
+        match line.split_once(' ').unwrap_or((line, "")) {
+            ("argv", to) => append(to, &serde_json::to_string(argv).expect("argv")),
+            ("pid", to) => append(to, &std::process::id().to_string()),
+            ("exit", code) => return code.parse().expect("an exit code"),
+            ("hang", _) => sleep_forever(),
+            ("endless", _) => loop {
+                if std::io::stdout().write_all(&[b' '; 4096]).is_err() {
+                    return 1;
+                }
+            },
+            _ => say(line),
+        }
+    }
+    0
+}
+
+fn append(to: &str, line: &str) {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(to);
+    writeln!(file.expect("open the file"), "{line}").expect("write the line");
+}
+
 /// Notes the argv next to the file behind a `fake://json/<path>` link.
 fn note_argv(url: &str, argv: &[String]) {
     let Some(path) = url.strip_prefix("fake://json/") else {
         return;
     };
-    let mut log = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(format!("{path}.argv"))
-        .expect("open the argv log");
     let line = serde_json::to_string(argv).expect("argv is serialisable");
-    writeln!(log, "{line}").expect("write argv");
+    append(&format!("{path}.argv"), &line);
 }
 
 /// `--load-info-json`: saves the caption track that was asked for.

@@ -39,7 +39,9 @@ export function toCommandError(e: unknown): CommandError {
 export const api = {
   // deps
   depsReport: (checkLatest = false) => invoke<DepsReport>("deps_report", { checkLatest }),
+  /** canceled with `depsCancel`, the report says that it is still as it was */
   depsInstall: (id: DepId) => invoke<DepsReport>("deps_install", { id }),
+  depsCancel: (id: DepId) => invoke<void>("deps_cancel", { id }),
   depsRemove: (id: DepId) => invoke<DepsReport>("deps_remove", { id }),
   depsInstallRecommended: () => invoke<DepsReport>("deps_install_recommended"),
 

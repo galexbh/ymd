@@ -25,6 +25,6 @@ test.describe("smoke", () => {
       )) as { deps: { state: string }[] };
       return report.deps.map((d) => d.state);
     });
-    expect(states).toEqual(["missing", "missing", "missing", "missing", "missing"]);
+    expect(states).toEqual(Array(6).fill("missing"));
   });
 });

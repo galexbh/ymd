@@ -7,6 +7,8 @@ use tokio::process::{Child, Command};
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
 
 /// A `tokio::process::Command` prepared for a background tool.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
@@ -21,6 +23,24 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
         cmd.process_group(0);
     }
     cmd
+}
+
+/// Starts a `cmd` made with [`command`] so that everything else goes before it.
+pub fn spawn_low(cmd: &mut Command) -> std::io::Result<Child> {
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+    }
+    let child = cmd.spawn()?;
+    #[cfg(unix)]
+    {
+        let pid = child.id().and_then(|pid| i32::try_from(pid).ok());
+        let pid = pid.and_then(rustix::process::Pid::from_raw);
+        if pid.is_some() {
+            let _ = rustix::process::setpriority_process(pid, 10);
+        }
+    }
+    Ok(child)
 }
 
 /// How long the output of a process that already exited may stay open: something it started
@@ -103,4 +123,18 @@ pub async fn kill_tree(child: &mut Child) {
     }
     let _ = child.kill().await;
     let _ = child.wait().await;
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_low_priority_process_gives_way() {
+        let mut child = spawn_low(command("sleep").arg("30")).unwrap();
+        let pid = rustix::process::Pid::from_raw(child.id().unwrap() as i32);
+        let nice = rustix::process::getpriority_process(pid).unwrap();
+        kill_tree(&mut child).await;
+        assert_eq!(nice, 10);
+    }
 }

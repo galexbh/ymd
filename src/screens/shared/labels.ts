@@ -34,13 +34,17 @@ export function formatCode(t: TFunction, p: Preset | undefined): string {
   return `${c} · ${h}`;
 }
 
-export const DEP_NAMES: Record<DepId, string> = {
+const DEP_NAMES: Record<Exclude<DepId, "transcriber">, string> = {
   ytdlp: "yt-dlp",
   ffmpeg: "ffmpeg",
   node: "Node.js",
   aria2c: "aria2c",
   atomicparsley: "AtomicParsley",
 };
+
+/** Name of a tool. The transcriber is ymd's own, so its name is translated. */
+export const depName = (t: TFunction, id: DepId): string =>
+  id === "transcriber" ? t("deps.transcriber.name") : DEP_NAMES[id];
 
 export const JS_RUNTIME_NAMES = {
   deno: "Deno",

@@ -26,7 +26,9 @@ async function run({ be, tick }: Harness, kind: "free" | "taken" | "bare") {
     if (kind === "taken") return h.transcript;
     return h.exists && !h.transcript && (h.extractor === "youtube") === (kind === "free");
   })!;
-  await act(() => api.transcriptStart({ itemId: item.id, language: null }).then(() => {}));
+  await act(() =>
+    api.transcriptStart({ itemId: item.id, language: null, useCaptions: true }).then(() => {}),
+  );
   await tick(5000);
   return item;
 }
@@ -54,7 +56,7 @@ describe("transcript notice", () => {
     background(false);
     const failed = await run(app, "bare");
     expect(screen.getByText(`No se pudo transcribir «${failed.title}»`)).toBeInTheDocument();
-    expect(screen.getByText("El sitio no tiene subtítulos que sirvan")).toBeInTheDocument();
+    expect(screen.getByText("Falta el Transcriptor")).toBeInTheDocument();
     await run(app, "taken");
     expect(screen.getByText("Confirma si quieres reemplazar archivos")).toBeInTheDocument();
     await app.user.click(screen.getAllByRole("button", { name: "Ver en el Catálogo" })[0]);

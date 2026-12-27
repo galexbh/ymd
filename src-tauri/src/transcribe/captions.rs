@@ -37,6 +37,22 @@ pub struct Captions {
     pub language: Option<String>,
 }
 
+/// Why there are none.
+pub struct Miss {
+    pub error: CommandError,
+    /// What the site says is spoken: it helps to transcribe the file.
+    pub language: Option<String>,
+}
+
+impl From<CommandError> for Miss {
+    fn from(error: CommandError) -> Self {
+        Self {
+            error,
+            language: None,
+        }
+    }
+}
+
 pub struct Request<'a> {
     pub item: &'a Recording,
     /// The language the person says is spoken.
@@ -56,24 +72,41 @@ fn none(why: impl Into<String>) -> CommandError {
 
 /// Downloads and reads the captions of `req.item`. `cancel` makes a future that ends when they
 /// are no longer wanted.
-pub async fn fetch<F>(req: &Request<'_>, cancel: impl Fn() -> F) -> CmdResult<Captions>
+pub async fn fetch<F>(req: &Request<'_>, cancel: impl Fn() -> F) -> Result<Captions, Miss>
 where
     F: Future<Output = ()>,
 {
     let Some(ytdlp) = req.tools.ytdlp.as_deref() else {
-        return Err(CommandError::new(
-            ErrorCode::BinaryMissing,
-            "yt-dlp is not installed",
-        ));
+        let error = CommandError::new(ErrorCode::BinaryMissing, "yt-dlp is not installed");
+        return Err(error.into());
     };
     let args = args::info_args(&req.item.url, req.tools, req.network, req.auth_args);
     let answer = ask(ytdlp, req.tools, &args, cancel()).await?;
     let info = probe::json_of(&answer.stdout)?;
-    let track = choose(&info, req.item.video_id.as_deref(), req.spoken).map_err(none)?;
-    same_length(&info, req.duration).map_err(none)?;
+    same_video(&info, req.item.video_id.as_deref()).map_err(none)?;
+    let track = choose(&info, req.spoken);
+    let language = spoken_in(&info).or_else(|| track.as_ref().ok().map(|t| t.language.clone()));
+    let found = match track {
+        Ok(track) => download(req, ytdlp, &info, track, cancel).await,
+        Err(why) => Err(none(why)),
+    };
+    found.map_err(|error| Miss { error, language })
+}
 
+/// Downloads and reads one track of the video `info` describes.
+async fn download<F>(
+    req: &Request<'_>,
+    ytdlp: &Path,
+    info: &Value,
+    track: Track,
+    cancel: impl Fn() -> F,
+) -> CmdResult<Captions>
+where
+    F: Future<Output = ()>,
+{
+    same_length(info, req.duration).map_err(none)?;
     let file = req.dir.join("info.json");
-    std::fs::write(&file, only(&info, &track).to_string()).map_err(CommandError::unknown)?;
+    std::fs::write(&file, only(info, &track).to_string()).map_err(CommandError::unknown)?;
     let spec = CaptionSpec {
         info: &file,
         dir: req.dir,
@@ -171,12 +204,8 @@ struct Track {
     language: String,
 }
 
-/// The best track of a video for the language spoken in it. The error says why there is none.
-fn choose(
-    info: &Value,
-    video_id: Option<&str>,
-    spoken: Option<&str>,
-) -> Result<Track, &'static str> {
+/// Whether `info` still talks about the video of the file.
+fn same_video(info: &Value, video_id: Option<&str>) -> Result<(), &'static str> {
     if probe::is_playlist(info) {
         return Err("the link is a playlist, not a video");
     }
@@ -184,8 +213,13 @@ fn choose(
     if video_id.is_some() && video_id != id.as_deref() {
         return Err("the link now leads to a different video");
     }
+    Ok(())
+}
+
+/// The best track of a video for the language spoken in it. The error says why there is none.
+fn choose(info: &Value, spoken: Option<&str>) -> Result<Track, &'static str> {
     let site = probe::str_of(info, "language");
-    let spoken = spoken.or(site.as_deref()).map(primary);
+    let spoken = spoken.map(primary).or_else(|| spoken_in(info));
     let written = readable(info, "subtitles");
     if let Some(spoken) = &spoken {
         let same: Vec<&str> = written
@@ -259,15 +293,59 @@ fn readable<'v>(info: &'v Value, list: &str) -> Vec<&'v str> {
     keys
 }
 
-/// The language of a tag: `es` for `es-419` or `es-orig`. YouTube still uses some old codes.
+/// The language of a video, if the site knows it and it is only one.
+fn spoken_in(info: &Value) -> Option<String> {
+    let language = primary(&probe::str_of(info, "language")?);
+    (!["und", "mul", "mis", "zxx"].contains(&language.as_str())).then_some(language)
+}
+
+/// The language of a tag: `es` for `es-419`, `es-orig` or `spa`. YouTube still uses some old
+/// codes, and streams often come with those of three letters.
 fn primary(tag: &str) -> String {
     let main = tag.split(['-', '_']).next().unwrap_or(tag);
     match main.to_ascii_lowercase().as_str() {
-        "iw" => "he".into(),
-        "in" => "id".into(),
-        "ji" => "yi".into(),
-        other => other.into(),
+        "iw" | "heb" => "he",
+        "in" | "ind" => "id",
+        "ji" => "yi",
+        "ara" => "ar",
+        "bul" => "bg",
+        "cat" => "ca",
+        "ces" | "cze" => "cs",
+        "dan" => "da",
+        "deu" | "ger" => "de",
+        "ell" | "gre" => "el",
+        "eng" => "en",
+        "spa" => "es",
+        "est" => "et",
+        "fin" => "fi",
+        "fra" | "fre" => "fr",
+        "hin" => "hi",
+        "hrv" => "hr",
+        "hun" => "hu",
+        "ita" => "it",
+        "jpn" => "ja",
+        "kor" => "ko",
+        "lit" => "lt",
+        "lav" => "lv",
+        "msa" | "may" => "ms",
+        "mlt" => "mt",
+        "nld" | "dut" => "nl",
+        "nor" => "no",
+        "pol" => "pl",
+        "por" => "pt",
+        "ron" | "rum" => "ro",
+        "rus" => "ru",
+        "slk" | "slo" => "sk",
+        "slv" => "sl",
+        "swe" => "sv",
+        "tha" => "th",
+        "tur" => "tr",
+        "ukr" => "uk",
+        "vie" => "vi",
+        "zho" | "chi" => "zh",
+        other => other,
     }
+    .into()
 }
 
 /// Whether nothing was cut out of the file.

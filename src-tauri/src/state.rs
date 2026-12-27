@@ -2,6 +2,7 @@
 
 use crate::auth::keychain::SecretStore;
 use crate::deps::manager::DepsManager;
+use crate::deps::transcriber::Transcriber;
 use crate::deps::Tools;
 use crate::history::History;
 use crate::jobs::{JobEnv, JobManager};
@@ -186,6 +187,11 @@ impl TranscriptEnv for Core {
     }
     fn tools(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Tools> + Send + '_>> {
         Box::pin(Core::tools(self))
+    }
+    fn transcriber(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Transcriber> + Send + '_>> {
+        Box::pin(async { self.deps.read().await.transcriber() })
     }
     fn auth_args(&self) -> Vec<String> {
         Core::auth_args(self, None)

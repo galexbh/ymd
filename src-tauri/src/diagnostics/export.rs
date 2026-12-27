@@ -255,6 +255,7 @@ mod tests {
                 verified: true,
                 can_install: true,
                 manual_hint: None,
+                size: None,
                 error: None,
             }],
             js_runtime: Some(JsRuntimeInfo {

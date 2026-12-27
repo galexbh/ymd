@@ -17,15 +17,18 @@ pub enum DepId {
     Node,
     Aria2c,
     Atomicparsley,
+    /// Speech to text on this computer: the `ymd-transcribe` program and its model.
+    Transcriber,
 }
 
 impl DepId {
-    pub const ALL: [DepId; 5] = [
+    pub const ALL: [DepId; 6] = [
         DepId::Ytdlp,
         DepId::Ffmpeg,
         DepId::Node,
         DepId::Aria2c,
         DepId::Atomicparsley,
+        DepId::Transcriber,
     ];
 }
 
@@ -65,6 +68,9 @@ pub struct DepStatus {
     pub can_install: bool,
     /// Copyable package-manager command when `can_install` is false (e.g. `brew install aria2`).
     pub manual_hint: Option<String>,
+    /// Bytes it takes on disk, or to download while it is missing. Only for what is large enough
+    /// to say it before: the transcriber.
+    pub size: Option<u64>,
     pub error: Option<String>,
 }
 
@@ -106,6 +112,8 @@ pub enum DepPhase {
     Verifying,
     Extracting,
     Done,
+    /// `deps_cancel` stopped it: nothing changed.
+    Canceled,
     Error,
 }
 
@@ -547,6 +555,12 @@ pub enum ErrorCode {
     FileChanged,
     /// The folder of the file does not accept new files.
     FolderNotWritable,
+    /// The file has no captions that can be used and the transcriber is not installed.
+    TranscriberMissing,
+    /// The transcriber does not know the language that is spoken.
+    LanguageUnsupported,
+    /// Nobody speaks in the file.
+    NoSpeech,
     /// A transcript failed for a reason without a code of its own.
     TranscribeFailed,
     Unknown,
@@ -702,6 +716,8 @@ pub struct TranscribeRequest {
     pub item_id: i64,
     /// Spoken language ("es"); `None` = whatever the site says.
     pub language: Option<String>,
+    /// Whether the captions of the site are good enough, if it has them.
+    pub use_captions: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -711,6 +727,10 @@ pub enum TranscriptStage {
     Queued,
     /// Asking the site for its captions.
     Captions,
+    /// Taking the audio out of the file.
+    Audio,
+    /// Speech to text on this computer.
+    Transcribing,
     Saving,
     /// There are files with those names: `transcript_resolve` decides.
     Conflict,
@@ -727,6 +747,8 @@ pub enum TranscriptSource {
     Captions,
     /// The site's own speech recognition.
     AutoCaptions,
+    /// The transcriber, on this computer.
+    Local,
 }
 
 /// One request to transcribe a file of the catalog.
@@ -738,7 +760,12 @@ pub struct TranscriptJob {
     pub item_id: i64,
     pub title: String,
     pub stage: TranscriptStage,
+    /// From 0 to 1, in `Transcribing`.
+    pub progress: Option<f64>,
+    /// Known before there is any text: a failed run says with it where it was.
     pub source: Option<TranscriptSource>,
+    /// Why it isn't using the captions of the site, when it was asked to.
+    pub skipped: Option<ErrorCode>,
     pub language: Option<String>,
     /// Names (never paths) of the files in the way, in `Conflict`.
     pub conflicts: Vec<String>,

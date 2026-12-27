@@ -1,20 +1,23 @@
 //! Install / verify / update / remove managed binaries. Owner: A.
 //!
 //! Contract:
-//! - downloads to `<name>.part`, verifies SHA-256 when the source publishes one, aborts on mismatch
+//! - downloads, verifies SHA-256 when the source publishes one, aborts on mismatch
 //!   without touching the installed binary;
 //! - swaps atomically: existing -> `.old`, `.part` -> final, then deletes `.old` (works with a
 //!   locked exe on Windows);
 //! - `chmod +x` on Unix, strips `com.apple.quarantine` on macOS;
-//! - never updates yt-dlp while jobs are running (caller checks `JobManager::active_count`).
+//! - never updates yt-dlp while jobs are running (caller checks `JobManager::active_count`);
+//! - an install can be canceled until its files start to be replaced.
 //!
 //! Archives are downloaded and extracted inside a per-install work dir in the bin dir
 //! (`.ymd-work-<dep>-<uuid>`), so the final rename never crosses filesystems. What was
 //! installed (tag, revision, verified) is kept in `bin_dir/.ymd-manifest.json`.
 
-use super::catalog::{self, ArchiveKind, Checksum, DepSpec, Host, Platform, Source};
+use super::catalog::{self, ArchiveKind, Checksum, DepSpec, Host, Pin, Platform, Source};
+use super::download::{self, Size};
 use super::github::{self, Asset, Release};
 use super::manifest::{self, Manifest};
+use super::transcriber::{Engine, Transcriber};
 use super::version::{self, Probe, Tool};
 use super::{archive, jsruntime, nodejs, verify, Tools};
 use crate::model::{
@@ -22,29 +25,38 @@ use crate::model::{
 };
 use crate::paths::{exe_name, AppPaths};
 use anyhow::{anyhow, bail, Context};
-use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
-use tokio::io::AsyncWriteExt;
+use tokio::sync::Notify;
 
 pub type ProgressFn = std::sync::Arc<dyn Fn(DepProgress) + Send + Sync>;
 
 pub const GITHUB_API: &str = "https://api.github.com";
-/// Minimum gap between two `downloading` progress events (~10/s).
-const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 
-type InstallLock = Arc<tokio::sync::Mutex<()>>;
+/// Why an install ended without a failure and without its files.
+#[derive(Debug, thiserror::Error)]
+#[error("canceled")]
+pub struct Canceled;
+
+#[derive(Default)]
+struct InstallSlot {
+    turn: tokio::sync::Mutex<()>,
+    /// Stops the install under way and those waiting for it.
+    cancel: Notify,
+}
+
+type InstallSlots = HashMap<(PathBuf, DepId), Arc<InstallSlot>>;
 
 /// One lock per (bin dir, dep): serializes install/remove of the same files and lets
 /// `report` show `installing` while one runs. Process-wide because the app may rebuild
 /// its `DepsManager` (e.g. when the bin dir setting changes) while an install is running.
-static INSTALL_LOCKS: LazyLock<Mutex<HashMap<(PathBuf, DepId), InstallLock>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static INSTALL_LOCKS: LazyLock<Mutex<InstallSlots>> = LazyLock::new(Mutex::default);
 
-fn install_lock(bin_dir: &Path, id: DepId) -> InstallLock {
+fn install_lock(bin_dir: &Path, id: DepId) -> Arc<InstallSlot> {
     let mut map = INSTALL_LOCKS.lock().unwrap_or_else(|p| p.into_inner());
     map.entry((bin_dir.to_path_buf(), id)).or_default().clone()
 }
@@ -52,7 +64,7 @@ fn install_lock(bin_dir: &Path, id: DepId) -> InstallLock {
 fn is_installing(bin_dir: &Path, id: DepId) -> bool {
     let map = INSTALL_LOCKS.lock().unwrap_or_else(|p| p.into_inner());
     map.get(&(bin_dir.to_path_buf(), id))
-        .is_some_and(|l| l.try_lock().is_err())
+        .is_some_and(|l| l.turn.try_lock().is_err())
 }
 
 fn tool_for(id: DepId) -> Tool {
@@ -62,6 +74,7 @@ fn tool_for(id: DepId) -> Tool {
         DepId::Node => Tool::Node,
         DepId::Aria2c => Tool::Aria2c,
         DepId::Atomicparsley => Tool::AtomicParsley,
+        DepId::Transcriber => Tool::Transcriber,
     }
 }
 
@@ -178,6 +191,18 @@ fn restore(old: &Path, final_: &Path, cause: std::io::Error) -> std::io::Error {
     }
 }
 
+/// The files an entry of the manifest lists, to delete them. Only names: a path would lead out of
+/// the folder.
+fn listed(entry: Option<&manifest::Entry>) -> Vec<String> {
+    let files = entry.into_iter().flat_map(|entry| &entry.files);
+    let plain = |f: &&String| {
+        Path::new(f)
+            .file_name()
+            .is_some_and(|name| name == f.as_str())
+    };
+    files.filter(plain).cloned().collect()
+}
+
 /// Delete a managed file; if it is locked (running exe on Windows), rename it aside instead.
 fn remove_managed(path: &Path) -> std::io::Result<()> {
     match std::fs::remove_file(path) {
@@ -197,7 +222,7 @@ fn remove_managed(path: &Path) -> std::io::Result<()> {
 fn any_install_running(bin_dir: &Path) -> bool {
     let map = INSTALL_LOCKS.lock().unwrap_or_else(|p| p.into_inner());
     map.iter()
-        .any(|((dir, _), l)| dir == bin_dir && l.try_lock().is_err())
+        .any(|((dir, _), l)| dir == bin_dir && l.turn.try_lock().is_err())
 }
 
 /// A file an install of ours can leave next to a managed executable.
@@ -209,13 +234,19 @@ enum Leftover {
     Partial,
 }
 
+/// Whether `<file>.part` can be ours. Former versions downloaded the programs next to where they
+/// go. A model never was, so that one is a download of somebody else.
+fn leaves_part(file: &str) -> bool {
+    !file.ends_with(".gguf")
+}
+
 /// Which leftover of `exes` the file `name` is, if any. The bin dir can be any folder the user
 /// picked (Downloads, `C:\tools`…), so a stranger's `backup.old` or `video.mp4.part` is not ours.
 fn leftover_of(name: &str, exes: &[String]) -> Option<Leftover> {
     exes.iter().find_map(|exe| {
         let rest = name.strip_prefix(exe.as_str())?.strip_prefix('.')?;
         if rest == "part" {
-            return Some(Leftover::Partial);
+            return leaves_part(exe).then_some(Leftover::Partial);
         }
         let ours = rest == "old"
             || rest
@@ -225,15 +256,26 @@ fn leftover_of(name: &str, exes: &[String]) -> Option<Leftover> {
     })
 }
 
-/// File names of every executable ymd can install on this platform.
-fn managed_exe_names(channel: UpdateChannel) -> Vec<String> {
+/// Names of every file ymd can install on this platform.
+fn managed_file_names(channel: UpdateChannel) -> Vec<String> {
     DepId::ALL
         .into_iter()
         .flat_map(|id| {
-            catalog::spec(id, Platform::current(), catalog::channel_repo(channel)).binaries()
+            catalog::spec(id, Platform::current(), catalog::channel_repo(channel)).files()
         })
-        .map(|b| exe_name(&b))
         .collect()
+}
+
+/// The size of `file`, if it is there.
+fn size_of(file: &Path) -> Option<u64> {
+    let meta = std::fs::metadata(file).ok()?;
+    meta.is_file().then_some(meta.len())
+}
+
+/// Whether the model of a tool is where it should be. Its checksum was looked at when it was
+/// put there; reading it again takes seconds.
+fn has_model(bin_dir: &Path, model: &Pin) -> bool {
+    size_of(&bin_dir.join(&model.name)) == Some(model.bytes)
 }
 
 /// Puts back the tools a failed swap left only as `.old`: the manifest still lists them (a
@@ -319,6 +361,12 @@ impl RuntimeCache {
     }
 }
 
+/// [`verify::verify_file`], where it may take its time.
+async fn verify_file(file: &Path, sha256: &str) -> anyhow::Result<()> {
+    let (file, sha256) = (file.to_path_buf(), sha256.to_string());
+    tokio::task::spawn_blocking(move || verify::verify_file(&file, &sha256)).await?
+}
+
 fn emit(
     progress: &ProgressFn,
     id: DepId,
@@ -336,18 +384,14 @@ fn emit(
     });
 }
 
-/// What an install downloads and where each part of it goes.
-struct InstallPlan<'a> {
-    source: &'a Source,
-    asset: &'a Asset,
-    /// SHA-256 the download must have, when there is one to compare with.
-    expected: Option<String>,
-    /// Folder for the archive and what comes out of it.
-    work: &'a Path,
-    /// Download of a tool that comes without an archive.
-    raw_part: &'a Path,
-    /// Final path of each executable, in the order of `source.binaries`.
-    finals: &'a [PathBuf],
+/// What an install got: checked, extracted and ready to go to its place.
+struct Fetched {
+    release: Release,
+    asset: Asset,
+    /// Whether it was compared with a checksum of the publisher, or of ymd itself.
+    verified: bool,
+    /// Where each file is and where it goes.
+    files: Vec<(PathBuf, PathBuf)>,
 }
 
 pub struct DepsManager {
@@ -363,6 +407,8 @@ pub struct DepsManager {
     /// JS runtimes found last time (see [`RUNTIME_CACHE_TTL`]). A new `DepsManager` (bin dir
     /// or channel changed) starts empty; install / remove / `invalidate_tools` clear it.
     runtimes: tokio::sync::Mutex<RuntimeCache>,
+    /// Entry used instead of the one of the catalog (see [`Self::with_spec`]).
+    replaced: Option<DepSpec>,
 }
 
 impl DepsManager {
@@ -384,11 +430,13 @@ impl DepsManager {
     ) -> Self {
         let http = reqwest::Client::builder()
             .user_agent(concat!("ymd/", env!("CARGO_PKG_VERSION")))
+            // Not even through a redirect. Tests serve plain HTTP from this computer.
+            .https_only(api_base.starts_with("https://"))
             .connect_timeout(Duration::from_secs(20))
             .read_timeout(Duration::from_secs(60))
             .build()
             .map_err(|e| format!("{:#}", anyhow!(e)));
-        clean_old_files(&paths.bin_dir, &managed_exe_names(channel));
+        clean_old_files(&paths.bin_dir, &managed_file_names(channel));
         Self {
             paths,
             channel,
@@ -396,7 +444,14 @@ impl DepsManager {
             node_dist,
             http,
             runtimes: tokio::sync::Mutex::new(RuntimeCache::default()),
+            replaced: None,
         }
+    }
+
+    /// For tests: the files of the transcriber are pinned, so no mock server can offer them.
+    pub fn with_spec(mut self, spec: DepSpec) -> Self {
+        self.replaced = Some(spec);
+        self
     }
 
     fn http(&self) -> anyhow::Result<&reqwest::Client> {
@@ -422,7 +477,10 @@ impl DepsManager {
     }
 
     fn spec(&self, id: DepId) -> DepSpec {
-        catalog::spec(id, Platform::current(), catalog::channel_repo(self.channel))
+        match &self.replaced {
+            Some(spec) if spec.id == id => spec.clone(),
+            _ => catalog::spec(id, Platform::current(), catalog::channel_repo(self.channel)),
+        }
     }
 
     /// Managed copy if present, else the system one.
@@ -436,6 +494,21 @@ impl DepsManager {
     }
 
     async fn resolve_release(&self, source: &Source) -> anyhow::Result<(Release, Asset)> {
+        if let Checksum::Pinned(pin) = &source.checksum {
+            let asset = Asset {
+                name: pin.name.clone(),
+                browser_download_url: pin.url.clone(),
+                size: pin.bytes,
+                updated_at: None,
+                digest: None,
+            };
+            let release = Release {
+                tag_name: source.tag.clone().unwrap_or_default(),
+                published_at: None,
+                assets: Vec::new(),
+            };
+            return Ok((release, asset));
+        }
         let release = match source.host {
             Host::GitHub => {
                 github::fetch_release(
@@ -479,14 +552,29 @@ impl DepsManager {
 
     async fn status(&self, id: DepId, manifest: &Manifest, check_latest: bool) -> DepStatus {
         let spec = self.spec(id);
+        let bin_dir = &self.paths.bin_dir;
         let managed = self.paths.bin(spec.exe);
-        let (state, path) = if managed.is_file() {
+        let (state, path) = if managed.is_file() && self.is_whole(&spec, manifest) {
             (DepState::Installed, Some(managed))
-        } else if let Some(p) = system_path(spec.exe, &self.paths.bin_dir) {
+        } else if let Some(p) = self.system_copy(&spec) {
             (DepState::System, Some(p))
         } else {
             (DepState::Missing, None)
         };
+        let size = spec.pin().zip(spec.model.as_ref()).map(|(archive, model)| {
+            let on_disk = || {
+                spec.files()
+                    .iter()
+                    .filter_map(|f| size_of(&bin_dir.join(f)))
+                    .sum()
+            };
+            match state {
+                DepState::Installed => on_disk(),
+                // A good model that is already there stays.
+                _ if has_model(bin_dir, model) => archive.bytes,
+                _ => archive.bytes + model.bytes,
+            }
+        });
         let entry = manifest.get(id).filter(|_| state == DepState::Installed);
 
         let (version, mut error) = match &path {
@@ -499,7 +587,8 @@ impl DepsManager {
 
         let mut latest = None;
         let mut update_available = false;
-        if let (true, Some(source)) = (check_latest, &spec.source) {
+        // What is pinned is known without asking anybody.
+        if let (true, Some(source)) = (check_latest || spec.pin().is_some(), &spec.source) {
             match self.resolve_release(source).await {
                 Ok((release, asset)) => {
                     latest = Some(release.label(source, &asset));
@@ -552,8 +641,57 @@ impl DepsManager {
             verified: entry.is_some_and(|e| e.verified),
             can_install: spec.source.is_some(),
             manual_hint: spec.manual_hint.map(str::to_string),
+            size,
             error,
         }
+    }
+
+    /// The copy the system has. A pinned tool has none: ymd only runs the file it knows.
+    fn system_copy(&self, spec: &DepSpec) -> Option<PathBuf> {
+        if spec.pin().is_some() || spec.id == DepId::Transcriber {
+            return None;
+        }
+        system_path(spec.exe, &self.paths.bin_dir)
+    }
+
+    /// Whether the files of a tool that comes with a model are there, and ymd put them: it doesn't
+    /// run a program it doesn't know. Any other tool can be placed by hand.
+    fn is_whole(&self, spec: &DepSpec, manifest: &Manifest) -> bool {
+        let Some(model) = &spec.model else {
+            return true;
+        };
+        manifest.get(spec.id).is_some_and(|entry| entry.verified)
+            && has_model(&self.paths.bin_dir, model)
+    }
+
+    /// What there is to transcribe with. While it is being installed, replaced or removed there
+    /// is nothing.
+    pub fn transcriber(&self) -> Transcriber {
+        let spec = self.spec(DepId::Transcriber);
+        let (Some(_), Some(model)) = (&spec.source, &spec.model) else {
+            return Transcriber::Unavailable;
+        };
+        let bin_dir = &self.paths.bin_dir;
+        let exe = self.paths.bin(spec.exe);
+        let whole = || self.is_whole(&spec, &Manifest::load(bin_dir));
+        if is_installing(bin_dir, spec.id) || !exe.is_file() || !whole() {
+            return Transcriber::Missing;
+        }
+        let model = bin_dir.join(&model.name);
+        Transcriber::Ready(Engine { exe, model })
+    }
+
+    /// Stops the install of `id` that is under way, if there is one and it isn't yet replacing
+    /// files. It ends with [`Canceled`].
+    pub fn cancel(&self, id: DepId) {
+        install_lock(&self.paths.bin_dir, id)
+            .cancel
+            .notify_waiters();
+    }
+
+    /// Stops every install under way in this folder.
+    pub fn cancel_all(&self) {
+        DepId::ALL.into_iter().for_each(|id| self.cancel(id));
     }
 
     pub async fn install(&self, id: DepId, progress: ProgressFn) -> anyhow::Result<()> {
@@ -562,9 +700,11 @@ impl DepsManager {
         let span = tracing::info_span!("dep_update", dep = %dep);
         let started = std::time::Instant::now();
         let result = async {
-            let lock = install_lock(&self.paths.bin_dir, id);
-            let _guard = lock.lock().await;
-            let result = self.install_locked(id, &progress).await;
+            let slot = install_lock(&self.paths.bin_dir, id);
+            // From here on a cancel counts, even while it waits for its turn.
+            let canceled = slot.cancel.notified();
+            let _guard = slot.turn.lock().await;
+            let result = self.install_locked(id, &progress, canceled).await;
             self.invalidate_tools().await;
             result
         }
@@ -572,7 +712,15 @@ impl DepsManager {
         .await;
         let _entered = span.enter();
         let duration_ms = crate::diagnostics::elapsed_ms(started);
+        let canceled = result.as_ref().is_err_and(|e| e.is::<Canceled>());
         match &result {
+            _ if canceled => tracing::info!(
+                dep = %dep,
+                duration_ms,
+                outcome = "canceled",
+                "{}",
+                crate::diagnostics::MSG_DEP
+            ),
             Ok(()) => tracing::info!(
                 dep = %dep,
                 duration_ms,
@@ -590,6 +738,7 @@ impl DepsManager {
             ),
         }
         match &result {
+            _ if canceled => emit(&progress, id, DepPhase::Canceled, 0, None, None),
             Ok(()) => emit(&progress, id, DepPhase::Done, 0, None, None),
             Err(e) => emit(
                 &progress,
@@ -603,7 +752,12 @@ impl DepsManager {
         result
     }
 
-    async fn install_locked(&self, id: DepId, progress: &ProgressFn) -> anyhow::Result<()> {
+    async fn install_locked(
+        &self,
+        id: DepId,
+        progress: &ProgressFn,
+        canceled: impl Future<Output = ()>,
+    ) -> anyhow::Result<()> {
         let spec = self.spec(id);
         let Some(source) = &spec.source else {
             let hint = spec
@@ -615,118 +769,48 @@ impl DepsManager {
                 spec.exe
             );
         };
-        emit(progress, id, DepPhase::Resolving, 0, None, None);
-        let (release, asset) = self.resolve_release(source).await?;
-        let (expected, verified) = self.expected_digest(&release, &asset, source).await?;
-
         let bin_dir = &self.paths.bin_dir;
         std::fs::create_dir_all(bin_dir)
             .with_context(|| format!("create {}", bin_dir.display()))?;
-        self.clean_leftovers(id, source);
+        self.clean_leftovers(&spec);
         let work = bin_dir.join(format!(
             ".ymd-work-{}-{}",
             manifest::key(id),
             uuid::Uuid::new_v4().simple()
         ));
         std::fs::create_dir_all(&work)?;
-        let finals: Vec<PathBuf> = source.binaries.iter().map(|b| self.paths.bin(b)).collect();
-        let raw_part = with_suffix(&finals[0], ".part");
-
-        let plan = InstallPlan {
-            source,
-            asset: &asset,
-            expected,
-            work: &work,
-            raw_part: &raw_part,
-            finals: &finals,
+        // Up to here nothing in the folder has changed, so it can be left at any point.
+        let fetched = tokio::select! {
+            biased;
+            () = canceled => Err(Canceled.into()),
+            fetched = self.fetch(&spec, source, &work, progress) => fetched,
         };
-        let result = self.download_verify_swap(id, plan, progress).await;
+        let result = fetched.and_then(|fetched| self.put(&spec, fetched));
         let _ = std::fs::remove_dir_all(&work);
-        let _ = std::fs::remove_file(&raw_part);
-        result?;
-
-        let entry = manifest::Entry {
-            revision: release.revision(source, &asset),
-            tag: release.tag_name,
-            asset: asset.name,
-            verified,
-            installed_at: chrono::Utc::now().to_rfc3339(),
-            files: source.binaries.iter().map(|b| exe_name(b)).collect(),
-        };
-        manifest::update(bin_dir, |m| {
-            m.deps.insert(manifest::key(id).to_string(), entry);
-        })?;
-        Ok(())
+        result
     }
 
-    /// Expected SHA-256 and whether it comes from a checksum the publisher released.
-    /// Without one, GitHub's upload digest (when present) still guards transport integrity.
-    async fn expected_digest(
+    /// Downloads everything `spec` needs into `work`, checks it and takes it out of its archive.
+    async fn fetch(
         &self,
-        release: &Release,
-        asset: &Asset,
+        spec: &DepSpec,
         source: &Source,
-    ) -> anyhow::Result<(Option<String>, bool)> {
-        let sums_asset = match &source.checksum {
-            Checksum::SumsFile { asset } => asset,
-            Checksum::None => return Ok((asset.sha256().map(str::to_string), false)),
-        };
-        let sums = release.asset(sums_asset)?;
-        let text = github::fetch_text(self.http()?, &sums.browser_download_url).await?;
-        let hex = verify::parse_sums_file(&text, &asset.name);
-        let hex = hex.ok_or_else(|| anyhow!("{} has no checksum for {}", sums.name, asset.name))?;
-        Ok((Some(hex), true))
-    }
-
-    /// Remove `.part`/work leftovers of a previous, interrupted install of this dep.
-    fn clean_leftovers(&self, id: DepId, source: &Source) {
-        for b in &source.binaries {
-            let _ = std::fs::remove_file(with_suffix(&self.paths.bin(b), ".part"));
-        }
-        let prefix = format!(".ymd-work-{}-", manifest::key(id));
-        if let Ok(entries) = std::fs::read_dir(&self.paths.bin_dir) {
-            for e in entries.flatten() {
-                if e.file_name().to_string_lossy().starts_with(&prefix) {
-                    let _ = std::fs::remove_dir_all(e.path());
-                }
-            }
-        }
-    }
-
-    async fn download_verify_swap(
-        &self,
-        id: DepId,
-        plan: InstallPlan<'_>,
+        work: &Path,
         progress: &ProgressFn,
-    ) -> anyhow::Result<()> {
-        let InstallPlan {
-            source,
-            asset,
-            expected,
-            work,
-            raw_part,
-            finals,
-        } = plan;
-        let download = match source.archive {
-            ArchiveKind::Raw => raw_part.to_path_buf(),
-            _ => work.join(format!("{}.part", asset.name)),
+    ) -> anyhow::Result<Fetched> {
+        let id = spec.id;
+        emit(progress, id, DepPhase::Resolving, 0, None, None);
+        let (release, asset) = self.resolve_release(source).await?;
+        let (expected, verified) = self.expected_digest(&release, &asset, source).await?;
+        let size = match &source.checksum {
+            Checksum::Pinned(pin) => Size::Exactly(pin.bytes),
+            _ => Size::About(asset.size),
         };
-        self.download(
-            &asset.browser_download_url,
-            &download,
-            id,
-            asset.size,
-            progress,
-        )
-        .await?;
-
-        if let Some(hex) = expected {
-            emit(progress, id, DepPhase::Verifying, 0, None, None);
-            let file = download.clone();
-            tokio::task::spawn_blocking(move || verify::verify_file(&file, &hex))
-                .await?
-                .with_context(|| format!("{} failed verification", asset.name))?;
-        }
+        let download = work.join(format!("{}.part", asset.name));
+        let url = &asset.browser_download_url;
+        self.download(id, url, &download, size, expected, progress)
+            .await
+            .with_context(|| format!("could not get {}", asset.name))?;
 
         let staged: Vec<PathBuf> = match &source.archive {
             ArchiveKind::Raw => vec![download],
@@ -741,73 +825,153 @@ impl DepsManager {
                 .with_context(|| format!("could not extract {}", asset.name))?
             }
         };
-
-        for s in &staged {
-            prepare_executable(s)?;
+        for file in &staged {
+            prepare_executable(file)?;
         }
-        for (s, f) in staged.iter().zip(finals) {
-            swap_into_place(s, f).with_context(|| format!("could not replace {}", f.display()))?;
+        let finals = source.binaries.iter().map(|b| self.paths.bin(b));
+        let mut files: Vec<(PathBuf, PathBuf)> = staged.into_iter().zip(finals).collect();
+        if let Some(model) = &spec.model {
+            files.extend(self.fetch_model(id, model, work, progress).await?);
+        }
+        Ok(Fetched {
+            release,
+            asset,
+            verified,
+            files,
+        })
+    }
+
+    /// Downloads the model of a tool, unless the one in its place is still good: a new version
+    /// of the program can go with the same model.
+    async fn fetch_model(
+        &self,
+        id: DepId,
+        model: &Pin,
+        work: &Path,
+        progress: &ProgressFn,
+    ) -> anyhow::Result<Option<(PathBuf, PathBuf)>> {
+        let place = self.paths.bin_dir.join(&model.name);
+        if has_model(&self.paths.bin_dir, model) {
+            emit(progress, id, DepPhase::Verifying, 0, None, None);
+            if verify_file(&place, &model.sha256).await.is_ok() {
+                return Ok(None);
+            }
+        }
+        let part = work.join(format!("{}.part", model.name));
+        let (size, sha256) = (Size::Exactly(model.bytes), model.sha256.clone());
+        self.download(id, &model.url, &part, size, Some(sha256), progress)
+            .await
+            .with_context(|| format!("could not get {}", model.name))?;
+        Ok(Some((part, place)))
+    }
+
+    /// Puts what was fetched in its place and writes it down.
+    fn put(&self, spec: &DepSpec, fetched: Fetched) -> anyhow::Result<()> {
+        let Fetched {
+            release,
+            asset,
+            verified,
+            files,
+        } = fetched;
+        for (from, to) in &files {
+            swap_into_place(from, to)
+                .with_context(|| format!("could not replace {}", to.display()))?;
+        }
+        let source = spec.source.as_ref();
+        let revision = source.map(|source| release.revision(source, &asset));
+        let entry = manifest::Entry {
+            revision: revision.unwrap_or_default(),
+            tag: release.tag_name,
+            asset: asset.name,
+            verified,
+            installed_at: chrono::Utc::now().to_rfc3339(),
+            files: spec.files(),
+        };
+        let mut before = None;
+        manifest::update(&self.paths.bin_dir, |m| {
+            before = m.deps.insert(manifest::key(spec.id).to_string(), entry);
+        })?;
+        // Such as the model a former version used.
+        let now = spec.files();
+        for old in listed(before.as_ref()) {
+            if !now.contains(&old) {
+                let _ = remove_managed(&self.paths.bin_dir.join(old));
+            }
         }
         Ok(())
     }
 
+    /// Expected SHA-256 and whether it comes from a checksum the publisher released.
+    /// Without one, GitHub's upload digest (when present) still guards transport integrity.
+    async fn expected_digest(
+        &self,
+        release: &Release,
+        asset: &Asset,
+        source: &Source,
+    ) -> anyhow::Result<(Option<String>, bool)> {
+        let sums_asset = match &source.checksum {
+            Checksum::SumsFile { asset } => asset,
+            Checksum::Pinned(pin) => return Ok((Some(pin.sha256.clone()), true)),
+            Checksum::None => return Ok((asset.sha256().map(str::to_string), false)),
+        };
+        let sums = release.asset(sums_asset)?;
+        let text = github::fetch_text(self.http()?, &sums.browser_download_url).await?;
+        let hex = verify::parse_sums_file(&text, &asset.name);
+        let hex = hex.ok_or_else(|| anyhow!("{} has no checksum for {}", sums.name, asset.name))?;
+        Ok((Some(hex), true))
+    }
+
+    /// Remove `.part`/work leftovers of a previous, interrupted install of this dep.
+    fn clean_leftovers(&self, spec: &DepSpec) {
+        for file in spec.files().iter().filter(|f| leaves_part(f)) {
+            let part = with_suffix(&self.paths.bin_dir.join(file), ".part");
+            let _ = std::fs::remove_file(part);
+        }
+        let prefix = format!(".ymd-work-{}-", manifest::key(spec.id));
+        if let Ok(entries) = std::fs::read_dir(&self.paths.bin_dir) {
+            for e in entries.flatten() {
+                if e.file_name().to_string_lossy().starts_with(&prefix) {
+                    let _ = std::fs::remove_dir_all(e.path());
+                }
+            }
+        }
+    }
+
+    /// Downloads a file and compares it with its checksum, when there is one.
     async fn download(
         &self,
+        id: DepId,
         url: &str,
         dest: &Path,
-        id: DepId,
-        size_hint: u64,
+        size: Size,
+        sha256: Option<String>,
         progress: &ProgressFn,
     ) -> anyhow::Result<()> {
-        let resp = self
-            .http()?
-            .get(url)
-            .send()
-            .await
-            .with_context(|| format!("could not reach {url}"))?;
-        let status = resp.status();
-        if !status.is_success() {
-            bail!("download of {url} failed: {status}");
-        }
-        let total = resp
-            .content_length()
-            .or((size_hint > 0).then_some(size_hint));
-        let mut file = tokio::fs::File::create(dest)
-            .await
-            .with_context(|| format!("create {}", dest.display()))?;
-        let mut stream = resp.bytes_stream();
-        let mut received = 0u64;
-        let mut last = Instant::now();
-        emit(progress, id, DepPhase::Downloading, 0, total, None);
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.with_context(|| format!("download of {url} was interrupted"))?;
-            file.write_all(&chunk).await?;
-            received += chunk.len() as u64;
-            if last.elapsed() >= PROGRESS_EVERY {
-                emit(progress, id, DepPhase::Downloading, received, total, None);
-                last = Instant::now();
-            }
-        }
-        file.flush().await?;
-        file.sync_all().await?;
-        drop(file);
-        emit(progress, id, DepPhase::Downloading, received, total, None);
-        if let Some(t) = total {
-            if received != t {
-                bail!("download of {url} is incomplete ({received} of {t} bytes)");
-            }
+        let report = |received, total| {
+            emit(progress, id, DepPhase::Downloading, received, total, None);
+        };
+        download::to_file(self.http()?, url, dest, size, report).await?;
+        if let Some(sha256) = sha256 {
+            emit(progress, id, DepPhase::Verifying, 0, None, None);
+            verify_file(dest, &sha256)
+                .await
+                .context("failed verification")?;
         }
         Ok(())
     }
 
     pub async fn remove(&self, id: DepId) -> anyhow::Result<()> {
-        let lock = install_lock(&self.paths.bin_dir, id);
-        let _guard = lock.lock().await;
-        let spec = self.spec(id);
-        for b in spec.binaries() {
-            let p = self.paths.bin(&b);
+        let slot = install_lock(&self.paths.bin_dir, id);
+        let _guard = slot.turn.lock().await;
+        let mut files = self.spec(id).files();
+        // What a former version left, too.
+        files.extend(listed(Manifest::load(&self.paths.bin_dir).get(id)));
+        for file in files {
+            let p = self.paths.bin_dir.join(&file);
             remove_managed(&p).with_context(|| format!("could not remove {}", p.display()))?;
-            let _ = std::fs::remove_file(with_suffix(&p, ".part"));
+            if leaves_part(&file) {
+                let _ = std::fs::remove_file(with_suffix(&p, ".part"));
+            }
         }
         self.invalidate_tools().await;
         if manifest::path(&self.paths.bin_dir).exists() {

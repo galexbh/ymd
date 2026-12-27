@@ -119,7 +119,23 @@ Si ya las tienes activas, pulsa **Probar cookies** en esa misma pantalla: te dic
 
 `no_captions`. ymd no encontró subtítulos en el idioma hablado, o los que hay no encajan con tu archivo porque es un tramo o no dura lo mismo que el original.
 
-**Arreglo:** si el video está doblado, o si sabes en qué idioma hablan, usa **Elegir el idioma**. Si el sitio no tiene subtítulos, ymd no puede transcribirlo. Ver [Cuándo no se puede](/ymd/guia/transcribir/#cuándo-no-se-puede).
+**Arreglo:** si el video está doblado, o si sabes en qué idioma hablan, usa **Elegir el idioma**. Solo verás este aviso donde el [Transcriptor](/ymd/guia/transcribir/#en-tu-equipo-con-el-transcriptor) no está disponible; en los demás sistemas, el texto lo hace él.
+
+### Falta el Transcriptor
+
+`transcriber_missing`. El sitio no tiene subtítulos que sirvan, o pediste no usarlos, y falta el programa que convierte la voz en texto.
+
+**Arreglo:** pulsa **Instalar y seguir**. ymd lo descarga una sola vez, unos 710 MiB, y sigue con tu archivo.
+
+### El Transcriptor no entiende ese idioma
+
+`language_unsupported`. Elegiste un idioma que el [modelo no cubre](/ymd/guia/transcribir/#en-tu-equipo-con-el-transcriptor), o es el que el sitio dice que se habla.
+
+**Arreglo:** si en el archivo hablan otro idioma, usa **Elegir el idioma**.
+
+### No se encontró voz en el archivo
+
+`no_speech`. El Transcriptor revisó todo el audio y no oyó palabras. Es normal en música instrumental o en un video sin sonido. No se guardó nada.
 
 ### El archivo cambió o ya no está
 
@@ -135,9 +151,11 @@ Si ya las tienes activas, pulsa **Probar cookies** en esa misma pantalla: te dic
 
 ### No se pudo transcribir
 
-`transcribe_failed`. Algo falló al pedir o guardar los subtítulos, por un motivo que ymd no reconoce.
+`transcribe_failed`. Algo falló al pedir los subtítulos, al hacer el texto o al guardarlo, por un motivo que ymd no reconoce.
 
 **Arreglo:** pulsa **Reintentar**. Si falla de nuevo, actualiza yt-dlp en **Dependencias** y copia el detalle técnico si necesitas reportarlo.
+
+Si falló en tu equipo, el arreglo está en el Transcriptor: quítalo en **Dependencias** e instálalo de nuevo. Con poca memoria libre, cierra otros programas antes de reintentar. En Windows, el **Control inteligente de aplicaciones** puede bloquearlo, porque el programa no está firmado.
 
 ## Otros
 

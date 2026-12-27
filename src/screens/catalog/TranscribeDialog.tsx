@@ -4,12 +4,13 @@ import { useTranslation } from "react-i18next";
 import { currentLocale } from "../../i18n";
 import { toCommandError } from "../../ipc/commands";
 import type { CommandError, HistoryItem } from "../../ipc/types";
+import { depById, useDeps } from "../../store/deps";
 import { useTranscripts } from "../../store/transcripts";
-import { Button, Dialog, ErrorNotice, Select } from "../../ui";
-import { languageOptions } from "./languages";
+import { Button, Checkbox, Dialog, ErrorNotice, Select } from "../../ui";
+import { isUnderstood, languageOptions } from "./languages";
 import s from "./catalog.module.css";
 
-/** Asks for the spoken language and starts the transcript of a catalog entry. */
+/** Asks how to do it and starts the transcript of a catalog entry. */
 export function TranscribeDialog({
   item,
   open,
@@ -23,12 +24,20 @@ export function TranscribeDialog({
   const locale = currentLocale();
   const about = useId();
   const [language, setLanguage] = useState("");
+  const [useCaptions, setUseCaptions] = useState(true);
+  // Not for every system. Without it there is only what the site has.
+  const transcriber = useDeps((st) => !!depById(st.report, "transcriber")?.canInstall);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<CommandError | null>(null);
-  const options = useMemo(
-    () => [{ value: "", label: t("transcript.dialog.detect") }, ...languageOptions(locale)],
-    [t, locale],
-  );
+  const options = useMemo(() => {
+    const languages = languageOptions(locale).flatMap((o) => {
+      if (!transcriber || isUnderstood(o.value)) return [o];
+      // Only the site can have the text of the rest.
+      const label = t("transcript.dialog.captionsOnly", { language: o.label });
+      return useCaptions ? [{ ...o, label }] : [];
+    });
+    return [{ value: "", label: t("transcript.dialog.detect") }, ...languages];
+  }, [t, locale, transcriber, useCaptions]);
 
   const close = () => {
     setError(null);
@@ -37,7 +46,11 @@ export function TranscribeDialog({
   const start = async () => {
     setStarting(true);
     try {
-      await useTranscripts.getState().start(item.id, language || null);
+      await useTranscripts.getState().start({
+        itemId: item.id,
+        language: language || null,
+        useCaptions: useCaptions || !transcriber,
+      });
       close();
     } catch (e) {
       setError(toCommandError(e));
@@ -71,15 +84,26 @@ export function TranscribeDialog({
       <div className={s.dialog}>
         <div id={about} className={s.dialog}>
           <p className={s.dialogTitle}>{item.title}</p>
-          <p>{t(`transcript.dialog.${item.kind}`)}</p>
+          <p>{t(`transcript.dialog.${transcriber ? "any" : "site"}.${item.kind}`)}</p>
         </div>
         <Select
           label={t("transcript.dialog.language")}
-          hint={t("transcript.dialog.languageHint")}
+          hint={t(`transcript.dialog.${transcriber ? "any" : "site"}.languageHint`)}
           options={options}
           value={language}
           onChange={(e) => setLanguage(e.target.value)}
         />
+        {transcriber && (
+          <Checkbox
+            checked={useCaptions}
+            onCheckedChange={(on) => {
+              setUseCaptions(on);
+              if (!on && !isUnderstood(language)) setLanguage("");
+            }}
+            label={t("transcript.dialog.useCaptions")}
+            description={t("transcript.dialog.useCaptionsHint")}
+          />
+        )}
         <p className={s.dialogNote}>{t("transcript.dialog.review")}</p>
         {error && <ErrorNotice code={error.code} detail={error.detail} />}
       </div>

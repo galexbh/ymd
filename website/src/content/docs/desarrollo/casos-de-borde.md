@@ -145,6 +145,34 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Solución:** la salida completa se queda en memoria. El `info.json` temporal solo lleva la pista elegida, sin `cookies` ni cabeceras de sesión, y se borra al terminar.
 - **Dónde está:** `only` y `anonymous` en `src-tauri/src/transcribe/captions.rs`.
 
+## La tarjeta gráfica puede fallar a mitad de una transcripción
+
+- **Síntoma:** ninguno; se evitó al diseñar el **Transcriptor**.
+- **Causa:** un controlador gráfico puede fallar, quedarse sin memoria, colgarse o cerrar el programa sin aviso. Con el mismo archivo, el procesador sí termina.
+- **Solución:** si el programa dice que falló la gráfica, o muere o se cuelga mientras la usaba, ymd descarta lo recibido y lo intenta una vez más con `--backend cpu`. Se da por colgado si pasa 2 minutos sin cargar el modelo o 5 sin avanzar; el tiempo que el equipo está suspendido no cuenta. No lo repite si ya estaba en el procesador ni si lo cancelaste.
+- **Dónde está:** `transcribe`, `attempt` y `Patience` en `src-tauri/src/transcribe/engine.rs`.
+
+## Los subtítulos salían antes que la voz
+
+- **Síntoma:** en un video cuyo audio empieza 2,7 s después de la imagen, el `.srt` iba 2,7 s adelantado. Lo encontró una revisión, antes de publicarlo.
+- **Causa:** el Transcriptor recibe muestras sin tiempos, y FFmpeg no pone silencio donde el archivo no tiene audio, ni al principio ni en un corte.
+- **Solución:** el filtro `aresample=async=1:first_pts=0` rellena esos huecos.
+- **Dónde está:** `samples` en `src-tauri/src/transcribe/media.rs`. La prueba `real_ffmpeg_keeps_the_times` usa el FFmpeg real y se ejecuta a mano.
+
+## Cancelar no detenía una instalación si cambiaba la carpeta
+
+- **Síntoma:** al cambiar la carpeta de herramientas mientras se instalaba una, **Cancelar** no hacía nada y la descarga seguía hacia la carpeta anterior. Lo encontró una revisión.
+- **Causa:** cada carpeta tiene su propio `DepsManager`, y el aviso de cancelar iba al nuevo.
+- **Solución:** cambiar la carpeta cancela lo que se instalaba en la anterior, y el informe se pide siempre a la actual.
+- **Dónde está:** `settings_set` en `src-tauri/src/commands/settings.rs` y `announce` en `src-tauri/src/commands/deps.rs`.
+
+## El nombre del archivo no llevaba el idioma
+
+- **Síntoma:** `Conferencia.srt` en lugar de `Conferencia.es.srt` al transcribir en el equipo con **Detectar**.
+- **Causa:** el modelo entiende 25 idiomas, pero no dice cuál oyó. Preguntárselo a otro modelo acierta menos de nueve veces de cada diez.
+- **Solución:** no se adivina. El idioma solo se escribe si lo dice el sitio o lo eliges tú.
+- **Dónde está:** `speaks` en `src-tauri/src/deps/transcriber.rs` y `listen` en `src-tauri/src/transcribe/mod.rs`.
+
 ## Reanudar descargas sin guardar secretos
 
 - **Síntoma:** al cerrar ymd con descargas a medias, se perdían; guardarlas tal cual habría dejado contraseñas de video o códigos 2FA en disco.

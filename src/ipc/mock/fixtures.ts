@@ -298,9 +298,25 @@ export const DEP_CATALOG: Record<DepId, DepCatalogEntry> = {
     archive: true,
     verified: false,
   },
+  transcriber: {
+    id: "transcriber",
+    level: "optional",
+    file: "ymd-transcribe",
+    latest: "v0.1.0",
+    size: 743_500_000,
+    archive: true,
+    verified: true,
+  },
 };
 
-export const DEP_ORDER: DepId[] = ["ytdlp", "ffmpeg", "node", "aria2c", "atomicparsley"];
+export const DEP_ORDER: DepId[] = [
+  "ytdlp",
+  "ffmpeg",
+  "node",
+  "aria2c",
+  "atomicparsley",
+  "transcriber",
+];
 
 // ───────────── Browsers ─────────────
 

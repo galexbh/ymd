@@ -61,12 +61,23 @@
   min-width: 0;
   font-size: var(--text-xs);
   color: var(--text-muted);
+  /* the percentage of a transcript */
+  font-variant-numeric: tabular-nums;
+}
+.gone > svg,
+.transcript > svg {
+  flex-shrink: 0;
 }
 .gone > span,
 .transcript > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* why there are no captions: in full, on as many lines as it takes */
+.skipped {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
 }
 /* the notice belongs to the entry above it */
 .rowWithNotice > td {

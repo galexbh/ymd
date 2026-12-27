@@ -2,8 +2,10 @@
 //!
 //! - One run at a time, in the order they were asked for; a run never takes the slot of a
 //!   download. Asking again for a file that is being worked on returns the run it already has.
-//! - `queued → captions → saving → done`. When there are files with those names the run stops in
-//!   `conflict`, out of the queue, until `resolve` says whether to replace them.
+//! - `queued → captions → audio → transcribing → saving → done`. The captions of the site come
+//!   first, unless the person doesn't want them; with good ones the transcriber never starts.
+//!   When there are files with those names the run stops in `conflict`, out of the queue, until
+//!   `resolve` says whether to replace them.
 //! - A run is in the list while there is something to do or to say about it: finished and
 //!   canceled ones leave it, and a failed one stays until it is tried again or dismissed.
 //! - Leaving the list is what stops the work: the run holds the only sender of a channel the
@@ -13,21 +15,25 @@
 //!   start. The catalog is updated last.
 //! - The logs only get how a run ended and its error code: no titles, paths or text.
 //!
-//! [`captions`] gets them from the site, [`cues`] turns them into the two files, [`files`]
-//! writes them and [`media`] asks FFmpeg about the video.
+//! [`captions`] gets them from the site, [`media`] asks FFmpeg about the file and for its audio,
+//! [`engine`] turns that audio into words, [`cues`] makes the text of the two files and
+//! [`files`] writes them.
 
 pub mod captions;
 pub mod cues;
+pub mod engine;
 pub mod files;
 pub mod media;
 
+use crate::deps::transcriber::{self, Transcriber};
 use crate::deps::Tools;
 use crate::diagnostics::{elapsed_ms, wire_name};
 use crate::history::{History, Recording};
 use crate::model::{
     CmdResult, CommandError, ErrorCode, JobError, JobId, Settings, TranscribeRequest,
-    TranscriptJob, TranscriptStage as Stage,
+    TranscriptJob, TranscriptSource, TranscriptStage as Stage,
 };
+use captions::{Captions, Miss};
 use files::{Draft, Failure, Stamp};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -44,6 +50,9 @@ const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
 pub trait TranscriptEnv: Send + Sync + 'static {
     fn settings(&self) -> Arc<Settings>;
     fn tools(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Tools> + Send + '_>>;
+    fn transcriber(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Transcriber> + Send + '_>>;
     /// Cookies and stored accounts. May wait for the keychain.
     fn auth_args(&self) -> Vec<String>;
     fn tmp_dir(&self) -> PathBuf;
@@ -57,6 +66,19 @@ struct Run {
     _alive: watch::Sender<()>,
     /// What to write, while it waits in `conflict`.
     waiting: Option<Ready>,
+}
+
+/// What a run works on.
+struct Task {
+    run_id: JobId,
+    item: Recording,
+    media: PathBuf,
+    /// The language the person says is spoken.
+    language: Option<String>,
+    use_captions: bool,
+    /// Folder of its own, for whatever it leaves on the way.
+    dir: PathBuf,
+    gone: Gone,
 }
 
 /// Everything a run needs to write its files.
@@ -89,6 +111,7 @@ pub struct Transcripts {
     /// Held while the answer to a `conflict` writes its files, which is out of the queue.
     answer: Semaphore,
     exiting: AtomicBool,
+    limits: engine::Limits,
 }
 
 fn changed(why: &str) -> CommandError {
@@ -118,12 +141,18 @@ fn language_of(asked: Option<&str>) -> CmdResult<Option<String>> {
 
 impl Transcripts {
     pub fn new(env: Arc<dyn TranscriptEnv>) -> Arc<Self> {
+        Self::with_limits(env, engine::Limits::default())
+    }
+
+    /// For tests: nobody waits minutes for a program that hangs.
+    pub fn with_limits(env: Arc<dyn TranscriptEnv>, limits: engine::Limits) -> Arc<Self> {
         Arc::new(Self {
             env,
             runs: Mutex::default(),
             turn: Semaphore::new(1),
             answer: Semaphore::new(1),
             exiting: AtomicBool::new(false),
+            limits,
         })
     }
 
@@ -152,7 +181,10 @@ impl Transcripts {
             item_id: item.id,
             title: item.title.clone(),
             stage: Stage::Queued,
-            source: None,
+            progress: None,
+            // Known already, so that trying again after any failure doesn't ask the site.
+            source: (!req.use_captions).then_some(TranscriptSource::Local),
+            skipped: None,
             language: language.clone(),
             conflicts: Vec::new(),
             error: None,
@@ -175,8 +207,25 @@ impl Transcripts {
             });
             self.env.emit(&job);
         }
-        tokio::spawn(Arc::clone(self).run(job.run_id, item, language, Gone(gone)));
+        let task = Task {
+            run_id: job.run_id,
+            media: PathBuf::from(&item.filepath),
+            item,
+            language,
+            use_captions: req.use_captions,
+            dir: self.env.tmp_dir().join(job.run_id.to_string()),
+            gone: Gone(gone),
+        };
+        tokio::spawn(Arc::clone(self).run(task));
         Ok(job)
+    }
+
+    /// Whether something uses the transcriber or may still need it, so its files have to stay as
+    /// they are.
+    pub fn needs_transcriber(&self) -> bool {
+        use Stage::{Audio, Captions, Queued, Transcribing};
+        let may = |r: &Run| matches!(r.job.stage, Queued | Captions | Audio | Transcribing);
+        self.lock().iter().any(may)
     }
 
     /// Stops a run, or forgets one that failed.
@@ -259,24 +308,16 @@ impl Transcripts {
         true
     }
 
-    async fn run(
-        self: Arc<Self>,
-        run_id: JobId,
-        item: Recording,
-        language: Option<String>,
-        gone: Gone,
-    ) {
+    async fn run(self: Arc<Self>, task: Task) {
+        let (run_id, dir) = (task.run_id, task.dir.clone());
         let turn = tokio::select! {
             turn = self.turn.acquire() => turn,
-            () = gone.clone().wait() => return,
+            () = task.gone.clone().wait() => return,
         };
         let started = Instant::now();
-        let dir = self.env.tmp_dir().join(run_id.to_string());
         // In a task of its own, so that a panic ends the run like any other failure.
-        let work = {
-            let (me, dir) = (Arc::clone(&self), dir.clone());
-            tokio::spawn(async move { me.work(&run_id, item, language, &dir, gone).await })
-        };
+        let me = Arc::clone(&self);
+        let work = tokio::spawn(async move { me.work(task).await });
         let result = work.await.unwrap_or_else(|e| Err(CommandError::unknown(e)));
         crate::jobs::remove_dir_retrying(&dir).await;
         drop(turn);
@@ -294,35 +335,73 @@ impl Transcripts {
         self.finish(&run_id, result);
     }
 
-    /// Everything from the site to the disk.
-    async fn work(
-        self: &Arc<Self>,
-        run_id: &JobId,
-        item: Recording,
-        language: Option<String>,
-        dir: &Path,
-        gone: Gone,
-    ) -> CmdResult<Saved> {
-        let canceled = || CommandError::unknown("canceled");
-        if !self.update(run_id, |job| job.stage = Stage::Captions) {
-            return Err(canceled());
-        }
-        if item.clip {
-            return Err(CommandError::new(
-                ErrorCode::NoCaptions,
-                "it is a section, and the captions are for the whole video",
-            ));
-        }
-        let media = PathBuf::from(&item.filepath);
-        let (path, folder) = (media.clone(), dir.to_path_buf());
+    /// Everything from the site, or from the audio, to the disk.
+    async fn work(self: &Arc<Self>, task: Task) -> CmdResult<Saved> {
+        let run_id = task.run_id;
+        let first = if task.use_captions {
+            Stage::Captions
+        } else {
+            Stage::Audio
+        };
+        self.advance(&run_id, |job| job.stage = first)?;
+        let (path, folder) = (task.media.clone(), task.dir.clone());
         let stamp = blocking(move || {
             std::fs::create_dir_all(&folder).map_err(CommandError::unknown)?;
             Stamp::of(&path).map_err(|e| changed(&e.to_string()))
         })
         .await?;
         let tools = self.env.tools().await;
-        let duration = media::duration(&media, &tools, gone.clone().wait()).await?;
+        let duration = media::duration(&task.media, &tools, task.gone.clone().wait()).await?;
 
+        let found = if task.use_captions {
+            match self.captions(&task, &tools, duration).await {
+                Ok(found) => found,
+                Err(miss) => self.listen(&task, &tools, duration, Some(miss)).await?,
+            }
+        } else {
+            self.listen(&task, &tools, duration, None).await?
+        };
+        let cues = found.cues;
+        let (srt, text) = blocking(move || Ok((cues::srt(&cues), cues::plain(&cues)))).await?;
+        if text.is_empty() {
+            return Err(CommandError::new(ErrorCode::NoSpeech, "there are no words"));
+        }
+        let language = found.language.or(task.language);
+        let ready = Ready {
+            drafts: files::drafts(&task.media, task.item.kind, language.as_deref(), srt, text),
+            item: task.item,
+            stamp,
+        };
+        self.advance(&run_id, |job| {
+            job.stage = Stage::Saving;
+            job.progress = None;
+            job.source = Some(found.source);
+            job.language = language;
+        })?;
+        self.save(&run_id, ready, false).await
+    }
+
+    /// [`Self::update`] for a run at work: canceled, it goes no further.
+    fn advance(&self, run_id: &JobId, change: impl FnOnce(&mut TranscriptJob)) -> CmdResult<()> {
+        if self.update(run_id, change) {
+            Ok(())
+        } else {
+            Err(CommandError::unknown("canceled"))
+        }
+    }
+
+    /// The captions the site has for the file.
+    async fn captions(
+        self: &Arc<Self>,
+        task: &Task,
+        tools: &Tools,
+        duration: u64,
+    ) -> Result<Captions, Miss> {
+        let none = |why| CommandError::new(ErrorCode::NoCaptions, why);
+        if task.item.clip {
+            let why = "it is a section, and the captions are for the whole video";
+            return Err(none(why).into());
+        }
         let me = Arc::clone(self);
         // yt-dlp gets a throwaway copy of the jar (deleted when `_jar` drops).
         let (auth_args, _jar) = blocking(move || {
@@ -331,38 +410,88 @@ impl Transcripts {
         .await?;
         let settings = self.env.settings();
         let request = captions::Request {
-            item: &item,
-            spoken: language.as_deref(),
+            item: &task.item,
+            spoken: task.language.as_deref(),
             duration,
-            dir,
-            tools: &tools,
+            dir: &task.dir,
+            tools,
             network: &settings.network,
             auth_args: &auth_args,
         };
-        let found = captions::fetch(&request, || gone.clone().wait()).await?;
-        let cues = found.cues;
-        let (srt, text) = blocking(move || Ok((cues::srt(&cues), cues::plain(&cues)))).await?;
-        if text.is_empty() {
-            return Err(CommandError::new(
-                ErrorCode::NoCaptions,
-                "the captions of the site have no words",
-            ));
+        let found = captions::fetch(&request, || task.gone.clone().wait()).await?;
+        if cues::plain(&found.cues).is_empty() {
+            return Err(Miss {
+                error: none("the captions of the site have no words"),
+                language: found.language,
+            });
         }
-        let language = found.language.or(language);
-        let ready = Ready {
-            drafts: files::drafts(&media, item.kind, language.as_deref(), srt, text),
-            item,
-            stamp,
+        Ok(found)
+    }
+
+    /// The same from the audio of the file, with the transcriber. `miss` is why the captions of
+    /// the site are no good, if they were asked for.
+    async fn listen(
+        &self,
+        task: &Task,
+        tools: &Tools,
+        duration: u64,
+        miss: Option<Miss>,
+    ) -> CmdResult<Captions> {
+        let run_id = &task.run_id;
+        let (error, site) = miss.map_or((None, None), |m| (Some(m.error), m.language));
+        let language = task.language.clone().or(site);
+        let skipped = error.as_ref().map(|e| e.code);
+        // Canceling also makes yt-dlp fail.
+        self.advance(run_id, |job| {
+            job.language.clone_from(&language);
+            job.skipped = skipped;
+        })?;
+        let speaks = language.as_deref().is_none_or(transcriber::speaks);
+        let transcriber = self.env.transcriber().await;
+        let site_failed = skipped.is_some_and(|code| code != ErrorCode::NoCaptions);
+        let ready = speaks && matches!(transcriber, Transcriber::Ready(_));
+        if !ready && (site_failed || transcriber == Transcriber::Unavailable) {
+            // What is left is the site, and what went wrong there.
+            let none = "there is no transcriber for this system";
+            let none = || CommandError::new(ErrorCode::TranscribeFailed, none);
+            return Err(error.unwrap_or_else(none));
+        }
+        self.advance(run_id, |job| job.source = Some(TranscriptSource::Local))?;
+        if !speaks {
+            let why = "the transcriber does not know this language";
+            return Err(CommandError::new(ErrorCode::LanguageUnsupported, why));
+        }
+        let Transcriber::Ready(engine) = transcriber else {
+            let why = error.map_or_else(|| "it is not installed".into(), |e| e.detail);
+            return Err(CommandError::new(ErrorCode::TranscriberMissing, why));
         };
-        let there = self.update(run_id, |job| {
-            job.stage = Stage::Saving;
-            job.source = Some(found.source);
-            job.language = language;
-        });
-        if !there {
-            return Err(canceled());
-        }
-        self.save(run_id, ready, false).await
+
+        self.advance(run_id, |job| job.stage = Stage::Audio)?;
+        let audio = task.dir.join("audio.pcm");
+        let gone = || task.gone.clone().wait();
+        media::samples(&task.media, &audio, duration, tools, gone()).await?;
+        self.advance(run_id, |job| job.stage = Stage::Transcribing)?;
+        let request = engine::Request {
+            engine: &engine,
+            audio: &audio,
+            language: language.as_deref(),
+            total: duration,
+            limits: self.limits,
+        };
+        let mut shown = None;
+        let progress = |done: f64| {
+            let percent = (done * 100.0).floor();
+            if shown != Some(percent) {
+                shown = Some(percent);
+                self.update(run_id, |job| job.progress = Some(percent / 100.0));
+            }
+        };
+        let cues = engine::transcribe(&request, progress, gone).await?;
+        Ok(Captions {
+            cues,
+            source: TranscriptSource::Local,
+            language,
+        })
     }
 
     /// Writes the files, if the video is still the one the text is for.

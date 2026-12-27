@@ -114,8 +114,8 @@ fn interrupted_install_leftovers_are_cleaned_when_idle() {
     std::fs::write(bin.join("yt-dlp.exe.part"), b"x").unwrap();
     std::fs::write(bin.join("yt-dlp.exe"), b"x").unwrap();
     // While an install runs nothing of it is touched.
-    let lock = install_lock(&bin, DepId::Ffmpeg);
-    let guard = lock.try_lock().unwrap();
+    let slot = install_lock(&bin, DepId::Ffmpeg);
+    let guard = slot.turn.try_lock().unwrap();
     let exes = ["yt-dlp.exe".to_string()];
     clean_old_files(&bin, &exes);
     assert!(work.exists() && bin.join("yt-dlp.exe.part").exists());
@@ -137,7 +137,7 @@ fn stale_old_is_cleaned_on_construct() {
         format!("{exe}.part"),
     ];
     // Every tool ymd installs here, which depends on the platform (no FFmpeg on macOS).
-    let tools = managed_exe_names(UpdateChannel::Stable);
+    let tools = managed_file_names(UpdateChannel::Stable);
     assert!(tools.contains(&exe));
     ours.extend(tools.iter().map(|tool| format!("{tool}.old")));
     // The bin dir may be a folder the user already had things in.
@@ -147,6 +147,8 @@ fn stale_old_is_cleaned_on_construct() {
         "video.mp4.part".into(),
         format!("{exe}.mine.old"),
         "my-yt-dlp.old".into(),
+        // A model somebody is downloading: ymd doesn't do it here.
+        "parakeet-ultra-Q8_0.gguf.part".into(),
     ];
     for f in ours.iter().chain(&theirs) {
         std::fs::write(bin.join(f), b"x").unwrap();

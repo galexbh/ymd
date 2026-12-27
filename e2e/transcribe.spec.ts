@@ -36,6 +36,28 @@ test("with the keyboard, the focus stays on the row", async ({ page, app }) => {
   await expect(video.getByRole("button", { name: /^Transcribir / })).toBeFocused();
 });
 
+test("a site without captions: installs the transcriber and goes on", async ({ page, app }) => {
+  await app.open({ scenario: "ready" });
+  await page.getByTestId("nav-catalog").click();
+  const podcast = row(page, "Podcast Ep. 42");
+  await podcast.getByRole("button", { name: /^Transcribir / }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Transcribir" }).click();
+  const notice = page.getByTestId(/^catalog-transcript-/);
+  await notice.getByRole("button", { name: "Instalar y seguir" }).click();
+  await expect(notice.getByRole("progressbar")).toBeVisible();
+  await expect(podcast.getByRole("button", { name: /^Abrir el texto de / })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+
+  await page.getByTestId("nav-deps").click();
+  const tool = page.getByTestId("deps-row-transcriber");
+  await expect(tool).toContainText("Instalado");
+  await tool.getByRole("button", { name: "Quitar: Transcriptor" }).click();
+  const dialog = page.getByRole("dialog", { name: "Quitar Transcriptor" });
+  await expect(dialog).toContainText("se liberan 709,1 MiB");
+  await dialog.getByRole("button", { name: "Quitar" }).click();
+  await expect(tool).toContainText("Falta");
+});
+
 for (const width of [880, 1174]) {
   test(`the notices take the whole row at ${width}px`, async ({ page, app }) => {
     await page.setViewportSize({ width, height: 760 });
@@ -50,6 +72,7 @@ for (const width of [880, 1174]) {
     const notices = page.getByTestId(/^catalog-transcript-/);
     await expect(notices).toHaveCount(2);
     await expect(notices.first()).toContainText("Ya hay archivos con esos nombres");
+    await expect(notices.last()).toContainText("Falta el Transcriptor");
     await expect(notices.last()).toContainText("El sitio no tiene subtítulos que sirvan");
     const spill = await page.getByTestId("catalog-ledger").evaluate((el) => {
       const wrap = el.parentElement!;
