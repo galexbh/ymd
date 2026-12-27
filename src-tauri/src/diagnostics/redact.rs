@@ -62,11 +62,27 @@ static VIDEO_ID: LazyLock<Option<Regex>> = LazyLock::new(|| {
 /// `HTTPSConnection(host='…'`, `Failed to resolve '…'`: the site's server in network errors.
 static SERVER_NAME: LazyLock<Option<Regex>> =
     LazyLock::new(|| re(r#"(?i)(?P<pre>(?:\bhost=|\bresolve )\\?['"])[^'"\\]+"#));
-/// `[Errno 13] Permission denied: '<path>'`: the file is named after the video. The closing
-/// quote is not needed, since long details are cut.
+/// A path as Python quotes it: with `"` when it has a `'`, and `\"` once inside JSON. The last two
+/// are for one that was cut, without its closing quote.
+const QUOTED: &str = r#"(?:'(?:[^'\\\r\n]|\\\\'|\\.)*'|\\"(?:[^"\\\r\n]|\\[^"])*\\"|"(?:[^"\\\r\n]|\\.)*"|\\?"(?:[^"\\\r\n]|\\[^"])*|'(?:[^"\\\r\n]|\\.)*)"#;
+/// `[Errno 13] Permission denied: '<path>'`, or `'<path>' -> '<path>'` when a rename fails: the
+/// file is named after the video.
 static OS_ERROR_PATH: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    re(r#"(?P<pre>\[(?:Errno|WinError) \d+\][^'"\r\n]*['"])(?:[^'"\\\r\n]|\\\\|\\[^"'\\])+"#)
+    re(&format!(
+        r#"(?P<pre>\[(?:Errno|WinError) \d+\][^"\r\n]*?[: ]b?)(?P<a>{QUOTED})(?:(?P<to> -> b?)(?P<b>{QUOTED}))?"#
+    ))
 });
+
+/// The same [`QUOTED`] text with nothing inside. It may have lost its closing quote.
+fn blank(quoted: &str) -> String {
+    let open = if quoted.starts_with('\\') { 2 } else { 1 };
+    let Some((quote, rest)) = quoted.split_at_checked(open) else {
+        return String::new();
+    };
+    let close = if rest.ends_with(quote) { quote } else { "" };
+    format!("{quote}{REDACTED}{close}")
+}
+
 /// `C:\Users\<name>` in any form: `\`, `\\` (JSON) or `/`.
 static WIN_HOME: LazyLock<Option<Regex>> = LazyLock::new(|| {
     re(
@@ -181,7 +197,11 @@ fn apply(text: &str, home: Option<&str>) -> Option<String> {
         .into_owned();
     s = OS_ERROR_PATH
         .as_ref()?
-        .replace_all(&s, |c: &Captures| format!("{}{REDACTED}", &c["pre"]))
+        .replace_all(&s, |c: &Captures| {
+            let part = |name| c.name(name).map_or("", |m| m.as_str());
+            let (a, to, b) = (blank(part("a")), part("to"), blank(part("b")));
+            format!("{}{a}{to}{b}", &c["pre"])
+        })
         .into_owned();
     if let Some(home) = home.filter(|h| !h.is_empty()) {
         s = s.replace(home, "~");
@@ -358,6 +378,33 @@ mod tests {
         let json = serde_json::json!({ "d": raw.replace('\'', "\"") }).to_string();
         let back: serde_json::Value = serde_json::from_str(&r(&json)).unwrap();
         assert_eq!(back["d"], want.replace('\'', "\""));
+        // A rename names two files, and Python changes quotes for a title with an apostrophe.
+        for (raw, want) in [
+            (
+                r"[WinError 32] In use: 'D:\\tmp\\a b.mp4' -> 'D:\\clips\\My Holiday.mp4'",
+                "[WinError 32] In use: '[redacted]' -> '[redacted]'",
+            ),
+            (
+                r#"[Errno 13] Permission denied: "D:\\clips\\Ana's day.mp4""#,
+                r#"[Errno 13] Permission denied: "[redacted]""#,
+            ),
+            (
+                r#"[Errno 13] Permission denied: "/clips/Ana's d"#,
+                r#"[Errno 13] Permission denied: "[redacted]"#,
+            ),
+            (
+                r"[WinError 3] Le chemin d'accès est introuvable: 'D:\\clips\\Fête.mp4'",
+                "[WinError 3] Le chemin d'accès est introuvable: '[redacted]'",
+            ),
+        ] {
+            assert_eq!(r(raw), want);
+            let json = serde_json::json!({ "d": raw, "n": 1 }).to_string();
+            let back: serde_json::Value = serde_json::from_str(&r(&json)).unwrap();
+            assert_eq!(back, serde_json::json!({ "d": want, "n": 1 }));
+        }
+        // An error that names no file, at the end of a JSON string.
+        let plain = r#"{"d":"[Errno 28] No space left on device","n":"it's"}"#;
+        assert_eq!(r(plain), plain);
         // A message without an id keeps its text.
         let plain = "ERROR: [youtube] No supported JavaScript runtime could be found";
         assert_eq!(r(plain), plain);
