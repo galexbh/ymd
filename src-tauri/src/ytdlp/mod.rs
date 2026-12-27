@@ -4,3 +4,4 @@ pub mod args;
 pub mod errors;
 pub mod probe;
 pub mod progress;
+pub mod run;

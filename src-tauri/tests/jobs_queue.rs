@@ -1456,8 +1456,17 @@ fn orphan_tmp_dirs_are_swept_and_only_job_dirs_are_touched() {
         std::fs::write(tmp.join(d).join("x.part"), "p").unwrap();
     }
     std::fs::write(tmp.join("ymd-cookies-1.txt"), "c").unwrap();
-    let keep: std::collections::HashSet<JobId> = [kept.parse().unwrap()].into();
-    assert_eq!(jobs::sweep_orphan_tmp(&tmp, &keep), 1);
+    // One that starts during the sweep is not swept, nor is a dir made after listing them.
+    let (starting, later) = (JobId::new_v4(), JobId::new_v4());
+    std::fs::create_dir(tmp.join(starting.to_string())).unwrap();
+    let keep = || {
+        std::fs::create_dir(tmp.join(later.to_string())).unwrap();
+        [kept.parse().unwrap(), starting].into()
+    };
+    assert_eq!(jobs::sweep_orphan_tmp(&tmp, keep), 1);
+    for id in [starting, later] {
+        assert!(tmp.join(id.to_string()).exists());
+    }
     assert!(tmp.join(kept).join("x.part").exists());
     assert!(!tmp.join(orphan).exists());
     for d in strangers {
@@ -1465,7 +1474,7 @@ fn orphan_tmp_dirs_are_swept_and_only_job_dirs_are_touched() {
     }
     assert!(tmp.join("ymd-cookies-1.txt").exists());
     assert_eq!(
-        jobs::sweep_orphan_tmp(&dir.path().join("missing"), &keep),
+        jobs::sweep_orphan_tmp(&dir.path().join("missing"), HashSet::new),
         0
     );
 

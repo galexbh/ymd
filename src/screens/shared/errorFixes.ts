@@ -36,6 +36,7 @@ export function fixKind(code: ErrorCode): FixKind {
     case "permission_denied":
       return "folders";
     case "unsupported_url":
+    case "transcribe_failed":
     case "unknown":
       return "updateYtdlp";
     default:

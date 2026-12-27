@@ -1,18 +1,19 @@
 .cSeq {
-  width: 5.5rem;
+  width: 4.75rem;
 }
 .cDate {
-  width: 7.5rem;
+  width: 7rem;
   white-space: nowrap;
 }
 .cPreset {
-  width: 10rem;
+  width: 8.5rem;
 }
 .cSize {
   width: 6.5rem;
 }
+/* six buttons, their gaps and the cell's padding, at any text size and density */
 .cActions {
-  width: 9rem;
+  width: calc(6 * var(--control-h-sm) + 5 * 2px + 2 * var(--space-3) + 1px);
 }
 @media (max-width: 1000px) {
   .cPreset {
@@ -52,11 +53,48 @@
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
-.gone {
-  display: inline-flex;
+.gone,
+.transcript {
+  display: flex;
   align-items: center;
   gap: var(--space-1);
+  min-width: 0;
   font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.gone > span,
+.transcript > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the notice belongs to the entry above it */
+.rowWithNotice > td {
+  border-bottom: 0;
+}
+.noticeCell {
+  padding-block-start: 0;
+}
+.conflicts {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.dialogTitle {
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+.dialogNote {
+  font-size: var(--text-sm);
   color: var(--text-muted);
 }
 

@@ -160,6 +160,8 @@ export type Browser =
 export type OpenTarget =
   | { kind: "job"; id: JobId }
   | { kind: "history"; id: number }
+  /** the text of a catalog entry */
+  | { kind: "transcript"; id: number }
   | { kind: "binDir" }
   | { kind: "dataDir" };
 
@@ -274,6 +276,12 @@ export type ErrorCode =
   | "disk_full"
   | "permission_denied"
   | "binary_missing"
+  /** the site has no captions that can be used for this file */
+  | "no_captions"
+  /** the file, or its catalog entry, changed or is gone */
+  | "file_changed"
+  | "folder_not_writable"
+  | "transcribe_failed"
   | "unknown";
 
 export interface JobError {
@@ -348,6 +356,8 @@ export interface HistoryItem {
   extractor: string | null;
   completedAt: string;
   exists: boolean;
+  /** it has a transcript, and the text file is still there */
+  transcript: boolean;
 }
 
 export interface HistoryQuery {
@@ -373,6 +383,43 @@ export interface OwnedItem {
   /** the `MediaRef.id` it answers */
   videoId: string;
   item: HistoryItem;
+}
+
+// ───────────── Transcripts ─────────────
+export interface TranscribeRequest {
+  /** `HistoryItem.id` */
+  itemId: number;
+  /** spoken language ("es"); null = whatever the site says */
+  language: string | null;
+}
+
+export type TranscriptStage =
+  /** waiting for the one before it */
+  | "queued"
+  /** asking the site for its captions */
+  | "captions"
+  | "saving"
+  /** there are files with those names: `transcriptResolve` decides */
+  | "conflict"
+  | "done"
+  | "error"
+  | "canceled";
+
+/** Captions a person wrote, or the site's own speech recognition. */
+export type TranscriptSource = "captions" | "auto_captions";
+
+/** One request to transcribe a catalog entry. */
+export interface TranscriptJob {
+  /** new on every attempt */
+  runId: string;
+  itemId: number;
+  title: string;
+  stage: TranscriptStage;
+  source: TranscriptSource | null;
+  language: string | null;
+  /** names (never paths) of the files in the way, in `conflict` */
+  conflicts: string[];
+  error: JobError | null;
 }
 
 // ───────────── Auth ─────────────
@@ -456,6 +503,7 @@ export const EVT_JOB_UPDATE = "job://update";
 export const EVT_JOB_REMOVED = "job://removed";
 /** the scheduled queue start changed; payload `QueueSchedule` */
 export const EVT_QUEUE_SCHEDULE = "queue://schedule";
+export const EVT_TRANSCRIPT_UPDATE = "transcript://update";
 export const EVT_DEPS_PROGRESS = "deps://progress";
 export const EVT_DEPS_CHANGED = "deps://changed";
 /** A link from the browser is waiting (`take_pending_url`); no payload. */

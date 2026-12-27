@@ -113,6 +113,32 @@ Si ya las tienes activas, pulsa **Probar cookies** en esa misma pantalla: te dic
 
 **Arreglo:** elige otra carpeta de destino en **Ajustes → Descargas**.
 
+## Transcripciones
+
+### El sitio no tiene subtítulos que sirvan
+
+`no_captions`. ymd no encontró subtítulos en el idioma hablado, o los que hay no encajan con tu archivo porque es un tramo o no dura lo mismo que el original.
+
+**Arreglo:** si el video está doblado, o si sabes en qué idioma hablan, usa **Elegir el idioma**. Si el sitio no tiene subtítulos, ymd no puede transcribirlo. Ver [Cuándo no se puede](/ymd/guia/transcribir/#cuándo-no-se-puede).
+
+### El archivo cambió o ya no está
+
+`file_changed`. El archivo o su entrada del Catálogo cambiaron mientras se transcribía. No se guardó nada.
+
+**Arreglo:** comprueba que el archivo siga en su carpeta y vuelve a transcribirlo.
+
+### No se puede guardar en la carpeta del archivo
+
+`folder_not_writable`. El texto se guarda junto al archivo, y tu usuario no puede escribir ahí.
+
+**Arreglo:** el botón **Abrir carpeta** te lleva a ella. Revisa que no sea de solo lectura y pulsa **Reintentar**.
+
+### No se pudo transcribir
+
+`transcribe_failed`. Algo falló al pedir o guardar los subtítulos, por un motivo que ymd no reconoce.
+
+**Arreglo:** pulsa **Reintentar**. Si falla de nuevo, actualiza yt-dlp en **Dependencias** y copia el detalle técnico si necesitas reportarlo.
+
 ## Otros
 
 ### La descarga falló por un motivo inesperado

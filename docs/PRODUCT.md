@@ -43,6 +43,7 @@ ymd owns the whole yt-dlp toolchain:
   - Playlists, including picking individual entries.
   - A concurrent queue with pause, cancel and retry.
   - Searchable history with "open file" and "open folder".
+  - Transcripts: the site's own captions saved next to a downloaded file, as `.srt` and plain text.
   - Post-processing: embed thumbnail, metadata and subtitles; SponsorBlock.
   - Editable presets.
 - **Dependencies:**

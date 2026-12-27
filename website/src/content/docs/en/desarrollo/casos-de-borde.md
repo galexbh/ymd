@@ -131,6 +131,20 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 - **Fix:** when yt-dlp exits 0, `refusal` reads its warnings. It is a refusal when the session expired, or when no format is left and a warning says why. A lone 429 doesn't count if the video can be played.
 - **Where it lives:** `test_url` and `refusal` in `src-tauri/src/auth/cookies.rs`; samples in `src-tauri/tests/fixtures/stderr/cookie_test/`.
 
+## The captions of a video could be a translation
+
+- **Symptom:** none; it was avoided while designing **Transcribe**.
+- **Cause:** YouTube offers over a hundred languages in `automatic_captions`, and nearly all are machine translations of the others. Asking for `es` in an English video returns text nobody said. A dubbed video also has one original track for each dub.
+- **Fix:** only the `subtitles` tracks in the spoken language and the automatic ones that end in `-orig` count. With several `-orig` and no known language, ymd asks to choose it.
+- **Where it lives:** `choose` in `src-tauri/src/transcribe/captions.rs`.
+
+## The data of a video could carry the cookies to disk
+
+- **Symptom:** none; it was avoided while designing **Transcribe**.
+- **Cause:** yt-dlp can start from the data of an earlier query (`--load-info-json`), so the site isn't asked twice. But `-J` output includes the session's cookies and the headers of each format, in plain text.
+- **Fix:** the whole answer stays in memory. The temporary `info.json` only has the chosen track, without `cookies` or session headers, and is deleted at the end.
+- **Where it lives:** `only` and `anonymous` in `src-tauri/src/transcribe/captions.rs`.
+
 ## Resuming downloads without storing secrets
 
 - **Symptom:** quitting ymd mid-download lost those downloads; saving them as-is would have left video passwords or 2FA codes on disk.

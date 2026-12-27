@@ -9,8 +9,10 @@ import { connectJobs, onJobChange } from "../store/jobs";
 import { connectBrowserLinks, connectClipboard } from "../store/clipboard";
 import { useNav } from "../store/nav";
 import { useSettings } from "../store/settings";
+import { connectTranscripts } from "../store/transcripts";
 import { connectJobNotice } from "./jobNotice";
 import { showInFolder } from "./native";
+import { connectTranscriptNotice } from "./transcriptNotice";
 import { connectTrayNotice } from "./trayNotice";
 import { connectAppUpdates } from "./updateNotice";
 
@@ -47,16 +49,19 @@ export function useBootstrap() {
     offs.push(connectAppUpdates());
     offs.push(connectTrayNotice());
     offs.push(connectJobNotice());
-    void Promise.allSettled([connectJobs(), connectDeps()]).then((results) => {
-      for (const r of results) {
-        if (r.status === "rejected") {
-          console.error("ymd: could not subscribe to backend events", r.reason);
-          continue;
+    offs.push(connectTranscriptNotice());
+    void Promise.allSettled([connectJobs(), connectDeps(), connectTranscripts()]).then(
+      (results) => {
+        for (const r of results) {
+          if (r.status === "rejected") {
+            console.error("ymd: could not subscribe to backend events", r.reason);
+            continue;
+          }
+          if (alive) offs.push(r.value);
+          else r.value();
         }
-        if (alive) offs.push(r.value);
-        else r.value();
-      }
-    });
+      },
+    );
     return () => {
       alive = false;
       offs.forEach((f) => f());

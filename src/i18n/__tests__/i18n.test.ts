@@ -36,6 +36,10 @@ const ERROR_CODES = {
   disk_full: true,
   permission_denied: true,
   binary_missing: true,
+  no_captions: true,
+  file_changed: true,
+  folder_not_writable: true,
+  transcribe_failed: true,
   unknown: true,
 } satisfies Record<ErrorCode, true>;
 

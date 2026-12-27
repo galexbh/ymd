@@ -1,21 +1,25 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   AudioLines,
   BrushCleaning,
+  Captions,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
+  Clock,
   Download,
   ExternalLink,
+  FileText,
   FolderOpen,
   Library,
   Search,
   SearchX,
   Trash2,
   Video,
+  X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { HistoryItem, MediaKind } from "../../ipc/types";
+import type { HistoryItem, MediaKind, TranscriptJob } from "../../ipc/types";
 import {
   BytesFigure,
   Button,
@@ -31,6 +35,7 @@ import {
   LedgerHead,
   LedgerHeaderCell,
   LedgerRow,
+  Notice,
   SegmentedControl,
   Skeleton,
   TextField,
@@ -43,11 +48,14 @@ import { openItem, showInFolder } from "../../app/native";
 import { PAGE_SIZE, useHistory } from "../../store/history";
 import { useNav } from "../../store/nav";
 import { useReceive } from "../../store/receive";
+import { useTranscripts } from "../../store/transcripts";
+import { useErrorFixes } from "../shared/errorFixes";
 import { ScreenHeader } from "../shared/ScreenHeader";
 import { historyPresetName } from "../shared/labels";
 import { SeqFigure } from "../shared/SeqFigure";
 import screen from "../shared/screen.module.css";
 import { focusUrlField } from "../receive/ingest";
+import { TranscribeDialog } from "./TranscribeDialog";
 import s from "./catalog.module.css";
 
 type KindFilter = "all" | MediaKind;
@@ -247,9 +255,109 @@ export function CatalogScreen() {
   );
 }
 
+/** The width that hides «Preajuste» in `catalog.module.css`. */
+const NARROW = "(max-width: 1000px)";
+const onWidth = (changed: () => void) => {
+  const query = window.matchMedia(NARROW);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+};
+
+/** How many columns are on show: a cell that spans more than there are would add another. */
+const useColumns = () => (useSyncExternalStore(onWidth, () => matchMedia(NARROW).matches) ? 5 : 6);
+
+/** A transcript that failed or found files in its way: what happened and what to do. */
+function TranscriptNotice({
+  run,
+  item,
+  onChooseLanguage,
+  backToRow,
+}: {
+  run: TranscriptJob;
+  item: HistoryItem;
+  onChooseLanguage: () => void;
+  /** Moves the focus to the entry, since answering takes this notice away. */
+  backToRow: () => void;
+}) {
+  const { t } = useTranslation();
+  const fixes = useErrorFixes();
+  const { start, resolve, cancel } = useTranscripts.getState();
+  if (run.stage === "conflict") {
+    const count = run.conflicts.length;
+    return (
+      <Notice
+        tone="warning"
+        title={t("transcript.conflict.title", { count })}
+        about={item.title}
+        actions={[
+          {
+            label: t("transcript.conflict.replace"),
+            variant: "secondary",
+            onClick: () => {
+              backToRow();
+              void resolve(run.runId, true);
+            },
+          },
+          {
+            label: t("transcript.conflict.discard"),
+            onClick: () => {
+              backToRow();
+              void resolve(run.runId, false);
+            },
+          },
+        ]}
+      >
+        <p>{t("transcript.conflict.body", { count })}</p>
+        <ul className={s.conflicts}>
+          {run.conflicts.map((name) => (
+            <li key={name}>{name}</li>
+          ))}
+        </ul>
+      </Notice>
+    );
+  }
+  if (!run.error) return null;
+  const { code, detail } = run.error;
+  const retry = () => {
+    backToRow();
+    void start(item.id, run.language).catch(() => {});
+  };
+  const actions =
+    code === "no_captions"
+      ? [{ label: t("fix.chooseLanguage"), primary: true, onClick: onChooseLanguage }]
+      : fixes(code, code === "file_changed" ? undefined : retry, item.url);
+  if (code === "folder_not_writable") {
+    actions.forEach((a) => (a.primary = false));
+    actions.unshift({
+      label: t("common.openFolder"),
+      primary: true,
+      onClick: () => void showInFolder(item.filepath).catch(() => {}),
+    });
+  }
+  return (
+    <ErrorNotice
+      code={code}
+      about={item.title}
+      detail={detail}
+      actions={actions}
+      onDismiss={() => {
+        backToRow();
+        void cancel(run.runId);
+      }}
+    />
+  );
+}
+
 function CatalogRow({ item }: { item: HistoryItem }) {
   const { t } = useTranslation();
   const locale = currentLocale();
+  const columns = useColumns();
+  const button = useRef<HTMLButtonElement>(null);
+  const backToRow = () => button.current?.focus();
+  const run = useTranscripts((st) => st.byItem[item.id]);
+  const [asking, setAsking] = useState(false);
+  const stopped = run?.stage === "error" || run?.stage === "conflict";
+  const working = run && !stopped;
   const redownload = () => {
     useNav.getState().navigate("receive");
     const rx = useReceive.getState();
@@ -257,8 +365,12 @@ function CatalogRow({ item }: { item: HistoryItem }) {
     rx.setUrl(item.url);
     void rx.runProbe(item.url);
   };
-  return (
-    <LedgerRow tone={item.exists ? undefined : "muted"} data-testid={`catalog-row-${item.id}`}>
+  const row = (
+    <LedgerRow
+      tone={item.exists ? undefined : "muted"}
+      className={stopped ? s.rowWithNotice : undefined}
+      data-testid={`catalog-row-${item.id}`}
+    >
       <LedgerCell>
         <div className={s.titleCell}>
           <Thumb
@@ -271,14 +383,22 @@ function CatalogRow({ item }: { item: HistoryItem }) {
             <span className={item.exists ? s.title : s.titleGone} title={item.title}>
               {item.title}
             </span>
-            {item.exists ? (
+            {working ? (
+              <span className={s.transcript} role="status">
+                <Icon icon={run.stage === "queued" ? Clock : Captions} size={13} />
+                <span>
+                  <span className="visually-hidden">{item.title}: </span>
+                  {t(`transcript.stage.${run.stage as "queued" | "captions" | "saving"}`)}
+                </span>
+              </span>
+            ) : item.exists ? (
               <span className={s.file} title={item.filepath}>
                 {item.filepath}
               </span>
             ) : (
               <span className={s.gone}>
                 <Icon icon={CircleAlert} size={13} />
-                {t("catalog.missing")}
+                <span>{t("catalog.missing")}</span>
               </span>
             )}
           </div>
@@ -318,6 +438,32 @@ function CatalogRow({ item }: { item: HistoryItem }) {
               </Tooltip>
             </>
           )}
+          {item.transcript && (
+            <Tooltip align="end" content={t("transcript.open")}>
+              <IconButton
+                icon={FileText}
+                size="sm"
+                aria-label={t("transcript.openNamed", { title: item.title })}
+                onClick={() => void openItem({ kind: "transcript", id: item.id }).catch(() => {})}
+              />
+            </Tooltip>
+          )}
+          {(item.exists || working) && (
+            // one button for both, so the keyboard focus stays on it
+            <Tooltip align="end" content={t(working ? "transcript.cancel" : "transcript.action")}>
+              <IconButton
+                ref={button}
+                icon={working ? X : Captions}
+                size="sm"
+                aria-label={t(working ? "transcript.cancelNamed" : "transcript.actionNamed", {
+                  title: item.title,
+                })}
+                onClick={() =>
+                  working ? void useTranscripts.getState().cancel(run.runId) : setAsking(true)
+                }
+              />
+            </Tooltip>
+          )}
           <Tooltip align="end" content={t("catalog.redownload")}>
             <IconButton
               icon={Download}
@@ -335,7 +481,28 @@ function CatalogRow({ item }: { item: HistoryItem }) {
             />
           </Tooltip>
         </div>
+        <TranscribeDialog item={item} open={asking} onClose={() => setAsking(false)} />
       </LedgerCell>
     </LedgerRow>
+  );
+  if (!run || !stopped) return row;
+  return (
+    <>
+      {row}
+      <LedgerRow data-testid={`catalog-transcript-${item.id}`}>
+        <LedgerCell colSpan={columns} className={s.noticeCell}>
+          <TranscriptNotice
+            run={run}
+            item={item}
+            onChooseLanguage={() => {
+              // The dialog gives the focus back to where it was.
+              backToRow();
+              setAsking(true);
+            }}
+            backToRow={backToRow}
+          />
+        </LedgerCell>
+      </LedgerRow>
+    </>
   );
 }

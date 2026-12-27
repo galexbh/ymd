@@ -2,7 +2,14 @@ import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { describe, expect, it } from "vitest";
 import { api, isCommandError, toCommandError } from "../../commands";
 import { events } from "../../events";
-import type { DepProgress, DepsReport, OpenTarget, Settings } from "../../types";
+import type {
+  DepProgress,
+  DepsReport,
+  HistoryItem,
+  OpenTarget,
+  Settings,
+  TranscriptJob,
+} from "../../types";
 import {
   getMockBackend,
   installMockBackend,
@@ -172,6 +179,66 @@ describe("mock backend — dependencies", () => {
     expect(seen).toHaveLength(1);
     expect(seen[0].deps.every((d) => d.state === "installed")).toBe(true);
     expect(seen[0].jsRuntime).toMatchObject({ name: "node", managed: true });
+  });
+});
+
+describe("mock backend — transcripts", () => {
+  const all = { search: null, kind: null, limit: 100, offset: 0 };
+  const entry = async (which: (h: HistoryItem) => boolean) =>
+    (await api.historyQuery(all)).items.find(which)!;
+  const free = (h: HistoryItem) => h.exists && !h.transcript && h.extractor === "youtube";
+
+  async function listen() {
+    const seen: TranscriptJob[] = [];
+    await events.onTranscriptUpdate((job) => seen.push(job));
+    return seen;
+  }
+
+  it("goes through its stages, leaves the list and marks the entry", async () => {
+    const be = installMockBackend({ scenario: "ready", clock: "manual" });
+    const seen = await listen();
+    const item = await entry(free);
+    const run = await api.transcriptStart({ itemId: item.id, language: null });
+    expect(run).toMatchObject({ itemId: item.id, title: item.title, stage: "queued" });
+    // asking again answers with the same run
+    expect((await api.transcriptStart({ itemId: item.id, language: "en" })).runId).toBe(run.runId);
+    await be.manualClock.advanceAsync(5000);
+    expect(seen.map((j) => j.stage)).toEqual(["queued", "captions", "saving", "done"]);
+    expect(seen[3]).toMatchObject({ source: "auto_captions", language: "es" });
+    expect(await api.transcriptsList()).toEqual([]);
+    expect((await entry((h) => h.id === item.id)).transcript).toBe(true);
+    await api.openItem({ kind: "transcript", id: item.id });
+  });
+
+  it("waits for an answer when the files are there", async () => {
+    const be = installMockBackend({ scenario: "ready", clock: "manual" });
+    const item = await entry((h) => h.transcript);
+    const { runId } = await api.transcriptStart({ itemId: item.id, language: "pt" });
+    await be.manualClock.advanceAsync(5000);
+    const [run] = await api.transcriptsList();
+    expect(run.stage).toBe("conflict");
+    expect(run.conflicts.map((name) => name.slice(-7))).toEqual([".pt.srt", ".pt.txt"]);
+    await api.transcriptResolve(runId, true);
+    expect(await api.transcriptsList()).toEqual([]);
+    await expect(api.transcriptResolve(runId, true)).rejects.toMatchObject({ code: "unknown" });
+  });
+
+  it("a failed run can be tried again; an entry that is gone drops its run", async () => {
+    const be = installMockBackend({ scenario: "ready", clock: "manual" });
+    const seen = await listen();
+    const item = await entry((h) => h.exists && h.extractor !== "youtube");
+    const first = await api.transcriptStart({ itemId: item.id, language: null });
+    await be.manualClock.advanceAsync(5000);
+    expect((await api.transcriptsList())[0].error?.code).toBe("no_captions");
+    const second = await api.transcriptStart({ itemId: item.id, language: null });
+    expect(second.runId).not.toBe(first.runId);
+
+    await api.historyDelete(item.id);
+    expect(await api.transcriptsList()).toEqual([]);
+    expect(seen.slice(-1)[0]).toMatchObject({ runId: second.runId, stage: "canceled" });
+    await expect(api.transcriptStart({ itemId: item.id, language: null })).rejects.toMatchObject({
+      code: "file_changed",
+    });
   });
 });
 

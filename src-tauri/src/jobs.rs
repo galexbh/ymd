@@ -53,6 +53,7 @@ mod output;
 mod run;
 mod tmp;
 
+pub(crate) use tmp::remove_dir_retrying;
 pub use tmp::{discard_tmp, sweep_orphan_tmp};
 
 /// Minimum time between two throttled progress emissions of the same job (≤ 4/s).
@@ -548,9 +549,12 @@ impl JobManager {
             }
         }
         self.lock().leftovers.extend(still);
-        let mut keep = self.active_ids();
-        keep.extend(pending());
-        removed + sweep_orphan_tmp(&self.env.tmp_dir(), &keep)
+        let keep = || {
+            let mut keep = self.active_ids();
+            keep.extend(pending());
+            keep
+        };
+        removed + sweep_orphan_tmp(&self.env.tmp_dir(), keep)
     }
 
     /// Job tmp dirs waiting for a retry of their deletion.

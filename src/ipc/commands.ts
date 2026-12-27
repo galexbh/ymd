@@ -22,6 +22,8 @@ import type {
   ProbeResult,
   Settings,
   SiteCredential,
+  TranscribeRequest,
+  TranscriptJob,
 } from "./types";
 
 export function isCommandError(e: unknown): e is CommandError {
@@ -76,6 +78,18 @@ export const api = {
   historyClearMissing: () => invoke<void>("history_clear_missing"),
   /** the newest entry of each kind that holds each video whole, with its file still there */
   historyOwned: (videos: MediaRef[]) => invoke<OwnedItem[]>("history_owned", { videos }),
+
+  // transcripts
+  /** asks for the captions and the text of a catalog entry; one already being worked on answers
+   * with the run it has */
+  transcriptStart: (req: TranscribeRequest) => invoke<TranscriptJob>("transcript_start", { req }),
+  /** answers a `conflict`: replace those files, or drop the new text */
+  transcriptResolve: (runId: string, replace: boolean) =>
+    invoke<void>("transcript_resolve", { runId, replace }),
+  /** stops a run, or forgets one that failed */
+  transcriptCancel: (runId: string) => invoke<void>("transcript_cancel", { runId }),
+  /** the runs under way, waiting for an answer or failed */
+  transcriptsList: () => invoke<TranscriptJob[]>("transcripts_list"),
 
   // settings
   settingsGet: () => invoke<Settings>("settings_get"),

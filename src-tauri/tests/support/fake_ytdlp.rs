@@ -33,6 +33,8 @@
 //!   - `sleep[/<ms>]`: never exits (or after `<ms>`);
 //!   - `orphan`: like `success`, but leaves a process behind that keeps its output open for up to
 //!     a minute; its pid goes to `<home>/orphan.pid` so the test can end it;
+//!   - `json/<path>`: prints that file (what the site says of a video) and appends its argv, one
+//!     JSON array per line, to `<path>.argv`;
 //!   - `probe-video` / `probe-playlist`, or any scenario with `-J`: prints the recorded real
 //!     `-J` fixture (`playlist` scenarios print the playlist one).
 //!
@@ -45,6 +47,13 @@
 //! the argv carries no templates, ymd's default ones are used and the plain
 //! `[download] Downloading item N of M` lines are printed too (non-quiet mode).
 //! `FAKE_YTDLP_DELAY_MS` overrides the per-step delay.
+//!
+//! With `--load-info-json` it downloads a caption track of that file, whose `url` says what to do:
+//! `copy:<path>` saves that file as `<home>/captions.<language>.<ext>`, `error:<fixture>` and
+//! `warned:<fixture>` are the scenarios above, `flood` never stops sending and `hang` never ends. Its argv goes to the same
+//! `.argv` file.
+//!
+//! Named `ffprobe`, it prints the number the file it is asked about starts with: its duration.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -53,6 +62,10 @@ use std::time::Duration;
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    let me = std::env::args().next().map(PathBuf::from);
+    if me.is_some_and(|me| me.file_stem().is_some_and(|name| name == "ffprobe")) {
+        std::process::exit(ffprobe(&argv));
+    }
 
     if let Some(file) = std::env::var_os("FAKE_YTDLP_ARGV_FILE") {
         let line = serde_json::to_string(&argv).expect("argv is serialisable");
@@ -94,6 +107,87 @@ fn main() {
     }
 
     std::process::exit(scenario(&argv));
+}
+
+// ───────────────────────────── Captions ─────────────────────────────
+
+fn ffprobe(argv: &[String]) -> i32 {
+    let file = arg_value(argv, "-i").unwrap_or_default();
+    let file = file.strip_prefix("file:").unwrap_or(file);
+    match std::fs::read_to_string(file) {
+        Ok(text) => say(text.split_whitespace().next().unwrap_or("N/A")),
+        Err(e) => {
+            say_err(&format!("{file}: {e}"));
+            return 1;
+        }
+    }
+    0
+}
+
+/// Notes the argv next to the file behind a `fake://json/<path>` link.
+fn note_argv(url: &str, argv: &[String]) {
+    let Some(path) = url.strip_prefix("fake://json/") else {
+        return;
+    };
+    let mut log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(format!("{path}.argv"))
+        .expect("open the argv log");
+    let line = serde_json::to_string(argv).expect("argv is serialisable");
+    writeln!(log, "{line}").expect("write argv");
+}
+
+/// `--load-info-json`: saves the caption track that was asked for.
+fn save_captions(info: &str, argv: &[String]) -> i32 {
+    let info = std::fs::read_to_string(info).expect("read the info JSON");
+    let info: serde_json::Value = serde_json::from_str(&info).expect("info JSON");
+    note_argv(info["webpage_url"].as_str().unwrap_or_default(), argv);
+    let auto = argv.iter().any(|a| a == "--write-auto-subs");
+    let list = if auto {
+        "automatic_captions"
+    } else {
+        "subtitles"
+    };
+    let wanted = arg_value(argv, "--sub-langs").expect("--sub-langs");
+    let wanted = regex::Regex::new(&format!("^(?:{wanted})$")).expect("a regular expression");
+    let formats = arg_value(argv, "--sub-format").expect("--sub-format");
+    let home = arg_value(argv, "-P").expect("-P");
+    let home = Path::new(home.strip_prefix("home:").unwrap_or(home));
+    for (key, entries) in info[list].as_object().into_iter().flatten() {
+        if !wanted.is_match(key) {
+            continue;
+        }
+        let has = |ext: &str| entries.as_array()?.iter().find(|e| e["ext"] == ext);
+        let Some(entry) = formats.split('/').find_map(has) else {
+            continue;
+        };
+        let ext = entry["ext"].as_str().unwrap_or_default();
+        match entry["url"].as_str().unwrap_or_default().split_once(':') {
+            Some(("copy", from)) => {
+                let to = home.join(format!("captions.{key}.{ext}"));
+                std::fs::copy(from, to).expect("save the captions");
+            }
+            Some((scenario, fixture)) => {
+                return stderr_fixture(fixture, scenario == "error", false)
+            }
+            None if entry["url"] == "flood" => {
+                flood(&home.join(format!("captions.{key}.{ext}.part")))
+            }
+            None => sleep_forever(),
+        }
+    }
+    0
+}
+
+/// A download without end; it gives up at 400 MB so that a failed test does not fill the disk.
+fn flood(to: &Path) {
+    let mut file = std::fs::File::create(to).expect("create the captions");
+    let piece = vec![b' '; 1024 * 1024];
+    for _ in 0..400 {
+        file.write_all(&piece).expect("write the captions");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 // ───────────────────────────── Script mode (H) ─────────────────────────────
@@ -453,8 +547,29 @@ fn hang(temp: &Path) -> ! {
     sleep_forever();
 }
 
+/// Prints a recorded stderr; returns the exit code.
+fn stderr_fixture(name: &str, fails: bool, quiet: bool) -> i32 {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/stderr")
+        .join(format!("{name}.txt"));
+    let text = std::fs::read_to_string(&fixture)
+        .unwrap_or_else(|_| format!("ERROR: fake-ytdlp: unknown fixture {name}\n"));
+    if fails && !quiet {
+        say_err("WARNING: fake-ytdlp is about to fail");
+    }
+    for line in text.lines() {
+        if !(quiet && line.starts_with("WARNING:")) {
+            say_err(line);
+        }
+    }
+    i32::from(fails)
+}
+
 /// Runs a built-in scenario; returns the exit code.
 fn scenario(argv: &[String]) -> i32 {
+    if let Some(info) = arg_value(argv, "--load-info-json") {
+        return save_captions(info, argv);
+    }
     let mut args = parse_args(argv);
     let url = args.url.clone().unwrap_or_default();
     let scenario = std::env::var("FAKE_YTDLP_SCENARIO")
@@ -489,24 +604,12 @@ fn scenario(argv: &[String]) -> i32 {
             say(PROBE_PLAYLIST.trim());
             return 0;
         }
-        "error" | "warned" => {
-            let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures/stderr")
-                .join(format!("{arg}.txt"));
-            let text = std::fs::read_to_string(&fixture)
-                .unwrap_or_else(|_| format!("ERROR: fake-ytdlp: unknown fixture {arg}\n"));
-            let fails = name == "error";
-            if fails && !args.no_warnings {
-                say_err("WARNING: fake-ytdlp is about to fail");
-            }
-            let quiet = args.no_warnings;
-            for line in text.lines() {
-                if !(quiet && line.starts_with("WARNING:")) {
-                    say_err(line);
-                }
-            }
-            return i32::from(fails);
+        "json" => {
+            note_argv(&url, argv);
+            say(&std::fs::read_to_string(&arg).expect("read the JSON of the link"));
+            return 0;
         }
+        "error" | "warned" => return stderr_fixture(&arg, name == "error", args.no_warnings),
         other => {
             say_err(&format!("fake-ytdlp: unknown scenario {other:?}"));
             return 2;

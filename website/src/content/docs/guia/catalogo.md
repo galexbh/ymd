@@ -20,6 +20,7 @@ Hasta la versión 0.11.0, una lista dejaba solo la entrada de su último archivo
 Para cada entrada:
 
 - **Abrir archivo** o **Mostrar en la carpeta**.
+- [**Transcribir**](/ymd/guia/transcribir/): guarda los subtítulos y el texto de lo que se dice. Después aparece **Abrir texto**.
 - **Volver a descargar**, con el mismo enlace. En una lista, solo ese video.
 - **Borrar del catálogo**: quita la anotación, no el archivo.
 

@@ -47,6 +47,7 @@ export default defineConfig({
             "guia/primer-uso",
             "guia/descargar",
             "guia/catalogo",
+            "guia/transcribir",
             "guia/portapapeles",
             "guia/red",
             "guia/apariencia-e-idioma",

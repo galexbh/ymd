@@ -32,27 +32,34 @@ pub fn discard_tmp(tmp_dir: &Path, id: &JobId) -> bool {
 /// Removes job dirs in `tmp_dir` (named by a job's UUID) that belong to no pending job; other
 /// entries (e.g. cookie copies, see `auth::cookies::sweep_stale_copies`) are left alone.
 /// Returns how many were removed.
-pub fn sweep_orphan_tmp(tmp_dir: &Path, keep: &HashSet<JobId>) -> usize {
+///
+/// `keep` runs once the dirs are listed. A job is known before it makes its dir, so one that
+/// starts meanwhile is either not in the list or in what `keep` says.
+pub fn sweep_orphan_tmp(tmp_dir: &Path, keep: impl FnOnce() -> HashSet<JobId>) -> usize {
     let Ok(entries) = std::fs::read_dir(tmp_dir) else {
         return 0;
     };
-    let mut removed = 0;
-    for entry in entries.flatten() {
-        let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
-        let id = job_of_dir(&entry.file_name().to_string_lossy());
-        if !is_dir || id.is_none_or(|id| keep.contains(&id)) {
-            continue;
-        }
-        if std::fs::remove_dir_all(entry.path()).is_ok() {
-            removed += 1;
-        }
+    let dirs: Vec<(PathBuf, JobId)> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|entry| {
+            let id = job_of_dir(&entry.file_name().to_string_lossy())?;
+            Some((entry.path(), id))
+        })
+        .collect();
+    if dirs.is_empty() {
+        return 0;
     }
-    removed
+    let keep = keep();
+    let orphans = dirs.iter().filter(|(_, id)| !keep.contains(id));
+    orphans
+        .filter(|(dir, _)| std::fs::remove_dir_all(dir).is_ok())
+        .count()
 }
 
 /// Removes a job's tmp dir. Windows may keep handles open briefly after a kill, so retry.
 /// `false` when the dir is still there (the caller remembers it for `sweep_tmp`).
-pub(super) async fn remove_dir_retrying(dir: &Path) -> bool {
+pub(crate) async fn remove_dir_retrying(dir: &Path) -> bool {
     for _ in 0..20 {
         match tokio::fs::remove_dir_all(dir).await {
             Ok(()) => return true,

@@ -94,7 +94,7 @@ export function createJobNotice(deps: JobNoticeDeps): JobNotice {
   };
 }
 
-function windowFocused(): boolean {
+export function windowFocused(): boolean {
   return (
     typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus()
   );

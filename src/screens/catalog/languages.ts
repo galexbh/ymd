@@ -1,0 +1,27 @@
+// Spoken languages offered for a transcript. The names come from the system, in the language of
+// the app, so there is nothing to translate.
+
+/** The 14 of Cohere Transcribe, the 25 European ones and a few more YouTube recognizes. */
+const CODES = [
+  "ar bg ca cs da de el en es et fi fr he hi hr hu id it ja ko lt lv",
+  "ms mt nl no pl pt ro ru sk sl sv th tr uk vi zh",
+].flatMap((line) => line.split(" "));
+
+/** Name of a language in the language of the app: "español" → "Español". */
+export function languageName(code: string, locale: string): string {
+  let name: string | undefined;
+  try {
+    name = new Intl.DisplayNames([locale], { type: "language" }).of(code);
+  } catch {
+    // not a language code
+  }
+  if (!name) return code;
+  return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
+}
+
+/** Options for a field, in alphabetical order. */
+export function languageOptions(locale: string): { value: string; label: string }[] {
+  return CODES.map((code) => ({ value: code, label: languageName(code, locale) })).sort((a, b) =>
+    a.label.localeCompare(b.label, locale),
+  );
+}

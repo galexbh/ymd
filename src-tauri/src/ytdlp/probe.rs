@@ -1,13 +1,12 @@
 //! `yt-dlp -J` → `ProbeResult`. Owner: B.
 
-use super::{args, errors};
+use super::{args, errors, run};
 use crate::deps::Tools;
 use crate::model::{
     CmdResult, CommandError, ErrorCode, FormatInfo, NetworkSettings, PlaylistEntry, ProbeKind,
     ProbeResult,
 };
 use serde_json::Value;
-use std::process::Stdio;
 use std::time::Duration;
 
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -39,73 +38,36 @@ pub async fn probe_with_timeout(
             "yt-dlp is not installed",
         ));
     };
-    let mut child = crate::process::command(ytdlp)
-        .args(args::probe_args(url, tools, network, auth_args))
-        .envs(args::child_env(tools))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => CommandError::new(
-                ErrorCode::BinaryMissing,
-                format!("{}: {e}", ytdlp.display()),
-            ),
-            std::io::ErrorKind::PermissionDenied => CommandError::new(
-                ErrorCode::PermissionDenied,
-                format!("{}: {e}", ytdlp.display()),
-            ),
-            _ => CommandError::unknown(e),
-        })?;
-
-    let read_all = |pipe: Option<Box<dyn tokio::io::AsyncRead + Send + Unpin>>| {
-        tokio::spawn(async move {
-            use tokio::io::AsyncReadExt;
-            let mut buf = Vec::new();
-            if let Some(mut p) = pipe {
-                let _ = p.read_to_end(&mut buf).await;
-            }
-            buf
-        })
-    };
-    let out_reader = read_all(child.stdout.take().map(|p| Box::new(p) as _));
-    let err_reader = read_all(child.stderr.take().map(|p| Box::new(p) as _));
-    let status = match tokio::time::timeout(timeout, child.wait()).await {
-        Ok(Ok(status)) => status,
-        Ok(Err(e)) => return Err(CommandError::unknown(e)),
-        Err(_) => {
-            // Take down yt-dlp and whatever it started (a dropped handle alone would leave
-            // its children running).
-            crate::process::kill_tree(&mut child).await;
-            out_reader.abort();
-            err_reader.abort();
-            return Err(CommandError::new(
-                ErrorCode::Network,
-                format!("yt-dlp did not answer within {}s", timeout.as_secs()),
-            ));
-        }
-    };
-    // The process is gone; a grandchild holding the pipes open must not stall the probe.
-    let collect = |reader: tokio::task::JoinHandle<Vec<u8>>| async move {
-        match tokio::time::timeout(crate::process::PIPE_GRACE, reader).await {
-            Ok(Ok(buf)) => buf,
-            _ => Vec::new(),
-        }
-    };
-    let (stdout, stderr) = tokio::join!(collect(out_reader), collect(err_reader));
-    let stderr = String::from_utf8_lossy(&stderr);
-    if !status.success() {
-        let e = errors::to_job_error(&stderr);
-        let detail = if e.detail.is_empty() {
-            format!("yt-dlp exited with {status}")
-        } else {
-            e.detail
-        };
-        return Err(CommandError::new(e.code, detail));
+    let done = run::output(
+        ytdlp,
+        &args::probe_args(url, tools, network, auth_args),
+        args::child_env(tools),
+        timeout,
+        std::future::pending(),
+    )
+    .await?;
+    if !done.status.success() {
+        return Err(failure(&done));
     }
-    let stdout = String::from_utf8_lossy(&stdout);
-    // `-J` prints one JSON document; be lenient about stray lines around it.
-    let json: Value = serde_json::from_str(stdout.trim())
+    let json = json_of(&done.stdout)?;
+    parse(&json, url).map_err(|e| CommandError::unknown(format!("{e:#}")))
+}
+
+/// What yt-dlp says went wrong.
+pub fn failure(done: &run::Output) -> CommandError {
+    let e = errors::to_job_error(&done.stderr);
+    let detail = if e.detail.is_empty() {
+        format!("yt-dlp exited with {}", done.status)
+    } else {
+        e.detail
+    };
+    CommandError::new(e.code, detail)
+}
+
+/// The JSON document `-J` prints; lenient about stray lines around it.
+pub fn json_of(stdout: &[u8]) -> CmdResult<Value> {
+    let stdout = String::from_utf8_lossy(stdout);
+    serde_json::from_str(stdout.trim())
         .or_else(|_| {
             stdout
                 .lines()
@@ -114,11 +76,10 @@ pub async fn probe_with_timeout(
                 .map(serde_json::from_str)
                 .unwrap_or_else(|| serde_json::from_str(""))
         })
-        .map_err(|e| CommandError::unknown(format!("invalid yt-dlp JSON: {e}")))?;
-    parse(&json, url).map_err(|e| CommandError::unknown(format!("{e:#}")))
+        .map_err(|e| CommandError::unknown(format!("invalid yt-dlp JSON: {e}")))
 }
 
-fn str_of(v: &Value, key: &str) -> Option<String> {
+pub(crate) fn str_of(v: &Value, key: &str) -> Option<String> {
     v.get(key)
         .and_then(Value::as_str)
         .map(str::trim)
@@ -126,7 +87,7 @@ fn str_of(v: &Value, key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-fn f64_of(v: &Value, key: &str) -> Option<f64> {
+pub(crate) fn f64_of(v: &Value, key: &str) -> Option<f64> {
     v.get(key).and_then(Value::as_f64).filter(|n| n.is_finite())
 }
 
@@ -189,7 +150,7 @@ fn format_info(f: &Value) -> Option<FormatInfo> {
     })
 }
 
-fn is_playlist(json: &Value) -> bool {
+pub(crate) fn is_playlist(json: &Value) -> bool {
     matches!(
         json.get("_type").and_then(Value::as_str),
         Some("playlist") | Some("multi_video")

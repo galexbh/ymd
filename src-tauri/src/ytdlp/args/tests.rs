@@ -639,6 +639,52 @@ fn snapshot_probe_args() {
     );
 }
 
+#[test]
+fn snapshot_caption_args() {
+    let w = windows();
+    let auth = [
+        "--cookies".to_string(),
+        r"C:\Users\user\cookies.txt".to_string(),
+    ];
+    let net = net_all();
+    insta::assert_yaml_snapshot!("info_windows", info_args(URL, &w.tools, &net, &auth));
+    let spec = CaptionSpec {
+        info: Path::new(r"C:\Temp\run\info.json"),
+        dir: Path::new(r"C:\Temp\run"),
+        key: "es-orig",
+        auto: true,
+    };
+    insta::assert_yaml_snapshot!(
+        "captions_windows",
+        caption_args(&spec, &w.tools, &net, &auth)
+    );
+}
+
+/// The site is asked once, whatever the network settings say, and a track name is never a pattern.
+#[test]
+fn captions_ask_once_for_one_track() {
+    let spec = CaptionSpec {
+        info: Path::new("/tmp/run/info.json"),
+        dir: Path::new("/tmp/run"),
+        key: "e.*",
+        auto: false,
+    };
+    let captions = caption_args(&spec, &Tools::default(), &net_all(), &[]);
+    let info = info_args(URL, &Tools::default(), &net_all(), &[]);
+    for args in [&captions, &info] {
+        for flag in ["--retries", "--fragment-retries", "--extractor-retries"] {
+            // yt-dlp keeps the last one.
+            let at = args.iter().rposition(|a| a == flag).unwrap();
+            assert_eq!(args[at + 1], "0", "{flag}");
+        }
+    }
+    let langs = captions.iter().position(|a| a == "--sub-langs").unwrap();
+    assert_eq!(captions[langs + 1], r"e\.\*");
+    assert!(captions.iter().any(|a| a == "--write-subs"));
+    assert!(!captions.iter().any(|a| a == "--write-auto-subs"));
+    assert_eq!(info[info.len() - 2..], ["--", URL]);
+}
+
 /// Invariants over the whole matrix (preset × playlist × archive × aria2c × auth × OS).
 #[test]
 fn matrix_invariants() {

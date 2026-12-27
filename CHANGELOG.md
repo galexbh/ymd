@@ -4,6 +4,14 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Transcribir**: en cada fila del **Catálogo**, guarda junto al archivo los subtítulos que ya tiene el sitio, en `.srt` para verlos y en `.txt` para leer o copiar. Usa los hechos a mano o los automáticos del idioma original, nunca una traducción. Si el sitio no los tiene, te lo dice.
+
+### Cambios
+
+- El Catálogo cambia de formato al abrir esta versión: ymd 0.12.2 ya no podrá abrirlo.
+
 ## [0.12.2] - 2026-12-27
 
 ### Correcciones

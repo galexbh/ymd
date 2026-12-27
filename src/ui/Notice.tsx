@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { create } from "zustand";
 import type { ErrorCode } from "../ipc/types";
 import s from "./Overlay.module.css";
-import { Button, IconButton } from "./Button";
+import { Button, IconButton, type ButtonVariant } from "./Button";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
 
@@ -21,11 +21,15 @@ export interface NoticeAction {
   label: string;
   onClick: () => void;
   primary?: boolean;
+  /** instead of the one `primary` gives, for an action that must not stand out as the advice */
+  variant?: ButtonVariant;
 }
 
 export interface NoticeProps {
   tone?: NoticeTone;
   title: ReactNode;
+  /** what it is about, for screen readers: several notices of a list can be on screen at once */
+  about?: string;
   children?: ReactNode;
   /** raw technical detail, shown small in mono (never the only content) */
   detail?: string;
@@ -40,6 +44,7 @@ export interface NoticeProps {
 export function Notice({
   tone = "info",
   title,
+  about,
   children,
   detail,
   actions,
@@ -48,6 +53,7 @@ export function Notice({
   live = true,
 }: NoticeProps) {
   const { t } = useTranslation();
+  const named = (label: string) => (about ? `${label}: ${about}` : undefined);
   return (
     <div
       className={cx(s.notice, s[tone], className)}
@@ -56,7 +62,10 @@ export function Notice({
       <Icon icon={TONE_ICON[tone]} size={18} />
       <div className={s.noticeMain}>
         <div className={s.noticeText}>
-          <p className={s.noticeTitle}>{title}</p>
+          <p className={s.noticeTitle}>
+            {about && <span className="visually-hidden">{about}: </span>}
+            {title}
+          </p>
           {children && <div className={s.noticeBody}>{children}</div>}
           {detail && <p className={s.noticeDetail}>{detail}</p>}
         </div>
@@ -66,7 +75,10 @@ export function Notice({
               <Button
                 key={a.label}
                 size="sm"
-                variant={a.primary ? (tone === "error" ? "secondary" : "primary") : "ghost"}
+                variant={
+                  a.variant ?? (a.primary ? (tone === "error" ? "secondary" : "primary") : "ghost")
+                }
+                aria-label={named(a.label)}
                 onClick={a.onClick}
               >
                 {a.label}
@@ -80,7 +92,7 @@ export function Notice({
           icon={X}
           size="sm"
           className={s.noticeClose}
-          aria-label={t("ui.notice.dismiss")}
+          aria-label={named(t("ui.notice.dismiss")) ?? t("ui.notice.dismiss")}
           onClick={onDismiss}
         />
       )}
@@ -91,12 +103,14 @@ export function Notice({
 /** Notice for an IPC/job error: translated title + next step, raw detail below. */
 export function ErrorNotice({
   code,
+  about,
   detail,
   actions,
   onDismiss,
   className,
 }: {
   code: ErrorCode;
+  about?: string;
   detail?: string;
   actions?: NoticeAction[];
   onDismiss?: () => void;
@@ -107,6 +121,7 @@ export function ErrorNotice({
     <Notice
       tone="error"
       title={t(`error.${code}.title`)}
+      about={about}
       detail={detail}
       actions={actions}
       onDismiss={onDismiss}
