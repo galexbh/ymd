@@ -74,6 +74,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* why there are no captions: in full, on as many lines as it takes */
+.skipped {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
 /* the notice belongs to the entry above it */
 .rowWithNotice > td {
   border-bottom: 0;

@@ -300,10 +300,8 @@ function TranscriberNotice({
     const live = isInstalling(progress) ? progress : null;
     return (
       <Notice
-        title={<span role="status">{t("transcript.install.working")}</span>}
+        title={t("transcript.install.working")}
         about={item.title}
-        // the bar changes all the time: only the title is announced
-        live={false}
         actions={[
           {
             label: t("common.cancel"),
@@ -314,11 +312,14 @@ function TranscriberNotice({
           },
         ]}
       >
-        <ProgressDeterminate
-          label={t(`deps.phase.${live?.phase ?? "resolving"}`, { name })}
-          value={live?.received ?? 0}
-          max={live?.total ?? null}
-        />
+        {/* It changes all the time: only the title is read out. */}
+        <div aria-live="off">
+          <ProgressDeterminate
+            label={t(`deps.phase.${live?.phase ?? "resolving"}`, { name })}
+            value={live?.received ?? 0}
+            max={live?.total ?? null}
+          />
+        </div>
       </Notice>
     );
   }
@@ -478,35 +479,42 @@ function TranscriptNotice({
   );
 }
 
-/** What a transcript is doing, in place of the path of the file. */
+/** What a transcript is doing, in place of the path of the file, and why it takes its time. */
 function TranscriptStatus({ run }: { run: TranscriptJob }) {
   const { t } = useTranslation();
   const stage = run.stage as "queued" | "captions" | "audio" | "transcribing" | "saving";
   const percent = formatPercent(run.progress, currentLocale());
-  const why = run.skipped && t(`error.${run.skipped}.title`);
   return (
-    <span className={s.transcript}>
-      <Icon icon={stage === "queued" ? Clock : Captions} size={13} />
-      <span title={why ?? undefined}>
-        <span role="status">
-          <span className="visually-hidden">{run.title}: </span>
-          {t(`transcript.stage.${stage}`)}
-        </span>
-        {run.progress !== null && (
-          // not in the status: it would be read out at every step
-          <span
-            role="progressbar"
-            aria-label={t("transcript.progressNamed", { title: run.title })}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(run.progress * 100)}
-          >
-            {` · ${percent}`}
+    <>
+      <span className={s.transcript}>
+        <Icon icon={stage === "queued" ? Clock : Captions} size={13} />
+        <span>
+          <span role="status">
+            <span className="visually-hidden">{run.title}: </span>
+            {t(`transcript.stage.${stage}`)}
           </span>
-        )}
-        {why && ` · ${why}`}
+          {run.progress !== null && (
+            // not in the status: it would be read out at every step
+            <span
+              role="progressbar"
+              aria-label={t("transcript.progressNamed", { title: run.title })}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(run.progress * 100)}
+            >
+              {` · ${percent}`}
+            </span>
+          )}
+        </span>
       </span>
-    </span>
+      {run.skipped && (
+        <span className={s.skipped}>
+          {run.skipped === "no_captions"
+            ? t("transcript.noCaptions")
+            : t(`error.${run.skipped}.title`)}
+        </span>
+      )}
+    </>
   );
 }
 

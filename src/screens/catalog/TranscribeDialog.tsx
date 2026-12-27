@@ -7,7 +7,7 @@ import type { CommandError, HistoryItem } from "../../ipc/types";
 import { depById, useDeps } from "../../store/deps";
 import { useTranscripts } from "../../store/transcripts";
 import { Button, Checkbox, Dialog, ErrorNotice, Select } from "../../ui";
-import { languageOptions } from "./languages";
+import { isUnderstood, languageOptions } from "./languages";
 import s from "./catalog.module.css";
 
 /** Asks how to do it and starts the transcript of a catalog entry. */
@@ -29,10 +29,15 @@ export function TranscribeDialog({
   const transcriber = useDeps((st) => !!depById(st.report, "transcriber")?.canInstall);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<CommandError | null>(null);
-  const options = useMemo(
-    () => [{ value: "", label: t("transcript.dialog.detect") }, ...languageOptions(locale)],
-    [t, locale],
-  );
+  const options = useMemo(() => {
+    const languages = languageOptions(locale).flatMap((o) => {
+      if (!transcriber || isUnderstood(o.value)) return [o];
+      // Only the site can have the text of the rest.
+      const label = t("transcript.dialog.captionsOnly", { language: o.label });
+      return useCaptions ? [{ ...o, label }] : [];
+    });
+    return [{ value: "", label: t("transcript.dialog.detect") }, ...languages];
+  }, [t, locale, transcriber, useCaptions]);
 
   const close = () => {
     setError(null);
@@ -91,7 +96,10 @@ export function TranscribeDialog({
         {transcriber && (
           <Checkbox
             checked={useCaptions}
-            onCheckedChange={setUseCaptions}
+            onCheckedChange={(on) => {
+              setUseCaptions(on);
+              if (!on && !isUnderstood(language)) setLanguage("");
+            }}
             label={t("transcript.dialog.useCaptions")}
             description={t("transcript.dialog.useCaptionsHint")}
           />

@@ -21,7 +21,7 @@ Los archivos quedan junto al original, con su nombre y el idioma:
 | `.srt`  | Video         | Ver el video con subtítulos; muchos reproductores los cargan solos |
 | `.txt`  | Video y audio | Leer, buscar o copiar                                              |
 
-Por ejemplo, `Conferencia.mp4` deja `Conferencia.es.srt` y `Conferencia.es.txt`.
+Por ejemplo, `Conferencia.mp4` deja `Conferencia.es.srt` y `Conferencia.es.txt`. Si no se sabe el idioma, el nombre no lo lleva.
 
 Si ya existe un archivo con ese nombre, ymd no lo toca: te pregunta si quieres **Reemplazar** o **Descartar**.
 
@@ -47,7 +47,7 @@ Entonces, el texto se hace en tu equipo. También puedes pedirlo así desde el p
 
 El **Transcriptor** es un programa opcional de ymd, con un modelo que reconoce la voz. La primera vez que haga falta, ymd te dice cuánto ocupa (unos 710 MiB) y espera a que pulses **Instalar y seguir**. Lo instala y sigue con tu archivo. También puedes instalarlo o quitarlo en [**Dependencias**](/ymd/dependencias/).
 
-- **Idiomas:** entiende 25 idiomas europeos: alemán, búlgaro, checo, croata, danés, eslovaco, esloveno, español, estonio, finés, francés, griego, húngaro, inglés, italiano, letón, lituano, maltés, neerlandés, polaco, portugués, rumano, ruso, sueco y ucraniano. En **Detectar**, un audio en otro idioma da un texto sin sentido.
+- **Idiomas:** entiende 25 idiomas europeos: alemán, búlgaro, checo, croata, danés, eslovaco, esloveno, español, estonio, finés, francés, griego, húngaro, inglés, italiano, letón, lituano, maltés, neerlandés, polaco, portugués, rumano, ruso, sueco y ucraniano. En **Detectar**, un audio en otro idioma da un texto sin sentido. En la lista, los demás idiomas dicen **(solo con subtítulos)**.
 - **Tiempo:** depende de tu equipo. Una hora de audio tarda unos minutos, menos si hay una tarjeta gráfica que pueda usar.
 - **Recursos:** usa cerca de 1 GB de memoria mientras trabaja y cede el procesador a los demás programas.
 - **Nombre del archivo:** el Transcriptor no dice qué idioma oyó. Con **Detectar**, los archivos se llaman `Conferencia.srt` y `Conferencia.txt`; si eliges el idioma, llevan `.es`.
@@ -56,7 +56,7 @@ Está pensado para voz: con música o canciones acierta poco.
 
 El modelo es [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf), de NVIDIA, con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es), en el formato que publica handy-computer. El programa es [ymd-transcribe](https://github.com/galexbh/ymd-transcribe), de código abierto.
 
-El Transcriptor no está disponible en Windows ni en Linux con procesador ARM. Ahí solo se usan los subtítulos del sitio.
+El Transcriptor no está disponible en los equipos con Windows o Linux y procesador ARM. Ahí solo se usan los subtítulos del sitio.
 
 ## Privacidad
 

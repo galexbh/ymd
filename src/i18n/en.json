@@ -499,7 +499,7 @@
       "any": {
         "video": "ymd uses the captions the site already has or, if there are none, turns the speech into text on your computer. It saves, next to the video, an .srt file to watch them and a .txt one to read.",
         "audio": "ymd uses the captions the site already has or, if there are none, turns the speech into text on your computer. It saves the text in a .txt file next to the audio.",
-        "languageHint": "Choose it if the file is dubbed or comes out in another language. Without captions, 25 European languages are understood, among them Spanish, English and Portuguese."
+        "languageHint": "Choose it if the file is dubbed or the text comes out in another language. Without captions, 25 European languages are understood, among them Spanish, English and Portuguese."
       },
       "site": {
         "video": "ymd looks for the captions the site already has and saves, next to the video, an .srt file to watch them and a .txt one to read.",
@@ -508,7 +508,8 @@
       },
       "language": "Spoken language",
       "detect": "Detect",
-      "useCaptions": "Use the captions of the site if it has them",
+      "captionsOnly": "{{language}} (captions only)",
+      "useCaptions": "Use the site’s captions if there are any",
       "useCaptionsHint": "It is faster. Unchecked, the text is made on your computer even if the site has them.",
       "review": "Automatic text can get names and figures wrong, so give it a check."
     },
@@ -528,7 +529,8 @@
       "working": "Installing the Transcriber. The transcription will go on by itself",
       "ready": "The Transcriber is now installed",
       "failed": "Check your connection and the free space, and retry."
-    }
+    },
+    "noCaptions": "No captions on the site"
   },
   "deps": {
     "description": "ymd installs these tools in your user folder, checks their signature when the author publishes one, and keeps them up to date.",

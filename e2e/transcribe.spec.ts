@@ -51,7 +51,7 @@ test("a site without captions: installs the transcriber and goes on", async ({ p
   await page.getByTestId("nav-deps").click();
   const tool = page.getByTestId("deps-row-transcriber");
   await expect(tool).toContainText("Instalado");
-  await tool.getByRole("button", { name: "Quitar" }).click();
+  await tool.getByRole("button", { name: "Quitar: Transcriptor" }).click();
   const dialog = page.getByRole("dialog", { name: "Quitar Transcriptor" });
   await expect(dialog).toContainText("se liberan 709,1 MiB");
   await dialog.getByRole("button", { name: "Quitar" }).click();

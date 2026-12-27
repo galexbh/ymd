@@ -122,11 +122,11 @@ describe("Dependencias", () => {
     expect(within(row()).getByText(/Ocupa 709,1 MiB/)).toBeInTheDocument();
     await user.click(screen.getByTestId("deps-install-transcriber"));
     await tick(600);
-    await user.click(within(row()).getByRole("button", { name: "Cancelar" }));
+    await user.click(within(row()).getByRole("button", { name: "Cancelar: Transcriptor" }));
     await tick(0);
     expect(calls(be, "deps_cancel")[0].args).toEqual({ id: "transcriber" });
     expect(within(row()).getByText("Falta")).toBeInTheDocument();
-    expect(within(row()).queryByRole("button", { name: "Cancelar" })).toBeNull();
+    expect(within(row()).queryByRole("button", { name: /^Cancelar/ })).toBeNull();
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByTestId("deps-install-transcriber")).toBeEnabled();
@@ -136,7 +136,7 @@ describe("Dependencias", () => {
     const { be, user, tick } = await renderApp({ scenario: "complete", route: "deps" });
     await user.click(screen.getByTestId("deps-remove-transcriber"));
     let dialog = await screen.findByRole("dialog", { name: "Quitar Transcriptor" });
-    expect(within(dialog).getByText(/se liberan 709,1 MiB/)).toBeVisible();
+    expect(dialog).toHaveAccessibleDescription(/se liberan 709,1\sMiB/);
     await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
     expect(calls(be, "deps_remove")).toHaveLength(0);
 

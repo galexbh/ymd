@@ -499,7 +499,7 @@
       "any": {
         "video": "ymd usa los subtítulos que ya tiene el sitio o, si no los hay, convierte la voz en texto en tu equipo. Guarda, junto al video, un archivo .srt para verlos y uno .txt para leer.",
         "audio": "ymd usa los subtítulos que ya tiene el sitio o, si no los hay, convierte la voz en texto en tu equipo. Guarda el texto en un archivo .txt junto al audio.",
-        "languageHint": "Elígelo si el archivo está doblado o si sale en otro idioma. Sin subtítulos, se entienden 25 idiomas europeos, entre ellos español, inglés y portugués."
+        "languageHint": "Elígelo si el archivo está doblado o si el texto sale en otro idioma. Sin subtítulos, se entienden 25 idiomas europeos, entre ellos español, inglés y portugués."
       },
       "site": {
         "video": "ymd busca los subtítulos que ya tiene el sitio y guarda, junto al video, un archivo .srt para verlos y uno .txt para leer.",
@@ -508,6 +508,7 @@
       },
       "language": "Idioma hablado",
       "detect": "Detectar",
+      "captionsOnly": "{{language}} (solo con subtítulos)",
       "useCaptions": "Usar los subtítulos del sitio si los hay",
       "useCaptionsHint": "Es más rápido. Sin marcar, el texto se hace en tu equipo aunque el sitio los tenga.",
       "review": "El texto automático puede fallar en nombres y cifras: conviene revisarlo."
@@ -528,7 +529,8 @@
       "working": "Instalando el Transcriptor. La transcripción seguirá sola",
       "ready": "El Transcriptor ya está instalado",
       "failed": "Revisa tu conexión y el espacio libre, y reintenta."
-    }
+    },
+    "noCaptions": "Sin subtítulos del sitio"
   },
   "deps": {
     "description": "ymd instala estas herramientas en tu carpeta de usuario, comprueba su firma cuando el autor la publica y las mantiene al día.",

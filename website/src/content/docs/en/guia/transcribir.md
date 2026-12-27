@@ -21,7 +21,7 @@ The files go next to the original, with its name and the language:
 | `.srt` | Video           | Watching the video with captions; many players load them on their own |
 | `.txt` | Video and audio | Reading, searching or copying                                         |
 
-For example, `Talk.mp4` leaves `Talk.en.srt` and `Talk.en.txt`.
+For example, `Talk.mp4` leaves `Talk.en.srt` and `Talk.en.txt`. If the language isn't known, the name goes without it.
 
 If a file with that name already exists, ymd doesn't touch it: it asks whether to **Replace** or **Discard**.
 
@@ -41,13 +41,13 @@ The site's captions can't be used in these cases:
 - The file is a [section](/ymd/en/guia/descargar/#download-only-a-section).
 - The file isn't as long as the site's video, give or take a second. It happens if you removed segments with SponsorBlock: the captions would be out of step.
 
-The text is then made on your computer. You can also ask for that from the start: uncheck **Use the captions of the site if it has them**.
+The text is then made on your computer. You can also ask for that from the start: uncheck **Use the site’s captions if there are any**.
 
 ## On your computer, with the Transcriber
 
 The **Transcriber** is an optional program of ymd's, with a model that recognizes speech. The first time it is needed, ymd tells you how much it takes (about 710 MiB) and waits for you to press **Install and continue**. It installs it and goes on with your file. You can also install or remove it in [**Dependencies**](/ymd/en/dependencias/).
 
-- **Languages:** it understands 25 European languages: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian. With **Detect**, audio in any other language gives a text that makes no sense.
+- **Languages:** it understands 25 European languages: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian. With **Detect**, audio in any other language gives a text that makes no sense. In the list, the other languages say **(captions only)**.
 - **Time:** it depends on your computer. An hour of audio takes a few minutes, less if there is a graphics card it can use.
 - **Resources:** it uses about 1 GB of memory while it works, and gives way to the other programs.
 - **File name:** the Transcriber doesn't say which language it heard. With **Detect**, the files are called `Talk.srt` and `Talk.txt`; if you choose the language, they carry `.en`.
@@ -56,7 +56,7 @@ It is meant for speech: with music or songs it gets little right.
 
 The model is [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf), by NVIDIA, under the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) license, in the format published by handy-computer. The program is [ymd-transcribe](https://github.com/galexbh/ymd-transcribe), which is open source.
 
-The Transcriber isn't available on Windows or Linux with an ARM processor. There, only the site's captions are used.
+The Transcriber isn't available on Windows or Linux computers with an ARM processor. There, only the site's captions are used.
 
 ## Privacy
 

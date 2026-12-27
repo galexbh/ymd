@@ -72,6 +72,7 @@ describe("Transcribir", () => {
       .getAllByRole("option")
       .map((o) => o.textContent ?? "");
     expect(names).toContain("Español");
+    expect(names).toContain("Japonés (solo con subtítulos)");
     const sorted = [...names.slice(1)].sort((a, b) => a.localeCompare(b, "es"));
     expect(names.slice(1)).toEqual(sorted);
     await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
@@ -299,7 +300,7 @@ describe("Transcribir", () => {
     const { tick, bare, video } = app;
     await transcribe(app, bare);
     await tick(3000);
-    expect(row(bare)).toHaveTextContent("El sitio no tiene subtítulos que sirvan");
+    expect(row(bare)).toHaveTextContent("Sin subtítulos del sitio");
     await tick(6000);
     await transcribe(app, video, undefined, false);
     await tick(0);
@@ -309,17 +310,21 @@ describe("Transcribir", () => {
 
   it("offers what fixes each failure of the transcriber", async () => {
     const app = await catalog({ scenario: "complete" });
-    const { be, user, tick, video } = app;
-    await transcribe(app, video, "ja", false);
-    await tick(0);
+    const { be, user, tick, bare: video } = app;
+    await transcribe(app, video, "ja");
+    await tick(3000);
     expect(within(await notice(video)).getByText(/no entiende ese idioma/)).toBeVisible();
     await user.click(
       within(await notice(video)).getByRole("button", { name: /^Elegir el idioma: / }),
     );
     const dialog = await screen.findByRole("dialog", { name: "Transcribir" });
-    // It remembers the rest of what was chosen.
-    expect(within(dialog).getByRole("checkbox", { name: CAPTIONS })).not.toBeChecked();
-    await user.selectOptions(within(dialog).getByLabelText("Idioma hablado"), "Detectar");
+    // It remembers what was chosen, and says that only the site could have it.
+    const languages = within(dialog).getByLabelText("Idioma hablado");
+    expect(languages).toHaveDisplayValue("Japonés (solo con subtítulos)");
+    await user.click(within(dialog).getByRole("checkbox", { name: CAPTIONS }));
+    expect(languages).toHaveDisplayValue("Detectar");
+    expect(within(languages).queryByRole("option", { name: /Japonés/ })).toBeNull();
+    expect(within(languages).getByRole("option", { name: "Español" })).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Transcribir" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await tick(1);

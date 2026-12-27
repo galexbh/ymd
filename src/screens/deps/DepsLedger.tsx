@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { CircleDashed, Copy, Download, Monitor, RefreshCw, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { DepStatus } from "../../ipc/types";
@@ -78,6 +78,7 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
   });
   const transcribing = useTranscripts((st) => isTranscribing(st.byItem));
   const [removing, setRemoving] = useState(false);
+  const about = useId();
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -93,6 +94,8 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
   const installing = dep.state === "installing" || busy === "install" || live;
   const present = !live && (dep.state === "installed" || dep.state === "system");
   const name = depName(t, dep.id);
+  /** says of which tool a button is: they all look the same */
+  const of = (label: string) => `${label}: ${name}`;
   const size = dep.size === null ? null : formatBytes(dep.size, currentLocale());
   /** why its files can't be changed now */
   const locked =
@@ -176,6 +179,7 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
                 loading={installing}
                 disabled={installingAll && !installing}
                 data-testid={`deps-install-${dep.id}`}
+                aria-label={of(dep.state === "error" ? t("common.retry") : t("deps.install"))}
                 onClick={() => void install(dep.id)}
               >
                 {dep.state === "error" ? t("common.retry") : t("deps.install")}
@@ -186,6 +190,7 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
                 size="sm"
                 variant="ghost"
                 data-testid={`deps-cancel-${dep.id}`}
+                aria-label={of(t("common.cancel"))}
                 onClick={() => void cancel(dep.id)}
               >
                 {t("common.cancel")}
@@ -199,6 +204,7 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
                 loading={installing}
                 disabled={!!locked}
                 data-testid={`deps-update-${dep.id}`}
+                aria-label={of(t("deps.update"))}
                 onClick={() => void install(dep.id)}
               >
                 {t("deps.update")}
@@ -215,6 +221,7 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
                   leadingIcon={Download}
                   disabled={!!locked}
                   data-testid={`deps-install-managed-${dep.id}`}
+                  aria-label={of(t("deps.installManaged"))}
                   onClick={() => void install(dep.id)}
                 >
                   {t("deps.installManaged")}
@@ -228,6 +235,7 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
                 loading={busy === "remove"}
                 disabled={installing || !!locked}
                 data-testid={`deps-remove-${dep.id}`}
+                aria-label={of(t("common.remove"))}
                 // a large one takes long to download again
                 onClick={() => (size ? setRemoving(true) : void remove(dep.id))}
               >
@@ -235,29 +243,32 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
               </Button>
             )}
           </div>
-          <Dialog
-            open={removing}
-            onClose={() => setRemoving(false)}
-            title={t("deps.confirmRemove.title", { name })}
-            footer={
-              <>
-                <Button variant="ghost" onClick={() => setRemoving(false)}>
-                  {t("common.cancel")}
-                </Button>
-                <Button
-                  variant="danger"
-                  onClick={() => {
-                    setRemoving(false);
-                    void remove(dep.id);
-                  }}
-                >
-                  {t("common.remove")}
-                </Button>
-              </>
-            }
-          >
-            <p>{t("deps.confirmRemove.body", { size })}</p>
-          </Dialog>
+          {size && (
+            <Dialog
+              open={removing}
+              onClose={() => setRemoving(false)}
+              title={t("deps.confirmRemove.title", { name })}
+              describedBy={removing ? about : undefined}
+              footer={
+                <>
+                  <Button variant="ghost" onClick={() => setRemoving(false)}>
+                    {t("common.cancel")}
+                  </Button>
+                  <Button
+                    variant="danger"
+                    onClick={() => {
+                      setRemoving(false);
+                      void remove(dep.id);
+                    }}
+                  >
+                    {t("common.remove")}
+                  </Button>
+                </>
+              }
+            >
+              <p id={about}>{t("deps.confirmRemove.body", { size })}</p>
+            </Dialog>
+          )}
         </LedgerCell>
       </LedgerRow>
       {live && (

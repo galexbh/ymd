@@ -85,7 +85,7 @@ HistoryItem.transcript: bool                 OpenTarget { kind: "transcript", id
 
 ### Mediciones
 
-En un Ryzen 7 4750U de 2020, con 1 hora de audio en español: 92 s con la gráfica integrada y 183 s con el procesador, con 3,1 errores por cada 100 palabras y un pico de 953 MB de memoria.
+En un Ryzen 7 8845HS, con 1 hora de audio en español: 92 s con su gráfica integrada (Radeon 780M) y 183 s con el procesador, con 3,1 errores por cada 100 palabras y un pico de 953 MB de memoria.
 
 ## Escritura
 
