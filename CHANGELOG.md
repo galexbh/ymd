@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-27
+
 ### Correcciones
 
 - Cuando un sitio limita tu conexión por exceso de peticiones, ymd lo dice y propone abrir el enlace en el navegador y esperar. Antes aparecía como un fallo inesperado, una conexión perdida o un video no disponible.
@@ -321,7 +323,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/galexbh/ymd/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/galexbh/ymd/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/galexbh/ymd/releases/tag/v0.12.1
 [0.12.0]: https://github.com/galexbh/ymd/releases/tag/v0.12.0
 [0.11.0]: https://github.com/galexbh/ymd/releases/tag/v0.11.0
 [0.10.1]: https://github.com/galexbh/ymd/releases/tag/v0.10.1
