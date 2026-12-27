@@ -75,7 +75,7 @@ impl<'a> Picker<'a> {
 /// into `dest`. Returns their paths in `wanted` order.
 pub fn extract(
     archive: &Path,
-    kind: &ArchiveKind,
+    kind: ArchiveKind,
     wanted: &[String],
     dest: &Path,
 ) -> anyhow::Result<Vec<PathBuf>> {
@@ -174,7 +174,7 @@ mod tests {
         let out = dir.path().join("out");
         let got = extract(
             &zip,
-            &ArchiveKind::Zip,
+            ArchiveKind::Zip,
             &wanted(&["ffmpeg", "ffprobe"]),
             &out,
         )
@@ -197,7 +197,7 @@ mod tests {
         enc.finish().unwrap();
         let got = extract(
             &xz,
-            &ArchiveKind::TarXz,
+            ArchiveKind::TarXz,
             &wanted(&["tool"]),
             &dir.path().join("o1"),
         )
@@ -212,7 +212,7 @@ mod tests {
         enc.finish().unwrap();
         let got = extract(
             &gz,
-            &ArchiveKind::TarGz,
+            ArchiveKind::TarGz,
             &wanted(&["tool"]),
             &dir.path().join("o2"),
         )
@@ -227,7 +227,7 @@ mod tests {
         make_zip(&zip, &[("tool", b"d")]);
         let err = extract(
             &zip,
-            &ArchiveKind::Zip,
+            ArchiveKind::Zip,
             &wanted(&["nope"]),
             &dir.path().join("o"),
         )
@@ -238,7 +238,7 @@ mod tests {
         std::fs::write(&not_zip, b"garbage").unwrap();
         assert!(extract(
             &not_zip,
-            &ArchiveKind::Zip,
+            ArchiveKind::Zip,
             &wanted(&["x"]),
             &dir.path().join("o")
         )
@@ -251,7 +251,7 @@ mod tests {
         let zip = dir.path().join("a.zip");
         make_zip(&zip, &[("../../evil/tool", b"E")]);
         let out = dir.path().join("out");
-        let got = extract(&zip, &ArchiveKind::Zip, &wanted(&["tool"]), &out).unwrap();
+        let got = extract(&zip, ArchiveKind::Zip, &wanted(&["tool"]), &out).unwrap();
         assert_eq!(got[0], out.join("tool"));
     }
 }

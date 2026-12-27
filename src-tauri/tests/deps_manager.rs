@@ -684,10 +684,10 @@ fn transcriber(
     let archive = tar_gz_bytes(&[license, (format!("./{exe}"), version.as_bytes().to_vec())]);
     let model = b"a speech model".repeat(1000);
     let pin = |name: &str, path: &str, body: &[u8]| Pin {
-        name: name.into(),
-        url: server.url(path),
+        name: name.to_string().into(),
+        url: server.url(path).into(),
         bytes: body.len() as u64,
-        sha256: sha(body),
+        sha256: sha(body).into(),
     };
     let source = spec.source.as_mut().unwrap();
     source.tag = Some(version.into());

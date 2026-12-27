@@ -106,7 +106,9 @@ where
 {
     same_length(info, req.duration).map_err(none)?;
     let file = req.dir.join("info.json");
-    std::fs::write(&file, only(info, &track).to_string()).map_err(CommandError::unknown)?;
+    tokio::fs::write(&file, only(info, &track).to_string())
+        .await
+        .map_err(CommandError::unknown)?;
     let spec = CaptionSpec {
         info: &file,
         dir: req.dir,

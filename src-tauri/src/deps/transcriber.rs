@@ -60,8 +60,8 @@ pub fn program(platform: Platform) -> Option<(ArchiveKind, Pin)> {
     };
     let name = format!("{EXE}-{target}");
     let pin = Pin {
-        url: format!("https://github.com/{REPO}/releases/download/{VERSION}/{name}"),
-        name,
+        url: format!("https://github.com/{REPO}/releases/download/{VERSION}/{name}").into(),
+        name: name.into(),
         bytes,
         sha256: sha256.into(),
     };
@@ -77,7 +77,8 @@ pub fn model() -> Pin {
         name: name.into(),
         url: format!(
             "https://huggingface.co/handy-computer/parakeet-ultra-gguf/resolve/{commit}/{name}"
-        ),
+        )
+        .into(),
         bytes: 740_363_168,
         sha256: "007a59761e9258779f189df396b50d12b83bb5b79e66df4b955c230d2f2a0a59".into(),
     }
@@ -107,7 +108,7 @@ mod tests {
         let programs = platforms.map(|(os, arch)| program(Platform { os, arch }).unwrap().1);
         for pin in programs.iter().chain([&model()]) {
             assert!(pin.url.starts_with("https://"), "{pin:?}");
-            assert!(pin.url.ends_with(&pin.name), "{pin:?}");
+            assert!(pin.url.ends_with(&*pin.name), "{pin:?}");
             assert!(pin.bytes > 1_000_000, "{pin:?}");
             let hex = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
             assert!(
