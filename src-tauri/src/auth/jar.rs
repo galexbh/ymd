@@ -14,7 +14,8 @@
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
-use std::sync::OnceLock;
+use std::sync::{Mutex, PoisonError};
+use std::time::Instant;
 
 const MAGIC: &[u8] = b"YMDJAR1\n";
 const AAD: &[u8] = b"ymd cookies.txt v1";
@@ -145,11 +146,41 @@ fn keychain_key() -> Option<JarKey> {
     }
 }
 
-/// The key for this process (looked up once). Test builds never touch the real keychain: they
+/// How long a keychain that did not answer is left alone. Each look can take seconds, or ask the
+/// person to unlock it.
+const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The key, once there is one, and when it was last looked for in vain.
+#[derive(Default)]
+struct Cached {
+    key: Option<JarKey>,
+    failed: Option<Instant>,
+}
+
+impl Cached {
+    /// The key it has, or else what `look` finds. Not finding one is not for ever: the keychain
+    /// may only be locked, and ymd can go on running for days.
+    fn get(&mut self, now: Instant, look: impl FnOnce() -> Option<JarKey>) -> Option<JarKey> {
+        let wait = self
+            .failed
+            .is_some_and(|at| now.saturating_duration_since(at) < RETRY_AFTER);
+        if self.key.is_none() && !wait {
+            self.key = look();
+            self.failed = self.key.is_none().then_some(now);
+        }
+        self.key
+    }
+}
+
+/// The key for this process (looked up until it is found). Test builds never touch the real keychain: they
 /// use `YMD_JAR_KEY` (64 hex chars) when set, and plain files otherwise.
 pub fn key() -> Option<JarKey> {
-    static KEY: OnceLock<Option<JarKey>> = OnceLock::new();
-    *KEY.get_or_init(|| {
+    static KEY: Mutex<Cached> = Mutex::new(Cached {
+        key: None,
+        failed: None,
+    });
+    let mut cached = KEY.lock().unwrap_or_else(PoisonError::into_inner);
+    cached.get(Instant::now(), || {
         #[cfg(any(test, feature = "test-support"))]
         {
             std::env::var("YMD_JAR_KEY")
@@ -168,6 +199,20 @@ mod tests {
     use super::*;
 
     const K: JarKey = [7u8; 32];
+
+    #[test]
+    fn a_locked_keychain_is_asked_again_later() {
+        let mut cached = Cached::default();
+        let start = Instant::now();
+        assert_eq!(cached.get(start, || None), None);
+        // Not at once.
+        assert_eq!(cached.get(start, || unreachable!()), None);
+        let later = start + RETRY_AFTER;
+        assert_eq!(cached.get(later, || Some(K)), Some(K));
+        // Known now: it isn't asked any more.
+        assert_eq!(cached.get(later, || unreachable!()), Some(K));
+    }
+
     const TEXT: &[u8] =
         b"# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tsecret\n";
 

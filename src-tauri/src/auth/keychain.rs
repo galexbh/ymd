@@ -71,13 +71,10 @@ fn index_to_change(file: &Path) -> anyhow::Result<Vec<SiteCredential>> {
         Err(e) if e.is::<serde_json::Error>() => e,
         Err(e) => return Err(e),
     };
-    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S%3f");
-    let mut aside = file.as_os_str().to_owned();
-    aside.push(format!(".bak-{stamp}"));
-    std::fs::rename(file, &aside).context("setting the damaged account index aside")?;
+    let aside = crate::paths::set_aside(file).context("setting the damaged account index aside")?;
     log::warn!(
         "{damage:#}; starting a new one, the damaged file is now {}",
-        Path::new(&aside).display()
+        aside.display()
     );
     Ok(Vec::new())
 }

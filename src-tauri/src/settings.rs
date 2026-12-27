@@ -5,7 +5,7 @@
 //! The file is merged over the defaults at the `serde_json::Value` level, field by field:
 //! unknown fields are dropped, missing fields keep their default, and a field whose value
 //! does not deserialize (wrong type, unknown enum tag) falls back to its default without
-//! discarding its siblings. A file that is not valid JSON is copied to
+//! discarding its siblings. A file that can't be read, or is not valid JSON, is renamed to
 //! `settings.json.bak-<timestamp>` and the defaults are returned.
 //!
 //! ## Builtin presets
@@ -21,7 +21,7 @@ use crate::model::{
     UpdateChannel, VideoContainer, VideoOptions,
 };
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
@@ -159,18 +159,22 @@ pub fn builtin_presets() -> Vec<Preset> {
 }
 
 pub fn load(file: &Path, defaults: Settings) -> Settings {
-    let raw = match std::fs::read_to_string(file) {
-        Ok(s) => s,
+    let user = match std::fs::read(file) {
+        Ok(raw) => serde_json::from_slice::<Map<String, Value>>(&raw).map_err(Into::into),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return sanitize(defaults),
-        Err(e) => {
-            log::warn!("settings: cannot read {}: {e}", file.display());
-            return sanitize(defaults);
-        }
+        Err(e) => Err(e),
     };
-    let mut user = match serde_json::from_str::<Value>(&raw) {
-        Ok(v @ Value::Object(_)) => v,
-        Ok(_) | Err(_) => {
-            backup_corrupt(file);
+    let mut user = match user {
+        Ok(user) => Value::Object(user),
+        Err(why) => {
+            // Also when it only could not be read: the next save would write over it.
+            match crate::paths::set_aside(file) {
+                Ok(aside) => log::warn!(
+                    "settings: cannot read them, starting from the defaults; the file is now {}: {why}",
+                    aside.display()
+                ),
+                Err(e) => log::warn!("settings: cannot read them ({why}) nor set them aside: {e}"),
+            }
             return sanitize(defaults);
         }
     };
@@ -198,19 +202,6 @@ fn update_format(user: &mut Value) {
         if template == FIRST_FILENAME_TEMPLATE {
             *template = DEFAULT_FILENAME_TEMPLATE.into();
         }
-    }
-}
-
-fn backup_corrupt(file: &Path) {
-    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S%3f");
-    let name = file
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "settings.json".to_string());
-    let bak = file.with_file_name(format!("{name}.bak-{stamp}"));
-    match std::fs::copy(file, &bak) {
-        Ok(_) => log::warn!("settings: corrupt file backed up to {}", bak.display()),
-        Err(e) => log::warn!("settings: corrupt file, backup failed: {e}"),
     }
 }
 

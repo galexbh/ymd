@@ -15,6 +15,17 @@ pub struct AppPaths {
     pub config_dir: PathBuf,
 }
 
+/// Renames `file` to `<file>.bak-<time>`: what ymd cannot read is not lost when it writes a new
+/// one. Returns the new path.
+pub fn set_aside(file: &Path) -> std::io::Result<PathBuf> {
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S%3f");
+    let mut aside = file.as_os_str().to_owned();
+    aside.push(format!(".bak-{stamp}"));
+    let aside = PathBuf::from(aside);
+    std::fs::rename(file, &aside)?;
+    Ok(aside)
+}
+
 impl AppPaths {
     /// Build from explicit roots (used by tests and by `from_app`).
     pub fn new(data_dir: PathBuf, config_dir: PathBuf, bin_override: Option<&str>) -> Self {

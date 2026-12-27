@@ -61,6 +61,13 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Solución:** la lista se lee antes de tocar el llavero. Si no se puede leer, el cambio falla entero; si está dañada, se aparta como `accounts.json.bak-<fecha>` y se empieza otra.
 - **Dónde está:** `index_to_change` y `OsKeychain::change` en `src-tauri/src/auth/keychain.rs`.
 
+## ymd podía no abrir, sin decir por qué
+
+- **Síntoma:** ninguno conocido; se encontró en una revisión del código.
+- **Causa:** un error en `setup` cierra Tauri con un `panic`, y la versión publicada no tiene consola. Bastaba con que la **Carpeta de herramientas** estuviera en un disco desconectado o con un Catálogo dañado. Además, unos ajustes que no se podían leer se daban por vacíos y se guardaban encima.
+- **Solución:** sin la carpeta, las herramientas aparecen como no instaladas y ymd abre. Un Catálogo o unos ajustes dañados se apartan como `history.sqlite3.bak-<fecha>` o `settings.json.bak-<fecha>`. Lo que aun así impide arrancar se explica en un diálogo.
+- **Dónde está:** `start` y `tell_and_quit` en `src-tauri/src/lib.rs`, `open_or_begin_again` en `history.rs`, `set_aside` en `paths.rs`.
+
 ## Una descarga terminada podía quedarse en curso
 
 - **Síntoma:** yt-dlp ya había salido, pero la descarga no terminaba hasta cancelarla.

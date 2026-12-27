@@ -3,6 +3,7 @@
 //! secret. Owner: A.
 
 use crate::model::DepId;
+use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -52,7 +53,8 @@ pub fn path(bin_dir: &Path) -> PathBuf {
 }
 
 impl Manifest {
-    /// Missing or corrupt manifests read as empty: the binaries themselves are the truth.
+    /// Missing or corrupt manifests read as empty: the binaries themselves are the truth. To
+    /// change it, see [`update`].
     pub fn load(bin_dir: &Path) -> Self {
         std::fs::read(path(bin_dir))
             .ok()
@@ -77,10 +79,28 @@ impl Manifest {
     }
 }
 
+/// The manifest, read in order to change it. One that can't be read right now is an error: saving
+/// over it would forget every other tool. A damaged one says nothing, so it starts again.
+fn read_to_change(bin_dir: &Path) -> anyhow::Result<Manifest> {
+    let file = path(bin_dir);
+    let bytes = match std::fs::read(&file) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Manifest::default()),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
+    };
+    Ok(serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+        log::warn!(
+            "tools: {} is damaged, starting a new one: {e}",
+            file.display()
+        );
+        Manifest::default()
+    }))
+}
+
 /// Load, apply `f`, save — under the process-wide manifest lock.
 pub fn update(bin_dir: &Path, f: impl FnOnce(&mut Manifest)) -> anyhow::Result<()> {
     let _guard = LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    let mut m = Manifest::load(bin_dir);
+    let mut m = read_to_change(bin_dir)?;
     m.version = 1;
     f(&mut m);
     m.save(bin_dir)
@@ -120,6 +140,18 @@ mod tests {
         assert_eq!(m.get(DepId::Ffmpeg), None);
         let text = std::fs::read_to_string(path(dir.path())).unwrap();
         assert!(text.contains("\"installedAt\""), "{text}");
+    }
+
+    #[test]
+    fn one_that_cannot_be_read_is_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        // Something is there and it isn't a file that can be read.
+        std::fs::create_dir(path(dir.path())).unwrap();
+        update(dir.path(), |m| {
+            m.deps.insert(key(DepId::Node).into(), entry("v24.21.0"));
+        })
+        .unwrap_err();
+        assert!(!dir.path().join(format!("{FILE_NAME}.tmp")).exists());
     }
 
     #[test]

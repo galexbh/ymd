@@ -32,12 +32,20 @@ use crate::auth::keychain::OsKeychain;
 use crate::history::History;
 use crate::paths::AppPaths;
 use crate::state::{AppState, Core};
+use anyhow::Context;
 use std::sync::Arc;
 use tauri::Manager;
 
+/// What ymd was launched with. An argument that isn't Unicode must not end the process.
+fn arguments() -> Vec<String> {
+    std::env::args_os()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
+}
+
 /// Runs `ymd --netrc-helper <extractor>` and returns its exit code, or `None` for a normal launch.
 pub fn maybe_run_netrc_helper() -> Option<i32> {
-    let args: Vec<String> = std::env::args().collect();
+    let args = arguments();
     if args.get(1).map(String::as_str) != Some(auth::netrc::HELPER_FLAG) {
         return None;
     }
@@ -56,7 +64,7 @@ pub fn maybe_run_netrc_helper() -> Option<i32> {
 /// Runs the cookie-bridge native-messaging host when a Chromium browser launched ymd as
 /// `ymd chrome-extension://<id>/ ...`; returns its exit code, or `None` for a normal launch.
 pub fn maybe_run_native_host() -> Option<i32> {
-    let args: Vec<String> = std::env::args().collect();
+    let args = arguments();
     if !args
         .get(1)
         .is_some_and(|a| a.starts_with("chrome-extension://"))
@@ -121,17 +129,38 @@ const NO_DATA_DIR: &str = "ymd: cannot tell where its data folder is";
 
 pub const IDENTIFIER: &str = "com.ymd.app";
 
+/// Tauri's setup hook. An error returned from here would close ymd without a word, so what stops
+/// it from starting is told in a dialog.
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    if let Err(e) = start(app) {
+        log::error!("ymd cannot start: {e:#}");
+        tell_and_quit(app.handle(), &e);
+    }
+    Ok(())
+}
+
+fn tell_and_quit(app: &tauri::AppHandle, why: &anyhow::Error) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    // The window is there already, with nothing behind it that could answer.
+    for window in app.webview_windows().values() {
+        let _ = window.hide();
+    }
+    let text = tray::cannot_start_text(tauri_plugin_os::locale().as_deref(), why);
+    let handle = app.clone();
+    app.dialog()
+        .message(text)
+        .title("ymd")
+        .kind(MessageDialogKind::Error)
+        .show(move |_| handle.exit(1));
+}
+
+fn start(app: &mut tauri::App) -> anyhow::Result<()> {
     let handle = app.handle().clone();
     let path = app.path();
     let data_dir = path.app_data_dir()?;
     let config_dir = path.app_config_dir()?;
     let video_dir = path.video_dir().unwrap_or_else(|_| data_dir.join("Videos"));
     let audio_dir = path.audio_dir().unwrap_or_else(|_| data_dir.join("Music"));
-
-    let defaults = settings::defaults(&video_dir, &audio_dir);
-    let settings_file = config_dir.join("settings.json");
-    let settings = settings::load(&settings_file, defaults);
 
     // Local logs first, so everything below is recorded. Old files go before the new one opens.
     let logs_dir = paths::logs_dir(&data_dir);
@@ -152,15 +181,24 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         "ymd started"
     );
 
+    let defaults = settings::defaults(&video_dir, &audio_dir);
+    let settings = settings::load(&config_dir.join("settings.json"), defaults);
     let paths = AppPaths::new(data_dir, config_dir, settings.bin_dir.as_deref());
+    // It can be on a drive that isn't there now. The tools show as missing then, and another
+    // folder can be chosen.
+    if let Err(e) = std::fs::create_dir_all(&paths.bin_dir) {
+        log::warn!(
+            "tools: cannot use the folder {}: {e}",
+            paths.bin_dir.display()
+        );
+    }
     for dir in [
-        &paths.bin_dir,
         &paths.data_dir,
         &paths.config_dir,
         &paths.tmp_dir(),
         &paths.auth_dir(),
     ] {
-        std::fs::create_dir_all(dir)?;
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
     // Plain cookie copies outlive their job only after a crash; none may stay on disk.
     let swept = auth::cookies::sweep_stale_copies(&paths.tmp_dir());
@@ -173,7 +211,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         log::info!("removed {swept} left-over cookie temp files");
     }
 
-    let history = Arc::new(History::open(&paths.history_db())?);
+    let history = Arc::new(History::open_or_begin_again(&paths.history_db())?);
     // Downloads nobody resumed for weeks: forget the row and delete the partial files.
     let cutoff = chrono::Utc::now() - chrono::Duration::days(history::PENDING_MAX_AGE_DAYS);
     match history.pending_expire(cutoff) {
@@ -192,16 +230,16 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     // Job dirs survive only for downloads that can still be resumed (nothing auto-starts:
     // the Cola screen offers them). Any other `tmp/<uuid>` is left over from a crash.
-    let keep: std::collections::HashSet<_> = match history.pending_list() {
-        Ok(rows) => rows.into_iter().map(|p| p.id).collect(),
-        Err(e) => {
-            log::warn!("pending jobs: cannot read them: {e:#}");
-            Default::default()
+    match history.pending_list() {
+        Ok(rows) => {
+            let keep = rows.into_iter().map(|p| p.id).collect();
+            let orphans = jobs::sweep_orphan_tmp(&paths.tmp_dir(), || keep);
+            if orphans > 0 {
+                log::info!("removed {orphans} left-over job folders");
+            }
         }
-    };
-    let orphans = jobs::sweep_orphan_tmp(&paths.tmp_dir(), || keep);
-    if orphans > 0 {
-        log::info!("removed {orphans} left-over job folders");
+        // Any of them could be one that can still be resumed.
+        Err(e) => log::warn!("pending jobs: cannot read them, nothing is cleaned up: {e:#}"),
     }
     let keychain = Arc::new(OsKeychain {
         index_file: paths.auth_dir().join("accounts.json"),
@@ -219,11 +257,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     tray::create(&handle, language);
 
     // «Descargar con ymd» on a cold start: the browser link came in this process's argv.
-    let pending = open_url::PendingUrl::default();
-    if let Some(url) = open_url::parse_open_url_arg(&std::env::args().collect::<Vec<_>>()) {
-        pending.set(url);
+    if let Some(url) = open_url::parse_open_url_arg(&arguments()) {
+        app.state::<open_url::PendingUrl>().set(url);
     }
-    app.manage(pending);
 
     // Cookie bridge: (re)register the native-messaging host so it points at this executable.
     let bridge_paths = state.core.paths();
@@ -240,13 +276,17 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     timers::spawn_periodic(timers::DAY, timers::DAILY_TICK, false, move || {
         let logs_dir = logs_dir.clone();
         async move {
-            let removed = diagnostics::retention::prune_logs(
-                &logs_dir,
-                std::time::SystemTime::now(),
-                diagnostics::retention::max_age(),
-                diagnostics::retention::LOG_MAX_BYTES,
-            );
-            tracing::info!(removed, "old log files pruned");
+            let prune = move || {
+                diagnostics::retention::prune_logs(
+                    &logs_dir,
+                    std::time::SystemTime::now(),
+                    diagnostics::retention::max_age(),
+                    diagnostics::retention::LOG_MAX_BYTES,
+                )
+            };
+            if let Ok(removed) = tokio::task::spawn_blocking(prune).await {
+                tracing::info!(removed, "old log files pruned");
+            }
         }
     });
 
@@ -307,6 +347,8 @@ fn sweep_temporaries(state: &AppState) -> (usize, usize) {
 
 pub fn run() {
     let app = tauri::Builder::default()
+        // Before the plugin below: another `ymd` can hand over its link while this one starts.
+        .manage(open_url::PendingUrl::default())
         // First: a second `ymd` (e.g. `ymd --open-url` from the cookie-bridge host) hands its
         // argv to this one and exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {

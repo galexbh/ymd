@@ -2,7 +2,7 @@
 
 use pretty_assertions::assert_eq;
 use std::path::Path;
-use ymd_lib::history::{History, SCHEMA_VERSION};
+use ymd_lib::history::{History, Newer, SCHEMA_VERSION};
 use ymd_lib::model::*;
 use ymd_lib::settings::builtin_presets;
 use ymd_lib::ytdlp::progress::SavedFile;
@@ -942,4 +942,40 @@ fn the_text_of_a_download_counts_only_while_it_is_there() {
     // The old entry is gone, so its text has nowhere to go.
     h.set_transcript(first.id, &text).unwrap();
     assert!(!entry().transcript);
+}
+
+#[test]
+fn a_damaged_catalog_is_set_aside_and_a_new_one_begins() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("history.sqlite3");
+    let damaged = b"this is not a database, whatever its name says".repeat(100);
+    std::fs::write(&db, &damaged).unwrap();
+    assert!(History::open(&db).is_err());
+
+    let h = History::open_or_begin_again(&db).unwrap();
+    assert_eq!(h.query(&q(None, None, 10, 0)).unwrap().total, 0);
+    let names: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".bak-"))
+        .collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert_eq!(std::fs::read(dir.path().join(&names[0])).unwrap(), damaged);
+}
+
+#[test]
+fn a_catalog_of_a_newer_ymd_is_left_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("history.sqlite3");
+    let newer = rusqlite::Connection::open(&db).unwrap();
+    newer
+        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+        .unwrap();
+    drop(newer);
+    let error = History::open_or_begin_again(&db).err().unwrap();
+    assert!(error.is::<Newer>(), "{error:#}");
+    let left = std::fs::read_dir(dir.path()).unwrap().flatten();
+    assert!(left
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .all(|name| !name.contains(".bak-")));
 }
