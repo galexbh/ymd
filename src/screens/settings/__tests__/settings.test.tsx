@@ -72,6 +72,36 @@ describe("Ajustes → Cuentas: origen de las cookies", () => {
     expect(screen.queryByText("Importar desde el navegador ahora")).toBeNull();
   });
 
+  it("the test says when YouTube turns the cookies down, and passes once it takes them", async () => {
+    const { be, user, tick } = await renderApp({ route: "settings", section: "accounts" });
+    await user.click(screen.getByRole("radio", { name: "Firefox" }));
+    await tick(0);
+    const cases = [
+      ["bot_check", "YouTube no aceptó tus cookies", /comprueba que tienes la sesión iniciada/],
+      ["login_required", "YouTube no aceptó tus cookies", /la sesión caducó/],
+      ["rate_limited", "YouTube limitó tu conexión", /por si pide un captcha/],
+      // Any other failure keeps the general words.
+      ["network", "Se perdió la conexión", /conexión/],
+    ] as const;
+    for (const [code, title, action] of cases) {
+      be.setCookiesRefused({ code, detail: `WARNING: ${code}` });
+      await user.click(screen.getByTestId("cookies-test"));
+      await tick(0);
+      const notice = (await screen.findByText(`WARNING: ${code}`)).closest("[role='alert']");
+      expect(notice).not.toBeNull();
+      const inside = within(notice as HTMLElement);
+      expect(inside.getByText(title)).toBeInTheDocument();
+      expect(inside.getAllByText(action).length).toBeGreaterThan(0);
+      expect(screen.queryByText("Las cookies funcionan")).toBeNull();
+    }
+
+    be.setCookiesRefused(null);
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+    await tick(0);
+    expect(await screen.findByText("Las cookies funcionan")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("an absent Firefox is listed with its download link", async () => {
     const { be, user, tick } = await renderApp({
       route: "settings",

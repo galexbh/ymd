@@ -418,10 +418,13 @@ pub async fn test_url(
     };
     let args = test_argv(tools, network, cookie_args, url);
     match run_ytdlp(ytdlp, &args, TEST_TIMEOUT).await {
-        Ok(r) if r.success => CookieTestResult {
-            ok: true,
-            error: None,
-        },
+        Ok(r) if r.success => {
+            let error = refusal(&r.stderr);
+            CookieTestResult {
+                ok: error.is_none(),
+                error,
+            }
+        }
         Ok(r) => CookieTestResult {
             ok: false,
             error: Some(classify(&r.stderr)),
@@ -440,10 +443,13 @@ pub fn test_argv(
 ) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "--ignore-config".into(),
+        "--encoding".into(),
+        "utf-8".into(),
         "--simulate".into(),
         "--skip-download".into(),
         "--no-playlist".into(),
-        // Only authentication matters here, not whether a format can be picked.
+        // Only authentication matters here, not whether a format can be picked. It also turns
+        // YouTube's refusals into warnings, which `refusal` reads.
         "--ignore-no-formats-error".into(),
     ];
     if let Some(rt) = &tools.js_runtime {
@@ -561,9 +567,46 @@ pub fn parse_netscape(text: &str) -> anyhow::Result<(u32, Vec<String>)> {
 /// Classify yt-dlp stderr from a cookie operation. Kept local on purpose (a handful of
 /// cookie-specific patterns); the jobs classifier lives in `ytdlp::errors`.
 pub fn classify(stderr: &str) -> JobError {
+    JobError {
+        code: code_of(stderr),
+        detail: detail_line(stderr),
+    }
+}
+
+/// What yt-dlp warns when YouTube signs the session out while answering.
+const SESSION_EXPIRED: &str = "cookies are no longer valid";
+
+/// Why YouTube turned the cookies down in a run that still exited 0: `--ignore-no-formats-error`
+/// makes a warning of "Sign in to confirm you're not a bot" and the like, and an expired session
+/// is never more than one (the test video is public, so it plays anyway). `None` when the video
+/// can be played, or when what is missing has nothing to do with the session (a JavaScript
+/// runtime): a warning alone, such as one client answering 429, is not a refusal.
+fn refusal(stderr: &str) -> Option<JobError> {
+    let lower = stderr.to_ascii_lowercase();
+    let refused = [
+        SESSION_EXPIRED,
+        "no video formats found",
+        "requested format is not available",
+    ];
+    if !refused.iter().any(|p| lower.contains(p)) {
+        return None;
+    }
+    let code = code_of(stderr);
+    if code == ErrorCode::Unknown {
+        return None;
+    }
+    // yt-dlp ends with a generic "Requested format is not available": show the line that says why.
+    let line = stderr.lines().find(|l| code_of(l) == code)?;
+    Some(JobError {
+        code,
+        detail: line.trim().to_string(),
+    })
+}
+
+fn code_of(stderr: &str) -> ErrorCode {
     let lower = stderr.to_ascii_lowercase();
     let has = |p: &str| lower.contains(p);
-    let code = if has("could not copy chrome cookie database") || has("cookie database is locked") {
+    if has("could not copy chrome cookie database") || has("cookie database is locked") {
         ErrorCode::CookiesLocked
     } else if has("failed to decrypt")
         || has("cannot decrypt")
@@ -578,9 +621,18 @@ pub fn classify(stderr: &str) -> JobError {
         ErrorCode::AgeRestricted
     } else if has("private video") || has("video is private") {
         ErrorCode::Private
-    } else if has("login required") || has("sign in") || has("log in") || has("--username") {
+    } else if has("login required")
+        || has("sign in")
+        || has("log in")
+        || has("--username")
+        || has(SESSION_EXPIRED)
+    {
         ErrorCode::LoginRequired
-    } else if has("http error 429") || has("too many requests") || has("rate-limited by youtube") {
+    } else if has("http error 429")
+        || has("too many requests")
+        || has("rate-limited by youtube")
+        || has("captcha challenge")
+    {
         ErrorCode::RateLimited
     } else if has("unable to download")
         || has("getaddrinfo")
@@ -592,10 +644,6 @@ pub fn classify(stderr: &str) -> JobError {
         ErrorCode::Network
     } else {
         ErrorCode::Unknown
-    };
-    JobError {
-        code,
-        detail: detail_line(stderr),
     }
 }
 

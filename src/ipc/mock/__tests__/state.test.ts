@@ -367,6 +367,20 @@ describe("mock backend — auth", () => {
     expect(await api.cookiesInfo()).toBeNull();
   });
 
+  it("cookies ymd can read may still be turned down", async () => {
+    const be = installMockBackend({ clock: "manual" });
+    const firefox = { kind: "browser", browser: "firefox", profile: null } as const;
+    const error = { code: "bot_check", detail: "WARNING: not a bot" } as const;
+    be.setCookiesRefused(error);
+    expect(await api.cookiesTest(firefox)).toEqual({ ok: false, error });
+    // Not synced yet: there is nothing to turn down.
+    expect((await api.cookiesTest({ kind: "extension" })).error?.code).toBe("unknown");
+    be.simulateExtensionSync("brave", 42, [".youtube.com"]);
+    expect(await api.cookiesTest({ kind: "extension" })).toEqual({ ok: false, error });
+    be.setCookiesRefused(null);
+    expect((await api.cookiesTest(firefox)).ok).toBe(true);
+  });
+
   it("cookie test per source", async () => {
     installMockBackend({ clock: "manual" });
     expect((await api.cookiesTest({ kind: "none" })).ok).toBe(true);

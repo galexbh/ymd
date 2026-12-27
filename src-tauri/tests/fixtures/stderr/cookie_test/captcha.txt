@@ -1,0 +1,3 @@
+WARNING: [youtube] Video unavailable. YouTube is requiring a captcha challenge before playback
+WARNING: No video formats found!
+WARNING: Requested format is not available

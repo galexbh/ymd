@@ -42,6 +42,7 @@ const RULES: &[(ErrorCode, &[&str])] = &[
             "http error 429",
             "too many requests",
             "rate-limited by youtube",
+            "captcha challenge",
         ],
     ),
     (

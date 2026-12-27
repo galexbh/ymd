@@ -124,6 +124,13 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 - **Fix:** checking a link and testing the cookies let warnings through. The `rate_limited` code recognizes the 429 and YouTube's hourly limit, which starts with “Video unavailable”. When the `ERROR` line says something more precise, it wins.
 - **Where it lives:** `src-tauri/src/ytdlp/errors.rs`, `probe_args` in `src-tauri/src/ytdlp/args.rs`, `test_argv` in `src-tauri/src/auth/cookies.rs`.
 
+## The cookie test passed what YouTube turned down
+
+- **Symptom:** **Test cookies** said “The cookies work” even though YouTube asked to confirm you're not a bot, limited the connection or had closed the session.
+- **Cause:** the test uses `--ignore-no-formats-error` so the cookies don't take the blame when Node.js is missing. With that option yt-dlp turns the refusal into a warning and exits 0; an expired session is never more than a warning, because the test video is public. ymd only looked at the exit code.
+- **Fix:** when yt-dlp exits 0, `refusal` reads its warnings. It is a refusal when the session expired, or when no format is left and a warning says why. A lone 429 doesn't count if the video can be played.
+- **Where it lives:** `test_url` and `refusal` in `src-tauri/src/auth/cookies.rs`; samples in `src-tauri/tests/fixtures/stderr/cookie_test/`.
+
 ## Resuming downloads without storing secrets
 
 - **Symptom:** quitting ymd mid-download lost those downloads; saving them as-is would have left video passwords or 2FA codes on disk.

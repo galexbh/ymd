@@ -11,7 +11,7 @@ En **Ajustes → Cuentas → Cookies del navegador**:
 
 1. Elige **Firefox** como origen. ymd lo detecta (**Volver a detectar** repite la búsqueda). Si no lo tienes, **Descargar Firefox** abre su página.
 2. Elige el **Perfil** si tienes varios.
-3. Pulsa **Probar cookies**. Si funcionan, se usan en las próximas descargas.
+3. Pulsa **Probar cookies**. Si funcionan, se usan en las próximas descargas. Si sale **YouTube no aceptó tus cookies**, ymd pudo leerlas, pero la sesión caducó o YouTube pide confirmar que no eres un bot: abre YouTube en ese navegador, comprueba que tienes la sesión iniciada y vuelve a probar.
 
 Firefox puede estar abierto mientras descargas: ymd lee una copia de sus cookies.
 

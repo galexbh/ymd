@@ -23,6 +23,8 @@
 //!   - `error/<fixture>`: prints `tests/fixtures/stderr/<fixture>.txt` to stderr, exits 1
 //!     (`error-bot`, `error-private`, `error-ffmpeg` are aliases); like yt-dlp, it leaves the
 //!     warnings out with `--no-warnings`;
+//!   - `warned/<fixture>`: prints that fixture and exits 0, like yt-dlp when
+//!     `--ignore-no-formats-error` turns what went wrong into a warning;
 //!   - `hang`: starts downloading, spawns a grandchild (`sleep`), writes `<temp>/pids.txt`
 //!     ("<own pid> <grandchild pid>") and a `.part` file, then never exits;
 //!   - `hang-once[/pp]`: like `hang` while there is no `<temp>/pids.txt`, then like `success`, so
@@ -487,13 +489,14 @@ fn scenario(argv: &[String]) -> i32 {
             say(PROBE_PLAYLIST.trim());
             return 0;
         }
-        "error" => {
+        "error" | "warned" => {
             let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/fixtures/stderr")
                 .join(format!("{arg}.txt"));
             let text = std::fs::read_to_string(&fixture)
                 .unwrap_or_else(|_| format!("ERROR: fake-ytdlp: unknown fixture {arg}\n"));
-            if !args.no_warnings {
+            let fails = name == "error";
+            if fails && !args.no_warnings {
                 say_err("WARNING: fake-ytdlp is about to fail");
             }
             let quiet = args.no_warnings;
@@ -502,7 +505,7 @@ fn scenario(argv: &[String]) -> i32 {
                     say_err(line);
                 }
             }
-            return 1;
+            return i32::from(fails);
         }
         other => {
             say_err(&format!("fake-ytdlp: unknown scenario {other:?}"));
