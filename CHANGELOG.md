@@ -4,6 +4,14 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Correcciones
+
+- ymd abre aunque la **Carpeta de herramientas** esté en un disco desconectado o el Catálogo esté dañado. El archivo dañado se aparta, no se borra. Si algo impide abrir ymd, ahora lo explica.
+- Unos ajustes que no se pueden leer se apartan antes de empezar con los predeterminados; antes se guardaban encima.
+- Si el llavero del sistema estaba bloqueado al abrir ymd, las cookies de la extensión vuelven a funcionar al desbloquearlo, sin reiniciar.
+- La actualización automática de yt-dlp espera si una descarga empezó mientras llegaba la versión nueva.
+- **Exportar diagnóstico**: el nombre de un archivo podía aparecer en el informe cuando fallaba al renombrarlo.
+
 ## [0.14.0] - 2026-12-27
 
 ### Novedades
