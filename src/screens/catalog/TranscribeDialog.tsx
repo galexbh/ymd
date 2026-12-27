@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Captions } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "../../i18n";
@@ -21,6 +21,7 @@ export function TranscribeDialog({
 }) {
   const { t } = useTranslation();
   const locale = currentLocale();
+  const about = useId();
   const [language, setLanguage] = useState("");
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<CommandError | null>(null);
@@ -50,6 +51,7 @@ export function TranscribeDialog({
       open={open}
       onClose={close}
       title={t("transcript.action")}
+      describedBy={open ? about : undefined}
       footer={
         <>
           <Button variant="ghost" onClick={close}>
@@ -67,8 +69,10 @@ export function TranscribeDialog({
       }
     >
       <div className={s.dialog}>
-        <p className={s.dialogTitle}>{item.title}</p>
-        <p>{t(`transcript.dialog.${item.kind}`)}</p>
+        <div id={about} className={s.dialog}>
+          <p className={s.dialogTitle}>{item.title}</p>
+          <p>{t(`transcript.dialog.${item.kind}`)}</p>
+        </div>
         <Select
           label={t("transcript.dialog.language")}
           hint={t("transcript.dialog.languageHint")}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   AudioLines,
   BrushCleaning,
@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
+  Clock,
   Download,
   ExternalLink,
   FileText,
@@ -254,15 +255,29 @@ export function CatalogScreen() {
   );
 }
 
+/** The width that hides «Preajuste» in `catalog.module.css`. */
+const NARROW = "(max-width: 1000px)";
+const onWidth = (changed: () => void) => {
+  const query = window.matchMedia(NARROW);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+};
+
+/** How many columns are on show: a cell that spans more than there are would add another. */
+const useColumns = () => (useSyncExternalStore(onWidth, () => matchMedia(NARROW).matches) ? 5 : 6);
+
 /** A transcript that failed or found files in its way: what happened and what to do. */
 function TranscriptNotice({
   run,
   item,
   onChooseLanguage,
+  backToRow,
 }: {
   run: TranscriptJob;
   item: HistoryItem;
   onChooseLanguage: () => void;
+  /** Moves the focus to the entry, since answering takes this notice away. */
+  backToRow: () => void;
 }) {
   const { t } = useTranslation();
   const fixes = useErrorFixes();
@@ -273,46 +288,62 @@ function TranscriptNotice({
       <Notice
         tone="warning"
         title={t("transcript.conflict.title", { count })}
+        about={item.title}
         actions={[
           {
             label: t("transcript.conflict.replace"),
-            primary: true,
-            onClick: () => void resolve(run.runId, true),
+            variant: "secondary",
+            onClick: () => {
+              backToRow();
+              void resolve(run.runId, true);
+            },
           },
           {
             label: t("transcript.conflict.discard"),
-            onClick: () => void resolve(run.runId, false),
+            onClick: () => {
+              backToRow();
+              void resolve(run.runId, false);
+            },
           },
         ]}
       >
         <p>{t("transcript.conflict.body", { count })}</p>
-        {run.conflicts.map((name) => (
-          <p key={name} className={s.conflict}>
-            {name}
-          </p>
-        ))}
+        <ul className={s.conflicts}>
+          {run.conflicts.map((name) => (
+            <li key={name}>{name}</li>
+          ))}
+        </ul>
       </Notice>
     );
   }
   if (!run.error) return null;
   const { code, detail } = run.error;
-  const retry = () => void start(item.id, run.language).catch(() => {});
+  const retry = () => {
+    backToRow();
+    void start(item.id, run.language).catch(() => {});
+  };
   const actions =
     code === "no_captions"
       ? [{ label: t("fix.chooseLanguage"), primary: true, onClick: onChooseLanguage }]
       : fixes(code, code === "file_changed" ? undefined : retry, item.url);
   if (code === "folder_not_writable") {
+    actions.forEach((a) => (a.primary = false));
     actions.unshift({
       label: t("common.openFolder"),
+      primary: true,
       onClick: () => void showInFolder(item.filepath).catch(() => {}),
     });
   }
   return (
     <ErrorNotice
       code={code}
+      about={item.title}
       detail={detail}
       actions={actions}
-      onDismiss={() => void cancel(run.runId)}
+      onDismiss={() => {
+        backToRow();
+        void cancel(run.runId);
+      }}
     />
   );
 }
@@ -320,6 +351,9 @@ function TranscriptNotice({
 function CatalogRow({ item }: { item: HistoryItem }) {
   const { t } = useTranslation();
   const locale = currentLocale();
+  const columns = useColumns();
+  const button = useRef<HTMLButtonElement>(null);
+  const backToRow = () => button.current?.focus();
   const run = useTranscripts((st) => st.byItem[item.id]);
   const [asking, setAsking] = useState(false);
   const stopped = run?.stage === "error" || run?.stage === "conflict";
@@ -351,8 +385,9 @@ function CatalogRow({ item }: { item: HistoryItem }) {
             </span>
             {working ? (
               <span className={s.transcript} role="status">
-                <Icon icon={Captions} size={13} />
+                <Icon icon={run.stage === "queued" ? Clock : Captions} size={13} />
                 <span>
+                  <span className="visually-hidden">{item.title}: </span>
                   {t(`transcript.stage.${run.stage as "queued" | "captions" | "saving"}`)}
                 </span>
               </span>
@@ -363,7 +398,7 @@ function CatalogRow({ item }: { item: HistoryItem }) {
             ) : (
               <span className={s.gone}>
                 <Icon icon={CircleAlert} size={13} />
-                {t("catalog.missing")}
+                <span>{t("catalog.missing")}</span>
               </span>
             )}
           </div>
@@ -417,6 +452,7 @@ function CatalogRow({ item }: { item: HistoryItem }) {
             // one button for both, so the keyboard focus stays on it
             <Tooltip align="end" content={t(working ? "transcript.cancel" : "transcript.action")}>
               <IconButton
+                ref={button}
                 icon={working ? X : Captions}
                 size="sm"
                 aria-label={t(working ? "transcript.cancelNamed" : "transcript.actionNamed", {
@@ -454,10 +490,17 @@ function CatalogRow({ item }: { item: HistoryItem }) {
     <>
       {row}
       <LedgerRow data-testid={`catalog-transcript-${item.id}`}>
-        {/* one less than there are columns: narrow windows hide one, and spanning more than
-            there are would add another */}
-        <LedgerCell colSpan={5} className={s.noticeCell}>
-          <TranscriptNotice run={run} item={item} onChooseLanguage={() => setAsking(true)} />
+        <LedgerCell colSpan={columns} className={s.noticeCell}>
+          <TranscriptNotice
+            run={run}
+            item={item}
+            onChooseLanguage={() => {
+              // The dialog gives the focus back to where it was.
+              backToRow();
+              setAsking(true);
+            }}
+            backToRow={backToRow}
+          />
         </LedgerCell>
       </LedgerRow>
     </>

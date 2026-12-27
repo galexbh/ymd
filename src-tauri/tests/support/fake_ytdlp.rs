@@ -50,7 +50,7 @@
 //!
 //! With `--load-info-json` it downloads a caption track of that file, whose `url` says what to do:
 //! `copy:<path>` saves that file as `<home>/captions.<language>.<ext>`, `error:<fixture>` and
-//! `warned:<fixture>` are the scenarios above, and `hang` never ends. Its argv goes to the same
+//! `warned:<fixture>` are the scenarios above, `flood` never stops sending and `hang` never ends. Its argv goes to the same
 //! `.argv` file.
 //!
 //! Named `ffprobe`, it prints the number the file it is asked about starts with: its duration.
@@ -171,10 +171,23 @@ fn save_captions(info: &str, argv: &[String]) -> i32 {
             Some((scenario, fixture)) => {
                 return stderr_fixture(fixture, scenario == "error", false)
             }
+            None if entry["url"] == "flood" => {
+                flood(&home.join(format!("captions.{key}.{ext}.part")))
+            }
             None => sleep_forever(),
         }
     }
     0
+}
+
+/// A download without end; it gives up at 400 MB so that a failed test does not fill the disk.
+fn flood(to: &Path) {
+    let mut file = std::fs::File::create(to).expect("create the captions");
+    let piece = vec![b' '; 1024 * 1024];
+    for _ in 0..400 {
+        file.write_all(&piece).expect("write the captions");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 // ───────────────────────────── Script mode (H) ─────────────────────────────

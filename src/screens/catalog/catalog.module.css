@@ -11,8 +11,9 @@
 .cSize {
   width: 6.5rem;
 }
+/* six buttons, their gaps and the cell's padding, at any text size and density */
 .cActions {
-  width: 12.75rem;
+  width: calc(6 * var(--control-h-sm) + 5 * 2px + 2 * var(--space-3) + 1px);
 }
 @media (max-width: 1000px) {
   .cPreset {
@@ -52,14 +53,7 @@
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
-.gone {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
+.gone,
 .transcript {
   display: flex;
   align-items: center;
@@ -68,6 +62,7 @@
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
+.gone > span,
 .transcript > span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -80,7 +75,10 @@
 .noticeCell {
   padding-block-start: 0;
 }
-.conflict {
+.conflicts {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   overflow-wrap: anywhere;

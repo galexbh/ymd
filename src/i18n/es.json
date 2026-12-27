@@ -117,7 +117,7 @@
     },
     "no_captions": {
       "title": "El sitio no tiene subtítulos que sirvan",
-      "action": "Pasa si no los hay en el idioma hablado, si el archivo es un tramo o si no dura lo mismo que el original. Si el video está doblado, elige el idioma."
+      "action": "Pasa si no los hay en el idioma hablado, si el archivo es un tramo o si no dura lo mismo que el original. Si está doblado o sabes en qué idioma hablan, elígelo."
     },
     "file_changed": {
       "title": "El archivo cambió o ya no está",
@@ -129,7 +129,7 @@
     },
     "transcribe_failed": {
       "title": "No se pudo transcribir",
-      "action": "Reintenta. Si vuelve a fallar, copia el detalle técnico si necesitas reportarlo."
+      "action": "Reintenta. Si vuelve a fallar, actualiza yt-dlp en Dependencias y copia el detalle técnico si necesitas reportarlo."
     },
     "unknown": {
       "title": "La descarga falló por un motivo inesperado",
@@ -229,7 +229,7 @@
     "jobsMixedBody": "Abre ymd para ver qué falló en el Registro.",
     "transcriptDone": "Texto guardado",
     "transcriptFailed": "No se pudo transcribir «{{title}}»",
-    "transcriptConflict": "Falta tu respuesta para guardar un texto",
+    "transcriptConflict": "Confirma si quieres reemplazar archivos",
     "openCatalog": "Ver en el Catálogo"
   },
   "presets": {
@@ -485,7 +485,7 @@
       "video": "ymd busca los subtítulos que ya tiene el sitio y guarda, junto al video, un archivo .srt para verlos y uno .txt para leer.",
       "audio": "ymd busca los subtítulos que ya tiene el sitio y guarda el texto en un archivo .txt junto al audio.",
       "language": "Idioma hablado",
-      "languageHint": "Elígelo si el video está doblado o si ymd no encuentra los subtítulos.",
+      "languageHint": "Elígelo si el archivo está doblado o si ymd no encuentra los subtítulos.",
       "detect": "Detectar",
       "review": "Los subtítulos automáticos pueden fallar en nombres y cifras: conviene revisarlos."
     },

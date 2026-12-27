@@ -10,16 +10,16 @@ description: Captions and text for what you already downloaded.
 1. In the [**Catalog**](/ymd/en/guia/catalogo/), press **Transcribe** in the file's row. It isn't there if the file was moved or deleted.
 2. Leave **Spoken language** on **Detect** and press **Transcribe**.
 
-The row shows how it is going, and the **X** cancels it. If you ask for several, they are done one by one, without taking the turn of a download. When it finishes, ymd tells you and the row gains the **Open text** button.
+The row shows its progress, and the **X** cancels it. If you ask for several, they are done one by one, without taking up a download slot. When it finishes, ymd tells you and the **Open text** button appears in the row.
 
 ## What is saved
 
 The files go next to the original, with its name and the language:
 
-| File   | Saved with      | Good for                                                       |
-| ------ | --------------- | -------------------------------------------------------------- |
-| `.srt` | Video           | Watching the video with captions; many players load them alone |
-| `.txt` | Video and audio | Reading, searching or copying                                  |
+| File   | Saved with      | Good for                                                              |
+| ------ | --------------- | --------------------------------------------------------------------- |
+| `.srt` | Video           | Watching the video with captions; many players load them on their own |
+| `.txt` | Video and audio | Reading, searching or copying                                         |
 
 For example, `Talk.mp4` leaves `Talk.en.srt` and `Talk.en.txt`.
 

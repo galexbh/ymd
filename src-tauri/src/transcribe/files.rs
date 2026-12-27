@@ -103,16 +103,17 @@ pub fn replace(drafts: &[Draft], tag: &str) -> Result<(), CommandError> {
             .path
             .with_file_name(format!(".ymd-{tag}-{}", ext(draft)))
     };
-    let undo = |from: usize| drafts[from..].iter().for_each(|d| discard(&beside(d)));
-    for draft in drafts {
+    // Only what this call made: a name that was taken is somebody else's file.
+    let undo = |made: &[Draft]| made.iter().for_each(|d| discard(&beside(d)));
+    for (i, draft) in drafts.iter().enumerate() {
         write_new(&beside(draft), &draft.body).map_err(|e| {
-            undo(0);
+            undo(&drafts[..i]);
             error(&draft.path, &e)
         })?;
     }
     for (i, draft) in drafts.iter().enumerate() {
         std::fs::rename(beside(draft), &draft.path).map_err(|e| {
-            undo(i);
+            undo(&drafts[i..]);
             let mut failed = error(&draft.path, &e);
             if let Some(done) = i.checked_sub(1).and_then(|last| drafts.get(last)) {
                 failed.detail += &format!(" ({} was replaced)", name(&done.path));

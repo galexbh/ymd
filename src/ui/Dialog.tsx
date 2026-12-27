@@ -10,6 +10,8 @@ export interface DialogProps {
   /** called on Esc, the close button, or a backdrop click */
   onClose: () => void;
   title: ReactNode;
+  /** ids of what a screen reader should say on opening, when the focus goes past it */
+  describedBy?: string;
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
@@ -27,6 +29,7 @@ export function Dialog({
   open,
   onClose,
   title,
+  describedBy,
   children,
   footer,
   wide,
@@ -72,6 +75,7 @@ export function Dialog({
       ref={ref}
       className={cx(s.dialog, wide && s.wide, className)}
       aria-labelledby={titleId}
+      aria-describedby={describedBy}
       onCancel={(e) => {
         e.preventDefault();
         onClose();

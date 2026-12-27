@@ -1,6 +1,6 @@
 // Transcribing from the Catálogo in a real browser: the whole path, the keyboard, and the notices
 // under a row in the narrowest window.
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
 const row = (page: Page, title: string) =>
@@ -36,27 +36,34 @@ test("with the keyboard, the focus stays on the row", async ({ page, app }) => {
   await expect(video.getByRole("button", { name: /^Transcribir / })).toBeFocused();
 });
 
-test("the notices fit under their row at 880px", async ({ page, app }) => {
-  await page.setViewportSize({ width: 880, height: 760 });
-  await app.open({ scenario: "ready" });
-  await page.getByTestId("nav-catalog").click();
-  for (const title of ["Conferencia: El futuro", "Podcast Ep. 42"]) {
-    await row(page, title)
-      .getByRole("button", { name: /^Transcribir / })
-      .click();
-    await page.getByRole("dialog").getByRole("button", { name: "Transcribir" }).click();
-  }
-  const notices = page.getByTestId(/^catalog-transcript-/);
-  await expect(notices).toHaveCount(2);
-  await expect(notices.first()).toContainText("Ya hay archivos con esos nombres");
-  await expect(notices.last()).toContainText("El sitio no tiene subtítulos que sirvan");
-  const spill = await page.getByTestId("catalog-ledger").evaluate((el) => {
-    const wrap = el.parentElement!;
-    return wrap.scrollWidth - wrap.clientWidth;
-  });
-  expect(spill).toBeLessThanOrEqual(0);
+for (const width of [880, 1174]) {
+  test(`the notices take the whole row at ${width}px`, async ({ page, app }) => {
+    await page.setViewportSize({ width, height: 760 });
+    await app.open({ scenario: "ready" });
+    await page.getByTestId("nav-catalog").click();
+    for (const title of ["Conferencia: El futuro", "Podcast Ep. 42"]) {
+      await row(page, title)
+        .getByRole("button", { name: /^Transcribir / })
+        .click();
+      await page.getByRole("dialog").getByRole("button", { name: "Transcribir" }).click();
+    }
+    const notices = page.getByTestId(/^catalog-transcript-/);
+    await expect(notices).toHaveCount(2);
+    await expect(notices.first()).toContainText("Ya hay archivos con esos nombres");
+    await expect(notices.last()).toContainText("El sitio no tiene subtítulos que sirvan");
+    const spill = await page.getByTestId("catalog-ledger").evaluate((el) => {
+      const wrap = el.parentElement!;
+      return wrap.scrollWidth - wrap.clientWidth;
+    });
+    expect(spill).toBeLessThanOrEqual(0);
+    const right = (at: Locator) => at.evaluate((el) => el.getBoundingClientRect().right);
+    const edge = await right(page.getByTestId("catalog-ledger"));
+    for (const notice of await notices.all()) {
+      expect(Math.abs((await right(notice.locator("td"))) - edge)).toBeLessThan(2);
+    }
 
-  await notices.first().getByRole("button", { name: "Reemplazar" }).click();
-  await notices.last().getByRole("button", { name: "Descartar aviso" }).click();
-  await expect(notices).toHaveCount(0);
-});
+    await notices.first().getByRole("button", { name: "Reemplazar" }).click();
+    await notices.last().getByRole("button", { name: "Descartar aviso" }).click();
+    await expect(notices).toHaveCount(0);
+  });
+}

@@ -30,7 +30,7 @@ Subtítulos y texto de un archivo ya descargado, con un botón. Se entrega en do
 - Quitar la entrada del Catálogo, vaciarlo, limpiar o volver a descargar sobre el mismo archivo cancela su transcripción.
 - Al volver a descargar, la fila nueva empieza sin transcripción. Los `.srt` y `.txt` anteriores no se borran.
 - Al empezar se anotan tamaño y fecha del archivo. Si cambiaron al guardar, no se escribe nada y sale `file_changed`.
-- Ocultar ymd en la bandeja no la detiene. **Salir** la cancela. No se reanuda.
+- Ocultar ymd en la bandeja no la detiene. **Salir** la cancela, y espera si está reemplazando archivos. No se reanuda.
 
 ## Contrato IPC
 
@@ -61,7 +61,7 @@ HistoryItem.transcript: bool                 OpenTarget { kind: "transcript", id
 ## Escritura
 
 - `json3`: se quita el texto repetido y se agrupa por palabras, en 2 líneas de 42 caracteres (20 en chino, japonés y coreano) y 7 s como mucho. VTT y SRT: se respetan sus bloques y solo se limpian.
-- Los subtítulos nunca se solapan ni pasan del final. Sin etiquetas ni caracteres de control. Máximo 20 MB.
+- Los subtítulos nunca se solapan ni pasan del final. Sin etiquetas ni caracteres de control. Máximo 20 MB, y se corta la descarga al pasarlos.
 - **Archivo nuevo:** creación exclusiva; si alguien lo creó antes, `conflict`. Si falla el segundo, se borra el primero.
 - **Reemplazo:** los dos se preparan al lado y se renombran.
 - El Catálogo se actualiza al final. Si eso falla, los archivos se conservan.

@@ -200,6 +200,37 @@ fn hostile_text_stays_text() {
     assert!(!file.contains(['\u{0}', '\u{1b}', '\u{200b}']) && !file.contains("script"));
 }
 
+/// Megabytes made to be slow: going over them again for every bracket, line or caption would
+/// take minutes, and going once takes well under a second even without optimizations.
+#[test]
+fn hostile_text_is_read_once() {
+    const SIZE: usize = 1024 * 1024;
+    let one = |text: String| format!("WEBVTT\n\n00:01.000 --> 00:02.000\n{text}\n");
+    let mut bodies: Vec<String> = ["<", "<a", "{\\", "[", "[a", "<a{\\", "」"]
+        .map(|piece| one(piece.repeat(SIZE / piece.len())))
+        .to_vec();
+    // Every caption at the same time, and captions that only close quotes.
+    bodies.push("00:01.000 --> 00:02.000\nabcdefgh\n\n".repeat(100_000));
+    let quotes = |n: usize| format!("00:{:02}.{:03} --> 00:59.999\n」\n\n", n / 1000, n % 1000);
+    bodies.push((0..50_000).map(quotes).collect());
+    for body in bodies {
+        let started = std::time::Instant::now();
+        let cues = parse("vtt", &body, HOUR).unwrap();
+        let written = srt(&cues).len() + plain(&cues).len();
+        let start: String = body.chars().take(60).collect();
+        assert!(written > 0, "{start}");
+        assert!(started.elapsed().as_secs() < 10, "{start}");
+    }
+}
+
+#[test]
+fn a_bracket_that_never_closes_is_text() {
+    let body = "00:01.000 --> 00:02.000\n2 < 3 <b>sí</b> {no} {\\an8}[a [Música] fin";
+    let cues = parse("vtt", body, HOUR).unwrap();
+    assert_eq!(cues[0].text, "2 < 3 sí {no} [a [Música] fin");
+    assert_eq!(plain(&cues), "2 < 3 sí {no} [a fin\n");
+}
+
 #[test]
 fn text_is_split_in_paragraphs() {
     let far = cue(5_000, 6_000, "Otro tema.");

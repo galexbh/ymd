@@ -97,6 +97,20 @@ fn a_failed_replacement_says_what_changed_and_cleans_up() {
 }
 
 #[test]
+fn a_temporary_name_that_is_taken_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in [SRT, TXT, ".ymd-run-txt"] {
+        std::fs::write(dir.path().join(name), "mío").unwrap();
+    }
+    assert!(replace(&drafts_in(dir.path()), "run").is_err());
+    assert_eq!(names(dir.path()), [".ymd-run-txt", SRT, TXT]);
+    for name in [SRT, TXT, ".ymd-run-txt"] {
+        let body = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(body, "mío", "{name}");
+    }
+}
+
+#[test]
 fn a_second_file_that_fails_takes_the_first_with_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut drafts = drafts_in(dir.path());

@@ -189,7 +189,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             Default::default()
         }
     };
-    let orphans = jobs::sweep_orphan_tmp(&paths.tmp_dir(), &keep);
+    let orphans = jobs::sweep_orphan_tmp(&paths.tmp_dir(), || keep);
     if orphans > 0 {
         log::info!("removed {orphans} left-over job folders");
     }

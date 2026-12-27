@@ -133,7 +133,7 @@ If they're already on, click **Test cookies** on that same screen: it tells you 
 
 **Fix:** the **Open folder** button takes you to it. Check that it isn't read-only and press **Retry**.
 
-### It could not be transcribed
+### Couldn't transcribe the file
 
 `transcribe_failed`. Something failed while asking for the captions or saving them, for a reason ymd doesn't recognize.
 

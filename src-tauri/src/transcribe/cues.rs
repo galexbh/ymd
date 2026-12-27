@@ -4,7 +4,8 @@
 //!   words are regrouped into captions of up to two lines that end where a sentence or a pause
 //!   does. Any other caption was split by a person: its blocks stay as they are.
 //! - The site's text is not trusted: tags, control characters and lines that could pass for a
-//!   time are removed, and the times are put in order, without overlaps, within the file.
+//!   time are removed, and the times are put in order, without overlaps, within the file. It can
+//!   be 20 MB made to be slow, so nothing here goes over the same text again and again.
 
 use serde::Deserialize;
 
@@ -57,13 +58,14 @@ pub fn plain(cues: &[Cue]) -> String {
     let mut out = String::new();
     let mut end = 0;
     let mut paragraph = 0;
+    let mut sentence_over = false;
     for cue in cues {
         for line in without_sounds(&cue.text).lines().filter(|l| !l.is_empty()) {
             let new_speaker = line.starts_with(['-', '–', '—', '>']);
             let pause = cue.start.saturating_sub(end) >= PARAGRAPH_MS;
             let separator = if out.is_empty() {
                 ""
-            } else if pause || paragraph >= PARAGRAPH_CHARS && ends_sentence(&out) {
+            } else if pause || paragraph >= PARAGRAPH_CHARS && sentence_over {
                 paragraph = 0;
                 "\n\n"
             } else if new_speaker {
@@ -76,6 +78,7 @@ pub fn plain(cues: &[Cue]) -> String {
             out.push_str(separator);
             out.push_str(line);
             paragraph += line.chars().count();
+            sentence_over = ends_sentence(line);
             end = cue.end;
         }
     }
@@ -290,7 +293,8 @@ fn tidy(mut cues: Vec<Cue>, total: u64) -> Vec<Cue> {
             }
             // Two people at once.
             Some(last) if last.start == cue.start => {
-                last.text = format!("{}\n{}", last.text, cue.text);
+                last.text.push('\n');
+                last.text.push_str(&cue.text);
                 last.end = last.end.max(cue.end);
             }
             last => {
@@ -322,14 +326,21 @@ fn clean(text: &str) -> String {
 }
 
 /// Drops `<b>`, `</i>`, `<c.color>`, `<00:01:02.345>` and `{\an8}`. A lone `<` is text.
+///
+/// A tag ends before another one opens, so the search for its end never goes twice over the
+/// same text.
 fn without_tags(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find(['<', '{']) {
         let (before, tag) = rest.split_at(at);
         out.push_str(before);
-        let close = if tag.starts_with('<') { '>' } else { '}' };
-        let inside = tag.find(close).map(|end| &tag[1..end]).filter(|inside| {
+        let (open, close) = if tag.starts_with('<') {
+            ('<', '>')
+        } else {
+            ('{', '}')
+        };
+        let inside = closed(tag, open, close).filter(|inside| {
             let first = inside.chars().next().unwrap_or(' ');
             match close {
                 '>' => first.is_alphabetic() || first == '/' || millis(inside).is_some(),
@@ -347,6 +358,13 @@ fn without_tags(text: &str) -> String {
     out
 }
 
+/// What is between the bracket `text` starts with and its pair, if no other opens before.
+fn closed(text: &str, open: char, close: char) -> Option<&str> {
+    let inside = &text[open.len_utf8()..];
+    let end = inside.find([open, close])?;
+    inside[end..].starts_with(close).then(|| &inside[..end])
+}
+
 /// Without `[Music]` marks or musical notes: they are for who cannot hear the video. A word the
 /// site hides, `[ __ ]`, stays.
 fn without_sounds(text: &str) -> String {
@@ -355,10 +373,8 @@ fn without_sounds(text: &str) -> String {
     while let Some(at) = rest.find('[') {
         let (before, mark) = rest.split_at(at);
         out.push_str(before);
-        let sound = mark
-            .find(']')
-            .filter(|end| mark[..*end].contains(char::is_alphabetic));
-        let skip = sound.map_or(1, |end| end + 1);
+        let sound = closed(mark, '[', ']').filter(|inside| inside.contains(char::is_alphabetic));
+        let skip = sound.map_or(1, |inside| inside.len() + 2);
         if sound.is_none() {
             out.push('[');
         }

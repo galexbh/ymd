@@ -410,6 +410,52 @@ async fn what_the_site_or_a_tool_refuses_is_told_apart() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn captions_without_end_are_cut_off() {
+    let h = harness();
+    let mut endless = site(&h);
+    endless["automatic_captions"]["es-orig"][0]["url"] = "flood".into();
+    let item = h.save("a.mp4", &h.publish("a", endless), |_| {});
+    let asked = Instant::now();
+    let job = h.start(&item).await;
+    let failed = h.until(&job, Stage::Error).await.error.unwrap();
+    assert_eq!(failed.code, ErrorCode::NoCaptions);
+    assert_eq!(failed.detail, "the captions are too large");
+    // Long before the 400 MB it had ready.
+    assert!(
+        asked.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        asked.elapsed()
+    );
+    assert_eq!(h.files(), ["a.mp4"]);
+    h.tmp_is_empty().await;
+}
+
+/// The answer to a question writes out of the queue, and closing the app waits for it too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn quitting_waits_for_files_being_replaced() {
+    let h = harness();
+    let item = h.save("a.mp4", &h.publish("a", site(&h)), |_| {});
+    std::fs::write(h.video("a.es.srt"), "viejo").unwrap();
+    std::fs::write(h.video("a.es.txt"), "viejo").unwrap();
+    let job = h.start(&item).await;
+    h.until(&job, Stage::Conflict).await;
+    let mut answer = std::pin::pin!(h.transcripts.resolve(&job.run_id, true));
+    tokio::select! {
+        biased;
+        ended = &mut answer => ended.unwrap(),
+        () = std::future::ready(()) => {
+            let (ended, ()) = tokio::join!(answer, async {
+                h.transcripts.shutdown().await;
+                assert_eq!(h.read("a.es.srt"), "1\n00:00:01,000 --> 00:00:02,000\nHola a todos.\n\n");
+                assert_eq!(h.read("a.es.txt"), "Hola a todos.\n");
+            });
+            ended.unwrap();
+        }
+    }
+    assert_eq!(h.files(), ["a.es.srt", "a.es.txt", "a.mp4"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_file_of_the_person_is_only_replaced_when_they_say_so() {
     let h = harness();
     let item = h.save("a.mp4", &h.publish("a", site(&h)), |_| {});
@@ -433,7 +479,16 @@ async fn a_file_of_the_person_is_only_replaced_when_they_say_so() {
     let other = h.save("b.mp4", &h.publish("b", site(&h)), |_| {});
     h.until(&h.start(&other).await, Stage::Done).await;
 
-    h.transcripts.resolve(&job.run_id, true).await.unwrap();
+    let mut answer = std::pin::pin!(h.transcripts.resolve(&job.run_id, true));
+    tokio::select! {
+        biased;
+        ended = &mut answer => ended.unwrap(),
+        () = std::future::ready(()) => {
+            // Once the files are being written it is too late to cancel.
+            h.transcripts.cancel(&job.run_id);
+            answer.await.unwrap();
+        }
+    }
     let done = h.until(&job, Stage::Done).await;
     assert_eq!(done.conflicts, [""; 0]);
     assert_eq!(h.read("a.es.txt"), "Hola a todos.\n");

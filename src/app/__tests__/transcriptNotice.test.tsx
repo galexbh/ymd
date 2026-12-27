@@ -56,7 +56,7 @@ describe("transcript notice", () => {
     expect(screen.getByText(`No se pudo transcribir «${failed.title}»`)).toBeInTheDocument();
     expect(screen.getByText("El sitio no tiene subtítulos que sirvan")).toBeInTheDocument();
     await run(app, "taken");
-    expect(screen.getByText("Falta tu respuesta para guardar un texto")).toBeInTheDocument();
+    expect(screen.getByText("Confirma si quieres reemplazar archivos")).toBeInTheDocument();
     await app.user.click(screen.getAllByRole("button", { name: "Ver en el Catálogo" })[0]);
     expect(useNav.getState().route).toBe("catalog");
     // both are still waiting there

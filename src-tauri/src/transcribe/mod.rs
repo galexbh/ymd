@@ -85,6 +85,8 @@ pub struct Transcripts {
     runs: Mutex<Vec<Run>>,
     /// Held by the run at work.
     turn: Semaphore,
+    /// Held while the answer to a `conflict` writes its files, which is out of the queue.
+    answer: Semaphore,
     exiting: AtomicBool,
 }
 
@@ -119,6 +121,7 @@ impl Transcripts {
             env,
             runs: Mutex::default(),
             turn: Semaphore::new(1),
+            answer: Semaphore::new(1),
             exiting: AtomicBool::new(false),
         })
     }
@@ -186,18 +189,22 @@ impl Transcripts {
             self.drop_runs(|job| job.run_id == *run_id && job.stage == Stage::Conflict);
             return Ok(());
         }
+        // Before looking for the run, so that `shutdown` either waits for it or takes it away.
+        let _writing = self.answer.acquire().await;
         let ready = {
             let mut runs = self.lock();
-            let run = runs.iter_mut().find(|r| r.job.run_id == *run_id);
-            let Some(ready) = run.and_then(|r| r.waiting.take()) else {
-                return Err(CommandError::unknown("there is nothing to replace"));
-            };
+            let nothing = || CommandError::unknown("there is nothing to replace");
+            let run = runs
+                .iter_mut()
+                .find(|r| r.job.run_id == *run_id)
+                .ok_or_else(nothing)?;
+            let ready = run.waiting.take().ok_or_else(nothing)?;
+            // Under the same lock: from here on it can no longer be canceled.
+            run.job.stage = Stage::Saving;
+            run.job.conflicts.clear();
+            self.env.emit(&run.job);
             ready
         };
-        self.update(run_id, |job| {
-            job.stage = Stage::Saving;
-            job.conflicts.clear();
-        });
         let result = self.save(run_id, ready, true).await;
         self.finish(run_id, result);
         Ok(())
@@ -221,7 +228,10 @@ impl Transcripts {
             self.exiting.store(true, Ordering::SeqCst);
         }
         self.drop_runs(|_| true);
-        let _ = tokio::time::timeout(SHUTDOWN_LIMIT, self.turn.acquire()).await;
+        let idle = async { tokio::join!(self.turn.acquire(), self.answer.acquire()) };
+        if tokio::time::timeout(SHUTDOWN_LIMIT, idle).await.is_err() {
+            log::warn!("transcript: closing without waiting any longer");
+        }
     }
 
     /// Takes runs out of the list, which stops their work, and announces them as canceled. One
@@ -329,7 +339,8 @@ impl Transcripts {
             auth_args: &auth_args,
         };
         let found = captions::fetch(&request, || gone.clone().wait()).await?;
-        let text = cues::plain(&found.cues);
+        let cues = found.cues;
+        let (srt, text) = blocking(move || Ok((cues::srt(&cues), cues::plain(&cues)))).await?;
         if text.is_empty() {
             return Err(CommandError::new(
                 ErrorCode::NoCaptions,
@@ -337,7 +348,6 @@ impl Transcripts {
             ));
         }
         let language = found.language.or(language);
-        let srt = cues::srt(&found.cues);
         let ready = Ready {
             drafts: files::drafts(&media, item.kind, language.as_deref(), srt, text),
             item,

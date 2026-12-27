@@ -50,7 +50,9 @@ describe("Transcribir", () => {
 
     await user.click(button(video, `Transcribir ${video.title}`));
     let dialog = await screen.findByRole("dialog", { name: "Transcribir" });
-    expect(within(dialog).getByText(video.title)).toBeInTheDocument();
+    // The focus goes straight to the language, past what the dialog is about.
+    expect(dialog).toHaveAccessibleDescription(expect.stringContaining(video.title));
+    expect(dialog).toHaveAccessibleDescription(expect.stringContaining("junto al video"));
     expect(within(dialog).getByText(/un archivo \.srt para verlos y uno \.txt/)).toBeVisible();
     const languages = within(dialog).getByLabelText("Idioma hablado");
     expect(languages).toHaveDisplayValue("Detectar");
@@ -75,7 +77,9 @@ describe("Transcribir", () => {
     expect(calls(be, "transcript_start")[0].args).toEqual({
       req: { itemId: video.id, language: "pt" },
     });
-    expect(within(row(video)).getByRole("status")).toHaveTextContent("Buscando subtítulos");
+    expect(within(row(video)).getByRole("status")).toHaveTextContent(
+      `${video.title}: Buscando subtítulos`,
+    );
     expect(within(row(video)).queryByRole("button", { name: /^Abrir el texto/ })).toBeNull();
 
     await tick(3000);
@@ -118,12 +122,25 @@ describe("Transcribir", () => {
     // the row already says it
     expect(screen.queryByText(/^No se pudo transcribir «/)).toBeNull();
 
-    await user.click(within(notice).getByRole("button", { name: "Elegir el idioma" }));
-    const dialog = await screen.findByRole("dialog", { name: "Transcribir" });
+    const choose = { name: `Elegir el idioma: ${bare.title}` };
+    await user.click(within(notice).getByRole("button", choose));
+    let dialog = await screen.findByRole("dialog", { name: "Transcribir" });
     await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
-    await user.click(within(notice).getByRole("button", { name: "Descartar aviso" }));
+
+    // Starting again takes the notice away, and the keyboard goes on from the row.
+    await user.click(within(notice).getByRole("button", choose));
+    dialog = await screen.findByRole("dialog", { name: "Transcribir" });
+    await user.click(within(dialog).getByRole("button", { name: "Transcribir" }));
+    await tick(1);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(button(bare, `Cancelar la transcripción de ${bare.title}`)).toHaveFocus();
+
+    await tick(3000);
+    const again = await screen.findByTestId(`catalog-transcript-${bare.id}`);
+    await user.click(within(again).getByRole("button", { name: `Descartar aviso: ${bare.title}` }));
     await tick(0);
     expect(screen.queryByTestId(`catalog-transcript-${bare.id}`)).toBeNull();
+    expect(button(bare, `Transcribir ${bare.title}`)).toHaveFocus();
     expect(be.snapshot().transcripts).toEqual([]);
   });
 
@@ -135,7 +152,7 @@ describe("Transcribir", () => {
     const notice = () => screen.findByTestId(`catalog-transcript-${done.id}`);
     expect(within(await notice()).getByText("Ya hay archivos con esos nombres")).toBeVisible();
     expect(within(await notice()).getByText(/\.es\.srt$/)).toBeVisible();
-    await user.click(within(await notice()).getByRole("button", { name: "Descartar" }));
+    await user.click(within(await notice()).getByRole("button", { name: /^Descartar: / }));
     await tick(0);
     expect(calls(be, "transcript_resolve")[0].args).toMatchObject({ replace: false });
     expect(screen.queryByTestId(`catalog-transcript-${done.id}`)).toBeNull();
@@ -143,7 +160,7 @@ describe("Transcribir", () => {
 
     await transcribe(app, done);
     await tick(3000);
-    await user.click(within(await notice()).getByRole("button", { name: "Reemplazar" }));
+    await user.click(within(await notice()).getByRole("button", { name: /^Reemplazar: / }));
     await tick(0);
     expect(calls(be, "transcript_resolve")[1].args).toMatchObject({ replace: true });
     expect(await screen.findByText("Texto guardado")).toBeInTheDocument();
@@ -156,10 +173,10 @@ describe("Transcribir", () => {
     be.failTranscript(video.id, "folder_not_writable");
     await tick(0);
     const notice = () => screen.findByTestId(`catalog-transcript-${video.id}`);
-    await user.click(within(await notice()).getByRole("button", { name: "Abrir carpeta" }));
+    await user.click(within(await notice()).getByRole("button", { name: /^Abrir carpeta: / }));
     expect(calls(be, "plugin:opener|reveal_item_in_dir")).toHaveLength(1);
     // the retry keeps the language
-    await user.click(within(await notice()).getByRole("button", { name: "Reintentar" }));
+    await user.click(within(await notice()).getByRole("button", { name: /^Reintentar: / }));
     await tick(0);
     expect(calls(be, "transcript_start")[1].args).toEqual({
       req: { itemId: video.id, language: "en" },
@@ -168,7 +185,12 @@ describe("Transcribir", () => {
     be.failTranscript(video.id, "file_changed");
     await tick(0);
     expect(within(await notice()).getByText("El archivo cambió o ya no está")).toBeVisible();
-    expect(within(await notice()).queryByRole("button", { name: "Reintentar" })).toBeNull();
+    expect(within(await notice()).queryByRole("button", { name: /^Reintentar/ })).toBeNull();
+
+    be.failTranscript(video.id, "transcribe_failed");
+    await tick(0);
+    await user.click(within(await notice()).getByRole("button", { name: /yt-dlp/ }));
+    expect(await screen.findByRole("heading", { name: "Dependencias" })).toBeVisible();
   });
 
   it("keeps the dialog open when it can't even start", async () => {

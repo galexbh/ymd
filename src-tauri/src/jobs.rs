@@ -549,9 +549,12 @@ impl JobManager {
             }
         }
         self.lock().leftovers.extend(still);
-        let mut keep = self.active_ids();
-        keep.extend(pending());
-        removed + sweep_orphan_tmp(&self.env.tmp_dir(), &keep)
+        let keep = || {
+            let mut keep = self.active_ids();
+            keep.extend(pending());
+            keep
+        };
+        removed + sweep_orphan_tmp(&self.env.tmp_dir(), keep)
     }
 
     /// Job tmp dirs waiting for a retry of their deletion.

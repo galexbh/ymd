@@ -117,7 +117,7 @@
     },
     "no_captions": {
       "title": "The site has no captions that can be used",
-      "action": "It happens when there are none in the spoken language, when the file is a section, or when it is not as long as the original. If the video is dubbed, choose the language."
+      "action": "It happens when there are none in the spoken language, when the file is a section, or when it is not as long as the original. If it is dubbed or you know the language they speak, choose it."
     },
     "file_changed": {
       "title": "The file changed or is gone",
@@ -128,8 +128,8 @@
       "action": "Check that the folder is not read-only and try again."
     },
     "transcribe_failed": {
-      "title": "It could not be transcribed",
-      "action": "Try again. If it keeps failing, copy the technical detail in case you need to report it."
+      "title": "Couldn’t transcribe the file",
+      "action": "Retry. If it fails again, update yt-dlp in Dependencies and copy the technical detail if you need to report it."
     },
     "unknown": {
       "title": "The download failed for an unexpected reason",
@@ -229,7 +229,7 @@
     "jobsMixedBody": "Open ymd to see what failed in the Ledger.",
     "transcriptDone": "Text saved",
     "transcriptFailed": "Couldn’t transcribe “{{title}}”",
-    "transcriptConflict": "A text needs your answer to be saved",
+    "transcriptConflict": "Confirm whether to replace files",
     "openCatalog": "See it in the Catalog"
   },
   "presets": {
@@ -474,8 +474,8 @@
     "actionNamed": "Transcribe {{title}}",
     "open": "Open text",
     "openNamed": "Open the text of {{title}}",
-    "cancel": "Cancel the transcript",
-    "cancelNamed": "Cancel the transcript of {{title}}",
+    "cancel": "Cancel the transcription",
+    "cancelNamed": "Cancel the transcription of {{title}}",
     "stage": {
       "queued": "Waiting to transcribe",
       "captions": "Looking for captions",
@@ -485,13 +485,13 @@
       "video": "ymd looks for the captions the site already has and saves, next to the video, an .srt file to watch them and a .txt one to read.",
       "audio": "ymd looks for the captions the site already has and saves the text in a .txt file next to the audio.",
       "language": "Spoken language",
-      "languageHint": "Choose it if the video is dubbed or if ymd can’t find the captions.",
+      "languageHint": "Choose it if the file is dubbed or if ymd can’t find the captions.",
       "detect": "Detect",
       "review": "Automatic captions can get names and figures wrong, so give them a check."
     },
     "conflict": {
-      "title_one": "There is already a file with that name",
-      "title_other": "There are already files with those names",
+      "title_one": "A file with that name already exists",
+      "title_other": "Files with those names already exist",
       "body_one": "If you replace it, what it contains is lost.",
       "body_other": "If you replace them, what they contain is lost.",
       "replace": "Replace",

@@ -26,10 +26,12 @@ const LIMIT: Duration = Duration::from_secs(60);
 /// How far the file may be from the video of the site (milliseconds). Past it something was cut
 /// out and every caption after it would be late. YouTube rounds its durations to a second.
 const MAX_DRIFT_MS: u64 = 1_000;
-/// Largest captions file ymd reads.
+/// Largest captions file ymd takes.
 const MAX_BYTES: u64 = 20 * 1024 * 1024;
 /// Marks the site's own recognition of the original audio.
 const ORIGINAL: &str = "-orig";
+
+const TOO_LARGE: &str = "the captions are too large";
 
 pub struct Captions {
     pub cues: Vec<Cue>,
@@ -66,26 +68,8 @@ where
             "yt-dlp is not installed",
         ));
     };
-    let ask = |args: Vec<String>| {
-        let stopped = cancel();
-        async move {
-            let env = args::child_env(req.tools);
-            let done = run::output(ytdlp, &args, env, LIMIT, stopped).await?;
-            if done.status.success() {
-                Ok(done)
-            } else {
-                Err(probe::failure(&done))
-            }
-        }
-    };
-
-    let answer = ask(args::info_args(
-        &req.item.url,
-        req.tools,
-        req.network,
-        req.auth_args,
-    ))
-    .await?;
+    let args = args::info_args(&req.item.url, req.tools, req.network, req.auth_args);
+    let answer = ask(ytdlp, req.tools, &args, cancel()).await?;
     let info = probe::json_of(&answer.stdout)?;
     let track = choose(&info, req.item.video_id.as_deref(), req.spoken).map_err(none)?;
     same_length(&info, req.duration).map_err(none)?;
@@ -98,13 +82,19 @@ where
         key: &track.key,
         auto: track.auto,
     };
-    let done = ask(args::caption_args(
-        &spec,
-        req.tools,
-        req.network,
-        req.auth_args,
-    ))
-    .await?;
+    let args = args::caption_args(&spec, req.tools, req.network, req.auth_args);
+    let mut too_large = false;
+    let stop = async {
+        tokio::select! {
+            () = cancel() => {}
+            () = passes(req.dir, MAX_BYTES) => too_large = true,
+        }
+    };
+    let done = ask(ytdlp, req.tools, &args, stop).await;
+    if too_large {
+        return Err(none(TOO_LARGE));
+    }
+    let done = done?;
     let Some((ext, body)) = read(req.dir, &track.key)? else {
         // yt-dlp can fail to download them and still end well: it says why in a warning.
         let failed = probe::failure(&done);
@@ -113,7 +103,9 @@ where
             _ => failed,
         });
     };
-    let cues = cues::parse(ext, &body, req.duration)
+    let total = req.duration;
+    let cues = super::blocking(move || Ok(cues::parse(ext, &body, total)))
+        .await?
         .ok_or_else(|| none(format!("the {ext} captions could not be read")))?;
     Ok(Captions {
         cues,
@@ -124,6 +116,42 @@ where
         },
         language: Some(track.language),
     })
+}
+
+/// Runs yt-dlp once; a failure is told by what it printed.
+async fn ask(
+    ytdlp: &Path,
+    tools: &Tools,
+    args: &[String],
+    cancel: impl Future<Output = ()>,
+) -> CmdResult<run::Output> {
+    let done = run::output(ytdlp, args, args::child_env(tools), LIMIT, cancel).await?;
+    if done.status.success() {
+        Ok(done)
+    } else {
+        Err(probe::failure(&done))
+    }
+}
+
+/// Ends when the files in `dir` take more than `limit` bytes. A site can send without end and
+/// never say how much, so yt-dlp's own limit is not enough.
+async fn passes(dir: &Path, limit: u64) {
+    loop {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
+            continue;
+        };
+        let mut total = 0;
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            // By its path: Windows does not keep the size in the folder up to date.
+            total += tokio::fs::metadata(entry.path())
+                .await
+                .map_or(0, |meta| meta.len());
+        }
+        if total > limit {
+            return;
+        }
+    }
 }
 
 /// A caption track that says what is spoken.
@@ -314,7 +342,7 @@ fn read(dir: &Path, key: &str) -> CmdResult<Option<(&'static str, String)>> {
             .read_to_end(&mut body)
             .map_err(CommandError::unknown)?;
         if body.len() as u64 > MAX_BYTES {
-            return Err(none("the captions are too large"));
+            return Err(none(TOO_LARGE));
         }
         return Ok(Some((ext, String::from_utf8_lossy(&body).into_owned())));
     }
