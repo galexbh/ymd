@@ -89,6 +89,20 @@ pub struct History {
     conn: Mutex<Connection>,
 }
 
+/// The catalog was written by a later version of ymd.
+#[derive(Debug, thiserror::Error)]
+#[error("history database schema v{0} is newer than this app (v{SCHEMA_VERSION})")]
+pub struct Newer(i64);
+
+/// Whether SQLite says that the file is not a database, or that it is broken.
+fn is_damaged(e: &anyhow::Error) -> bool {
+    use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+    e.chain()
+        .filter_map(|cause| cause.downcast_ref::<rusqlite::Error>())
+        .filter_map(rusqlite::Error::sqlite_error_code)
+        .any(|code| matches!(code, DatabaseCorrupt | NotADatabase))
+}
+
 /// What it takes to transcribe a recorded download.
 #[derive(Debug, Clone)]
 pub struct Recording {
@@ -123,6 +137,35 @@ impl History {
         Self::init(conn)
     }
 
+    /// [`History::open`], for the start of ymd: a damaged database is set aside and a new one
+    /// begins, or ymd could never open again.
+    pub fn open_or_begin_again(path: &Path) -> anyhow::Result<Self> {
+        let damage = match Self::open(path) {
+            Err(e) if is_damaged(&e) => e,
+            opened => return opened,
+        };
+        let aside = crate::paths::set_aside(path).context("setting the damaged catalog aside")?;
+        // They belong to the old one, and SQLite would apply them to the new one.
+        for ext in ["-wal", "-shm"] {
+            let with = |file: &Path| {
+                let mut name = file.as_os_str().to_owned();
+                name.push(ext);
+                PathBuf::from(name)
+            };
+            match std::fs::rename(with(path), with(&aside)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(e).context("setting the damaged catalog aside")
+                }
+                _ => {}
+            }
+        }
+        log::error!(
+            "history: {damage:#}; starting a new one, the damaged file is now {}",
+            aside.display()
+        );
+        Self::open(path)
+    }
+
     pub fn open_in_memory() -> anyhow::Result<Self> {
         Self::init(Connection::open_in_memory()?)
     }
@@ -149,15 +192,15 @@ impl History {
     /// it. It never goes back down, even after deletes or `clear`.
     pub fn max_seq_hint(&self) -> u64 {
         let conn = self.conn();
-        let recorded: Option<i64> = conn
-            .query_row("SELECT MAX(seq) FROM last_number", [], |r| r.get(0))
-            .ok()
-            .flatten();
+        let highest = |sql: &str| -> Option<i64> {
+            conn.query_row(sql, [], |r| r.get(0)).unwrap_or_else(|e| {
+                log::warn!("history: cannot read the last number: {e}");
+                None
+            })
+        };
+        let recorded = highest("SELECT MAX(seq) FROM last_number");
         // Unfinished downloads keep their number: the next one must come after them too.
-        let from_pending: Option<i64> = conn
-            .query_row("SELECT MAX(seq) FROM pending_jobs", [], |r| r.get(0))
-            .ok()
-            .flatten();
+        let from_pending = highest("SELECT MAX(seq) FROM pending_jobs");
         recorded.max(from_pending).unwrap_or(0).max(0) as u64
     }
 
@@ -611,7 +654,7 @@ fn drive_of(path: &Path) -> &Path {
 fn migrate(conn: &mut Connection) -> anyhow::Result<()> {
     let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if current > SCHEMA_VERSION {
-        bail!("history database schema v{current} is newer than this app (v{SCHEMA_VERSION})");
+        return Err(Newer(current).into());
     }
     for (i, sql) in MIGRATIONS.iter().enumerate().skip(current.max(0) as usize) {
         let tx = conn.transaction()?;

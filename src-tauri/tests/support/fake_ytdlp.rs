@@ -11,6 +11,7 @@
 //!   `sleep <ms>`   wait                          `hang`         sleep forever (cancel tests)
 //!   `touch <path>` create a file (+ parents)     `exit <code>`  stop with that exit code
 //!   `cat <path>`   copy a file to stdout (e.g. a recorded `-J` JSON fixture)
+//!   `leave <path>` leave a process behind that holds the output for a minute; its pid goes there
 //!   Text and paths expand `{arg:-o}` / `{arg:-P}` (value after that flag; `-P` defaults to
 //!   `.`), `{cwd}`, `{pid}` and `{env:NAME}`.
 //! - Otherwise a built-in scenario, from `FAKE_YTDLP_SCENARIO` or else from the URL
@@ -284,6 +285,7 @@ fn run(script: &str, argv: &[String]) -> i32 {
                 let _ = o.write_all(body.as_bytes());
                 let _ = o.flush();
             }
+            "leave" => leave_behind(Path::new(rest.trim())),
             "exit" => return rest.trim().parse().unwrap_or(1),
             other => panic!("fake-ytdlp: unknown directive {other:?}"),
         }
@@ -884,16 +886,21 @@ fn scenario(argv: &[String]) -> i32 {
         }
     }
     if name == "orphan" {
-        // Inherits stdout and stderr, like an ffmpeg that outlives yt-dlp.
-        #[allow(clippy::zombie_processes)]
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .env("FAKE_YTDLP_SCENARIO", "sleep/60000")
-            .env_remove("FAKE_YTDLP_SCRIPT")
-            .env_remove("FAKE_YTDLP_ARGV_FILE")
-            .stdin(std::process::Stdio::null())
-            .spawn()
-            .expect("spawn orphan");
-        std::fs::write(home.join("orphan.pid"), child.id().to_string()).expect("write pid");
+        leave_behind(&home.join("orphan.pid"));
     }
     code
+}
+
+/// Starts a process that inherits stdout and stderr and holds them for a minute, like an ffmpeg
+/// that outlives yt-dlp, and writes its id to `pid`.
+fn leave_behind(pid: &Path) {
+    #[allow(clippy::zombie_processes)]
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .env("FAKE_YTDLP_SCENARIO", "sleep/60000")
+        .env_remove("FAKE_YTDLP_SCRIPT")
+        .env_remove("FAKE_YTDLP_ARGV_FILE")
+        .stdin(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn orphan");
+    std::fs::write(pid, child.id().to_string()).expect("write pid");
 }

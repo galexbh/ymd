@@ -172,9 +172,8 @@ pub fn write_zip(out: &Path, info: &str, logs_dir: &Path, now: SystemTime) -> an
             if now.duration_since(f.modified).unwrap_or_default() > max_age() {
                 continue;
             }
-            let Ok(bytes) = std::fs::read(&f.path) else {
-                continue;
-            };
+            let bytes = std::fs::read(&f.path)
+                .unwrap_or_else(|e| format!("ymd could not read this file: {e}").into_bytes());
             let text = String::from_utf8_lossy(&bytes);
             let mut clean = String::with_capacity(text.len());
             for line in text.lines() {
@@ -194,19 +193,15 @@ pub fn write_zip(out: &Path, info: &str, logs_dir: &Path, now: SystemTime) -> an
 
         zip.start_file("timings.txt", opts)?;
         zip.write_all(timings_text(all_lines.iter().map(String::as_str), TIMINGS_JOBS).as_bytes())?;
-        zip.finish()?;
+        // Closed before it is renamed.
+        drop(zip.finish()?);
+        std::fs::rename(&part, out)?;
         Ok(())
     })();
-    match result {
-        Ok(()) => {
-            std::fs::rename(&part, out)?;
-            Ok(())
-        }
-        Err(e) => {
-            let _ = std::fs::remove_file(&part);
-            Err(e)
-        }
+    if result.is_err() {
+        let _ = std::fs::remove_file(&part);
     }
+    result
 }
 
 /// Entry names that must never appear in an export.

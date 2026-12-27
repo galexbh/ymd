@@ -46,7 +46,8 @@ pub async fn settings_set(state: State<'_>, settings: Settings) -> CmdResult<Arc
         state.core.set_paths(Arc::new(paths));
     } else {
         // Saving settings is also the user's way to make ymd look at the tools again.
-        state.core.deps.read().await.invalidate_tools().await;
+        let deps = state.core.deps.read().await.clone();
+        deps.invalidate_tools().await;
     }
     if new.language != old.language {
         crate::tray::relabel(&state.core.app, new.language);

@@ -103,6 +103,20 @@ enum Saved {
     Conflict(Vec<String>, Ready),
 }
 
+/// Why a run did not get to its end.
+#[derive(Debug)]
+pub enum Stop {
+    /// Nobody wants it any more.
+    Canceled,
+    Failed(CommandError),
+}
+
+impl From<CommandError> for Stop {
+    fn from(error: CommandError) -> Self {
+        Self::Failed(error)
+    }
+}
+
 pub struct Transcripts {
     env: Arc<dyn TranscriptEnv>,
     runs: Mutex<Vec<Run>>,
@@ -256,7 +270,7 @@ impl Transcripts {
             ready
         };
         let result = self.save(run_id, ready, true).await;
-        self.finish(run_id, result);
+        self.finish(run_id, result.map_err(Stop::from));
         Ok(())
     }
 
@@ -318,13 +332,16 @@ impl Transcripts {
         // In a task of its own, so that a panic ends the run like any other failure.
         let me = Arc::clone(&self);
         let work = tokio::spawn(async move { me.work(task).await });
-        let result = work.await.unwrap_or_else(|e| Err(CommandError::unknown(e)));
+        let result = work
+            .await
+            .unwrap_or_else(|e| Err(CommandError::unknown(e).into()));
         crate::jobs::remove_dir_retrying(&dir).await;
         drop(turn);
         let (outcome, code) = match &result {
             Ok(Saved::Done) => ("done", String::new()),
             Ok(Saved::Conflict(..)) => ("conflict", String::new()),
-            Err(e) => ("error", wire_name(&e.code)),
+            Err(Stop::Canceled) => ("canceled", String::new()),
+            Err(Stop::Failed(e)) => ("error", wire_name(&e.code)),
         };
         tracing::info!(
             duration_ms = elapsed_ms(started),
@@ -336,7 +353,7 @@ impl Transcripts {
     }
 
     /// Everything from the site, or from the audio, to the disk.
-    async fn work(self: &Arc<Self>, task: Task) -> CmdResult<Saved> {
+    async fn work(self: &Arc<Self>, task: Task) -> Result<Saved, Stop> {
         let run_id = task.run_id;
         let first = if task.use_captions {
             Stage::Captions
@@ -364,7 +381,7 @@ impl Transcripts {
         let cues = found.cues;
         let (srt, text) = blocking(move || Ok((cues::srt(&cues), cues::plain(&cues)))).await?;
         if text.is_empty() {
-            return Err(CommandError::new(ErrorCode::NoSpeech, "there are no words"));
+            return Err(CommandError::new(ErrorCode::NoSpeech, "there are no words").into());
         }
         let language = found.language.or(task.language);
         let ready = Ready {
@@ -378,16 +395,14 @@ impl Transcripts {
             job.source = Some(found.source);
             job.language = language;
         })?;
-        self.save(&run_id, ready, false).await
+        Ok(self.save(&run_id, ready, false).await?)
     }
 
     /// [`Self::update`] for a run at work: canceled, it goes no further.
-    fn advance(&self, run_id: &JobId, change: impl FnOnce(&mut TranscriptJob)) -> CmdResult<()> {
-        if self.update(run_id, change) {
-            Ok(())
-        } else {
-            Err(CommandError::unknown("canceled"))
-        }
+    fn advance(&self, run_id: &JobId, change: impl FnOnce(&mut TranscriptJob)) -> Result<(), Stop> {
+        self.update(run_id, change)
+            .then_some(())
+            .ok_or(Stop::Canceled)
     }
 
     /// The captions the site has for the file.
@@ -436,7 +451,7 @@ impl Transcripts {
         tools: &Tools,
         duration: u64,
         miss: Option<Miss>,
-    ) -> CmdResult<Captions> {
+    ) -> Result<Captions, Stop> {
         let run_id = &task.run_id;
         let (error, site) = miss.map_or((None, None), |m| (Some(m.error), m.language));
         let language = task.language.clone().or(site);
@@ -454,16 +469,16 @@ impl Transcripts {
             // What is left is the site, and what went wrong there.
             let none = "there is no transcriber for this system";
             let none = || CommandError::new(ErrorCode::TranscribeFailed, none);
-            return Err(error.unwrap_or_else(none));
+            return Err(error.unwrap_or_else(none).into());
         }
         self.advance(run_id, |job| job.source = Some(TranscriptSource::Local))?;
         if !speaks {
             let why = "the transcriber does not know this language";
-            return Err(CommandError::new(ErrorCode::LanguageUnsupported, why));
+            return Err(CommandError::new(ErrorCode::LanguageUnsupported, why).into());
         }
         let Transcriber::Ready(engine) = transcriber else {
             let why = error.map_or_else(|| "it is not installed".into(), |e| e.detail);
-            return Err(CommandError::new(ErrorCode::TranscriberMissing, why));
+            return Err(CommandError::new(ErrorCode::TranscriberMissing, why).into());
         };
 
         self.advance(run_id, |job| job.stage = Stage::Audio)?;
@@ -518,7 +533,14 @@ impl Transcripts {
                 }
             }
             if let Some(text) = ready.drafts.last() {
-                history.set_transcript(ready.item.id, &text.path)?;
+                history
+                    .set_transcript(ready.item.id, &text.path)
+                    .inspect_err(|_| {
+                        // Or trying again would find its own files in the way.
+                        if !over {
+                            files::take_back(&ready.drafts);
+                        }
+                    })?;
             }
             Ok(Saved::Done)
         })
@@ -526,7 +548,7 @@ impl Transcripts {
     }
 
     /// Announces how a run ended. Only a failure or a question keeps it in the list.
-    fn finish(&self, run_id: &JobId, result: CmdResult<Saved>) {
+    fn finish(&self, run_id: &JobId, result: Result<Saved, Stop>) {
         let mut runs = self.lock();
         let Some(at) = runs.iter().position(|r| r.job.run_id == *run_id) else {
             return;
@@ -539,7 +561,8 @@ impl Transcripts {
                 run.job.conflicts = names;
                 run.waiting = Some(ready);
             }
-            Err(CommandError { code, detail }) => {
+            Err(Stop::Canceled) => run.job.stage = Stage::Canceled,
+            Err(Stop::Failed(CommandError { code, detail })) => {
                 // `Unknown` talks about a download.
                 let code = match code {
                     ErrorCode::Unknown => ErrorCode::TranscribeFailed,
@@ -550,7 +573,7 @@ impl Transcripts {
             }
         }
         self.env.emit(&run.job);
-        if run.job.stage == Stage::Done {
+        if matches!(run.job.stage, Stage::Done | Stage::Canceled) {
             runs.remove(at);
         }
     }

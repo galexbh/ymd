@@ -18,6 +18,7 @@
 use super::transcriber;
 use crate::model::{DepId, DepLevel, UpdateChannel};
 use crate::paths::exe_name;
+use std::borrow::Cow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Os {
@@ -56,7 +57,7 @@ impl Platform {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArchiveKind {
     /// The asset is the executable itself.
     Raw,
@@ -78,11 +79,11 @@ pub enum Checksum {
 /// A file ymd only accepts when it is byte for byte the one this version was made with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
-    pub name: String,
-    pub url: String,
+    pub name: Cow<'static, str>,
+    pub url: Cow<'static, str>,
     pub bytes: u64,
     /// Lowercase hex.
-    pub sha256: String,
+    pub sha256: Cow<'static, str>,
 }
 
 /// Where a source's releases are resolved.
@@ -166,7 +167,7 @@ impl DepSpec {
             Some(s) if !s.binaries.is_empty() => s.binaries.iter().map(|b| exe_name(b)).collect(),
             _ => vec![exe_name(self.exe)],
         };
-        files.extend(self.model.iter().map(|m| m.name.clone()));
+        files.extend(self.model.iter().map(|m| m.name.to_string()));
         files
     }
 
@@ -389,7 +390,7 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                 src(
                     transcriber::REPO,
                     Some(transcriber::VERSION),
-                    pin.name.clone(),
+                    pin.name.to_string(),
                     archive,
                     &[transcriber::EXE],
                     Checksum::Pinned(pin),

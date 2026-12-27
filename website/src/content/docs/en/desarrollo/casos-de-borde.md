@@ -61,6 +61,13 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 - **Fix:** the list is read before the keychain is touched. If it can't be read, the whole change fails; if it is damaged, it is set aside as `accounts.json.bak-<date>` and a new one starts.
 - **Where it lives:** `index_to_change` and `OsKeychain::change` in `src-tauri/src/auth/keychain.rs`.
 
+## ymd could fail to open without saying why
+
+- **Symptom:** none known; found in a code review.
+- **Cause:** an error in `setup` ends Tauri with a panic, and the released build has no console. A **Tools folder** on a drive that is not connected, or a damaged Catalog, was enough. Besides, settings that could not be read were taken as empty and saved over.
+- **Fix:** without the folder, the tools show as not installed and ymd opens. A damaged Catalog or settings file is set aside as `history.sqlite3.bak-<date>` or `settings.json.bak-<date>`. Whatever still stops ymd from starting is explained in a dialog.
+- **Where:** `start` and `tell_and_quit` in `src-tauri/src/lib.rs`, `open_or_begin_again` in `history.rs`, `set_aside` in `paths.rs`.
+
 ## A finished download could stay in progress
 
 - **Symptom:** yt-dlp had already exited, but the download did not end until it was canceled.

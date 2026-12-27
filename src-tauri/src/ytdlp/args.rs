@@ -432,13 +432,25 @@ pub fn postprocess_args(preset: &Preset) -> Vec<String> {
     a
 }
 
+/// `1-3,7`: thousands of numbers one by one would not fit in a command line on Windows. The order
+/// stays as it is.
+fn ranges(items: &[u32]) -> String {
+    items
+        .chunk_by(|a, b| a.checked_add(1) == Some(*b))
+        .map(|run| match run {
+            [first, .., last] => format!("{first}-{last}"),
+            one => one.iter().map(u32::to_string).collect(),
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 pub fn playlist_args(items: Option<&[u32]>) -> Vec<String> {
     match items {
         None => vec![s("--no-playlist")],
         Some([]) => vec![s("--yes-playlist")],
         Some(items) => {
-            let list: Vec<String> = items.iter().map(u32::to_string).collect();
-            vec![s("--yes-playlist"), s("--playlist-items"), list.join(",")]
+            vec![s("--yes-playlist"), s("--playlist-items"), ranges(items)]
         }
     }
 }

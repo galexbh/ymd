@@ -239,7 +239,30 @@ fn load_non_object_json_is_treated_as_corrupt() {
     let file = dir.path().join("settings.json");
     std::fs::write(&file, "[1,2,3]").unwrap();
     assert_eq!(load(&file, defs()), defs());
-    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    assert_eq!(set_aside(dir.path()).len(), 1);
+}
+
+fn set_aside(dir: &Path) -> Vec<PathBuf> {
+    let there = std::fs::read_dir(dir).unwrap().flatten();
+    there
+        .map(|e| e.path())
+        .filter(|p| p.to_string_lossy().contains("settings.json.bak-"))
+        .collect()
+}
+
+#[test]
+fn settings_that_cannot_be_read_are_not_written_over() {
+    // The accents of another encoding, as an editor may leave them.
+    let latin1 = b"{\"videoDir\": \"D:\\\\V\xeddeos\"}";
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.json");
+    std::fs::write(&file, latin1).unwrap();
+    let defaults = load(&file, defs());
+    assert_eq!(defaults, defs());
+    save(&file, &defaults).unwrap();
+    let kept = set_aside(dir.path());
+    assert_eq!(kept.len(), 1);
+    assert_eq!(std::fs::read(&kept[0]).unwrap(), latin1);
 }
 
 #[test]

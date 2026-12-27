@@ -18,17 +18,37 @@ pub struct TrayLabels {
     pub quit: &'static str,
 }
 
-/// Labels for `lang`; `System` follows `system_locale` (a BCP 47 / POSIX tag) and, like the
-/// UI, falls back to Spanish.
-pub fn tray_labels(lang: Language, system_locale: Option<&str>) -> TrayLabels {
-    let english = match lang {
+/// Whether `lang` is English; `System` follows `system_locale` (a BCP 47 / POSIX tag) and, like
+/// the UI, falls back to Spanish.
+fn is_english(lang: Language, system_locale: Option<&str>) -> bool {
+    match lang {
         Language::En => true,
         Language::Es => false,
         Language::System => system_locale
             .map(|l| l.trim().to_ascii_lowercase())
             .is_some_and(|l| l.starts_with("en") && !l[2..].starts_with(char::is_alphabetic)),
-    };
-    if english {
+    }
+}
+
+/// What the dialog says when ymd cannot start, in the system's language: the settings may be
+/// what could not be read.
+pub fn cannot_start_text(system_locale: Option<&str>, why: &anyhow::Error) -> String {
+    let newer = why.is::<crate::history::Newer>();
+    match (is_english(Language::System, system_locale), newer) {
+        (true, true) => "The Catalog was saved by a later version of ymd. \
+                         Install the latest version to open it."
+            .into(),
+        (false, true) => "El Catálogo es de una versión posterior de ymd. \
+                          Instala la última versión para abrirlo."
+            .into(),
+        (true, false) => format!("ymd could not start.\n\n{why:#}"),
+        (false, false) => format!("ymd no pudo iniciarse.\n\n{why:#}"),
+    }
+}
+
+/// Labels for `lang` (see [`is_english`]).
+pub fn tray_labels(lang: Language, system_locale: Option<&str>) -> TrayLabels {
+    if is_english(lang, system_locale) {
         TrayLabels {
             open: "Open ymd",
             quit: "Quit",
@@ -114,6 +134,19 @@ pub fn relabel<R: Runtime>(app: &AppHandle<R>, lang: Language) {
     }
 }
 
+/// Writes down that the notice was shown. Not from the window's thread, which would wait for the
+/// disk, nor while the settings are being saved, or one of the two changes would be lost.
+async fn remember_notice(state: std::sync::Arc<crate::state::AppState>) {
+    let _saving = state.core.saving_settings.lock().await;
+    let settings = state.core.update_settings(|s| s.tray_hint_shown = true);
+    let file = state.core.paths().settings_file();
+    let save = move || crate::settings::save(&file, &settings);
+    let saved = tokio::task::spawn_blocking(save).await;
+    if let Err(e) = saved.map_err(anyhow::Error::from).and_then(|saved| saved) {
+        log::warn!("tray: cannot save the notice flag: {e:#}");
+    }
+}
+
 /// `on_window_event` hook: the main window's X hides it to the tray when the setting asks for
 /// it; the first time, the setting remembers it and the UI is told to show the notice.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -134,10 +167,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             api.prevent_close();
             let _ = window.hide();
             if first_time {
-                let saved = state.core.update_settings(|s| s.tray_hint_shown = true);
-                if let Err(e) = crate::settings::save(&state.core.paths().settings_file(), &saved) {
-                    log::warn!("tray: cannot save the notice flag: {e:#}");
-                }
+                tauri::async_runtime::spawn(remember_notice(std::sync::Arc::clone(&state)));
                 let _ = app.emit(crate::model::EVT_HIDDEN_TO_TRAY, ());
             }
         }
@@ -157,6 +187,16 @@ mod tests {
         open: "Open ymd",
         quit: "Quit",
     };
+
+    #[test]
+    fn the_reason_ymd_cannot_start_is_told_in_the_systems_language() {
+        let other = anyhow::anyhow!("disk full").context("creating D:\\ymd");
+        assert_eq!(
+            cannot_start_text(Some("en-US"), &other),
+            "ymd could not start.\n\ncreating D:\\ymd: disk full"
+        );
+        assert!(cannot_start_text(None, &other).starts_with("ymd no pudo iniciarse."));
+    }
 
     #[test]
     fn labels_follow_the_language_setting() {

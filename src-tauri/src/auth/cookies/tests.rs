@@ -52,6 +52,22 @@ fn test_argv_carries_network_flags_before_the_url() {
 }
 
 #[test]
+fn test_argv_uses_the_tools_of_a_download() {
+    let tools = Tools {
+        js_runtime: Some(crate::model::JsRuntimeInfo {
+            name: crate::model::JsRuntimeName::Node,
+            path: "/bin/node".into(),
+            version: None,
+            managed: true,
+        }),
+        ..Tools::default()
+    };
+    let a = test_argv(&tools, &NetworkSettings::default(), &[], TEST_URL);
+    let runtime = ["--no-js-runtimes", "--js-runtimes", "node:/bin/node"];
+    assert!(a.windows(3).any(|w| w == runtime), "{a:?}");
+}
+
+#[test]
 fn signed_in_reads_names_only() {
     let signed = "# Netscape HTTP Cookie File\n\
 #HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tx\n\

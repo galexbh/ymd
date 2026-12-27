@@ -96,6 +96,11 @@ pub fn create(drafts: &[Draft]) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Takes back what [`create`] wrote.
+pub fn take_back(drafts: &[Draft]) {
+    drafts.iter().for_each(|draft| discard(&draft.path));
+}
+
 /// Writes every file over whatever has its name. `tag` makes the temporary names unique.
 pub fn replace(drafts: &[Draft], tag: &str) -> Result<(), CommandError> {
     let beside = |draft: &Draft| {
@@ -127,9 +132,10 @@ pub fn replace(drafts: &[Draft], tag: &str) -> Result<(), CommandError> {
 /// Creates `path`; what it could not finish does not stay.
 fn write_new(path: &Path, body: &str) -> io::Result<()> {
     let mut file = File::options().write(true).create_new(true).open(path)?;
-    file.write_all(body.as_bytes()).inspect_err(|_| {
-        discard(path);
-    })
+    file.write_all(body.as_bytes())
+        // Before it takes the place of another: a power cut would leave neither.
+        .and_then(|()| file.sync_all())
+        .inspect_err(|_| discard(path))
 }
 
 fn discard(path: &Path) {

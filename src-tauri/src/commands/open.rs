@@ -1,16 +1,18 @@
-use super::State;
+use super::{blocking, State};
 use crate::model::{CmdResult, CommandError, OpenTarget};
 use crate::state::AppState;
+use std::sync::Arc;
 
 /// Opens a finished download or one of ymd's folders with the system's default app.
 #[tauri::command]
 pub async fn open_item(state: State<'_>, target: OpenTarget) -> CmdResult<()> {
-    let path = path_of(&state, &target)?
-        .ok_or_else(|| CommandError::unknown("there is nothing to open for this item"))?;
-    tokio::task::spawn_blocking(move || tauri_plugin_opener::open_path(path, None::<&str>))
-        .await
-        .map_err(CommandError::unknown)?
-        .map_err(CommandError::unknown)
+    let state = Arc::clone(&state);
+    blocking(move || {
+        let path = path_of(&state, &target)?
+            .ok_or_else(|| CommandError::unknown("there is nothing to open for this item"))?;
+        tauri_plugin_opener::open_path(path, None::<&str>).map_err(CommandError::unknown)
+    })
+    .await
 }
 
 /// The path behind `target`, from ymd's own records. `None` for an item ymd does not know.

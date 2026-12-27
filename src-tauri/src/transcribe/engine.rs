@@ -9,8 +9,9 @@
 //! - It runs with low priority: whatever else the person is doing goes first.
 
 use super::cues::{self, Cue};
+use super::Stop;
 use crate::deps::transcriber::Engine;
-use crate::model::{CmdResult, CommandError, ErrorCode};
+use crate::model::{CommandError, ErrorCode};
 use serde::Deserialize;
 use std::future::Future;
 use std::path::Path;
@@ -86,11 +87,11 @@ enum Event {
 enum Failure {
     /// It broke. If it was the graphics card, the processor may do it.
     Broken(String),
-    Final(CommandError),
+    Final(Stop),
 }
 
 fn failed(why: impl Into<String>) -> Failure {
-    Failure::Final(CommandError::new(ErrorCode::TranscribeFailed, why))
+    Failure::Final(CommandError::new(ErrorCode::TranscribeFailed, why).into())
 }
 
 /// Turns the speech of `req.audio` into captions; none when nobody speaks. `progress` gets how
@@ -99,7 +100,7 @@ pub async fn transcribe<F>(
     req: &Request<'_>,
     mut progress: impl FnMut(f64),
     cancel: impl Fn() -> F,
-) -> CmdResult<Vec<Cue>>
+) -> Result<Vec<Cue>, Stop>
 where
     F: Future<Output = ()>,
 {
@@ -111,10 +112,12 @@ where
     match heard {
         Ok(words) => {
             let total = req.total;
-            super::blocking(move || Ok(cues::spoken(words, total))).await
+            Ok(super::blocking(move || Ok(cues::spoken(words, total))).await?)
         }
-        Err(Failure::Broken(why)) => Err(CommandError::new(ErrorCode::TranscribeFailed, why)),
-        Err(Failure::Final(e)) => Err(e),
+        Err(Failure::Broken(why)) => {
+            Err(CommandError::new(ErrorCode::TranscribeFailed, why).into())
+        }
+        Err(Failure::Final(stop)) => Err(stop),
     }
 }
 
@@ -147,7 +150,7 @@ async fn attempt(
     let mut device = None;
     let heard = tokio::select! {
         heard = listen(out, req, &mut device, progress) => heard,
-        () = cancel => Err(Failure::Final(CommandError::unknown("canceled"))),
+        () = cancel => Err(Failure::Final(Stop::Canceled)),
     };
     let why = match heard {
         Ok(words) => match tokio::time::timeout(crate::process::PIPE_GRACE, child.wait()).await {
@@ -275,7 +278,8 @@ async fn listen(
                 return Err(match kind.as_str() {
                     "gpu" => Failure::Broken(detail),
                     "language" => {
-                        Failure::Final(CommandError::new(ErrorCode::LanguageUnsupported, detail))
+                        let error = CommandError::new(ErrorCode::LanguageUnsupported, detail);
+                        Failure::Final(error.into())
                     }
                     _ => failed(format!("{kind}: {detail}")),
                 });

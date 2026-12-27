@@ -38,8 +38,12 @@ impl LineSplitter {
     }
 }
 
+/// Lines that can wait for the job loop. It also records the files, and the disk may be slow:
+/// yt-dlp waits then, instead of its output piling up in memory.
+pub(super) const LINES_WAITING: usize = 1024;
+
 /// Forwards lines (lossy UTF-8, see [`LineSplitter`]) to the job loop until EOF.
-pub(super) fn read_lines<R>(stream: R, is_stderr: bool, tx: mpsc::UnboundedSender<(bool, String)>)
+pub(super) fn read_lines<R>(stream: R, is_stderr: bool, tx: mpsc::Sender<(bool, String)>)
 where
     R: AsyncRead + Unpin + Send + 'static,
 {
@@ -49,23 +53,28 @@ where
 pub(super) async fn forward_lines<R>(
     mut stream: R,
     is_stderr: bool,
-    tx: mpsc::UnboundedSender<(bool, String)>,
+    tx: mpsc::Sender<(bool, String)>,
 ) where
     R: AsyncRead + Unpin,
 {
     let mut splitter = LineSplitter::default();
     let mut chunk = vec![0u8; 8 * 1024];
+    let mut lines = Vec::new();
     let mut open = true;
-    let mut send = |line: String| {
-        if open && tx.send((is_stderr, line)).is_err() {
-            open = false;
-        }
-    };
     loop {
-        match stream.read(&mut chunk).await {
-            Ok(0) | Err(_) => break,
-            Ok(n) => splitter.push(&chunk[..n], &mut send),
+        let read = stream.read(&mut chunk).await.unwrap_or(0);
+        let mut keep = |line| lines.push(line);
+        if read == 0 {
+            splitter.flush(&mut keep);
+        } else {
+            splitter.push(&chunk[..read], &mut keep);
+        }
+        for line in lines.drain(..) {
+            // With nobody listening any more the rest is still read, so its writer can go on.
+            open = open && tx.send((is_stderr, line)).await.is_ok();
+        }
+        if read == 0 {
+            break;
         }
     }
-    splitter.flush(&mut send);
 }
