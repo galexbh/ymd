@@ -838,6 +838,16 @@
     "test": "Probar cookies",
     "testOk": "Las cookies funcionan",
     "testOkBody": "ymd pudo leerlas. Se usarán en las próximas descargas.",
+    "testFail": {
+      "refused": {
+        "title": "YouTube no aceptó tus cookies",
+        "action": "ymd pudo leerlas, pero la sesión caducó o YouTube pide confirmar que no eres un bot. Abre YouTube en ese navegador, comprueba que tienes la sesión iniciada y vuelve a probar."
+      },
+      "limited": {
+        "title": "YouTube limitó tu conexión",
+        "action": "Recibió demasiadas peticiones desde tu red, así que no se pudo comprobar si las cookies funcionan. Abre YouTube en tu navegador por si pide un captcha, espera un rato y vuelve a probar."
+      }
+    },
     "file": {
       "title": "Copia de cookies de ymd",
       "noneYet": "Aún no hay una copia. La crea la extensión de ymd al sincronizar.",

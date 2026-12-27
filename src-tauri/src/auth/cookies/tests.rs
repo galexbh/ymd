@@ -29,6 +29,8 @@ fn test_argv_carries_network_flags_before_the_url() {
     };
     let a = test_argv(&Tools::default(), &net, &cookies, TEST_URL);
     let at = |f: &str| a.iter().position(|x| x == f).unwrap();
+    // The detail on screen is yt-dlp's own line, apostrophes and all.
+    assert_eq!(a[at("--encoding") + 1], "utf-8");
     // A rate limit may only show up as a warning.
     assert!(!a.iter().any(|x| x == "--no-warnings"));
     let dash = at("--");
@@ -445,4 +447,21 @@ fn classify_patterns() {
     );
     assert_eq!(classify("a\nERROR: first\nlater\n").detail, "ERROR: first");
     assert_eq!(classify("a\nb\n").detail, "b");
+}
+
+#[test]
+fn refusal_needs_more_than_a_passing_warning() {
+    let limited =
+        "WARNING: [youtube] x: Unable to download webpage: HTTP Error 429: Too Many Requests";
+    // One client was turned away, but the video can be played.
+    assert!(refusal("").is_none());
+    assert!(refusal(limited).is_none());
+    let e = refusal(&format!(
+        "{limited}\nWARNING: No video formats found!\nWARNING: Requested format is not available\n"
+    ))
+    .unwrap();
+    assert_eq!(e.code, ErrorCode::RateLimited);
+    assert_eq!(e.detail, limited);
+    // Nothing says the session is at fault.
+    assert!(refusal("WARNING: No video formats found!").is_none());
 }

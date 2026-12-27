@@ -4,6 +4,11 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Correcciones
+
+- **Probar cookies** ya no dice que funcionan cuando YouTube las rechaza: avisa si la sesión caducó, si pide confirmar que no eres un bot o si limitó tu conexión.
+- Un video que YouTube bloquea con un captcha ya no aparece como «no disponible».
+
 ## [0.12.1] - 2026-12-27
 
 ### Correcciones

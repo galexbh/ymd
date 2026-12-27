@@ -244,6 +244,55 @@ async fn a_rate_limit_told_in_a_warning_reaches_the_user() {
     assert!(e.detail.starts_with("ERROR:"), "{}", e.detail);
 }
 
+/// yt-dlp exits 0 in all of these (`--ignore-no-formats-error`), so the cookie test has to read its
+/// warnings. Recorded from yt-dlp 2026.12.22 nightly run offline on YouTube's answers, except the
+/// JavaScript one: `js_runtime_missing.txt` as that flag words it.
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn cookies_youtube_turns_down_fail_the_test_although_ytdlp_exits_0() {
+    use ymd_lib::auth::cookies;
+    use ymd_lib::deps::Tools;
+    use ymd_lib::model::NetworkSettings;
+    let tools = Tools {
+        ytdlp: Some(env!("CARGO_BIN_EXE_fake-ytdlp").into()),
+        ..Tools::default()
+    };
+    let net = NetworkSettings::default();
+    for (fixture, code, detail) in [
+        ("bot_check", ErrorCode::BotCheck, "not a bot"),
+        (
+            "rate_limited_hourly",
+            ErrorCode::RateLimited,
+            "rate-limited",
+        ),
+        ("captcha", ErrorCode::RateLimited, "captcha"),
+        (
+            "session_expired",
+            ErrorCode::LoginRequired,
+            "no longer valid",
+        ),
+    ] {
+        let url = format!("fake://warned/cookie_test/{fixture}");
+        let r = cookies::test_url(&tools, &net, &[], &url).await;
+        assert!(!r.ok, "{fixture}");
+        let e = r.error.unwrap();
+        assert_eq!(e.code, code, "{fixture}");
+        // The line that says why, not the generic one yt-dlp ends with.
+        assert!(e.detail.contains(detail), "{fixture}: {}", e.detail);
+    }
+    // Not the cookies' fault: ymd asks for Node.js elsewhere.
+    let url = "fake://warned/cookie_test/js_runtime_missing";
+    let r = cookies::test_url(&tools, &net, &[], url).await;
+    assert!(r.ok && r.error.is_none(), "{:?}", r.error);
+}
+
+/// A download gets the captcha as an error that opens with "Video unavailable".
+#[test]
+fn a_captcha_is_not_an_unavailable_video() {
+    let text = "ERROR: [youtube] jNQXAC9IVRw: Video unavailable. YouTube is requiring a captcha challenge before playback";
+    assert_eq!(errors::classify(text), ErrorCode::RateLimited);
+}
+
 #[test]
 fn real_probe_video() {
     let json: serde_json::Value = serde_json::from_str(&fixture("ytdlp/probe_video.json")).unwrap();

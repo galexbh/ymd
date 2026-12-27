@@ -370,6 +370,7 @@ export class MockBackend {
   private history: HistoryItem[] = [];
   private nextHistoryId = 1;
   private cookies: CookieFileInfo | null = null;
+  private cookiesRefused: JobError | null = null;
   private credentials = new Map<string, { username: string; password: string }>();
   private braveRunning: boolean;
   private firefoxInstalled: boolean;
@@ -453,6 +454,11 @@ export class MockBackend {
 
   setBrowserRunning(browser: Browser, running: boolean): void {
     if (browser === "brave") this.braveRunning = running;
+  }
+
+  /** What YouTube answers to cookies ymd can read: an error, or `null` when it takes them. */
+  setCookiesRefused(error: JobError | null): void {
+    this.cookiesRefused = error;
   }
 
   /** Make the next diagnostics save dialogs cancel (true) or pick a file (false). */
@@ -1509,9 +1515,10 @@ export class MockBackend {
   private async cookiesTest(source: CookieSource): Promise<CookieTestResult> {
     if (this.delays.auth > 0) await this.wait(this.delays.auth);
     if (!source || source.kind === "none") return { ok: true, error: null };
+    const verdict = { ok: !this.cookiesRefused, error: clone(this.cookiesRefused) };
     if (source.kind === "extension") {
       return this.cookies
-        ? { ok: true, error: null }
+        ? verdict
         : { ok: false, error: { code: "unknown", detail: "The extension has not synced yet" } };
     }
     if (this.profileName(source.browser, source.profile) === null) {
@@ -1525,7 +1532,7 @@ export class MockBackend {
     }
     const decrypt = this.decryptError(source.browser);
     if (decrypt) return { ok: false, error: decrypt };
-    return { ok: true, error: null };
+    return verdict;
   }
 
   private credentialList(): SiteCredential[] {

@@ -11,7 +11,7 @@ In **Settings → Accounts → Browser cookies**:
 
 1. Choose **Firefox** as the source. ymd detects it (**Detect again** repeats the search). If you don't have it, **Get Firefox** opens its page.
 2. Pick the **Profile** if you have several.
-3. Click **Test cookies**. If they work, they're used for the next downloads.
+3. Click **Test cookies**. If they work, they're used for the next downloads. If it says **YouTube didn't accept your cookies**, ymd could read them, but the session expired or YouTube wants to confirm you're not a bot: open YouTube in that browser, check that you're signed in, then test again.
 
 Firefox can stay open while you download: ymd reads a copy of its cookies.
 

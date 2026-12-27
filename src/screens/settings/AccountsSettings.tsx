@@ -8,6 +8,7 @@ import type {
   CommandError,
   CookieFileInfo,
   CookieSource,
+  ErrorCode,
 } from "../../ipc/types";
 import {
   Button,
@@ -46,6 +47,16 @@ function goToCookies() {
 
 type Run = { status: "idle" | "running" | "ok" | "fail"; error: CommandError | null };
 const IDLE: Run = { status: "idle", error: null };
+
+/**
+ * Failures of the cookie test with their own words: the general ones say to turn the cookies on,
+ * which they already are, or to open a link, and here there is none.
+ */
+const TEST_FAILURES: Partial<Record<ErrorCode, "refused" | "limited">> = {
+  bot_check: "refused",
+  login_required: "refused",
+  rate_limited: "limited",
+};
 
 /**
  * Where cookies come from. Chromium browsers (Brave, Chrome, Edge…) only through the ymd
@@ -112,14 +123,23 @@ export function AccountsSettings() {
     }
   };
 
-  const problem = (run: Run, retry: () => void) =>
-    run.status === "fail" && run.error ? (
-      <ErrorNotice
-        code={run.error.code}
-        detail={run.error.detail}
-        actions={[{ label: t("common.retry"), primary: true, onClick: retry }]}
-      />
-    ) : null;
+  const problem = (run: Run, retry: () => void) => {
+    if (run.status !== "fail" || !run.error) return null;
+    const { code, detail } = run.error;
+    const actions = [{ label: t("common.retry"), primary: true, onClick: retry }];
+    const own = TEST_FAILURES[code];
+    if (!own) return <ErrorNotice code={code} detail={detail} actions={actions} />;
+    return (
+      <Notice
+        tone="error"
+        title={t(`accounts.testFail.${own}.title`)}
+        detail={detail}
+        actions={actions}
+      >
+        {t(`accounts.testFail.${own}.action`)}
+      </Notice>
+    );
+  };
 
   const browserPicker = (
     <div className={s.browsers}>

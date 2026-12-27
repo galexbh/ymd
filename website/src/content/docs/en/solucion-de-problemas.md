@@ -13,6 +13,8 @@ When a download fails, ymd turns the yt-dlp error into a message with its fix an
 
 **Fix:** turn on your browser cookies in **Settings → Accounts**, then try again. The **Open Settings → Accounts** button takes you there. With Brave, Chrome, Edge or another Chromium browser, use the [ymd Cookies extension](/ymd/en/cookies/extension/) on any system; with Firefox (or Safari on macOS), ymd [reads the cookies directly](/ymd/en/cookies/navegador/).
 
+If they're already on, click **Test cookies** on that same screen: it tells you whether YouTube accepts them.
+
 ### Age-restricted video
 
 `age_restricted`. The video is only shown to accounts that confirmed they're adults.

@@ -124,6 +124,13 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Solución:** la revisión de enlaces y la prueba de cookies dejan pasar los avisos. El código `rate_limited` reconoce el 429 y el límite por hora de YouTube, que empieza por «Video unavailable». Si la línea `ERROR` dice algo más preciso, gana ella.
 - **Dónde está:** `src-tauri/src/ytdlp/errors.rs`, `probe_args` en `src-tauri/src/ytdlp/args.rs`, `test_argv` en `src-tauri/src/auth/cookies.rs`.
 
+## La prueba de cookies aprobaba lo que YouTube rechazaba
+
+- **Síntoma:** **Probar cookies** decía «Las cookies funcionan» aunque YouTube pidiera confirmar que no eres un bot, limitara la conexión o hubiera cerrado la sesión.
+- **Causa:** la prueba usa `--ignore-no-formats-error` para no culpar a las cookies cuando falta Node.js. Con esa opción, yt-dlp convierte el rechazo en un aviso y sale con código 0; la sesión caducada nunca pasa de aviso, porque el video de prueba es público. ymd solo miraba el código de salida.
+- **Solución:** cuando yt-dlp sale con 0, `refusal` lee sus avisos. Es un rechazo si la sesión caducó, o si no quedó ningún formato y un aviso explica por qué. Un 429 suelto no cuenta si el video se puede reproducir.
+- **Dónde está:** `test_url` y `refusal` en `src-tauri/src/auth/cookies.rs`; muestras en `src-tauri/tests/fixtures/stderr/cookie_test/`.
+
 ## Reanudar descargas sin guardar secretos
 
 - **Síntoma:** al cerrar ymd con descargas a medias, se perdían; guardarlas tal cual habría dejado contraseñas de video o códigos 2FA en disco.
