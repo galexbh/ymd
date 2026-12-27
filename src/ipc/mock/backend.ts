@@ -382,6 +382,8 @@ export class MockBackend {
   private scheduleTimer: TimerId | null = null;
   private history: HistoryItem[] = [];
   private nextHistoryId = 1;
+  /** the video each simulated download is of, by its catalog id */
+  private videoIds = new Map<number, string>();
   /** transcripts under way, waiting for an answer or failed, in order */
   private transcripts: TranscriptJob[] = [];
   /** runs that were told not to use the captions of the site */
@@ -1346,9 +1348,15 @@ export class MockBackend {
     const listed = j.playlistCount !== null;
     // a section carries the ` [1.30-2.45]` suffix `ytdlp::args::clip_suffix` adds
     const suffix = j.clip ? clipNameSuffix(j.clip) : "";
-    const name = `${safeFileName(it.title)} [${it.id}]${suffix}.${this.extFor(sim.preset)}`;
-    const filepath = joinPath(this.paths.sep, j.outputDir, name);
+    const path = (id: string) => {
+      const name = `${safeFileName(it.title)}${id}${suffix}.${this.extFor(sim.preset)}`;
+      return joinPath(this.paths.sep, j.outputDir, name);
+    };
+    // like `jobs::names`: the id stays only when another file has the name
+    const taken = this.history.some((h) => h.exists && h.filepath === path(""));
+    const filepath = path(taken ? ` [${it.id}]` : "");
     j.filepath = filepath;
+    if (!j.clip) this.videoIds.set(this.nextHistoryId, it.id);
     // one entry per file
     this.history = this.history.filter((h) => h.filepath !== filepath);
     this.history.unshift({
@@ -1505,7 +1513,7 @@ export class MockBackend {
     return { items: clone(rows.slice(offset, offset + limit)), total: rows.length };
   }
 
-  /** Like `History::owned`; the simulated files always carry their id, `… [id].ext`. */
+  /** Like `History::owned`; the files of the first catalog carry their id, `… [id].ext`. */
   private owned(videos: MediaRef[]): OwnedItem[] {
     const newest = [...this.history].sort((a, b) => b.id - a.id);
     const kinds: MediaKind[] = ["video", "audio"];
@@ -1516,8 +1524,8 @@ export class MockBackend {
             h.exists &&
             h.kind === kind &&
             (!site || h.extractor?.toLowerCase() === site.toLowerCase()) &&
-            // a section carries its range after the id: it is not the whole video
-            h.filepath.includes(`[${id}].`),
+            // a section is not the whole video
+            (this.videoIds.get(h.id) === id || h.filepath.includes(`[${id}].`)),
         );
         return item ? [{ videoId: id, item: clone(item) }] : [];
       }),

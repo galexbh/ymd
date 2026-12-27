@@ -48,6 +48,7 @@ ymd owns the whole yt-dlp toolchain:
   - Editable presets.
 - **Dependencies:**
   - A dependencies screen shows installed, system-detected and missing tools, with one-click install, update and remove.
+  - An add-ons screen shows the optional features as cards; opening one explains what it does before it is installed.
   - On Windows the binaries live in `%LOCALAPPDATA%\ymd\bin` by default, and the location can be changed.
 - **Language and appearance:** Spanish and English UI (i18n), plus light and dark themes with a customizable accent color, density, corner radius and text size.
 - **Constraints:**

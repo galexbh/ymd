@@ -48,14 +48,39 @@ test("a site without captions: installs the transcriber and goes on", async ({ p
   await expect(podcast.getByRole("button", { name: /^Abrir el texto de / })).toBeVisible();
   await expect(notice).toHaveCount(0);
 
-  await page.getByTestId("nav-deps").click();
-  const tool = page.getByTestId("deps-row-transcriber");
-  await expect(tool).toContainText("Instalado");
-  await tool.getByRole("button", { name: "Quitar: Transcriptor" }).click();
+  await page.getByTestId("nav-addons").click();
+  const card = page.getByTestId("addon-transcriber");
+  await expect(card).toContainText("Instalado");
+  await card.click();
+  await page.getByTestId("addon-remove-transcriber").click();
   const dialog = page.getByRole("dialog", { name: "Quitar Transcriptor" });
   await expect(dialog).toContainText("se liberan 709,1 MiB");
   await dialog.getByRole("button", { name: "Quitar" }).click();
-  await expect(tool).toContainText("Falta");
+  await expect(card).toContainText("Sin instalar");
+});
+
+test("the add-on's sheet fits the smallest window, and gives the focus back", async ({
+  page,
+  app,
+}) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await app.open({ scenario: "ready" });
+  await page.keyboard.press("Control+5");
+  const card = page.getByTestId("addon-transcriber");
+  await card.press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Transcriptor" });
+  await expect(page.getByTestId("addon-install-transcriber")).toBeInViewport({ ratio: 1 });
+  const spill = await sheet.evaluate((el) =>
+    [el, ...el.querySelectorAll("*")].some(
+      (x) => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflowX === "auto",
+    ),
+  );
+  expect(spill).toBe(false);
+  for (const image of await sheet.getByRole("presentation").all()) {
+    expect(await image.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+  }
+  await page.keyboard.press("Escape");
+  await expect(card).toBeFocused();
 });
 
 for (const width of [880, 1174]) {

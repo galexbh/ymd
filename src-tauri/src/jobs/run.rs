@@ -1,9 +1,10 @@
 //! One download, from the free slot to its end: the yt-dlp process, its output and what it
 //! leaves behind.
 
+use super::names;
 use super::output::read_lines;
 use super::tmp::{self, job_dir, remove_dir_retrying};
-use super::{blocking, now, JobManager, Stop, EMIT_INTERVAL, STDERR_TAIL};
+use super::{blocking, now, JobEnv, JobManager, Stop, EMIT_INTERVAL, STDERR_TAIL};
 use crate::diagnostics::{elapsed_ms, kind_name, stage_name, wire_name, MSG_JOB, MSG_STAGE};
 use crate::model::{ErrorCode, Job, JobError, JobId, JobStage, MediaKind, Preset};
 use crate::process;
@@ -192,6 +193,7 @@ impl JobManager {
                 })
             }
         };
+        let marked = args::marks_id(&settings.filename_template);
         let argv = args::download_args(&args::DownloadSpec {
             url: &req.url,
             preset,
@@ -249,12 +251,12 @@ impl JobManager {
                 biased;
                 _ = stopped.notified() => {
                     process::kill_tree(&mut child).await;
-                    self.save_last_files(id, &preset, &mut rx).await;
+                    self.save_last_files(id, &preset, marked, &mut rx).await;
                     return Outcome::Stopped;
                 }
                 msg = rx.recv() => match msg {
                     Some((is_stderr, line)) => match progress::parse_line(&line) {
-                        Some(Event::File(file)) => self.file_saved(id, &preset, file).await,
+                        Some(Event::File(file)) => self.file_saved(id, &preset, marked, file).await,
                         Some(ev) => self.apply(id, ev),
                         None if is_stderr && !line.trim().is_empty() => {
                             if tail.len() == STDERR_TAIL {
@@ -284,7 +286,7 @@ impl JobManager {
                 biased;
                 _ = stopped.notified() => {
                     process::kill_tree(&mut child).await;
-                    self.save_last_files(id, &preset, &mut rx).await;
+                    self.save_last_files(id, &preset, marked, &mut rx).await;
                     return Outcome::Stopped;
                 }
                 status = child.wait() => status,
@@ -313,18 +315,30 @@ impl JobManager {
         &self,
         id: &JobId,
         preset: &Arc<Preset>,
+        marked: bool,
         rx: &mut mpsc::UnboundedReceiver<(bool, String)>,
     ) {
         let grace = tokio::time::Instant::now() + process::PIPE_GRACE;
         while let Ok(Some((_, line))) = tokio::time::timeout_at(grace, rx.recv()).await {
             if let Some(Event::File(file)) = progress::parse_line(&line) {
-                self.file_saved(id, preset, file).await;
+                self.file_saved(id, preset, marked, file).await;
             }
         }
     }
 
-    /// Notes the file on the job, emits it and records it.
-    async fn file_saved(&self, id: &JobId, preset: &Arc<Preset>, file: SavedFile) {
+    /// Notes the file on the job, emits it and records it. `marked`: its name carries the id
+    /// only because ymd added it.
+    async fn file_saved(
+        &self,
+        id: &JobId,
+        preset: &Arc<Preset>,
+        marked: bool,
+        mut file: SavedFile,
+    ) {
+        if marked {
+            let env = Arc::clone(&self.env);
+            file = blocking(move || settle_name(&*env, file)).await;
+        }
         let job = {
             let mut g = self.lock();
             let Some(e) = g.jobs.get_mut(id) else { return };
@@ -481,6 +495,23 @@ impl JobManager {
         }
         self.evict();
     }
+}
+
+/// Takes the id ymd added off the name of a file that has just been saved.
+fn settle_name(env: &dyn JobEnv, mut file: SavedFile) -> SavedFile {
+    let Some(video_id) = file.video_id.as_deref() else {
+        return file;
+    };
+    // yt-dlp found it there, from before: its entry and its transcript go by this name.
+    if env.is_filed(&file.path) {
+        return file;
+    }
+    match names::without_id(Path::new(&file.path), video_id) {
+        Ok(Some(path)) => file.path = path.to_string_lossy().into_owned(),
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = %e, "the file keeps the id in its name"),
+    }
+    file
 }
 
 fn io_job_error(e: &std::io::Error, what: &Path) -> JobError {

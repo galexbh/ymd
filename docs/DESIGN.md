@@ -172,6 +172,8 @@ Nothing is set in capitals or tracked out. All sizes follow the user's text scal
 - **Screens** fill the width, and the title column absorbs the extra space. No list or table scrolls sideways from 880px to 2560px (`e2e/layout.spec.ts`).
 - **Recibir:** one glass panel holds the counter and, under a line, what was handed over (the video, a batch or an error). The session's downloads follow as cards. The counter drops the link to its own row at 800px of its own width; on windows 700px tall or less the panel compacts so the list stays in view.
 - **Registro:** filters with their counts, the cards, and a floating bar with the total speed, pause and resume for everything, and the scheduled start.
+- **Add-ons:** a shelf of cards, each with its picture, name, one line and state. The whole card opens a wide dialog with what it does, its facts and its actions. Pictures share one violet ground, so they work in both themes.
+- **Dependencias:** the tools table and two cards of the same height. What a card is about sits behind an information icon next to its title, with **Más información** as its tooltip.
 - **Ajustes:** the section index on the left, titled cards on the right. In Apariencia each choice is a row: icon and name left, control right.
 - **Spacing** is a 4px grid multiplied by density (1 or 0.78).
 

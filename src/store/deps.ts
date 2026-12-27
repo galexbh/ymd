@@ -161,14 +161,24 @@ type LivePhase = Exclude<DepPhase, "done" | "canceled" | "error">;
 export const isInstalling = (p: DepProgress | undefined): p is DepProgress & { phase: LivePhase } =>
   !!p && p.phase !== "done" && p.phase !== "canceled" && p.phase !== "error";
 
-export const isPresent = (d: DepStatus | undefined) =>
+/** Tools that are a feature of their own: they live in Add-ons, not in Dependencias. */
+export type AddonId = "transcriber";
+export const isAddon = (id: DepId): id is AddonId => id === "transcriber";
+
+export const isPresent = (d: Pick<DepStatus, "state"> | undefined) =>
   !!d && (d.state === "installed" || d.state === "system");
 
 /** Something required is missing or an update is waiting: the rail shows a badge. */
 export function depsNeedAttention(r: DepsReport | null): boolean {
   if (!r) return false;
-  return r.deps.some((d) => (d.level === "required" && !isPresent(d)) || d.updateAvailable);
+  return r.deps.some(
+    (d) => !isAddon(d.id) && ((d.level === "required" && !isPresent(d)) || d.updateAvailable),
+  );
 }
+
+/** An update of an add-on is waiting: the same badge, on its section. */
+export const addonsNeedAttention = (r: DepsReport | null): boolean =>
+  !!r?.deps.some((d) => isAddon(d.id) && d.updateAvailable);
 
 export function requiredReady(r: DepsReport | null): boolean {
   if (!r) return false;

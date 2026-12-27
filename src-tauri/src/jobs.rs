@@ -49,6 +49,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 
+mod names;
 mod output;
 mod run;
 mod tmp;
@@ -79,6 +80,9 @@ pub trait JobEnv: Send + Sync + 'static {
     /// A file is in its final place: record it. Once per file, so a playlist that fails or is
     /// canceled halfway keeps the ones it saved. May block (SQLite).
     fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile);
+    /// Whether this file is already recorded: one from an earlier download keeps its name. May
+    /// block (SQLite).
+    fn is_filed(&self, path: &str) -> bool;
     /// First accession number of this session (numbers continue across sessions).
     fn first_seq(&self) -> u64 {
         1

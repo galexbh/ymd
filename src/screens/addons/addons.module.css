@@ -1,0 +1,125 @@
+/* A shelf: cards of the same width that fill the row, however many there are. */
+.shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.shelf > li {
+  display: flex;
+  min-width: 0;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+.card:hover {
+  border-color: var(--accent);
+}
+.cover {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+.cardBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+}
+.name {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+.tagline {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-wrap: pretty;
+}
+.state {
+  align-self: flex-start;
+}
+
+/* the open one */
+.intro {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: var(--space-5);
+  align-items: center;
+}
+.hero {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-lg);
+}
+.introText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  text-wrap: pretty;
+}
+.note {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--well);
+  font-size: var(--text-sm);
+}
+.features {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.feature {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  gap: 2px var(--space-3);
+}
+.feature img {
+  grid-row: 1 / -1;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-md);
+}
+.feature h3 {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+.feature p {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-wrap: pretty;
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-5);
+  margin: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+  font-size: var(--text-sm);
+}
+.facts dt {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.facts dd {
+  margin: 0;
+}

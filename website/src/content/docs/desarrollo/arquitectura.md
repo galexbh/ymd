@@ -33,7 +33,7 @@ ymd es una aplicación [Tauri 2](https://v2.tauri.app/): un backend en Rust (`sr
   - `progress.rs`: interpreta las marcas de progreso de la salida estándar.
   - `errors.rs`: traduce stderr a un `ErrorCode` (ver [Solución de problemas](/ymd/solucion-de-problemas/)).
   - `probe.rs`: convierte la salida de `-J` en la ficha del enlace. `run.rs`: una ejecución corta, con límite de tiempo y cancelación.
-- **`jobs.rs`**: la cola FIFO, con un límite de descargas simultáneas (1 a 8); cancelar mata el árbol de procesos. `jobs/run.rs` ejecuta cada descarga. Ver el [ciclo de una descarga](#ciclo-de-una-descarga).
+- **`jobs.rs`**: la cola FIFO, con un límite de descargas simultáneas (1 a 8); cancelar mata el árbol de procesos. `jobs/run.rs` ejecuta cada descarga y `jobs/names.rs` le da su nombre final. Ver el [ciclo de una descarga](#ciclo-de-una-descarga).
 - **`history.rs`**: el catálogo, en SQLite.
 - **`transcribe/`**: subtítulos y texto de un archivo del catálogo, uno a la vez y fuera de la cola de descargas.
   - `captions.rs`: elige la pista y la pide con yt-dlp, en dos ejecuciones sin reintentos.
@@ -57,7 +57,7 @@ Cada trabajo de la cola pasa por estas etapas (`JobStage` en `model.rs`). Uniend
 ## Frontend (`src/`)
 
 - **`ipc/`**: `types.ts` (espejo de `model.rs`), `commands.ts` (el único sitio que llama a `invoke`), `events.ts` (`listen` tipado) y `mock/` (backend simulado).
-- **`screens/`**: Recibir, Registro, Catálogo, Dependencias, Ajustes y la pantalla de inicio.
+- **`screens/`**: Recibir, Registro, Catálogo, Dependencias, Add-ons, Ajustes y la pantalla de inicio.
 - **`app/`**: ventana principal, arranque, atajos y avisos.
 - **`ui/`**: componentes primitivos. **`store/`**: estado con zustand. **`theme/`** y **`styles/`**: tokens de diseño y temas. **`i18n/`**: textos en español e inglés.
 - **`data/`**: lista de sitios compatibles, generada por `scripts/gen-supported-sites.mjs`. **`shared/`**: código que también usa la extensión.

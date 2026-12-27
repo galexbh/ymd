@@ -69,6 +69,7 @@ describe("title strip", () => {
     ["queue", "Registro"],
     ["catalog", "Catálogo"],
     ["deps", "Dependencias"],
+    ["addons", "Add-ons"],
     ["settings", "Ajustes"],
   ] as const)("names the screen and drags the window in %s", async (route, title) => {
     await renderApp({ route });

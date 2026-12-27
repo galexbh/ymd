@@ -26,10 +26,13 @@ use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
 
-/// Default output template. `.180B` truncates the title to 180 *bytes* (yt-dlp's `B`
-/// precision modifier), so multi-byte titles cannot push a file name past the 255-byte
-/// component limit / Windows `MAX_PATH` once the id and extension are appended.
-pub const DEFAULT_FILENAME_TEMPLATE: &str = "%(title).180B [%(id)s].%(ext)s";
+pub use crate::ytdlp::args::DEFAULT_FILENAME_TEMPLATE;
+
+/// Format of the settings file; one without a number is the first. In 2 the default template
+/// stopped naming the video's id.
+const FILE_VERSION: u64 = 2;
+/// Default template of the first format.
+const FIRST_FILENAME_TEMPLATE: &str = "%(title).180B [%(id)s].%(ext)s";
 pub const DEFAULT_PRESET_ID: &str = "best";
 pub const CONCURRENCY_MIN: u32 = 1;
 pub const CONCURRENCY_MAX: u32 = 8;
@@ -164,13 +167,14 @@ pub fn load(file: &Path, defaults: Settings) -> Settings {
             return sanitize(defaults);
         }
     };
-    let user = match serde_json::from_str::<Value>(&raw) {
+    let mut user = match serde_json::from_str::<Value>(&raw) {
         Ok(v @ Value::Object(_)) => v,
         Ok(_) | Err(_) => {
             backup_corrupt(file);
             return sanitize(defaults);
         }
     };
+    update_format(&mut user);
     let merged = merge_settings(&defaults, user);
     let mut out = sanitize(merged);
     // Empty folders on disk fall back to the platform defaults.
@@ -181,6 +185,20 @@ pub fn load(file: &Path, defaults: Settings) -> Settings {
         out.audio_dir = defaults.audio_dir;
     }
     out
+}
+
+/// Brings a document of an older ymd up to [`FILE_VERSION`]. The template it calls the default
+/// was never chosen by anyone, so it follows the new one; whoever picks it later keeps it.
+fn update_format(user: &mut Value) {
+    let version = user.get("version").and_then(Value::as_u64).unwrap_or(1);
+    if version >= 2 {
+        return;
+    }
+    if let Some(template) = user.get_mut("filenameTemplate") {
+        if template == FIRST_FILENAME_TEMPLATE {
+            *template = DEFAULT_FILENAME_TEMPLATE.into();
+        }
+    }
 }
 
 fn backup_corrupt(file: &Path) {
@@ -198,12 +216,21 @@ fn backup_corrupt(file: &Path) {
 
 pub fn save(file: &Path, settings: &Settings) -> anyhow::Result<()> {
     use anyhow::Context;
+    #[derive(serde::Serialize)]
+    struct Document<'a> {
+        version: u64,
+        #[serde(flatten)]
+        settings: &'a Settings,
+    }
     let dir = match file.parent() {
         Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
         _ => std::path::PathBuf::from("."),
     };
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let json = serde_json::to_vec_pretty(settings)?;
+    let json = serde_json::to_vec_pretty(&Document {
+        version: FILE_VERSION,
+        settings,
+    })?;
     let name = file
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

@@ -400,8 +400,40 @@ fn clip_suffix_goes_before_the_extension() {
     s.clip = Some(clip);
     let args = download_args(&s);
     let o = args.iter().position(|x| x == "-o").unwrap();
-    assert_eq!(args[o + 1], "%(title)s [%(id)s] [1.30-2.45].%(ext)s");
+    assert_eq!(args[o + 1], "%(title).180B [%(id)s] [1.30-2.45].%(ext)s");
     assert!(!clip_suffix(clip).contains(':'));
+}
+
+#[test]
+fn a_template_without_the_id_gets_it() {
+    let w = windows();
+    let preset = video("best", None, VideoContainer::Any);
+    let name = |template: &str, playlist: Option<&[u32]>| {
+        let mut s = spec(&preset, &w, playlist, false, false, vec![]);
+        s.filename_template = template;
+        let args = download_args(&s);
+        let o = args.iter().position(|x| x == "-o").unwrap();
+        args[o + 1].clone()
+    };
+    for (template, marked, want) in [
+        ("%(title)s.%(ext)s", true, "%(title)s [%(id)s].%(ext)s"),
+        ("%(id)s.%(ext)s", false, "%(id)s.%(ext)s"),
+        (
+            "%(title)s-%(id).8s.%(ext)s",
+            false,
+            "%(title)s-%(id).8s.%(ext)s",
+        ),
+        // No place for it.
+        ("%(title)s.%(ext)s.bak", false, "%(title)s.%(ext)s.bak"),
+    ] {
+        assert_eq!(marks_id(template), marked, "{template}");
+        assert_eq!(name(template, None), want);
+    }
+    assert!(marks_id(""));
+    assert_eq!(
+        name("%(title)s.%(ext)s", Some(&[])),
+        format!("{PLAYLIST_TEMPLATE_PREFIX}%(title)s [%(id)s].%(ext)s")
+    );
 }
 
 #[test]
@@ -773,7 +805,7 @@ fn empty_template_falls_back() {
     s.filename_template = "  ";
     let args = download_args(&s);
     let o = args.iter().position(|x| x == "-o").unwrap();
-    assert_eq!(args[o + 1], DEFAULT_FILENAME_TEMPLATE);
+    assert_eq!(args[o + 1], "%(title).180B [%(id)s].%(ext)s");
 }
 
 #[test]

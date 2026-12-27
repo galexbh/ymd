@@ -1,10 +1,9 @@
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { CircleDashed, Copy, Download, Monitor, RefreshCw, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { DepStatus } from "../../ipc/types";
 import {
   Button,
-  Dialog,
   Figure,
   Ledger,
   LedgerBody,
@@ -16,13 +15,10 @@ import {
   ProgressDeterminate,
   StatusChip,
   Tag,
-  formatBytes,
 } from "../../ui";
-import { currentLocale } from "../../i18n";
 import { copyText } from "../../app/native";
-import { isInstalling, useDeps } from "../../store/deps";
+import { isAddon, isInstalling, useDeps } from "../../store/deps";
 import { jobTotals, useJobs } from "../../store/jobs";
-import { needsTranscriber, useTranscripts } from "../../store/transcripts";
 import { depName } from "../shared/labels";
 import screen from "../shared/screen.module.css";
 import s from "./deps.module.css";
@@ -76,9 +72,6 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
     const x = jobTotals(st.jobs);
     return x.active + x.queued;
   });
-  const transcribing = useTranscripts((st) => needsTranscriber(st.byItem));
-  const [removing, setRemoving] = useState(false);
-  const about = useId();
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -96,14 +89,9 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
   const name = depName(t, dep.id);
   /** says of which tool a button is: they all look the same */
   const of = (label: string) => `${label}: ${name}`;
-  const size = dep.size === null ? null : formatBytes(dep.size, currentLocale());
   /** why its files can't be changed now */
   const locked =
-    dep.id === "ytdlp" && pendingJobs > 0
-      ? t("deps.ytdlpLocked", { n: pendingJobs })
-      : dep.id === "transcriber" && transcribing
-        ? t("deps.transcriber.locked")
-        : null;
+    dep.id === "ytdlp" && pendingJobs > 0 ? t("deps.ytdlpLocked", { n: pendingJobs }) : null;
 
   const status = installing
     ? { stage: "downloading" as const, label: t("deps.state.installing") }
@@ -126,10 +114,7 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
                 {t(`deps.level.${dep.level}`)}
               </Tag>
             </span>
-            <span className={s.toolDesc}>
-              {t(`deps.desc.${dep.id}`)}
-              {size && ` ${t("deps.size", { size })}`}
-            </span>
+            {!isAddon(dep.id) && <span className={s.toolDesc}>{t(`deps.desc.${dep.id}`)}</span>}
           </div>
         </LedgerCell>
         <LedgerCell>
@@ -236,39 +221,12 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
                 disabled={installing || !!locked}
                 data-testid={`deps-remove-${dep.id}`}
                 aria-label={of(t("common.remove"))}
-                // a large one takes long to download again
-                onClick={() => (size ? setRemoving(true) : void remove(dep.id))}
+                onClick={() => void remove(dep.id)}
               >
                 {t("common.remove")}
               </Button>
             )}
           </div>
-          {size && (
-            <Dialog
-              open={removing}
-              onClose={() => setRemoving(false)}
-              title={t("deps.confirmRemove.title", { name })}
-              describedBy={removing ? about : undefined}
-              footer={
-                <>
-                  <Button variant="ghost" onClick={() => setRemoving(false)}>
-                    {t("common.cancel")}
-                  </Button>
-                  <Button
-                    variant="danger"
-                    onClick={() => {
-                      setRemoving(false);
-                      void remove(dep.id);
-                    }}
-                  >
-                    {t("common.remove")}
-                  </Button>
-                </>
-              }
-            >
-              <p id={about}>{t("deps.confirmRemove.body", { size })}</p>
-            </Dialog>
-          )}
         </LedgerCell>
       </LedgerRow>
       {live && (

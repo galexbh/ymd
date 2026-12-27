@@ -31,7 +31,9 @@ import { SPONSORBLOCK_CATEGORIES } from "./constants";
 const HEIGHTS = ["", "2160", "1440", "1080", "720", "480", "360"];
 const CONTAINERS: VideoContainer[] = ["any", "mp4", "mkv", "webm"];
 const AUDIO_FORMATS: AudioFormat[] = ["best", "mp3", "m4a", "opus", "flac"];
-const QUALITIES = ["0", "2", "5", "320K", "256K", "192K", "128K"];
+const BITRATES = ["320K", "256K", "192K", "128K"];
+/** yt-dlp's scale of variable bitrate: 0 is the best. */
+const VARIABLE = ["0", "2", "5"] as const;
 
 function blankPreset(id: string, name: string): Preset {
   return {
@@ -343,12 +345,18 @@ function PresetEditor({
               onChange={(e) =>
                 onChange({ ...draft, audio: { ...draft.audio, quality: e.target.value } })
               }
-              options={QUALITIES.map((q) => ({
-                value: q,
-                label: q.endsWith("K")
-                  ? `${q.slice(0, -1)} kbps`
-                  : t("settings.presets.vbr", { n: q }),
-              }))}
+              hint={draft.audio.format === "best" ? undefined : t("settings.presets.qualityHint")}
+              options={
+                draft.audio.format === "best"
+                  ? [{ value: draft.audio.quality, label: t("settings.presets.qualityOriginal") }]
+                  : [
+                      ...BITRATES.map((q) => ({ value: q, label: `${q.slice(0, -1)} kbps` })),
+                      ...VARIABLE.map((q) => ({
+                        value: q,
+                        label: t(`settings.presets.variable.${q}`),
+                      })),
+                    ]
+              }
             />
           </>
         )}

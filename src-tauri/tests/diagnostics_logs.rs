@@ -65,6 +65,9 @@ impl JobEnv for Env {
         self.tmp.join("archive.txt")
     }
     fn emit(&self, _job: &Job) {}
+    fn is_filed(&self, _path: &str) -> bool {
+        false
+    }
     fn saved(&self, _job: &Job, _preset: &Preset, _file: &SavedFile) {}
 }
 

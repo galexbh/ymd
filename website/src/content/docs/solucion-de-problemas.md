@@ -155,7 +155,7 @@ Si ya las tienes activas, pulsa **Probar cookies** en esa misma pantalla: te dic
 
 **Arreglo:** pulsa **Reintentar**. Si falla de nuevo, actualiza yt-dlp en **Dependencias** y copia el detalle técnico si necesitas reportarlo.
 
-Si falló en tu equipo, el arreglo está en el Transcriptor: quítalo en **Dependencias** e instálalo de nuevo. Con poca memoria libre, cierra otros programas antes de reintentar. En Windows, el **Control inteligente de aplicaciones** puede bloquearlo, porque el programa no está firmado.
+Si falló en tu equipo, el arreglo está en el Transcriptor: quítalo en **Add-ons** e instálalo de nuevo. Con poca memoria libre, cierra otros programas antes de reintentar. En Windows, el **Control inteligente de aplicaciones** puede bloquearlo, porque el programa no está firmado.
 
 ## Otros
 

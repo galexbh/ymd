@@ -173,6 +173,13 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Solución:** no se adivina. El idioma solo se escribe si lo dice el sitio o lo eliges tú.
 - **Dónde está:** `speaks` en `src-tauri/src/deps/transcriber.rs` y `listen` en `src-tauri/src/transcribe/mod.rs`.
 
+## Dos videos con el mismo título se quedaban en uno
+
+- **Síntoma:** ninguno; se evitó al quitar el identificador del nombre predeterminado.
+- **Causa:** sin `%(id)s` en la plantilla, yt-dlp ve el archivo del primer video y da el segundo por descargado, sin error. A la vez, los dos escriben en el mismo sitio.
+- **Solución:** yt-dlp siempre trabaja con ` [%(id)s]` en el nombre. Al terminar, ymd lo quita solo si el nombre limpio está libre; si no, el archivo conserva el identificador. El nombre se reserva creándolo en exclusiva, así dos descargas no pueden tomar el mismo.
+- **Dónde está:** `marks_id` en `src-tauri/src/ytdlp/args.rs`, `settle_name` en `src-tauri/src/jobs/run.rs` y `src-tauri/src/jobs/names.rs`.
+
 ## Reanudar descargas sin guardar secretos
 
 - **Síntoma:** al cerrar ymd con descargas a medias, se perdían; guardarlas tal cual habría dejado contraseñas de video o códigos 2FA en disco.

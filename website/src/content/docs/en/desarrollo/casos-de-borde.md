@@ -173,6 +173,13 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 - **Fix:** ymd doesn't guess. The language is only written if the site says it or you choose it.
 - **Where:** `speaks` in `src-tauri/src/deps/transcriber.rs` and `listen` in `src-tauri/src/transcribe/mod.rs`.
 
+## Two videos with the same title ended up as one
+
+- **Symptom:** none; it was avoided when the identifier left the default name.
+- **Cause:** without `%(id)s` in the template, yt-dlp sees the first video's file and takes the second as downloaded, with no error. At the same time, both write to the same place.
+- **Fix:** yt-dlp always works with ` [%(id)s]` in the name. At the end, ymd takes it off only if the clean name is free; otherwise the file keeps the identifier. The name is reserved by creating it exclusively, so two downloads can't take the same one.
+- **Where it lives:** `marks_id` in `src-tauri/src/ytdlp/args.rs`, `settle_name` in `src-tauri/src/jobs/run.rs` and `src-tauri/src/jobs/names.rs`.
+
 ## Resuming downloads without storing secrets
 
 - **Symptom:** quitting ymd mid-download lost those downloads; saving them as-is would have left video passwords or 2FA codes on disk.

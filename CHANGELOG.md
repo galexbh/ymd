@@ -4,6 +4,17 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Add-ons**: sección nueva para las funciones opcionales. Cada una tiene su tarjeta; al abrirla explica qué hace, cuánto ocupa y cómo se usa. El **Transcriptor** pasa a ella desde **Dependencias**.
+
+### Cambios
+
+- **Nombre de archivo**: el predeterminado es solo el título, sin el identificador entre corchetes. Si otro archivo ya tiene ese nombre, el nuevo lo lleva para que no se pierda ninguno. Una plantilla que hayas escrito no cambia, ni los archivos ya descargados.
+- **Dependencias**: las explicaciones de **Entorno JavaScript** y **Carpeta de herramientas** se abren con el icono de información junto al título.
+- **Preajustes**: las calidades de audio «VBR 0», «VBR 2» y «VBR 5» se llaman ahora **Variable, la mejor**, **Variable, alta** y **Variable, media**.
+- **Atajos**: <kbd>Ctrl</kbd>+<kbd>5</kbd> abre **Add-ons** y <kbd>Ctrl</kbd>+<kbd>6</kbd>, **Ajustes**.
+
 ## [0.13.0] - 2026-12-27
 
 ### Novedades

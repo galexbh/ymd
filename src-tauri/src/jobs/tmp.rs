@@ -244,7 +244,7 @@ fn remove(file: &Path) -> io::Result<()> {
 
 /// Runs `f` again, for up to 2 s, while Windows says that another program has the file open:
 /// a process that was just killed takes a moment to let go of it.
-fn while_in_use<T>(f: impl Fn() -> io::Result<T>) -> io::Result<T> {
+pub(super) fn while_in_use<T>(f: impl Fn() -> io::Result<T>) -> io::Result<T> {
     const SHARING_VIOLATION: i32 = 32;
     for _ in 0..20 {
         match f() {

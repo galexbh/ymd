@@ -15,7 +15,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { keys: ["Ctrl", "L"], id: "focusUrl" },
   { keys: ["Ctrl", "V"], id: "paste" },
   { keys: ["Enter"], id: "submit" },
-  { keys: ["Ctrl", "1–5"], id: "sections" },
+  { keys: ["Ctrl", "1–6"], id: "sections" },
   { keys: ["Ctrl", ","], id: "settings" },
   { keys: ["?"], id: "help" },
 ];

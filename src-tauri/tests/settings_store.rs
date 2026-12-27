@@ -663,6 +663,45 @@ fn sanitize_is_idempotent() {
     assert_eq!(sanitize(once.clone()), once);
 }
 
+/// What `load` makes of a file with this template, saved by the ymd of that `version`.
+fn template_after_load(version: Option<u64>, template: &str) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.json");
+    let mut doc = serde_json::to_value(defs()).unwrap();
+    doc["filenameTemplate"] = template.into();
+    if let Some(version) = version {
+        doc["version"] = version.into();
+    }
+    std::fs::write(&file, doc.to_string()).unwrap();
+    load(&file, defs()).filename_template
+}
+
+#[test]
+fn the_first_default_template_follows_the_new_one() {
+    const FIRST: &str = "%(title).180B [%(id)s].%(ext)s";
+    const NEW: &str = settings::DEFAULT_FILENAME_TEMPLATE;
+    assert!(!NEW.contains("%(id)"));
+    assert_eq!(template_after_load(None, FIRST), NEW);
+    // One the user wrote stays, and so does the first default when it was chosen since.
+    for own in [
+        "%(title)s [%(id)s].%(ext)s",
+        "%(uploader)s/%(title)s.%(ext)s",
+    ] {
+        assert_eq!(template_after_load(None, own), own);
+    }
+    assert_eq!(template_after_load(Some(2), FIRST), FIRST);
+}
+
+#[test]
+fn a_saved_template_is_not_changed_by_the_next_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.json");
+    let mut s = defs();
+    s.filename_template = "%(title).180B [%(id)s].%(ext)s".into();
+    save(&file, &s).unwrap();
+    assert_eq!(load(&file, defs()), s);
+}
+
 // ───────────── save ─────────────
 
 #[test]

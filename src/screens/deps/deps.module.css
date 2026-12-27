@@ -122,6 +122,15 @@ tr:has(+ .sub) > td {
   grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
   gap: var(--space-4);
 }
+/* both cards are as tall as the taller one */
+.block > :last-child {
+  flex: 1;
+}
+/* the information icon goes right after the title it explains */
+.block > :first-child {
+  justify-content: flex-start;
+  gap: var(--space-1);
+}
 .runtime {
   display: flex;
   flex-direction: column;

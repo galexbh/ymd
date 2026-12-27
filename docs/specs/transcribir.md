@@ -18,7 +18,7 @@ Subtítulos y texto de un archivo ya descargado, con un botón. Salen de dos sit
 | F7  | Al terminar, **Abrir texto** en la fila, aviso en la ventana y aviso del sistema con las reglas de las descargas                                               | `transcriptNotice.test.tsx`, `the_text_of_a_download_counts_only_while_…`                                        |
 | F8  | Si ya existe un archivo con ese nombre, pregunta al final: **Reemplazar** o **Descartar**. Nunca reemplaza sin ese clic                                        | `a_file_of_the_person_is_only_replaced_when_they_say_so`                                                         |
 | F9  | Sin subtítulos y sin Transcriptor: muestra el tamaño y **Instalar y seguir**. No descarga nada sin ese clic, y sigue sola al terminar                          | `transcribe.test.tsx`, `what_is_missing_is_told_apart`                                                           |
-| F10 | **Transcriptor** en **Dependencias**, opcional. Quitarlo borra también su modelo, y antes dice cuánto espacio libera                                           | `deps.test.tsx`, `installs_the_transcriber_with_its_model_and_removes_both`                                      |
+| F10 | **Transcriptor** en **Add-ons**, opcional. Quitarlo borra también su modelo, y antes dice cuánto espacio libera                                                | `addons.test.tsx`, `installs_the_transcriber_with_its_model_and_removes_both`                                    |
 
 **Fuera de alcance:** transcribir al descargar, buscar frases, traducir, distinguir quién habla, letras de canciones, varios idiomas en un mismo video.
 

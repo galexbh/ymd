@@ -1,7 +1,7 @@
 // In-app routing: a tiny store mirrored to the location hash (#receive, #settings/accounts).
 import { create } from "zustand";
 
-export const ROUTES = ["receive", "queue", "catalog", "deps", "settings"] as const;
+export const ROUTES = ["receive", "queue", "catalog", "deps", "addons", "settings"] as const;
 export type Route = (typeof ROUTES)[number];
 
 export const SETTINGS_SECTIONS = [
