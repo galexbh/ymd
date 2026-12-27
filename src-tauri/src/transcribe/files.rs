@@ -127,9 +127,10 @@ pub fn replace(drafts: &[Draft], tag: &str) -> Result<(), CommandError> {
 /// Creates `path`; what it could not finish does not stay.
 fn write_new(path: &Path, body: &str) -> io::Result<()> {
     let mut file = File::options().write(true).create_new(true).open(path)?;
-    file.write_all(body.as_bytes()).inspect_err(|_| {
-        discard(path);
-    })
+    file.write_all(body.as_bytes())
+        // Before it takes the place of another: a power cut would leave neither.
+        .and_then(|()| file.sync_all())
+        .inspect_err(|_| discard(path))
 }
 
 fn discard(path: &Path) {

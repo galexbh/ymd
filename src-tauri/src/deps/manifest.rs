@@ -5,6 +5,7 @@
 use crate::model::DepId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -62,7 +63,11 @@ impl Manifest {
     pub fn save(&self, bin_dir: &Path) -> anyhow::Result<()> {
         std::fs::create_dir_all(bin_dir)?;
         let tmp = bin_dir.join(format!("{FILE_NAME}.tmp"));
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(&serde_json::to_vec_pretty(self)?)?;
+        // Or a power cut could leave it empty, and then ymd would not know its own tools.
+        file.sync_all()?;
+        drop(file);
         std::fs::rename(&tmp, path(bin_dir))?;
         Ok(())
     }
@@ -115,6 +120,23 @@ mod tests {
         assert_eq!(m.get(DepId::Ffmpeg), None);
         let text = std::fs::read_to_string(path(dir.path())).unwrap();
         assert!(text.contains("\"installedAt\""), "{text}");
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_one_there_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let add = |id: DepId, tag: &str| {
+            update(dir.path(), |m| {
+                m.deps.insert(key(id).into(), entry(tag));
+            })
+        };
+        add(DepId::Ytdlp, "2026.08.19").unwrap();
+        // It can't be written: there is a folder with the name it is written under.
+        std::fs::create_dir(dir.path().join(format!("{FILE_NAME}.tmp"))).unwrap();
+        add(DepId::Node, "v24.21.0").unwrap_err();
+        let m = Manifest::load(dir.path());
+        assert_eq!(m.get(DepId::Ytdlp), Some(&entry("2026.08.19")));
+        assert_eq!(m.get(DepId::Node), None);
     }
 
     #[test]
