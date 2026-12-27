@@ -117,6 +117,13 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Solución:** esa respuesta se reporta como aviso (`::warning`) y se saltan las comprobaciones de descarga; cualquier otro fallo sigue rompiendo el job.
 - **Dónde está:** `.github/workflows/nightly-smoke.yml`.
 
+## Un límite del sitio parecía un fallo desconocido
+
+- **Síntoma:** YouTube limitó la conexión (HTTP 429) y al revisar un enlace salía «La descarga falló por un motivo inesperado», con **Reintentar** a la vista.
+- **Causa:** yt-dlp solo mencionaba el 429 en un aviso, y su error era «No player URL available». ymd revisaba los enlaces con `--no-warnings`, así que el aviso no le llegaba.
+- **Solución:** la revisión de enlaces y la prueba de cookies dejan pasar los avisos. El código `rate_limited` reconoce el 429 y el límite por hora de YouTube, que empieza por «Video unavailable». Si la línea `ERROR` dice algo más preciso, gana ella.
+- **Dónde está:** `src-tauri/src/ytdlp/errors.rs`, `probe_args` en `src-tauri/src/ytdlp/args.rs`, `test_argv` en `src-tauri/src/auth/cookies.rs`.
+
 ## Reanudar descargas sin guardar secretos
 
 - **Síntoma:** al cerrar ymd con descargas a medias, se perdían; guardarlas tal cual habría dejado contraseñas de video o códigos 2FA en disco.

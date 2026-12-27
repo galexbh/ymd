@@ -40,6 +40,21 @@ test.describe("flows", () => {
     expect(errors).toEqual([]);
   });
 
+  test("a site that limits the connection → open it in the browser before retrying", async ({
+    page,
+    app,
+  }) => {
+    await app.open({ scenario: "ready" });
+    const url = page.getByTestId("home-url-input");
+    await url.fill("https://www.youtube.com/watch?v=ratelimit00");
+    await url.press("Enter");
+    const notice = page.getByRole("alert");
+    await expect(notice).toContainText("El sitio limitó tu conexión");
+    await expect(notice.getByRole("button")).toHaveText(["Abrir en el navegador", "Reintentar"]);
+    // nothing was filed
+    await expect(page.getByTestId(/^queue-item-/)).toHaveCount(0);
+  });
+
   test("a playlist pasted again only brings what is missing", async ({ page, app }) => {
     await app.open({ scenario: "ready", speed: 16 });
     const list = "https://www.youtube.com/playlist?list=PLe2eOwned01";

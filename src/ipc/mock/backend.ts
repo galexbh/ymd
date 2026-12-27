@@ -235,6 +235,11 @@ export const PROBE_FAILURE_RULES: { match: string; code: ErrorCode; detail: stri
     code: "network",
     detail: "ERROR: Unable to download webpage: <urlopen error [Errno 11001] getaddrinfo failed>",
   },
+  {
+    match: "ratelimit",
+    code: "rate_limited",
+    detail: "ERROR: [youtube] No player URL available; please report this issue",
+  },
 ];
 
 const TICK_MS = 250; // ~4 Hz, like the real throttle

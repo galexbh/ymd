@@ -442,7 +442,6 @@ pub fn test_argv(
         "--ignore-config".into(),
         "--simulate".into(),
         "--skip-download".into(),
-        "--no-warnings".into(),
         "--no-playlist".into(),
         // Only authentication matters here, not whether a format can be picked.
         "--ignore-no-formats-error".into(),
@@ -581,6 +580,8 @@ pub fn classify(stderr: &str) -> JobError {
         ErrorCode::Private
     } else if has("login required") || has("sign in") || has("log in") || has("--username") {
         ErrorCode::LoginRequired
+    } else if has("http error 429") || has("too many requests") || has("rate-limited by youtube") {
+        ErrorCode::RateLimited
     } else if has("unable to download")
         || has("getaddrinfo")
         || has("timed out")

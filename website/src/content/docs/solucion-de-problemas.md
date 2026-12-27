@@ -91,6 +91,12 @@ Cuando una descarga falla, ymd traduce el error de yt-dlp en un mensaje con su a
 
 **Arreglo:** revisa tu conexión a internet y vuelve a intentarlo. Si usas un proxy en [**Ajustes → Red**](/ymd/guia/red/), comprueba que esté en marcha y que la dirección sea la correcta; un proxy que no responde produce este mismo error.
 
+### El sitio limitó tu conexión
+
+`rate_limited`. El sitio recibió demasiadas peticiones desde tu red y dejó de responder por un rato (error 429). También puede deberse al tráfico de otros equipos que comparten tu dirección.
+
+**Arreglo:** el botón **Abrir en el navegador** abre el enlace; si el sitio pide un captcha, resuélvelo. Después espera antes de pulsar **Reintentar**: cada intento puede alargar el límite, que no tiene un plazo fijo. Si no puedes esperar, usa otra conexión. Actualizar yt-dlp no lo quita.
+
 ## Disco y carpetas
 
 ### No queda espacio en el disco

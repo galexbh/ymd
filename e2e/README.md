@@ -31,7 +31,7 @@ corepack pnpm e2e:update    # accept new visual snapshots (review the diff first
   Use `page.evaluate(() => window.__YMD_MOCK__.setBrowserRunning("brave", false))` etc. for
   state changes mid-test. Failure URLs: `...bot...` → `bot_check`, `...private...` → `private`,
   `...age...` → `age_restricted`, `...geo...` → `geoblocked`; probe fails for `...notfound...`
-  (`unavailable`) and `...offline...` (`network`); playlists: URLs with `list=` / `/playlist`.
+  (`unavailable`), `...offline...` (`network`) and `...ratelimit...` (`rate_limited`); playlists: URLs with `list=` / `/playlist`.
 - **Speed**: pass `speed` (default 8) so downloads finish in a few seconds. Don't use fixed
   `waitForTimeout`; wait for UI state (`expect(...).toHaveText(...)`).
 

@@ -1,12 +1,20 @@
 // Every error code maps to a concrete next step the user can take from where they are.
 import { useTranslation } from "react-i18next";
+import { openExternal } from "../../app/native";
 import type { Browser, ErrorCode } from "../../ipc/types";
 import type { NoticeAction } from "../../ui";
 import { useDeps } from "../../store/deps";
 import { useNav } from "../../store/nav";
 import { useSettings } from "../../store/settings";
 
-export type FixKind = "accounts" | "install" | "folders" | "closeBrowser" | "updateYtdlp" | "none";
+export type FixKind =
+  | "accounts"
+  | "openLink"
+  | "install"
+  | "folders"
+  | "closeBrowser"
+  | "updateYtdlp"
+  | "none";
 
 export function fixKind(code: ErrorCode): FixKind {
   switch (code) {
@@ -16,6 +24,8 @@ export function fixKind(code: ErrorCode): FixKind {
     case "private":
     case "cookies_decrypt":
       return "accounts";
+    case "rate_limited":
+      return "openLink";
     case "ffmpeg_missing":
     case "js_runtime_missing":
     case "binary_missing":
@@ -45,14 +55,14 @@ export const BROWSER_NAMES: Record<Browser, string> = {
   whale: "Whale",
 };
 
-/** Actions for an error; `retry` re-runs whatever failed (a job, a probe). */
+/** Actions for an error; `retry` re-runs whatever failed (a job, a probe) and `link` is its URL. */
 export function useErrorFixes() {
   const { t } = useTranslation();
   const navigate = useNav((n) => n.navigate);
   const cookies = useSettings((s) => s.settings?.cookies);
   const browser = cookies?.kind === "browser" ? BROWSER_NAMES[cookies.browser] : null;
 
-  return (code: ErrorCode, retry?: () => void): NoticeAction[] => {
+  return (code: ErrorCode, retry?: () => void, link?: string): NoticeAction[] => {
     const out: NoticeAction[] = [];
     switch (fixKind(code)) {
       case "accounts":
@@ -61,6 +71,16 @@ export function useErrorFixes() {
           primary: true,
           onClick: () => navigate("settings", "accounts"),
         });
+        break;
+      case "openLink":
+        // First, because trying again right away only makes the site's limit last longer.
+        if (link) {
+          out.push({
+            label: t("fix.openLink"),
+            primary: true,
+            onClick: () => void openExternal(link).catch(() => {}),
+          });
+        }
         break;
       case "install": {
         const id =

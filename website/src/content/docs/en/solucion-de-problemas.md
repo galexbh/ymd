@@ -91,6 +91,12 @@ When a download fails, ymd turns the yt-dlp error into a message with its fix an
 
 **Fix:** check your internet connection and try again. If you use a proxy in [**Settings → Network**](/ymd/en/guia/red/), check that it is running and that the address is right; a proxy that doesn't answer causes this same error.
 
+### The site limited your connection
+
+`rate_limited`. The site got too many requests from your network and stopped answering for a while (error 429). Traffic from other devices that share your address can also cause it.
+
+**Fix:** the **Open in the browser** button opens the link; if the site asks for a captcha, solve it. Then wait before you press **Retry**: every attempt can make the limit last longer, and there is no fixed time for it to end. If you can't wait, use another connection. Updating yt-dlp doesn't lift it.
+
 ## Disk and folders
 
 ### The disk is full
