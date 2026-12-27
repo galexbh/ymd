@@ -96,6 +96,11 @@ pub fn create(drafts: &[Draft]) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Takes back what [`create`] wrote.
+pub fn take_back(drafts: &[Draft]) {
+    drafts.iter().for_each(|draft| discard(&draft.path));
+}
+
 /// Writes every file over whatever has its name. `tag` makes the temporary names unique.
 pub fn replace(drafts: &[Draft], tag: &str) -> Result<(), CommandError> {
     let beside = |draft: &Draft| {

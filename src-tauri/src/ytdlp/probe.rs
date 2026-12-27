@@ -116,7 +116,8 @@ fn best_thumbnail(v: &Value) -> Option<String> {
         .enumerate()
         .filter_map(|(i, t)| {
             let url = str_of(t, "url")?;
-            let area = u64_of(t, "width").unwrap_or(0) * u64_of(t, "height").unwrap_or(0);
+            let side = |name| u64_of(t, name).unwrap_or(0);
+            let area = side("width").saturating_mul(side("height"));
             let pref = t.get("preference").and_then(Value::as_i64).unwrap_or(0);
             Some(((pref, area, i), url))
         })

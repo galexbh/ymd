@@ -437,8 +437,8 @@ pub async fn test_url(
     }
 }
 
-/// Pure argv (without the program) of the cookie test: the same network flags as downloads,
-/// then the cookie args, then `--` and the URL.
+/// Pure argv (without the program) of the cookie test: the same tools and network flags as
+/// downloads, then the cookie args, then `--` and the URL.
 pub fn test_argv(
     tools: &Tools,
     network: &NetworkSettings,
@@ -456,14 +456,7 @@ pub fn test_argv(
         // YouTube's refusals into warnings, which `refusal` reads.
         "--ignore-no-formats-error".into(),
     ];
-    if let Some(rt) = &tools.js_runtime {
-        let name = serde_json::to_value(rt.name)
-            .ok()
-            .and_then(|v| v.as_str().map(String::from))
-            .unwrap_or_default();
-        args.push("--js-runtimes".into());
-        args.push(format!("{name}:{}", rt.path));
-    }
+    args.extend(crate::ytdlp::args::tool_args(tools));
     args.extend(crate::ytdlp::args::network_args(network));
     args.extend(cookie_args.iter().cloned());
     args.push("--".into());

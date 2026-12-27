@@ -556,6 +556,33 @@ async fn checksum_mismatch_keeps_installed_binary() {
 }
 
 #[tokio::test]
+async fn a_tool_that_came_into_use_meanwhile_is_not_replaced() {
+    let e = env();
+    let src = source(DepId::Ytdlp).unwrap();
+    let v1 = publish(&e.server, &src, "2026.01.01", &src.asset, b"ytdlp-v1", None);
+    let install = |free: bool| {
+        let free = move || {
+            anyhow::ensure!(free, "in use");
+            Ok(())
+        };
+        let progress = Events::default().callback();
+        e.mgr.install_if(DepId::Ytdlp, progress, free)
+    };
+    install(true).await.unwrap();
+    for mut m in v1 {
+        m.delete();
+    }
+    publish(&e.server, &src, "2026.02.02", &src.asset, b"ytdlp-v2", None);
+    let busy = install(false).await.unwrap_err();
+    assert_eq!(busy.to_string(), "in use");
+    let installed = e.bin.join(exe_name("yt-dlp"));
+    assert_eq!(std::fs::read(&installed).unwrap(), b"ytdlp-v1");
+    let entry = Manifest::load(&e.bin).get(DepId::Ytdlp).cloned().unwrap();
+    assert_eq!(entry.tag, "2026.01.01");
+    no_leftovers(&e.bin);
+}
+
+#[tokio::test]
 async fn update_replaces_previous_version() {
     let e = env();
     let src = source(DepId::Ytdlp).unwrap();

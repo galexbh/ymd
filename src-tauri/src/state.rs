@@ -103,14 +103,22 @@ impl Core {
         Arc::clone(&current)
     }
     pub async fn tools(&self) -> Tools {
-        self.deps.read().await.tools().await
+        // Not under the lock: it may look for the runtimes, and saving settings would wait.
+        let deps = self.deps.read().await.clone();
+        deps.tools().await
     }
     /// The running executable, used as the `--netrc-cmd` helper.
     pub fn helper_exe() -> PathBuf {
         std::env::current_exe().unwrap_or_else(|_| PathBuf::from("ymd"))
     }
     pub fn has_credentials(&self) -> bool {
-        self.keychain.list().map(|l| !l.is_empty()).unwrap_or(false)
+        match self.keychain.list() {
+            Ok(accounts) => !accounts.is_empty(),
+            Err(e) => {
+                log::warn!("accounts: cannot read them, going on without: {e:#}");
+                false
+            }
+        }
     }
     pub fn auth_args(&self, req: Option<&EnqueueRequest>) -> Vec<String> {
         crate::auth::args_for(
@@ -197,7 +205,10 @@ impl TranscriptEnv for Core {
     fn transcriber(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Transcriber> + Send + '_>> {
-        Box::pin(async { self.deps.read().await.transcriber() })
+        Box::pin(async {
+            let deps = self.deps.read().await.clone();
+            deps.transcriber()
+        })
     }
     fn auth_args(&self) -> Vec<String> {
         Core::auth_args(self, None)

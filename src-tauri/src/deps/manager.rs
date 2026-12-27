@@ -122,6 +122,25 @@ fn system_path(exe: &str, bin_dir: &Path) -> Option<PathBuf> {
     None
 }
 
+/// The tools as they are now, except for the JS runtime. Managed copies win over system ones.
+fn find_tools(paths: &AppPaths) -> Tools {
+    let resolve = |exe: &str| {
+        let managed = paths.bin(exe);
+        if managed.is_file() {
+            Some(managed)
+        } else {
+            system_path(exe, &paths.bin_dir)
+        }
+    };
+    Tools {
+        ytdlp: resolve("yt-dlp"),
+        ffmpeg_dir: resolve("ffmpeg").and_then(|p| p.parent().map(Path::to_path_buf)),
+        js_runtime: None,
+        aria2c: resolve("aria2c"),
+        atomicparsley: resolve("AtomicParsley"),
+    }
+}
+
 /// Make a staged file runnable: `chmod 755` on Unix, drop quarantine on macOS.
 fn prepare_executable(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
@@ -560,16 +579,6 @@ impl DepsManager {
         }
     }
 
-    /// Managed copy if present, else the system one.
-    fn resolve_exe(&self, exe: &str) -> Option<PathBuf> {
-        let managed = self.paths.bin(exe);
-        if managed.is_file() {
-            Some(managed)
-        } else {
-            system_path(exe, &self.paths.bin_dir)
-        }
-    }
-
     async fn resolve_release(&self, source: &Source) -> anyhow::Result<(Release, Asset)> {
         if let Checksum::Pinned(pin) = &source.checksum {
             let asset = Asset {
@@ -772,6 +781,17 @@ impl DepsManager {
     }
 
     pub async fn install(&self, id: DepId, progress: ProgressFn) -> anyhow::Result<()> {
+        self.install_if(id, progress, || Ok(())).await
+    }
+
+    /// Installs `id`, asking `free` right before its files are replaced: a download may have begun
+    /// to use them while the new ones arrived. An error from it leaves them as they are.
+    pub async fn install_if(
+        &self,
+        id: DepId,
+        progress: ProgressFn,
+        free: impl Fn() -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
         use tracing::Instrument;
         let dep = crate::diagnostics::wire_name(&id);
         let span = tracing::info_span!("dep_update", dep = %dep);
@@ -781,7 +801,7 @@ impl DepsManager {
             // From here on a cancel counts, even while it waits for its turn.
             let canceled = slot.cancel.notified();
             let _guard = slot.turn.lock().await;
-            let result = self.install_locked(id, &progress, canceled).await;
+            let result = self.install_locked(id, &progress, canceled, free).await;
             self.invalidate_tools().await;
             result
         }
@@ -834,6 +854,7 @@ impl DepsManager {
         id: DepId,
         progress: &ProgressFn,
         canceled: impl Future<Output = ()>,
+        free: impl Fn() -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
         let spec = self.spec(id);
         let Some(source) = &spec.source else {
@@ -855,6 +876,7 @@ impl DepsManager {
             () = canceled => Err(Canceled.into()),
             fetched = self.fetch(&spec, source, &work, progress) => fetched,
         };
+        let fetched = fetched.and_then(|fetched| free().map(|()| fetched));
         let bin_dir = self.paths.bin_dir.clone();
         blocking(move || {
             let result = fetched.and_then(|fetched| put(&bin_dir, &spec, fetched));
@@ -997,19 +1019,16 @@ impl DepsManager {
     /// Paths handed to yt-dlp. Managed copies win over system ones.
     /// The JS runtime comes from a short-lived cache (see [`RUNTIME_CACHE_TTL`]).
     pub async fn tools(&self) -> Tools {
-        let js = self.js_runtimes().await;
-        let ffmpeg_dir = if self.paths.bin("ffmpeg").is_file() {
-            Some(self.paths.bin_dir.clone())
-        } else {
-            system_path("ffmpeg", &self.paths.bin_dir)
-                .and_then(|p| p.parent().map(Path::to_path_buf))
-        };
+        let paths = self.paths.clone();
+        let find = blocking(move || Ok(find_tools(&paths)));
+        let (js, found) = tokio::join!(self.js_runtimes(), find);
+        let tools = found.unwrap_or_else(|e| {
+            log::error!("looking for the tools: {e:#}");
+            Tools::default()
+        });
         Tools {
-            ytdlp: self.resolve_exe("yt-dlp"),
-            ffmpeg_dir,
             js_runtime: js.into_iter().next(),
-            aria2c: self.resolve_exe("aria2c"),
-            atomicparsley: self.resolve_exe("AtomicParsley"),
+            ..tools
         }
     }
 }

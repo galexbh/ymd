@@ -861,3 +861,13 @@ fn child_env_forces_utf8_and_prepends_helpers() {
     let path = &env.iter().find(|(k, _)| k == "PATH").unwrap().1;
     assert_eq!(std::env::split_paths(path).next().unwrap(), dir);
 }
+
+#[test]
+fn playlist_items_in_a_row_become_a_range() {
+    let items = |list: &[u32]| playlist_args(Some(list)).pop().unwrap();
+    assert_eq!(items(&[1, 2, 3, 7, 9, 10]), "1-3,7,9-10");
+    // The order they were chosen in, and nothing past the last number there is.
+    assert_eq!(items(&[5, 4, u32::MAX]), "5,4,4294967295");
+    let all: Vec<u32> = (1..=9000).filter(|n| *n != 5000).collect();
+    assert_eq!(items(&all), "1-4999,5001-9000");
+}

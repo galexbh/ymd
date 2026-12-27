@@ -533,7 +533,14 @@ impl Transcripts {
                 }
             }
             if let Some(text) = ready.drafts.last() {
-                history.set_transcript(ready.item.id, &text.path)?;
+                history
+                    .set_transcript(ready.item.id, &text.path)
+                    .inspect_err(|_| {
+                        // Or trying again would find its own files in the way.
+                        if !over {
+                            files::take_back(&ready.drafts);
+                        }
+                    })?;
             }
             Ok(Saved::Done)
         })

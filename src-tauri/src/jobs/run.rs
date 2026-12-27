@@ -2,7 +2,7 @@
 //! leaves behind.
 
 use super::names;
-use super::output::read_lines;
+use super::output::{read_lines, LINES_WAITING};
 use super::tmp::{self, job_dir, remove_dir_retrying};
 use super::{blocking, now, JobEnv, JobManager, Stop, EMIT_INTERVAL, STDERR_TAIL};
 use crate::diagnostics::{elapsed_ms, kind_name, stage_name, wire_name, MSG_JOB, MSG_STAGE};
@@ -232,7 +232,7 @@ impl JobManager {
             }
         };
 
-        let (tx, mut rx) = mpsc::unbounded_channel::<(bool, String)>();
+        let (tx, mut rx) = mpsc::channel::<(bool, String)>(LINES_WAITING);
         if let Some(out) = child.stdout.take() {
             read_lines(out, false, tx.clone());
         }
@@ -316,7 +316,7 @@ impl JobManager {
         id: &JobId,
         preset: &Arc<Preset>,
         marked: bool,
-        rx: &mut mpsc::UnboundedReceiver<(bool, String)>,
+        rx: &mut mpsc::Receiver<(bool, String)>,
     ) {
         let grace = tokio::time::Instant::now() + process::PIPE_GRACE;
         while let Ok(Some((_, line))) = tokio::time::timeout_at(grace, rx.recv()).await {

@@ -100,12 +100,18 @@ pub async fn kill_tree(child: &mut Child) {
     };
     #[cfg(windows)]
     {
-        let _ = command("taskkill")
+        let mut taskkill = command("taskkill");
+        taskkill
             .args(["/PID", &pid.to_string(), "/T", "/F"])
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .await;
+            .stderr(std::process::Stdio::null());
+        // Stuck, it would hold back the cancel: the process itself is killed below anyway.
+        if tokio::time::timeout(QUERY_TIMEOUT, taskkill.status())
+            .await
+            .is_err()
+        {
+            log::warn!("taskkill did not finish");
+        }
     }
     #[cfg(unix)]
     {
@@ -114,12 +120,9 @@ pub async fn kill_tree(child: &mut Child) {
         let group = i32::try_from(pid).ok().and_then(Pid::from_raw);
         let signal = |s: Signal| group.map(|g| kill_process_group(g, s));
         let _ = signal(Signal::TERM);
-        if tokio::time::timeout(std::time::Duration::from_secs(3), child.wait())
-            .await
-            .is_err()
-        {
-            let _ = signal(Signal::KILL);
-        }
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(3), child.wait()).await;
+        // Even when it has ended: what it started may still be writing.
+        let _ = signal(Signal::KILL);
     }
     let _ = child.kill().await;
     let _ = child.wait().await;
@@ -128,6 +131,28 @@ pub async fn kill_tree(child: &mut Child) {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn what_ignores_the_request_to_end_is_killed_with_its_parent() {
+        use tokio::io::AsyncBufReadExt;
+        let mut child = command("sh")
+            .args(["-c", "(trap '' TERM; sleep 30) & echo $!; wait"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut out = tokio::io::BufReader::new(child.stdout.take().unwrap());
+        let mut pid = String::new();
+        out.read_line(&mut pid).await.unwrap();
+        let pid = rustix::process::Pid::from_raw(pid.trim().parse().unwrap()).unwrap();
+        // Until its trap is set.
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        kill_tree(&mut child).await;
+        // Everything that could write is gone: the output closes.
+        let mut rest = String::new();
+        let end = tokio::io::AsyncReadExt::read_to_string(&mut out, &mut rest);
+        let end = tokio::time::timeout(std::time::Duration::from_secs(5), end).await;
+        assert!(end.is_ok(), "{pid:?} is still running");
+    }
 
     #[tokio::test]
     async fn a_low_priority_process_gives_way() {

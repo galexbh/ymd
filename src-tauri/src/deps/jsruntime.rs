@@ -70,8 +70,8 @@ fn log_once(msg: String) -> bool {
     new
 }
 
-/// All runtimes found, highest priority first.
-pub async fn detect(bin_dir: &Path) -> Vec<JsRuntimeInfo> {
+/// The runtimes there are, highest priority first. It looks through the whole `PATH`, so it blocks.
+fn candidates(bin_dir: &Path) -> Vec<Candidate> {
     let mut candidates = Vec::new();
     let managed_node = bin_dir.join(crate::paths::exe_name("node"));
     if managed_node.is_file() {
@@ -98,6 +98,17 @@ pub async fn detect(bin_dir: &Path) -> Vec<JsRuntimeInfo> {
             });
         }
     }
+    candidates
+}
+
+/// All runtimes found, highest priority first.
+pub async fn detect(bin_dir: &Path) -> Vec<JsRuntimeInfo> {
+    let bin_dir = bin_dir.to_path_buf();
+    let found = tokio::task::spawn_blocking(move || candidates(&bin_dir)).await;
+    let candidates = found.unwrap_or_else(|e| {
+        log::error!("looking for JS runtimes: {e}");
+        Vec::new()
+    });
 
     let probes = candidates.iter().map(|c| {
         let (args, tool) = probe_spec(c.name);

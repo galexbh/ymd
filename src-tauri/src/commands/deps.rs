@@ -5,6 +5,7 @@ use crate::model::{
     CmdResult, CommandError, DepId, DepLevel, DepState, DepStatus, DepsReport, ErrorCode,
     EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS,
 };
+use crate::state::AppState;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
@@ -21,12 +22,21 @@ pub async fn deps_report(state: State<'_>, check_latest: bool) -> CmdResult<Deps
     Ok(deps.report(check_latest).await?)
 }
 
+/// Whether no download is using yt-dlp.
+fn ytdlp_is_free(state: &AppState) -> bool {
+    state.jobs.active_count() == 0
+}
+
+fn busy(why: &str) -> CommandError {
+    CommandError::new(ErrorCode::Unknown, why)
+}
+
+const YTDLP_BUSY: &str = "yt-dlp cannot be changed while downloads are running";
+
 /// Whether nothing is using the files of `id`.
 async fn free_to_change(state: &State<'_>, id: DepId) -> CmdResult<()> {
     let why = match id {
-        DepId::Ytdlp if state.jobs.active_count() > 0 => {
-            "yt-dlp cannot be changed while downloads are running"
-        }
+        DepId::Ytdlp if !ytdlp_is_free(state) => YTDLP_BUSY,
         DepId::Transcriber if state.transcripts.needs_transcriber() => {
             let deps = state.core.deps.read().await.clone();
             if !matches!(deps.transcriber(), Transcriber::Ready(_)) {
@@ -36,7 +46,7 @@ async fn free_to_change(state: &State<'_>, id: DepId) -> CmdResult<()> {
         }
         _ => return Ok(()),
     };
-    Err(CommandError::new(ErrorCode::Unknown, why))
+    Err(busy(why))
 }
 
 /// Tells every window how the tools are now. The folder can be another one than when what
@@ -54,7 +64,13 @@ async fn announce(app: &AppHandle, core: &crate::state::Core) -> CmdResult<DepsR
 pub async fn deps_install(app: AppHandle, state: State<'_>, id: DepId) -> CmdResult<DepsReport> {
     free_to_change(&state, id).await?;
     let deps = state.core.deps.read().await.clone();
-    match deps.install(id, progress_fn(&app)).await {
+    let free = || {
+        if id == DepId::Ytdlp && !ytdlp_is_free(&state) {
+            return Err(busy(YTDLP_BUSY).into());
+        }
+        Ok(())
+    };
+    match deps.install_if(id, progress_fn(&app), free).await {
         Err(e) if e.is::<Canceled>() => {}
         done => done?,
     }
@@ -108,21 +124,34 @@ pub async fn deps_install_recommended(app: AppHandle, state: State<'_>) -> CmdRe
     announce(&app, &state.core).await
 }
 
-/// Background auto-update of yt-dlp (called on startup and every 24h). Skips while jobs run.
-pub async fn auto_update(app: AppHandle, state: Arc<crate::state::AppState>) {
-    if !state.core.settings().auto_update || state.jobs.active_count() > 0 {
+/// Background auto-update of yt-dlp (called on startup and every 24h). Skips while jobs run, also
+/// when one began while it was downloading.
+pub async fn auto_update(app: AppHandle, state: Arc<AppState>) {
+    if !state.core.settings().auto_update || !ytdlp_is_free(&state) {
         return;
     }
     let deps = state.core.deps.read().await.clone();
-    let Ok(report) = deps.report(true).await else {
-        return;
+    let report = match deps.report(true).await {
+        Ok(report) => report,
+        Err(e) => {
+            log::warn!("auto-update: cannot tell how the tools are: {e:#}");
+            return;
+        }
+    };
+    let free = || {
+        if ytdlp_is_free(&state) {
+            Ok(())
+        } else {
+            Err(Canceled.into())
+        }
     };
     for d in report.deps.iter().filter(|d| d.id == DepId::Ytdlp) {
         if (d.update_available && matches!(d.state, DepState::Installed | DepState::System))
             || (d.state == DepState::Missing && state.core.settings().onboarded)
         {
-            if let Err(e) = deps.install(d.id, progress_fn(&app)).await {
-                log::warn!("auto-update failed: {e:#}");
+            match deps.install_if(d.id, progress_fn(&app), free).await {
+                Err(e) if !e.is::<Canceled>() => log::warn!("auto-update failed: {e:#}"),
+                _ => {}
             }
         }
     }

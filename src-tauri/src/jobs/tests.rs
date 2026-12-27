@@ -1,6 +1,6 @@
 //! Unit tests of [`super`].
 
-use super::output::{forward_lines, LineSplitter};
+use super::output::{forward_lines, LineSplitter, LINES_WAITING};
 use super::run::{panic_error, truncate};
 use super::tmp::{drop_partial_copies, note_saved, prepare};
 use super::*;
@@ -94,7 +94,7 @@ async fn forwarded_cr_frames_parse_as_progress() {
     stream.extend(vec![b'z'; MAX_LINE_BYTES * 2]);
     stream.extend_from_slice(b"\r\n");
     stream.extend_from_slice(frame(90).as_bytes());
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = mpsc::channel(LINES_WAITING);
     forward_lines(&stream[..], true, tx).await;
     let mut lines = Vec::new();
     while let Some((is_stderr, l)) = rx.recv().await {

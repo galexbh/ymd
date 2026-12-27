@@ -293,26 +293,6 @@ pub fn detect_info() -> Option<DefaultBrowser> {
     }
 }
 
-/// Best effort: the user's default browser, or `None` when it can't be told.
-pub fn detect() -> Option<Browser> {
-    match Os::current() {
-        Os::Windows => windows_progid().and_then(|p| from_windows_progid(&p)),
-        Os::Mac => run(
-            "defaults",
-            &[
-                "read",
-                "com.apple.LaunchServices/com.apple.launchservices.secure",
-                "LSHandlers",
-            ],
-        )
-        .and_then(|o| mac_https_handler(&o))
-        .and_then(|id| from_mac_bundle_id(&id)),
-        Os::Linux => {
-            run("xdg-settings", &["get", "default-web-browser"]).and_then(|o| from_desktop_id(&o))
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,7 +394,6 @@ mod tests {
 
     #[test]
     fn detect_on_this_machine_does_not_panic() {
-        let _ = detect();
         let _ = detect_info();
     }
 
