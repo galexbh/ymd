@@ -14,7 +14,7 @@ use crate::model::{
     CmdResult, CommandError, CookieFileInfo, CookieTestResult, ErrorCode, JobError, NetworkSettings,
 };
 use crate::paths::AppPaths;
-use crate::process::PIPE_GRACE;
+use crate::ytdlp::run;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -417,19 +417,23 @@ pub async fn test_url(
         return fail(ErrorCode::BinaryMissing, "yt-dlp is not installed");
     };
     let args = test_argv(tools, network, cookie_args, url);
-    match run_ytdlp(ytdlp, &args, TEST_TIMEOUT).await {
-        Ok(r) if r.success => {
-            let error = refusal(&r.stderr);
+    let never = std::future::pending();
+    match run::output(ytdlp, &args, Vec::new(), TEST_TIMEOUT, never).await {
+        Ok(done) if done.status.success() => {
+            let error = refusal(&done.stderr);
             CookieTestResult {
                 ok: error.is_none(),
                 error,
             }
         }
-        Ok(r) => CookieTestResult {
+        Ok(done) => CookieTestResult {
             ok: false,
-            error: Some(classify(&r.stderr)),
+            error: Some(classify(&done.stderr)),
         },
-        Err(e) => fail(e.code, &e.detail),
+        Err(e) => {
+            let e = CommandError::from(e);
+            fail(e.code, &e.detail)
+        }
     }
 }
 
@@ -663,55 +667,7 @@ fn detail_line(stderr: &str) -> String {
         .unwrap_or_default()
 }
 
-// ───────────────────────────── process + files ─────────────────────────────
-
-struct RunOutput {
-    success: bool,
-    stderr: String,
-}
-
-async fn run_ytdlp(exe: &Path, args: &[String], timeout: Duration) -> CmdResult<RunOutput> {
-    use tokio::io::AsyncReadExt;
-    let mut child = crate::process::command(exe)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            CommandError::new(ErrorCode::BinaryMissing, format!("{}: {e}", exe.display()))
-        })?;
-    let stderr = child.stderr.take();
-    let reader = tokio::spawn(async move {
-        let mut buf = Vec::new();
-        if let Some(mut stderr) = stderr {
-            let _ = stderr.read_to_end(&mut buf).await;
-        }
-        String::from_utf8_lossy(&buf).into_owned()
-    });
-    match tokio::time::timeout(timeout, child.wait()).await {
-        Ok(status) => {
-            let status = status.map_err(CommandError::unknown)?;
-            // A child yt-dlp left behind may keep stderr open: don't wait for it forever.
-            let stderr = match tokio::time::timeout(PIPE_GRACE, reader).await {
-                Ok(text) => text.unwrap_or_default(),
-                Err(_) => String::new(),
-            };
-            Ok(RunOutput {
-                success: status.success(),
-                stderr,
-            })
-        }
-        Err(_) => {
-            crate::process::kill_tree(&mut child).await;
-            reader.abort();
-            Err(CommandError::new(
-                ErrorCode::Network,
-                format!("yt-dlp did not finish within {}s", timeout.as_secs()),
-            ))
-        }
-    }
-}
+// ───────────────────────────── files ─────────────────────────────
 
 /// Removes the file when dropped.
 struct TempFile(PathBuf);

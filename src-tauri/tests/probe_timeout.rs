@@ -1,5 +1,6 @@
-//! A probe that times out takes yt-dlp down before it returns. Own test binary: it sets
-//! `FAKE_YTDLP_SCRIPT` for the whole process.
+//! A probe that times out takes yt-dlp down before it returns, and one whose yt-dlp leaves a
+//! process behind has its answer all the same. Own test binary: it sets `FAKE_YTDLP_SCRIPT` for
+//! the whole process.
 #![cfg(feature = "test-support")]
 
 use std::path::PathBuf;
@@ -10,29 +11,54 @@ use ymd_lib::ytdlp::probe;
 
 #[path = "support/child.rs"]
 mod child;
+#[path = "support/process.rs"]
+mod process;
+use process::{is_alive, kill};
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 /// Read by the fake yt-dlp, which inherits it.
 const SCRIPT: &str = "FAKE_YTDLP_SCRIPT";
 
-fn is_alive(pid: u32) -> bool {
-    #[cfg(windows)]
-    {
-        let out = std::process::Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
-            .output()
-            .expect("tasklist");
-        String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
+fn fake() -> Tools {
+    Tools {
+        ytdlp: Some(FAKE.into()),
+        ..Tools::default()
     }
-    #[cfg(unix)]
-    {
-        std::process::Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    }
+}
+
+#[test]
+fn an_output_that_stays_open_keeps_the_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (script, pid) = (dir.path().join("leave.txt"), dir.path().join("left"));
+    let pid = pid.to_string_lossy().into_owned();
+    let answer = r#"out {"id": "x", "title": "Still here"}"#;
+    std::fs::write(&script, format!("leave {pid}\n{answer}\n")).unwrap();
+    let vars = [(SCRIPT, script.as_os_str())];
+    child::run_test_with_env("the_answer_does_not_wait_for_who_is_left", &vars);
+}
+
+#[tokio::test]
+#[ignore = "an_output_that_stays_open_keeps_the_answer runs it with its environment"]
+async fn the_answer_does_not_wait_for_who_is_left() {
+    let Some(script) = std::env::var_os(SCRIPT).map(PathBuf::from) else {
+        return;
+    };
+    let started = Instant::now();
+    let found = probe::probe(
+        "https://example.com/v",
+        &fake(),
+        &NetworkSettings::default(),
+        &[],
+    )
+    .await;
+    let waited = started.elapsed();
+    let pid = std::fs::read_to_string(script.with_file_name("left")).unwrap();
+    let pid: u32 = pid.parse().unwrap();
+    assert!(is_alive(pid), "nothing was left behind");
+    kill(pid);
+    assert_eq!(found.unwrap().title, "Still here");
+    assert!(waited < Duration::from_secs(20), "waited {waited:?} for it");
+    println!("{}", child::DONE);
 }
 
 #[test]
@@ -56,15 +82,10 @@ async fn hanging_probe_is_killed() {
         return;
     };
     let dir = script.parent().unwrap();
-    let tools = Tools {
-        ytdlp: Some(FAKE.into()),
-        ..Tools::default()
-    };
-
     let started = Instant::now();
     let err = probe::probe_with_timeout(
         "https://example.com/v",
-        &tools,
+        &fake(),
         &NetworkSettings::default(),
         &[],
         Duration::from_millis(1500),

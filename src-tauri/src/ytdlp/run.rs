@@ -1,14 +1,19 @@
-//! Runs yt-dlp, or FFprobe, to its end and hands back what it printed. For the short questions;
-//! a download is read line by line as it goes (`jobs::run`).
+//! Runs yt-dlp, or one of FFmpeg's programs, to its end and hands back what it printed. For the
+//! short questions; a download is read line by line as it goes (`jobs::run`).
 
-use crate::model::{CmdResult, CommandError, ErrorCode};
+use crate::model::{CommandError, ErrorCode};
 use std::ffi::OsString;
 use std::future::Future;
+use std::io;
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::task::JoinHandle;
+
+/// The most ymd keeps of what a program prints, on each of its two outputs. A playlist with tens
+/// of thousands of videos takes some tens of megabytes; without a limit, one that never stops
+/// printing would take all the memory.
+const OUTPUT_MAX: usize = 128 * 1024 * 1024;
 
 pub struct Output {
     pub status: ExitStatus,
@@ -16,15 +21,50 @@ pub struct Output {
     pub stderr: String,
 }
 
-/// Runs `exe` for at most `limit`, or until `cancel` ends. Either way whatever it started goes
-/// down with it.
+/// Why there is no output. As a [`CommandError`], it speaks of yt-dlp.
+#[derive(Debug, thiserror::Error)]
+pub enum Failure {
+    #[error("{0}: {1}")]
+    Start(String, #[source] io::Error),
+    #[error("{0} did not answer within {secs}s", secs = .1.as_secs())]
+    Slow(String, Duration),
+    #[error("{0} printed too much")]
+    TooMuch(String),
+    #[error("canceled")]
+    Canceled,
+    #[error(transparent)]
+    Io(#[from] io::Error),
+}
+
+impl From<Failure> for CommandError {
+    fn from(failure: Failure) -> Self {
+        let code = match &failure {
+            Failure::Start(_, e) => match e.kind() {
+                io::ErrorKind::NotFound => ErrorCode::BinaryMissing,
+                io::ErrorKind::PermissionDenied => ErrorCode::PermissionDenied,
+                _ => ErrorCode::Unknown,
+            },
+            // What it waits for is the site.
+            Failure::Slow(..) => ErrorCode::Network,
+            Failure::TooMuch(_) | Failure::Canceled | Failure::Io(_) => ErrorCode::Unknown,
+        };
+        Self::new(code, failure.to_string())
+    }
+}
+
+/// Runs `exe` for at most `limit`, or until `cancel` ends. When it does not get to its end,
+/// whatever it started goes down with it.
 pub async fn output(
     exe: &Path,
     args: &[String],
     env: Vec<(OsString, OsString)>,
     limit: Duration,
     cancel: impl Future<Output = ()>,
-) -> CmdResult<Output> {
+) -> Result<Output, Failure> {
+    let name = || {
+        let name = exe.file_stem().unwrap_or(exe.as_os_str());
+        name.to_string_lossy().into_owned()
+    };
     let mut child = crate::process::command(exe)
         .args(args)
         .envs(env)
@@ -32,57 +72,131 @@ pub async fn output(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| {
-            let code = match e.kind() {
-                std::io::ErrorKind::NotFound => ErrorCode::BinaryMissing,
-                std::io::ErrorKind::PermissionDenied => ErrorCode::PermissionDenied,
-                _ => return CommandError::unknown(e),
-            };
-            CommandError::new(code, format!("{}: {e}", exe.display()))
-        })?;
-    let out_reader = read_all(child.stdout.take());
-    let err_reader = read_all(child.stderr.take());
-    let ended = tokio::select! {
-        ended = tokio::time::timeout(limit, child.wait()) => ended.map_err(|_| {
-            let name = exe.file_stem().unwrap_or(exe.as_os_str()).to_string_lossy();
-            let detail = format!("{name} did not answer within {}s", limit.as_secs());
-            CommandError::new(ErrorCode::Network, detail)
+        .map_err(|e| Failure::Start(exe.display().to_string(), e))?;
+    let (out, err) = (child.stdout.take(), child.stderr.take());
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let ended = {
+        let reading = async {
+            tokio::try_join!(
+                read_all(out, &mut stdout, OUTPUT_MAX),
+                read_all(err, &mut stderr, OUTPUT_MAX)
+            )
+        };
+        tokio::pin!(reading);
+        let mut read = false;
+        let running = async {
+            loop {
+                tokio::select! {
+                    status = child.wait() => return Ok(status?),
+                    done = &mut reading, if !read => {
+                        done.map_err(|e| e.of(name()))?;
+                        read = true;
+                    }
+                }
+            }
+        };
+        let ended = tokio::select! {
+            ended = tokio::time::timeout(limit, running) => {
+                ended.unwrap_or_else(|_| Err(Failure::Slow(name(), limit)))
+            }
+            () = cancel => Err(Failure::Canceled),
+        };
+        // The program is gone and what it printed is here or on its way. Something it started
+        // can still hold its outputs open, and must not stall whoever asked.
+        match ended {
+            Ok(status) if !read => {
+                match tokio::time::timeout(crate::process::PIPE_GRACE, reading).await {
+                    Ok(Err(e)) => Err(e.of(name())),
+                    Ok(Ok(_)) | Err(_) => Ok(status),
+                }
+            }
+            ended => ended,
+        }
+    };
+    match ended {
+        Ok(status) => Ok(Output {
+            status,
+            stdout,
+            stderr: String::from_utf8_lossy(&stderr).into_owned(),
         }),
-        () = cancel => Err(CommandError::unknown("canceled")),
-    };
-    let status = match ended {
-        Ok(status) => status.map_err(CommandError::unknown)?,
         Err(e) => {
-            // Take down the tool and whatever it started (a dropped handle alone would leave
-            // its children running).
+            // A dropped handle alone would leave its children running.
             crate::process::kill_tree(&mut child).await;
-            out_reader.abort();
-            err_reader.abort();
-            return Err(e);
+            Err(e)
         }
+    }
+}
+
+/// Why an output could not be read.
+#[derive(Debug)]
+enum Unread {
+    TooMuch,
+    Io(io::Error),
+}
+
+impl Unread {
+    fn of(self, program: String) -> Failure {
+        match self {
+            Self::TooMuch => Failure::TooMuch(program),
+            Self::Io(e) => Failure::Io(e),
+        }
+    }
+}
+
+/// Reads `pipe` to its end. Left halfway, `buf` has everything that came until then.
+async fn read_all(
+    pipe: Option<impl AsyncRead + Unpin>,
+    buf: &mut Vec<u8>,
+    most: usize,
+) -> Result<(), Unread> {
+    let Some(mut pipe) = pipe else {
+        return Ok(());
     };
-    let (stdout, stderr) = tokio::join!(collect(out_reader), collect(err_reader));
-    Ok(Output {
-        status,
-        stdout,
-        stderr: String::from_utf8_lossy(&stderr).into_owned(),
-    })
-}
-
-fn read_all(pipe: Option<impl AsyncRead + Send + Unpin + 'static>) -> JoinHandle<Vec<u8>> {
-    tokio::spawn(async move {
-        let mut buf = Vec::new();
-        if let Some(mut p) = pipe {
-            let _ = p.read_to_end(&mut buf).await;
+    while pipe.read_buf(buf).await.map_err(Unread::Io)? > 0 {
+        if buf.len() > most {
+            return Err(Unread::TooMuch);
         }
-        buf
-    })
+    }
+    Ok(())
 }
 
-/// The process is gone; a grandchild holding the pipes open must not stall whoever asked.
-async fn collect(reader: JoinHandle<Vec<u8>>) -> Vec<u8> {
-    match tokio::time::timeout(crate::process::PIPE_GRACE, reader).await {
-        Ok(Ok(buf)) => buf,
-        _ => Vec::new(),
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn an_output_without_end_is_left() {
+        let mut buf = Vec::new();
+        let read = read_all(Some(tokio::io::repeat(b'x')), &mut buf, 100_000).await;
+        assert!(matches!(read, Err(Unread::TooMuch)));
+        assert!(buf.len() < 1_000_000, "{}", buf.len());
+
+        let mut buf = Vec::new();
+        read_all(Some(&b"exactly"[..]), &mut buf, 7).await.unwrap();
+        assert_eq!(buf, b"exactly");
+    }
+
+    #[test]
+    fn each_failure_says_what_it_is() {
+        let start = |kind: io::ErrorKind| Failure::Start("yt-dlp".into(), kind.into());
+        for (failure, code) in [
+            (start(io::ErrorKind::NotFound), ErrorCode::BinaryMissing),
+            (
+                start(io::ErrorKind::PermissionDenied),
+                ErrorCode::PermissionDenied,
+            ),
+            (
+                Failure::Slow("yt-dlp".into(), Duration::from_secs(60)),
+                ErrorCode::Network,
+            ),
+            (Failure::TooMuch("yt-dlp".into()), ErrorCode::Unknown),
+            (Failure::Canceled, ErrorCode::Unknown),
+        ] {
+            let detail = failure.to_string();
+            let error = CommandError::from(failure);
+            assert_eq!((error.code, &error.detail), (code, &detail));
+        }
+        let slow = Failure::Slow("ffprobe".into(), Duration::from_secs(30));
+        assert_eq!(slow.to_string(), "ffprobe did not answer within 30s");
     }
 }
