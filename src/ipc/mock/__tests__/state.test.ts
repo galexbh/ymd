@@ -396,7 +396,7 @@ describe("mock backend — settings", () => {
     expect(saved.concurrency).toBe(8);
     expect(saved.theme.fontScale).toBe(1.25);
     expect(saved.theme.accent).toBe("#abcdef");
-    expect(saved.filenameTemplate).toBe("%(title)s [%(id)s].%(ext)s");
+    expect(saved.filenameTemplate).toBe("%(title).180B.%(ext)s");
     expect(saved.presets.map((p) => p.id)).toEqual(["best", "mp3-320"]);
     expect(saved.defaultPresetId).toBe("best");
     expect(await api.settingsGet()).toEqual(saved);

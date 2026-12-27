@@ -297,8 +297,9 @@ describe("Ajustes → Descargas", () => {
   it("renders a live example of the file name template and rejects one without %(ext)s", async () => {
     const { user } = await renderApp({ route: "settings", section: "downloads" });
     const field = screen.getByLabelText("Plantilla");
+    // by default, only the title
     expect(screen.getByTestId("template-example")).toHaveTextContent(
-      "Volcanes de Centroamérica desde el aire [dQw4w9WgXcQ].mp4",
+      "Volcanes de Centroamérica desde el aire.mp4",
     );
     await user.clear(field);
     await user.type(field, "%(uploader)s - %(title)s");

@@ -43,8 +43,13 @@ pub const FILE_PRINT: &str =
 /// items numbered by their playlist position.
 pub const PLAYLIST_TEMPLATE_PREFIX: &str =
     "%(playlist,playlist_id|playlist)s/%(playlist_index)s - ";
-/// Used when settings carry an empty template.
-pub const DEFAULT_FILENAME_TEMPLATE: &str = "%(title)s [%(id)s].%(ext)s";
+/// Default output template. `.180B` truncates the title to 180 *bytes* (yt-dlp's `B`
+/// precision modifier), so multi-byte titles cannot push a file name past the 255-byte
+/// component limit / Windows `MAX_PATH` once the id and extension are appended.
+pub const DEFAULT_FILENAME_TEMPLATE: &str = "%(title).180B.%(ext)s";
+/// Goes into a template that does not name the video's id, so that two videos with the same
+/// title never share a file; `jobs::names` takes it off when the download is in its place.
+pub const ID_MARK: &str = " [%(id)s]";
 /// Fragment concurrency (`-N`).
 pub const CONCURRENT_FRAGMENTS: &str = "4";
 pub const ARIA2C_ARGS: &str = "aria2c:-x 8 -s 8 -k 1M";
@@ -114,14 +119,15 @@ pub fn download_args(spec: &DownloadSpec) -> Vec<String> {
     ]);
 
     // Where files go.
-    let template = if spec.filename_template.trim().is_empty() {
-        DEFAULT_FILENAME_TEMPLATE
+    let template = template_or_default(spec.filename_template);
+    let template = if marks_id(template) {
+        before_ext(template, ID_MARK)
     } else {
-        spec.filename_template
+        template.to_string()
     };
     let template = match spec.playlist_items {
         Some(_) => format!("{PLAYLIST_TEMPLATE_PREFIX}{template}"),
-        None => template.to_string(),
+        None => template,
     };
     let template = match spec.clip {
         Some(clip) => with_clip_suffix(&template, clip),
@@ -218,12 +224,31 @@ pub fn clip_suffix(clip: Clip) -> String {
 /// Puts [`clip_suffix`] right before the template's final `.%(ext)s`, or at the end when the
 /// template does not end with it. The user's template setting itself is never changed.
 pub fn with_clip_suffix(template: &str, clip: Clip) -> String {
-    const EXT: &str = ".%(ext)s";
-    let suffix = clip_suffix(clip);
-    match template.strip_suffix(EXT) {
-        Some(stem) => format!("{stem}{suffix}{EXT}"),
+    before_ext(template, &clip_suffix(clip))
+}
+
+const EXT_FIELD: &str = ".%(ext)s";
+
+fn before_ext(template: &str, suffix: &str) -> String {
+    match template.strip_suffix(EXT_FIELD) {
+        Some(stem) => format!("{stem}{suffix}{EXT_FIELD}"),
         None => format!("{template}{suffix}"),
     }
+}
+
+fn template_or_default(template: &str) -> &str {
+    if template.trim().is_empty() {
+        DEFAULT_FILENAME_TEMPLATE
+    } else {
+        template
+    }
+}
+
+/// Whether [`download_args`] adds [`ID_MARK`] to this template: it does not name the id, and it
+/// ends with the extension, so there is a place for it.
+pub fn marks_id(template: &str) -> bool {
+    let template = template_or_default(template);
+    !template.contains("%(id)") && template.ends_with(EXT_FIELD)
 }
 
 /// `--downloader-args` value for aria2c. With a speed cap it is handed to aria2c explicitly, so

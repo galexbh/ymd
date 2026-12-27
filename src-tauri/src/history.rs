@@ -421,6 +421,15 @@ impl History {
             .optional()?)
     }
 
+    /// Whether some recorded download is this file.
+    pub fn has_file(&self, filepath: &str) -> anyhow::Result<bool> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS (SELECT 1 FROM downloads WHERE filepath = ?1)",
+            [filepath],
+            |r| r.get(0),
+        )?)
+    }
+
     /// The recorded download `id`, to transcribe it.
     pub fn recording(&self, id: i64) -> anyhow::Result<Option<Recording>> {
         Ok(self

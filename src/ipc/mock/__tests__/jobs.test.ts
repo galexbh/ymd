@@ -468,6 +468,19 @@ describe("mock backend — time range (clip)", () => {
     expect(await api.jobsList()).toEqual([]);
   });
 
+  it("names a file by its title, and keeps the id when another file has that name", async () => {
+    const t = setup({ settings: { concurrency: 1 } });
+    const files: string[] = [];
+    for (const preset of ["mp4-1080", "mp4-720"]) {
+      const job = await api.enqueue(req(VIDEO, preset));
+      await t.clock.advanceAsync(60_000, 250);
+      files.push((await api.jobsList()).find((j) => j.id === job.id)!.filepath!);
+    }
+    expect(files[0]).toMatch(/[^\]]\.mp4$/);
+    expect(files[1]).toMatch(/ \[[\w-]{11}\]\.mp4$/);
+    expect(files[1].replace(/ \[[\w-]{11}\]/, "")).toBe(files[0]);
+  });
+
   it("keeps the clip on the job, in the file name and through a restart", async () => {
     const t = setup({ settings: { concurrency: 1 } });
     const clip = { start: 90, end: 165.5 };

@@ -11,7 +11,7 @@ use ymd_lib::history::History;
 use ymd_lib::jobs::{self, JobEnv, JobManager, EMIT_INTERVAL};
 use ymd_lib::model::{
     Clip, CommandError, EnqueueRequest, ErrorCode, HistoryItem, HistoryQuery, Job, JobId, JobStage,
-    PendingJob, Preset, Settings,
+    PendingJob, Preset, Settings, VideoContainer,
 };
 use ymd_lib::ytdlp::progress::SavedFile;
 
@@ -76,6 +76,9 @@ impl JobEnv for FakeEnv {
             .lock()
             .unwrap()
             .push((Instant::now(), job.clone()));
+    }
+    fn is_filed(&self, path: &str) -> bool {
+        self.history.has_file(path).unwrap()
     }
     fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) {
         self.saved
@@ -146,14 +149,21 @@ struct Harness {
 }
 
 fn harness_with(concurrency: u32, ytdlp: Option<PathBuf>) -> Harness {
+    harness_of(
+        concurrency,
+        Tools {
+            ytdlp,
+            ..Tools::default()
+        },
+    )
+}
+
+fn harness_of(concurrency: u32, tools: Tools) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
     let env = Arc::new(FakeEnv {
         settings: Mutex::new(settings(&root, concurrency)),
-        tools: Tools {
-            ytdlp,
-            ..Tools::default()
-        },
+        tools,
         tmp: root.join("tmp"),
         archive: root.join("archive.txt"),
         first_seq: 41,
@@ -1692,6 +1702,185 @@ async fn clip_reaches_yt_dlp_and_the_file_name() {
         let file = done.filepath.unwrap();
         assert!(file.contains(suffix), "{file}");
         assert!(Path::new(&file).exists());
+    }
+}
+
+/// What each file of the videos folder holds, by name.
+fn videos(h: &Harness) -> Vec<(String, String)> {
+    let mut files: Vec<_> = std::fs::read_dir(h.root.join("Videos"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .map(|p| {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            (name, std::fs::read_to_string(&p).unwrap())
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_videos_with_the_same_title_are_both_kept() {
+    let h = harness(3);
+    h.env.settings.lock().unwrap().filename_template = "%(title)s.%(ext)s".into();
+    let mut ids = vec![];
+    // At the same time, and with the name already taken.
+    for round in [["one", "two"], ["three", "four"]] {
+        for id in round {
+            let url = format!("fake://success/{id}");
+            ids.push(h.jobs.enqueue(req(&url, "mp4-1080")).await.unwrap().id);
+        }
+        for id in &ids {
+            assert_eq!(h.wait_terminal(id).await.stage, JobStage::Done);
+        }
+    }
+    let files = videos(&h);
+    assert_eq!(files.len(), 4, "{files:?}");
+    assert_eq!(
+        files.iter().filter(|(n, _)| n == "Fake Video.mp4").count(),
+        1
+    );
+    for id in ["one", "two", "three", "four"] {
+        let own = format!("fake media for {id}\n");
+        assert_eq!(files.iter().filter(|(_, c)| *c == own).count(), 1, "{id}");
+    }
+    // The catalog and the list know each one by its final name.
+    let catalog = h.catalog();
+    assert_eq!(catalog.len(), 4);
+    assert!(catalog.iter().all(|i| i.exists), "{catalog:#?}");
+    for id in &ids {
+        let file = h.job(id).await.filepath.unwrap();
+        assert!(catalog.iter().any(|i| i.filepath == file), "{file}");
+    }
+}
+
+/// The same with the real yt-dlp, which is the one that takes the second for downloaded. Run with:
+/// `YMD_TEST_YTDLP=/path/to/yt-dlp cargo test --features test-support --test jobs_queue -- --ignored`
+/// ffmpeg and ffprobe must be next to it. The videos and their pages are made here.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs YMD_TEST_YTDLP"]
+async fn real_ytdlp_keeps_two_videos_with_the_same_title() {
+    let Some(ytdlp) = std::env::var_os("YMD_TEST_YTDLP").map(PathBuf::from) else {
+        return;
+    };
+    let bin = ytdlp.parent().unwrap().to_path_buf();
+    let h = harness_of(
+        2,
+        Tools {
+            ytdlp: Some(ytdlp),
+            ffmpeg_dir: Some(bin.clone()),
+            ..Tools::default()
+        },
+    );
+    {
+        let mut settings = h.env.settings.lock().unwrap();
+        settings.filename_template = String::new();
+        // These pages don't say the height or the codecs of their videos.
+        settings.presets[0].video.max_height = None;
+        settings.presets[0].video.container = VideoContainer::Any;
+    }
+    let server = httpmock::MockServer::start_async().await;
+    let mut ids = vec![];
+    for round in [[160, 320], [480, 640]] {
+        for width in round {
+            let media = h.root.join(format!("{width}.mp4"));
+            let made = std::process::Command::new(bin.join("ffmpeg"))
+                .args(["-v", "error", "-f", "lavfi", "-i"])
+                .arg(format!("testsrc=size={width}x120:duration=1"))
+                .arg(&media)
+                .status()
+                .unwrap();
+            assert!(made.success());
+            let media = std::fs::read(media).unwrap();
+            let page = format!(
+                r#"<html><head><meta property="og:title" content="Canción: ¿la misma?"></head>
+                <body><video src="/media/{width}.mp4"></video></body></html>"#
+            );
+            server.mock(|when, then| {
+                when.path(format!("/watch/{width}"));
+                then.header("content-type", "text/html; charset=utf-8")
+                    .body(page);
+            });
+            server.mock(|when, then| {
+                when.path(format!("/media/{width}.mp4"));
+                then.header("content-type", "video/mp4").body(media);
+            });
+            let url = server.url(format!("/watch/{width}"));
+            ids.push((
+                width,
+                h.jobs.enqueue(req(&url, "mp4-1080")).await.unwrap().id,
+            ));
+        }
+        for (_, id) in &ids {
+            let job = h.wait_terminal(id).await;
+            assert_eq!(job.stage, JobStage::Done, "{job:#?}");
+        }
+    }
+    let mut plain = 0;
+    for (width, id) in &ids {
+        let file = PathBuf::from(h.job(id).await.filepath.unwrap());
+        let probe = std::process::Command::new(bin.join("ffprobe"))
+            .args(["-v", "error", "-show_entries", "stream=width"])
+            .args(["-of", "csv=p=0"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        let name = file.file_name().unwrap().to_string_lossy();
+        println!("{width}: {name}");
+        assert!(String::from_utf8_lossy(&probe.stdout).contains(&width.to_string()));
+        plain += usize::from(!name.contains(&format!("[{width}-1]")));
+    }
+    assert_eq!(plain, 1, "only the first one has the name to itself");
+    assert!(h.catalog().iter().all(|i| i.exists));
+    assert_eq!(h.catalog().len(), ids.len());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_an_id_that_ymd_added_comes_off() {
+    let h = harness(1);
+    // The user's template asks for it.
+    let first = h.jobs.enqueue(req("fake://success", "mp4-1080")).await;
+    h.wait_terminal(&first.unwrap().id).await;
+    let named = [(
+        "Fake Video [dQw4w9WgXcQ].mp4".to_string(),
+        "fake media for dQw4w9WgXcQ\n".to_string(),
+    )];
+    assert_eq!(videos(&h), named);
+
+    // With the new template, yt-dlp finds that file of before: it keeps its name and its entry.
+    h.env.settings.lock().unwrap().filename_template = "%(title)s.%(ext)s".into();
+    let again = h.jobs.enqueue(req("fake://success", "mp4-1080")).await;
+    let again = h.wait_terminal(&again.unwrap().id).await;
+    assert_eq!(videos(&h), named);
+    let catalog = h.catalog();
+    assert_eq!(catalog.len(), 1);
+    assert_eq!(Some(&catalog[0].filepath), again.filepath.as_ref());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_clip_and_a_playlist_lose_the_id_too() {
+    let h = harness(2);
+    h.env.settings.lock().unwrap().filename_template = "%(title)s.%(ext)s".into();
+    let mut section = req("fake://success", "mp4-1080");
+    section.clip = clip(90.0, 165.0);
+    let section = h.jobs.enqueue(section).await.unwrap();
+    let mut list = req("fake://playlist", "mp3-320");
+    list.playlist_items = Some(vec![]);
+    let list = h.jobs.enqueue(list).await.unwrap();
+    let file = h.wait_terminal(&section.id).await.filepath.unwrap();
+    assert!(file.ends_with("Fake Video [1.30-2.45].mp4"), "{file}");
+    assert_eq!(h.wait_terminal(&list.id).await.stage, JobStage::Done);
+    let songs: Vec<_> = h
+        .catalog()
+        .into_iter()
+        .filter(|i| i.filepath.ends_with(".mp3"))
+        .collect();
+    assert_eq!(songs.len(), 3);
+    for song in songs {
+        assert!(
+            song.exists && !song.filepath.contains(" [fakeid"),
+            "{song:?}"
+        );
     }
 }
 

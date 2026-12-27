@@ -14,7 +14,7 @@ expression: defs()
   "videoDir": "/videos",
   "audioDir": "/music",
   "askEachTime": false,
-  "filenameTemplate": "%(title).180B [%(id)s].%(ext)s",
+  "filenameTemplate": "%(title).180B.%(ext)s",
   "concurrency": 3,
   "binDir": null,
   "ytdlpChannel": "nightly",

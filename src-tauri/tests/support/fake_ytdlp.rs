@@ -15,7 +15,8 @@
 //!   `.`), `{cwd}`, `{pid}` and `{env:NAME}`.
 //! - Otherwise a built-in scenario, from `FAKE_YTDLP_SCENARIO` or else from the URL
 //!   (`fake://<scenario>[/<arg>]`, so tests running in parallel can each pick their own):
-//!   - `success` (default): one item; video (merge) or audio (`-x`) depending on argv;
+//!   - `success[/<id>]` (default): one item, always with the same title; video (merge) or audio
+//!     (`-x`) depending on argv;
 //!   - `playlist[/<ms>]`: three items (or the `--playlist-items` given), `<ms>` per step;
 //!   - `playlist-fail`: the same, but the second item is unavailable: like yt-dlp, it goes on
 //!     with the rest and exits 1;
@@ -41,7 +42,7 @@
 //! Built-in scenarios behave like the real yt-dlp for the argv ymd builds (`ytdlp::args`): they
 //! parse `-P home:/temp:`, `-o`, `--print`, `--progress-template`, `-x`, `--audio-format`,
 //! `--merge-output-format`, `--playlist-items`, `--download-archive` (items listed there are
-//! skipped, saved ones are added) and `-- <url>`, render the requested marker
+//! skipped, saved ones are added) and `-- <url>`, leave a file that is already there as it is, render the requested marker
 //! templates (`YMD|{json}`, `YMD_META|`, `YMD_ITEM|`, `YMD_FILE|` on stdout; `YMD_PP|` on stderr)
 //! with a subset of yt-dlp's output-template syntax, and write a real file under `home:`. When
 //! the argv carries no templates, ymd's default ones are used and the plain
@@ -718,7 +719,10 @@ fn scenario(argv: &[String]) -> i32 {
             autonumber: 0,
             count: 0,
             title: "Fake Video".into(),
-            id: "dQw4w9WgXcQ".into(),
+            id: match name.as_str() {
+                "success" if !arg.is_empty() => arg.clone(),
+                _ => "dQw4w9WgXcQ".into(),
+            },
         }]
     };
 
@@ -861,7 +865,9 @@ fn scenario(argv: &[String]) -> i32 {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        std::fs::write(&path, format!("fake media for {}\n", item.id)).expect("write output");
+        if !path.exists() {
+            std::fs::write(&path, format!("fake media for {}\n", item.id)).expect("write output");
+        }
         fields.insert("filepath", path.to_string_lossy().into_owned());
         for (when, t) in &args.prints {
             if when == "after_move" {

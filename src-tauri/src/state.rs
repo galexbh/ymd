@@ -164,6 +164,12 @@ impl JobEnv for Core {
             transcripts.forget_gone();
         }
     }
+    fn is_filed(&self, path: &str) -> bool {
+        self.history.has_file(path).unwrap_or_else(|e| {
+            log::warn!("could not look for a file in the history: {e:#}");
+            true
+        })
+    }
     fn pending_save(&self, pending: &PendingJob) {
         if let Err(e) = self.history.pending_save(pending) {
             log::warn!("pending job save failed: {e:#}");

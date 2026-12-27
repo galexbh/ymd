@@ -206,7 +206,7 @@ export function builtinPresets(): Preset[] {
   ];
 }
 
-export const DEFAULT_FILENAME_TEMPLATE = "%(title)s [%(id)s].%(ext)s";
+export const DEFAULT_FILENAME_TEMPLATE = "%(title).180B.%(ext)s";
 
 export function defaultSettings(platform: MockPlatform): Settings {
   const p = platformPaths(platform);
