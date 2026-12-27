@@ -36,7 +36,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::sync::{watch, Semaphore};
 
-/// How long quitting waits for yt-dlp to go.
+/// How long quitting waits for yt-dlp to go and for files being replaced. A folder that doesn't
+/// answer, such as one of a network drive, must not keep ymd open.
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
 
 /// Everything a transcript needs from the outside world; faked in tests.

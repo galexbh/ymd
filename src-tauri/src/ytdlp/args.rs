@@ -453,6 +453,8 @@ const NO_RETRIES: [&str; 6] = [
 pub const CAPTION_FORMATS: [&str; 3] = ["json3", "vtt", "srt"];
 /// Name of the captions file, before the language and the extension yt-dlp adds.
 pub const CAPTION_NAME: &str = "captions";
+/// Largest captions file ymd takes.
+pub const CAPTION_MAX_BYTES: u64 = 20 * 1024 * 1024;
 
 /// argv to read what the site says of one video, its captions among it. The formats are not
 /// needed, so a video without them is no error.
@@ -507,6 +509,8 @@ pub fn caption_args(
         regex::escape(spec.key),
         s("--sub-format"),
         CAPTION_FORMATS.join("/"),
+        s("--max-filesize"),
+        CAPTION_MAX_BYTES.to_string(),
         s("-P"),
         format!("home:{}", p(spec.dir)),
         s("-o"),

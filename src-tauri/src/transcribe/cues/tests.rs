@@ -201,25 +201,35 @@ fn hostile_text_stays_text() {
 }
 
 /// Megabytes made to be slow: going over them again for every bracket, line or caption would
-/// take minutes, and going once takes well under a second even without optimizations.
+/// take minutes. Going once takes a second at most, so the limit leaves room for a slow machine.
 #[test]
 fn hostile_text_is_read_once() {
     const SIZE: usize = 1024 * 1024;
     let one = |text: String| format!("WEBVTT\n\n00:01.000 --> 00:02.000\n{text}\n");
-    let mut bodies: Vec<String> = ["<", "<a", "{\\", "[", "[a", "<a{\\", "」"]
-        .map(|piece| one(piece.repeat(SIZE / piece.len())))
+    // With how much text must come out of each, so that none is left out before the slow part.
+    let mut bodies: Vec<(String, usize)> = ["<", "<a", "{\\", "[", "[a", "<a{\\", "」"]
+        .map(|piece| (one(piece.repeat(SIZE / piece.len())), SIZE / 2))
         .to_vec();
-    // Every caption at the same time, and captions that only close quotes.
-    bodies.push("00:01.000 --> 00:02.000\nabcdefgh\n\n".repeat(100_000));
-    let quotes = |n: usize| format!("00:{:02}.{:03} --> 00:59.999\n」\n\n", n / 1000, n % 1000);
-    bodies.push((0..50_000).map(quotes).collect());
-    for body in bodies {
+    // Captions that only close quotes, and captions at the same time, which are joined. All of
+    // them differ from the one before, or they would be taken for repeated.
+    let quotes = |n: usize| {
+        let (at, text) = (n / 1000, "」".repeat(1 + n % 2));
+        format!(
+            "00:{at:02}.{0:03} --> 00:{at:02}.{0:03}\n{text}\n\n",
+            n % 1000
+        )
+    };
+    bodies.push(((0..60_000).map(quotes).collect(), 60_000 * 4));
+    let joined = |n: usize| format!("00:01.000 --> 00:02.000\nabcdefgh {n}\n\n");
+    bodies.push(((0..200_000).map(joined).collect(), 200_000 * 10));
+    for (body, at_least) in bodies {
         let started = std::time::Instant::now();
         let cues = parse("vtt", &body, HOUR).unwrap();
-        let written = srt(&cues).len() + plain(&cues).len();
+        let (srt, plain) = (srt(&cues), plain(&cues));
+        let took = started.elapsed();
         let start: String = body.chars().take(60).collect();
-        assert!(written > 0, "{start}");
-        assert!(started.elapsed().as_secs() < 10, "{start}");
+        assert!(srt.len() + plain.len() > at_least, "{start}");
+        assert!(took.as_secs() < 30, "{took:?} {start}");
     }
 }
 

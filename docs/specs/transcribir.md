@@ -30,7 +30,7 @@ Subtítulos y texto de un archivo ya descargado, con un botón. Se entrega en do
 - Quitar la entrada del Catálogo, vaciarlo, limpiar o volver a descargar sobre el mismo archivo cancela su transcripción.
 - Al volver a descargar, la fila nueva empieza sin transcripción. Los `.srt` y `.txt` anteriores no se borran.
 - Al empezar se anotan tamaño y fecha del archivo. Si cambiaron al guardar, no se escribe nada y sale `file_changed`.
-- Ocultar ymd en la bandeja no la detiene. **Salir** la cancela, y espera si está reemplazando archivos. No se reanuda.
+- Ocultar ymd en la bandeja no la detiene. **Salir** la cancela; si está escribiendo, espera hasta 5 s. No se reanuda.
 
 ## Contrato IPC
 

@@ -16,6 +16,8 @@ expression: "caption_args(&spec, &w.tools, &net, &auth)"
 - "es\\-orig"
 - "--sub-format"
 - json3/vtt/srt
+- "--max-filesize"
+- "20971520"
 - "-P"
 - "home:C:\\Temp\\run"
 - "-o"

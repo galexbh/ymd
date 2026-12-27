@@ -13,7 +13,7 @@ use super::cues::{self, Cue};
 use crate::deps::Tools;
 use crate::history::Recording;
 use crate::model::{CmdResult, CommandError, ErrorCode, NetworkSettings, TranscriptSource};
-use crate::ytdlp::args::{self, CaptionSpec, CAPTION_FORMATS, CAPTION_NAME};
+use crate::ytdlp::args::{self, CaptionSpec, CAPTION_FORMATS, CAPTION_MAX_BYTES, CAPTION_NAME};
 use crate::ytdlp::{probe, run};
 use serde_json::{json, Value};
 use std::future::Future;
@@ -26,8 +26,6 @@ const LIMIT: Duration = Duration::from_secs(60);
 /// How far the file may be from the video of the site (milliseconds). Past it something was cut
 /// out and every caption after it would be late. YouTube rounds its durations to a second.
 const MAX_DRIFT_MS: u64 = 1_000;
-/// Largest captions file ymd takes.
-const MAX_BYTES: u64 = 20 * 1024 * 1024;
 /// Marks the site's own recognition of the original audio.
 const ORIGINAL: &str = "-orig";
 
@@ -87,7 +85,7 @@ where
     let stop = async {
         tokio::select! {
             () = cancel() => {}
-            () = passes(req.dir, MAX_BYTES) => too_large = true,
+            () = passes(req.dir, CAPTION_MAX_BYTES) => too_large = true,
         }
     };
     let done = ask(ytdlp, req.tools, &args, stop).await;
@@ -95,7 +93,12 @@ where
         return Err(none(TOO_LARGE));
     }
     let done = done?;
-    let Some((ext, body)) = read(req.dir, &track.key)? else {
+    let (dir, key, total) = (req.dir.to_path_buf(), track.key.clone(), req.duration);
+    let found = super::blocking(move || {
+        let found = read(&dir, &key)?;
+        Ok(found.map(|(ext, body)| (ext, cues::parse(ext, &body, total))))
+    });
+    let Some((ext, cues)) = found.await? else {
         // yt-dlp can fail to download them and still end well: it says why in a warning.
         let failed = probe::failure(&done);
         return Err(match failed.code {
@@ -103,10 +106,7 @@ where
             _ => failed,
         });
     };
-    let total = req.duration;
-    let cues = super::blocking(move || Ok(cues::parse(ext, &body, total)))
-        .await?
-        .ok_or_else(|| none(format!("the {ext} captions could not be read")))?;
+    let cues = cues.ok_or_else(|| none(format!("the {ext} captions could not be read")))?;
     Ok(Captions {
         cues,
         source: if track.auto {
@@ -133,8 +133,8 @@ async fn ask(
     }
 }
 
-/// Ends when the files in `dir` take more than `limit` bytes. A site can send without end and
-/// never say how much, so yt-dlp's own limit is not enough.
+/// Ends when the captions in `dir` take more than `limit` bytes. yt-dlp has its own limit, but it
+/// only looks at the size the site declares, and a site can send without end and not say it.
 async fn passes(dir: &Path, limit: u64) {
     loop {
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -143,6 +143,13 @@ async fn passes(dir: &Path, limit: u64) {
         };
         let mut total = 0;
         while let Ok(Some(entry)) = entries.next_entry().await {
+            if !entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(CAPTION_NAME)
+            {
+                continue;
+            }
             // By its path: Windows does not keep the size in the folder up to date.
             total += tokio::fs::metadata(entry.path())
                 .await
@@ -338,10 +345,10 @@ fn read(dir: &Path, key: &str) -> CmdResult<Option<(&'static str, String)>> {
             continue;
         };
         let mut body = Vec::new();
-        file.take(MAX_BYTES + 1)
+        file.take(CAPTION_MAX_BYTES + 1)
             .read_to_end(&mut body)
             .map_err(CommandError::unknown)?;
-        if body.len() as u64 > MAX_BYTES {
+        if body.len() as u64 > CAPTION_MAX_BYTES {
             return Err(none(TOO_LARGE));
         }
         return Ok(Some((ext, String::from_utf8_lossy(&body).into_owned())));
