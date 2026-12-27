@@ -98,7 +98,12 @@ describe("Add-ons", () => {
     const { be, user, tick } = await renderApp({ scenario: "complete", route: "addons" });
     await open(user);
     const item = be.snapshot().history.find((h) => h.exists && !h.transcript)!;
-    await api.transcriptStart({ itemId: item.id, language: null, useCaptions: false });
+    await api.transcriptStart({
+      itemId: item.id,
+      language: null,
+      useCaptions: false,
+      translateTo: null,
+    });
     await tick(0);
     // Since it is asked for: it could find the tool gone when its turn comes.
     expect(screen.getByTestId("addon-remove-transcriber")).toBeDisabled();
@@ -111,7 +116,7 @@ describe("Add-ons", () => {
   });
 
   it("says that there is none for this system", async () => {
-    const { user } = await renderApp({ route: "addons", noTranscriber: true });
+    const { user } = await renderApp({ route: "addons", noAddons: true });
     expect(within(card()).getByText("No disponible")).toBeInTheDocument();
     await open(user);
     expect(screen.getByText("No está disponible para este sistema.")).toBeInTheDocument();
@@ -132,5 +137,45 @@ describe("Add-ons", () => {
     await user.click(screen.getByTestId("addon-update-transcriber"));
     await tick(0);
     expect(calls(be, "deps_install").map((c) => c.args!.id)).toEqual(["transcriber"]);
+  });
+
+  it("the translator says what each language takes, and which ones it has", async () => {
+    const { be, user, tick } = await renderApp({ route: "addons" });
+    const translator = screen.getByTestId("addon-translator");
+    expect(translator).toHaveTextContent("Pasa a otro idioma el texto");
+    await user.click(translator);
+    const sheet = screen.getByRole("dialog", { name: "Traductor" });
+    expect(within(sheet).getByText(/de 14 a 48 MiB/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/MPL 2.0/)).toBeInTheDocument();
+    expect(within(sheet).queryByText("Idiomas descargados")).toBeNull();
+    await user.click(screen.getByTestId("addon-install-translator"));
+    await tick(2500);
+    // From here only the program is installed.
+    expect(calls(be, "deps_install").map((c) => c.args!.id)).toEqual(["translator"]);
+    expect(within(sheet).getByText("Ninguno todavía")).toBeInTheDocument();
+  });
+
+  it("removing the translator takes its languages, unless it is translating", async () => {
+    const { be, user, tick } = await renderApp({ scenario: "complete", route: "addons" });
+    await user.click(screen.getByTestId("addon-translator"));
+    const sheet = screen.getByRole("dialog", { name: "Traductor" });
+    expect(within(sheet).getByText("Inglés → Español, Español → Inglés")).toBeInTheDocument();
+
+    const item = be.snapshot().history.find((h) => h.exists && h.transcript)!;
+    const ask = { itemId: item.id, language: null, useCaptions: true };
+    await api.transcriptStart({ ...ask, translateTo: "en" });
+    await tick(100);
+    expect(screen.getByTestId("addon-remove-translator")).toBeDisabled();
+    expect(screen.getByText(/mientras haya traducciones en curso/)).toBeInTheDocument();
+    await expect(api.depsRemove("translator")).rejects.toMatchObject({ code: "unknown" });
+    await tick(5000);
+
+    await user.click(screen.getByTestId("addon-remove-translator"));
+    const sure = await screen.findByRole("dialog", { name: "Quitar Traductor" });
+    expect(sure).toHaveAccessibleDescription(/se liberan 48,0\sMiB/);
+    await user.click(within(sure).getByRole("button", { name: "Quitar" }));
+    await tick(0);
+    const { deps } = await api.depsReport(false);
+    expect(deps.find((d) => d.id === "translator")!.languages).toEqual([]);
   });
 });

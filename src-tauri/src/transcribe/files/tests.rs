@@ -92,19 +92,40 @@ fn a_failed_replacement_says_what_changed_and_cleans_up() {
     std::fs::create_dir(dir.path().join(TXT)).unwrap();
     std::fs::write(dir.path().join(TXT).join("algo"), "x").unwrap();
     let e = replace(&drafts_in(dir.path()), "run").unwrap_err();
-    assert!(e.detail.contains(&format!("({SRT} was replaced)")), "{e:?}");
+    assert!(e.detail.contains(&format!("(replaced: {SRT})")), "{e:?}");
     assert_eq!(names(dir.path()), [SRT, TXT]);
+}
+
+/// Two files with the same extension, as there are with a translation.
+#[test]
+fn both_languages_are_replaced_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let media = dir.path().join("Uno.mp4");
+    let in_language = |code| {
+        let (srt, text) = (format!("{code} srt"), format!("{code} txt"));
+        drafts(&media, MediaKind::Video, Some(code), srt, text)
+    };
+    let mut both = in_language("en");
+    both.extend(in_language("es"));
+    for draft in &both {
+        std::fs::write(&draft.path, "mío").unwrap();
+    }
+    replace(&both, "run").unwrap();
+    assert_eq!(names(dir.path()).len(), 4);
+    for draft in &both {
+        assert_eq!(std::fs::read_to_string(&draft.path).unwrap(), draft.body);
+    }
 }
 
 #[test]
 fn a_temporary_name_that_is_taken_is_left_alone() {
     let dir = tempfile::tempdir().unwrap();
-    for name in [SRT, TXT, ".ymd-run-txt"] {
+    for name in [SRT, TXT, ".ymd-run-1"] {
         std::fs::write(dir.path().join(name), "mío").unwrap();
     }
     assert!(replace(&drafts_in(dir.path()), "run").is_err());
-    assert_eq!(names(dir.path()), [".ymd-run-txt", SRT, TXT]);
-    for name in [SRT, TXT, ".ymd-run-txt"] {
+    assert_eq!(names(dir.path()), [".ymd-run-1", SRT, TXT]);
+    for name in [SRT, TXT, ".ymd-run-1"] {
         let body = std::fs::read_to_string(dir.path().join(name)).unwrap();
         assert_eq!(body, "mío", "{name}");
     }
@@ -147,4 +168,50 @@ fn a_stamp_tells_a_changed_file() {
     assert_eq!(Stamp::of(&file).unwrap(), before);
     std::fs::write(&file, "22").unwrap();
     assert_ne!(Stamp::of(&file).unwrap(), before);
+}
+
+#[test]
+fn the_language_of_a_text_is_in_its_name() {
+    let of = |media: &str, text: &str| {
+        let found = language_in(Path::new(media), &Path::new("/v").join(text));
+        found.map(|language| language.unwrap_or_else(|| "?".into()))
+    };
+    assert_eq!(of("/v/A b.mp4", "A b.es.txt").as_deref(), Some("es"));
+    assert_eq!(of("/v/A b.mp4", "A b.txt").as_deref(), Some("?"));
+    assert_eq!(of("/v/A.en.mp4", "A.en.txt").as_deref(), Some("?"));
+    for other in [
+        "B.es.txt",
+        "A b.notes.txt",
+        "A b.es.srt",
+        "A b.ES.txt",
+        "A b.",
+    ] {
+        assert_eq!(of("/v/A b.mp4", other), None, "{other}");
+    }
+}
+
+#[test]
+fn the_last_text_is_the_one_to_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let media = dir.path().join("a.mp4");
+    let write = |name: &str| std::fs::write(dir.path().join(name), "x").unwrap();
+    let opens = |original: &str| {
+        let languages = ["en", "es", "fr"].into_iter();
+        let text = last(
+            &media,
+            MediaKind::Video,
+            dir.path().join(original),
+            languages,
+        );
+        text.file_name().unwrap().to_string_lossy().into_owned()
+    };
+    write("a.es.srt");
+    write("a.es.txt");
+    assert_eq!(opens("a.es.txt"), "a.es.txt");
+    // Alone, it is not ymd's.
+    write("a.fr.txt");
+    assert_eq!(opens("a.es.txt"), "a.es.txt");
+    write("a.en.srt");
+    write("a.en.txt");
+    assert_eq!(opens("a.es.txt"), "a.en.txt");
 }

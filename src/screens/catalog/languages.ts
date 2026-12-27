@@ -14,6 +14,9 @@ const UNDERSTOOD = new Set(
 
 export const isUnderstood = (code: string) => UNDERSTOOD.has(code);
 
+/** What the translator knows: every one of them but Maltese. */
+export const isTranslated = (code: string) => code !== "mt";
+
 /** Name of a language in the language of the app: "español" → "Español". */
 export function languageName(code: string, locale: string): string {
   let name: string | undefined;

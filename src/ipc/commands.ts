@@ -41,6 +41,9 @@ export const api = {
   depsReport: (checkLatest = false) => invoke<DepsReport>("deps_report", { checkLatest }),
   /** canceled with `depsCancel`, the report says that it is still as it was */
   depsInstall: (id: DepId) => invoke<DepsReport>("deps_install", { id }),
+  /** what a transcript could not be translated without: the translator, if it is not there, and
+   * the languages it said; canceled like any other install */
+  translatorInstall: (runId: string) => invoke<DepsReport>("translator_install", { runId }),
   depsCancel: (id: DepId) => invoke<void>("deps_cancel", { id }),
   depsRemove: (id: DepId) => invoke<DepsReport>("deps_remove", { id }),
   depsInstallRecommended: () => invoke<DepsReport>("deps_install_recommended"),

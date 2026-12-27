@@ -496,7 +496,7 @@ impl History {
             .optional()?)
     }
 
-    /// Path of the text of a recorded download's last transcript.
+    /// Path of the text of a recorded download's transcript: the original, not a translation.
     pub fn transcript_of(&self, id: i64) -> anyhow::Result<Option<String>> {
         Ok(self
             .conn()
@@ -509,7 +509,7 @@ impl History {
             .flatten())
     }
 
-    /// Notes where the text of a recorded download is.
+    /// Notes where the original text of a recorded download is.
     pub fn set_transcript(&self, id: i64, text: &Path) -> anyhow::Result<()> {
         self.conn().execute(
             "UPDATE downloads SET transcript = ?2 WHERE id = ?1",

@@ -58,6 +58,7 @@
 //! Named `ffprobe`, it prints the number the file it is asked about starts with: its duration.
 //! Named `ffmpeg`, it takes the audio out of that file: what comes after its first line, or
 //! nothing at all from a file that says `mute`.
+//! Named `ymd-translate`, it shouts the sentences: see [`translator`].
 //! Named `ymd-transcribe`, it reads that audio and does what each line says: `{…}` is said as it
 //! is, `argv <path>` adds its arguments to a file as a JSON line, `pid <path>` its process id,
 //! `endless` says a line that never ends, and `hang` and `exit <code>` are those of the scripts.
@@ -76,6 +77,7 @@ fn main() {
         Some("ffprobe") => std::process::exit(ffprobe(&argv)),
         Some("ffmpeg") => std::process::exit(ffmpeg(&argv)),
         Some("ymd-transcribe") => std::process::exit(transcriber(&argv)),
+        Some("ymd-translate") => std::process::exit(translator(&argv)),
         _ => {}
     }
 
@@ -170,6 +172,63 @@ fn transcriber(argv: &[String]) -> i32 {
                     return 1;
                 }
             },
+            _ => say(line),
+        }
+    }
+    0
+}
+
+/// Shouts the sentences instead of translating them. Its models folder has a file `script` when a
+/// test wants something else: lines like those of the transcriber, or `translate`.
+fn translator(argv: &[String]) -> i32 {
+    let models = Path::new(arg_value(argv, "--models").expect("--models"));
+    let text = arg_value(argv, "--text").expect("--text");
+    let text = std::fs::read_to_string(text).expect("read the sentences");
+    append(
+        &models.join("argv").to_string_lossy(),
+        &serde_json::to_string(argv).expect("argv"),
+    );
+    append(&models.join("texts").to_string_lossy(), &text);
+    let to = arg_value(argv, "--to").expect("--to");
+    let from = arg_value(argv, "--from").unwrap_or("en");
+    let route = if from == "en" || to == "en" {
+        vec![format!("{from}-{to}")]
+    } else {
+        vec![format!("{from}-en"), format!("en-{to}")]
+    };
+    let there = |pair: &&String| models.join(pair).join("model.bin").is_file();
+    let missing: Vec<_> = route.iter().filter(|p| !there(p)).collect();
+    let error = |kind: &str| serde_json::json!({ "type": "error", "kind": kind, "detail": "why", "from": from, "pairs": missing });
+    if from == to {
+        say(&error("same").to_string());
+        return 1;
+    }
+    if !missing.is_empty() {
+        say(&error("missing").to_string());
+        return 1;
+    }
+    let script = std::fs::read_to_string(models.join("script")).unwrap_or("translate".into());
+    for line in script.lines() {
+        match line.split_once(' ').unwrap_or((line, "")) {
+            ("translate", _) => {
+                let ready = serde_json::json!({ "type": "ready", "protocol": 1, "from": from, "route": route });
+                say(&ready.to_string());
+                let total = text.lines().count();
+                for (done, line) in (1..).zip(text.lines()) {
+                    let mut line: serde_json::Value = serde_json::from_str(line).expect("JSON");
+                    let shout = line["text"].as_str().expect("a text").to_uppercase();
+                    line["type"] = "sentence".into();
+                    line["text"] = shout.into();
+                    say(&line.to_string());
+                    let progress =
+                        serde_json::json!({ "type": "progress", "done": done, "total": total });
+                    say(&progress.to_string());
+                }
+                say(r#"{"type":"done"}"#);
+            }
+            ("pid", to) => append(to, &std::process::id().to_string()),
+            ("exit", code) => return code.parse().expect("an exit code"),
+            ("hang", _) => sleep_forever(),
             _ => say(line),
         }
     }

@@ -11,6 +11,7 @@ import {
   ExternalLink,
   FileText,
   FolderOpen,
+  Languages,
   Library,
   Search,
   SearchX,
@@ -19,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { HistoryItem, MediaKind, TranscriptJob } from "../../ipc/types";
+import type { HistoryItem, MediaKind, TranscriptJob, TranscriptStage } from "../../ipc/types";
 import {
   BytesFigure,
   Button,
@@ -51,11 +52,11 @@ import { openItem, showInFolder } from "../../app/native";
 import { PAGE_SIZE, useHistory } from "../../store/history";
 import { useNav } from "../../store/nav";
 import { useReceive } from "../../store/receive";
-import { depById, isInstalling, isPresent, useDeps } from "../../store/deps";
+import { type AddonId, depById, isInstalling, isPresent, isReady, useDeps } from "../../store/deps";
 import { useTranscripts } from "../../store/transcripts";
 import { useErrorFixes } from "../shared/errorFixes";
 import { ScreenHeader } from "../shared/ScreenHeader";
-import { historyPresetName } from "../shared/labels";
+import { depName, historyPresetName } from "../shared/labels";
 import { SeqFigure } from "../shared/SeqFigure";
 import screen from "../shared/screen.module.css";
 import { focusUrlField } from "../receive/ingest";
@@ -270,14 +271,17 @@ const onWidth = (changed: () => void) => {
 /** How many columns are on show: a cell that spans more than there are would add another. */
 const useColumns = () => (useSyncExternalStore(onWidth, () => matchMedia(NARROW).matches) ? 5 : 6);
 
-/** The transcriber is missing: how large it is, and the way to install it and go on. */
-function TranscriberNotice({
+/** An add-on, or a language of the translator, is missing: how large it is, and the way to install
+ * it and go on. */
+function AddonNotice({
+  id,
   run,
   item,
   onChooseLanguage,
   onDismiss,
   backToRow,
 }: {
+  id: AddonId;
   run: TranscriptJob;
   item: HistoryItem;
   onChooseLanguage: () => void;
@@ -286,12 +290,13 @@ function TranscriberNotice({
 }) {
   const { t } = useTranslation();
   const locale = currentLocale();
-  const name = t("deps.transcriber.name");
-  const transcriber = useDeps((st) => depById(st.report, "transcriber"));
-  const progress = useDeps((st) => st.progress.transcriber);
-  const failed = useDeps((st) => st.errors.transcriber);
+  const name = depName(t, id);
+  const addon = useDeps((st) => depById(st.report, id));
+  const progress = useDeps((st) => st.progress[id]);
+  const failed = useDeps((st) => st.errors[id]);
+  const { pairs, size } = run.missing ?? { pairs: [], size: addon?.size };
   const waiting = useTranscripts((st) => st.waiting[item.id] === run.runId);
-  const { retry, installAndRetry } = useTranscripts.getState();
+  const { retry, installAndRetry, giveUp } = useTranscripts.getState();
   const install = () => {
     backToRow();
     void installAndRetry(run).catch(() => {});
@@ -300,14 +305,14 @@ function TranscriberNotice({
     const live = isInstalling(progress) ? progress : null;
     return (
       <Notice
-        title={t("transcript.install.working")}
+        title={t(`transcript.install.working.${id}`)}
         about={item.title}
         actions={[
           {
             label: t("common.cancel"),
             onClick: () => {
               backToRow();
-              void useDeps.getState().cancel("transcriber");
+              void giveUp(run).catch(() => {});
             },
           },
         ]}
@@ -323,8 +328,8 @@ function TranscriberNotice({
       </Notice>
     );
   }
-  // Installed meanwhile, for another file or from Dependencias.
-  if (isPresent(transcriber)) {
+  // Installed meanwhile, for another file or from Add-ons.
+  if (isReady(addon, pairs)) {
     const again = () => {
       backToRow();
       void retry(run).catch(() => {});
@@ -332,9 +337,15 @@ function TranscriberNotice({
     return (
       <Notice
         tone="success"
-        title={t("transcript.install.ready")}
+        title={t(`transcript.install.ready.${id}`)}
         about={item.title}
-        actions={[{ label: t("transcript.action"), primary: true, onClick: again }]}
+        actions={[
+          {
+            label: t(id === "translator" ? "transcript.translate" : "transcript.action"),
+            primary: true,
+            onClick: again,
+          },
+        ]}
         onDismiss={onDismiss}
       />
     );
@@ -355,7 +366,11 @@ function TranscriberNotice({
   }
   return (
     <Notice
-      title={t("error.transcriber_missing.title")}
+      title={
+        id === "translator" && isPresent(addon)
+          ? t("transcript.install.language")
+          : t(`error.${id}_missing.title`)
+      }
       about={item.title}
       actions={[
         { label: t("transcript.install.action"), primary: true, onClick: install },
@@ -363,8 +378,13 @@ function TranscriberNotice({
       ]}
       onDismiss={onDismiss}
     >
-      {run.skipped && <p>{t(`error.${run.skipped}.title`)}.</p>}
-      <p>{t("transcript.install.body", { size: formatBytes(transcriber?.size, locale) })}</p>
+      {id === "transcriber" && run.skipped && <p>{t(`error.${run.skipped}.title`)}.</p>}
+      <p>
+        {t(`transcript.install.body.${id === "translator" && !pairs.length ? "unknown" : id}`, {
+          size: formatBytes(size, locale),
+        })}
+      </p>
+      {id === "translator" && <p>{t("transcript.install.saved")}</p>}
     </Notice>
   );
 }
@@ -425,9 +445,10 @@ function TranscriptNotice({
     backToRow();
     void cancel(run.runId);
   };
-  if (code === "transcriber_missing") {
+  if (code === "transcriber_missing" || code === "translator_missing") {
     return (
-      <TranscriberNotice
+      <AddonNotice
+        id={code === "translator_missing" ? "translator" : "transcriber"}
         run={run}
         item={item}
         onChooseLanguage={onChooseLanguage}
@@ -455,11 +476,26 @@ function TranscriptNotice({
       </Notice>
     );
   }
+  const choose = { label: t("fix.chooseLanguage"), onClick: onChooseLanguage };
+  if (code === "same_language") {
+    // Not a failure: there was nothing to translate.
+    return (
+      <Notice
+        title={t("error.same_language.title")}
+        about={item.title}
+        actions={[choose]}
+        onDismiss={dismiss}
+      >
+        {t("error.same_language.action")}
+      </Notice>
+    );
+  }
   const useless = code === "file_changed" || code === "no_speech";
   const actions =
     code === "no_captions" || code === "language_unsupported"
-      ? [{ label: t("fix.chooseLanguage"), primary: true, onClick: onChooseLanguage }]
+      ? [{ ...choose, primary: true }]
       : fixes(code, useless ? undefined : again, item.url);
+  if (code === "translate_failed") actions.push(choose);
   if (code === "folder_not_writable") {
     actions.forEach((a) => (a.primary = false));
     actions.unshift({
@@ -482,12 +518,13 @@ function TranscriptNotice({
 /** What a transcript is doing, in place of the path of the file, and why it takes its time. */
 function TranscriptStatus({ run }: { run: TranscriptJob }) {
   const { t } = useTranslation();
-  const stage = run.stage as "queued" | "captions" | "audio" | "transcribing" | "saving";
+  const stage = run.stage as Exclude<TranscriptStage, "conflict" | "done" | "error" | "canceled">;
+  const translating = stage === "translating";
   const percent = formatPercent(run.progress, currentLocale());
   return (
     <>
       <span className={s.transcript}>
-        <Icon icon={stage === "queued" ? Clock : Captions} size={13} />
+        <Icon icon={stage === "queued" ? Clock : translating ? Languages : Captions} size={13} />
         <span>
           <span role="status">
             <span className="visually-hidden">{run.title}: </span>
@@ -497,7 +534,9 @@ function TranscriptStatus({ run }: { run: TranscriptJob }) {
             // not in the status: it would be read out at every step
             <span
               role="progressbar"
-              aria-label={t("transcript.progressNamed", { title: run.title })}
+              aria-label={t(`transcript.${translating ? "translationNamed" : "progressNamed"}`, {
+                title: run.title,
+              })}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={Math.round(run.progress * 100)}

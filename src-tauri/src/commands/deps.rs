@@ -1,8 +1,9 @@
-use super::State;
+use super::{blocking, State};
 use crate::deps::manager::{Canceled, ProgressFn};
 use crate::deps::transcriber::Transcriber;
+use crate::deps::translator::Translator;
 use crate::model::{
-    CmdResult, CommandError, DepId, DepLevel, DepState, DepStatus, DepsReport, ErrorCode,
+    CmdResult, CommandError, DepId, DepLevel, DepState, DepStatus, DepsReport, ErrorCode, JobId,
     EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS,
 };
 use crate::state::AppState;
@@ -39,10 +40,19 @@ async fn free_to_change(state: &State<'_>, id: DepId) -> CmdResult<()> {
         DepId::Ytdlp if !ytdlp_is_free(state) => YTDLP_BUSY,
         DepId::Transcriber if state.transcripts.needs_transcriber() => {
             let deps = state.core.deps.read().await.clone();
-            if !matches!(deps.transcriber(), Transcriber::Ready(_)) {
+            let found = blocking(move || CmdResult::Ok(deps.transcriber())).await?;
+            if !matches!(found, Transcriber::Ready(_)) {
                 return Ok(());
             }
             "the transcriber cannot be changed while it is in use"
+        }
+        DepId::Translator if state.transcripts.needs_translator() => {
+            let deps = state.core.deps.read().await.clone();
+            let found = blocking(move || CmdResult::Ok(deps.translator())).await?;
+            if !matches!(found, Translator::Ready(_)) {
+                return Ok(());
+            }
+            "the translator cannot be changed while it is in use"
         }
         _ => return Ok(()),
     };
@@ -71,6 +81,25 @@ pub async fn deps_install(app: AppHandle, state: State<'_>, id: DepId) -> CmdRes
         Ok(())
     };
     match deps.install_if(id, progress_fn(&app), free).await {
+        Err(e) if e.is::<Canceled>() => {}
+        done => done?,
+    }
+    announce(&app, &state.core).await
+}
+
+/// Installs what a run could not be translated without: the translator, if it is not there, and
+/// the languages it said. One that is already in use is not touched.
+#[tauri::command]
+pub async fn translator_install(
+    app: AppHandle,
+    state: State<'_>,
+    run_id: JobId,
+) -> CmdResult<DepsReport> {
+    let nothing = || busy("that file is not waiting for the translator");
+    let pairs = state.transcripts.missing_models(&run_id);
+    let pairs = pairs.ok_or_else(nothing)?;
+    let deps = state.core.deps.read().await.clone();
+    match deps.install_languages(&pairs, progress_fn(&app)).await {
         Err(e) if e.is::<Canceled>() => {}
         done => done?,
     }
@@ -176,6 +205,7 @@ mod tests {
             can_install: true,
             manual_hint: None,
             size: None,
+            languages: vec![],
             error: None,
         }
     }

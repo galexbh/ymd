@@ -144,6 +144,18 @@
       "title": "Couldn’t transcribe the file",
       "action": "Retry. If it fails again, update yt-dlp in Dependencies and copy the technical detail if you need to report it."
     },
+    "translator_missing": {
+      "title": "The Translator is missing",
+      "action": "Install it in Add-ons and translate the file again."
+    },
+    "translate_failed": {
+      "title": "Couldn’t translate the text",
+      "action": "The original text is saved. Retry, or choose the language it is in."
+    },
+    "same_language": {
+      "title": "The text is already in that language",
+      "action": "It is saved. If it is really in another one, choose it."
+    },
     "unknown": {
       "title": "The download failed for an unexpected reason",
       "action": "Retry. If it fails again, update yt-dlp in Dependencies and copy the technical detail if you need to report it."
@@ -243,6 +255,8 @@
     "jobsMixed": "{{count}} downloads ended: {{failed}} failed",
     "jobsMixedBody": "Open ymd to see what failed in the Ledger.",
     "transcriptDone": "Text saved",
+    "translationDone": "Translation saved",
+    "untranslated": "“{{title}}” was left untranslated",
     "transcriptFailed": "Couldn’t transcribe “{{title}}”",
     "transcriptConflict": "Confirm whether to replace files",
     "openCatalog": "See it in the Catalog"
@@ -486,6 +500,7 @@
   },
   "transcript": {
     "action": "Transcribe",
+    "translate": "Translate",
     "actionNamed": "Transcribe {{title}}",
     "open": "Open text",
     "openNamed": "Open the text of {{title}}",
@@ -496,6 +511,7 @@
       "captions": "Looking for captions",
       "audio": "Preparing the audio",
       "transcribing": "Transcribing",
+      "translating": "Translating",
       "saving": "Saving the text"
     },
     "dialog": {
@@ -514,7 +530,14 @@
       "captionsOnly": "{{language}} (captions only)",
       "useCaptions": "Use the site’s captions if there are any",
       "useCaptionsHint": "It is faster. Unchecked, the text is made on your computer even if the site has them.",
-      "review": "Automatic text can get names and figures wrong, so give it a check."
+      "review": "Automatic text can get names and figures wrong, so give it a check.",
+      "kept": "This file already has its text. ymd translates it, with any corrections you made, and saves the translation separately, without touching the original.",
+      "keptLanguageHint": "Choose it if ymd doesn’t recognize the language of the text.",
+      "translateTo": "Translate to",
+      "noTranslation": "Don’t translate",
+      "translateHint": "It saves both languages, in separate files. Your computer translates, unless the site has captions written by a person in that language.",
+      "keptHint": "It is translated on your computer: the text doesn’t leave it.",
+      "reviewTranslation": "Automatic translation can get names, slang and jokes wrong, so give it a check."
     },
     "conflict": {
       "title_one": "A file with that name already exists",
@@ -526,12 +549,25 @@
     },
     "localFailed": "Retry. If it fails again, remove the Transcriber in Add-ons, install it again, and copy the technical detail if you need to report it.",
     "progressNamed": "Progress of the transcription of {{title}}",
+    "translationNamed": "Progress of the translation of {{title}}",
     "install": {
       "action": "Install and continue",
-      "body": "It turns speech into text on your computer: neither the audio nor the text leave it. It takes {{size}} and is downloaded only once.",
-      "working": "Installing the Transcriber. The transcription will go on by itself",
-      "ready": "The Transcriber is now installed",
-      "failed": "Check your connection and the free space, and retry."
+      "body": {
+        "transcriber": "It turns speech into text on your computer: neither the audio nor the text leave it. It takes {{size}} and is downloaded only once.",
+        "translator": "It translates on your computer: the text doesn’t leave it. {{size}} are downloaded, only once.",
+        "unknown": "It translates on your computer: the text doesn’t leave it. First it downloads the Translator ({{size}}), which recognizes the language of the text, and then the languages it needs, 14 to 48 MiB each."
+      },
+      "working": {
+        "transcriber": "Installing the Transcriber. The transcription will go on by itself",
+        "translator": "Getting the Translator ready. The translation will go on by itself"
+      },
+      "ready": {
+        "transcriber": "The Transcriber is now installed",
+        "translator": "Everything is ready to translate"
+      },
+      "failed": "Check your connection and the free space, and retry.",
+      "language": "The language has to be downloaded",
+      "saved": "The original text is already saved."
     },
     "noCaptions": "No captions on the site"
   },
@@ -604,6 +640,10 @@
       "name": "Transcriber",
       "locked": "The Transcriber can’t be changed while there are transcriptions under way or queued. Wait for them to finish or cancel them in the Catalog."
     },
+    "translator": {
+      "name": "Translator",
+      "locked": "The Translator can’t be changed while there are translations under way or queued. Wait for them to finish or cancel them in the Catalog."
+    },
     "confirmRemove": {
       "title": "Remove {{name}}",
       "body": "The program and its model are deleted, which frees {{size}}. The texts you already saved are not touched."
@@ -618,7 +658,9 @@
       "download": "Download",
       "version": "Version",
       "languages": "Languages",
-      "madeWith": "Speech model"
+      "downloaded": "Downloaded languages",
+      "none": "None yet",
+      "madeWith": "Model"
     },
     "transcriber": {
       "tagline": "Turns what is said in your videos and audio into text.",
@@ -637,6 +679,24 @@
       },
       "languages": "25 European ones, among them Spanish, English and Portuguese",
       "madeWith": "Parakeet Ultra, by NVIDIA (CC BY 4.0)"
+    },
+    "translator": {
+      "tagline": "Puts the text and captions of your files into another language.",
+      "about": "It translates what is said in a file from the Catalog and saves the translation next to the original, without touching it. It does well with talks and tutorials, and worse with slang, jokes and songs.",
+      "how": "To use it, open the Catalog, press Transcribe on the file’s row and pick a language in Translate to. Each language is downloaded the first time it is needed: 14 to 48 MiB.",
+      "use": "Go to the Catalog",
+      "features": {
+        "captions": {
+          "title": "Both languages",
+          "body": "From a video it saves captions and text in both languages, each in its own file. From audio, only the text."
+        },
+        "offline": {
+          "title": "All on your computer",
+          "body": "It translates offline: the text doesn’t leave it."
+        }
+      },
+      "languages": "37, among them Spanish, English, Portuguese, French and Japanese",
+      "madeWith": "Firefox, by Mozilla (MPL 2.0)"
     }
   },
   "onboarding": {

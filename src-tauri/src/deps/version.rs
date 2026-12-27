@@ -16,6 +16,7 @@ pub enum Tool {
     Aria2c,
     AtomicParsley,
     Transcriber,
+    Translator,
 }
 
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -100,7 +101,7 @@ pub fn parse(tool: Tool, output: &str) -> Option<String> {
         Tool::Aria2c => word_after(output, "aria2 version ").map(str::to_string),
         Tool::AtomicParsley => atomicparsley(output),
         Tool::Quickjs => quickjs(output),
-        Tool::Node | Tool::Bun | Tool::Transcriber => {
+        Tool::Node | Tool::Bun | Tool::Transcriber | Tool::Translator => {
             semver(&first_line(output)?).map(str::to_string)
         }
     }
@@ -210,6 +211,7 @@ mod tests {
             (Tool::Node, "v24.15.0\r\n", "24.15.0"),
             (Tool::Node, "Node.js v24.15.0-rc.1", "24.15.0-rc.1"),
             (Tool::Transcriber, "ymd-transcribe 0.1.0\n", "0.1.0"),
+            (Tool::Translator, "ymd-translate 0.1.0\n", "0.1.0"),
             (Tool::AtomicParsley, "AtomicParsley version 0.9.6", "0.9.6"),
             (
                 Tool::AtomicParsley,

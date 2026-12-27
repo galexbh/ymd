@@ -5,6 +5,9 @@ import type { TFunction } from "i18next";
 import cover from "../../assets/addons/transcriber.webp";
 import offline from "../../assets/addons/transcriber-private.webp";
 import subtitles from "../../assets/addons/transcriber-subtitles.webp";
+import translator from "../../assets/addons/translator.webp";
+import translatorOffline from "../../assets/addons/translator-private.webp";
+import languages from "../../assets/addons/translator-languages.webp";
 import { currentLocale } from "../../i18n";
 import type { DepStatus } from "../../ipc/types";
 import {
@@ -20,7 +23,8 @@ import {
 } from "../../ui";
 import { type AddonId, isAddon, isInstalling, isPresent, useDeps } from "../../store/deps";
 import { useNav } from "../../store/nav";
-import { needsTranscriber, useTranscripts } from "../../store/transcripts";
+import { needsTranscriber, needsTranslator, useTranscripts } from "../../store/transcripts";
+import { languageName } from "../catalog/languages";
 import { depName } from "../shared/labels";
 import { ScreenHeader } from "../shared/ScreenHeader";
 import screen from "../shared/screen.module.css";
@@ -28,13 +32,19 @@ import s from "./addons.module.css";
 
 type Addon = DepStatus & { id: AddonId };
 
-const COVERS: Record<AddonId, string> = { transcriber: cover };
+const COVERS: Record<AddonId, string> = { transcriber: cover, translator };
 const FEATURES: Record<AddonId, { key: "captions" | "offline"; image: string }[]> = {
   transcriber: [
     { key: "captions", image: subtitles },
     { key: "offline", image: offline },
   ],
+  translator: [
+    { key: "captions", image: languages },
+    { key: "offline", image: translatorOffline },
+  ],
 };
+
+const IN_USE = { transcriber: needsTranscriber, translator: needsTranslator };
 
 /** Features ymd can do without: a shelf of cards, and what each one is for when it is opened. */
 export function AddonsScreen() {
@@ -146,11 +156,12 @@ function AddonDialog({
   const { live, installing, present, chip: state } = useAddon(addon);
   const error = useDeps((st) => st.errors[addon.id]);
   const removingNow = useDeps((st) => st.busy[addon.id] === "remove");
-  const inUse = useTranscripts((st) => needsTranscriber(st.byItem));
+  const inUse = useTranscripts((st) => IN_USE[addon.id](st.byItem));
   const [removing, setRemoving] = useState(false);
   const { install, cancel, remove } = useDeps.getState();
   const name = depName(t, addon.id);
-  const size = addon.size === null ? null : formatBytes(addon.size, currentLocale());
+  const locale = currentLocale();
+  const size = addon.size === null ? null : formatBytes(addon.size, locale);
   const about = `addon-${addon.id}-about`;
   const removal = `addon-${addon.id}-removal`;
   const locked = present && inUse;
@@ -255,7 +266,7 @@ function AddonDialog({
             {t("transcript.install.failed")}
           </Notice>
         )}
-        {locked && <p className={s.note}>{t("deps.transcriber.locked")}</p>}
+        {locked && <p className={s.note}>{t(`deps.${addon.id}.locked`)}</p>}
         {!present && !installing && !addon.canInstall && (
           <p className={s.note}>{t("deps.unavailable")}</p>
         )}
@@ -291,6 +302,23 @@ function AddonDialog({
             <dt>{t("addons.facts.languages")}</dt>
             <dd>{t(`addons.${addon.id}.languages`)}</dd>
           </div>
+          {present && addon.id === "translator" && (
+            <div>
+              <dt>{t("addons.facts.downloaded")}</dt>
+              <dd>
+                {addon.languages.length > 0
+                  ? addon.languages
+                      .map((pair) =>
+                        pair
+                          .split("-")
+                          .map((code) => languageName(code, locale))
+                          .join(" → "),
+                      )
+                      .join(", ")
+                  : t("addons.facts.none")}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>{t("addons.facts.madeWith")}</dt>
             <dd>{t(`addons.${addon.id}.madeWith`)}</dd>

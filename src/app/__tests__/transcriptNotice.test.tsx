@@ -27,7 +27,9 @@ async function run({ be, tick }: Harness, kind: "free" | "taken" | "bare") {
     return h.exists && !h.transcript && (h.extractor === "youtube") === (kind === "free");
   })!;
   await act(() =>
-    api.transcriptStart({ itemId: item.id, language: null, useCaptions: true }).then(() => {}),
+    api
+      .transcriptStart({ itemId: item.id, language: null, useCaptions: true, translateTo: null })
+      .then(() => {}),
   );
   await tick(5000);
   return item;
@@ -63,6 +65,39 @@ describe("transcript notice", () => {
     expect(useNav.getState().route).toBe("catalog");
     // both are still waiting there
     expect(await screen.findAllByTestId(/^catalog-transcript-/)).toHaveLength(2);
+  });
+
+  it("a text without its translation is told apart from one that failed", async () => {
+    const app = await renderApp();
+    background(false);
+    const item = app.be.snapshot().history.find((h) => h.transcript)!;
+    const ask = { itemId: item.id, language: null, useCaptions: true };
+    await act(() => api.transcriptStart({ ...ask, translateTo: "en" }).then(() => {}));
+    await app.tick(1000);
+    expect(screen.getByText(`«${item.title}» quedó sin traducir`)).toBeInTheDocument();
+    expect(screen.getByText("Falta el Traductor")).toBeInTheDocument();
+    expect(screen.queryByText(/^No se pudo transcribir/)).toBeNull();
+  });
+
+  it("says nothing of a stop that is fixed by itself", async () => {
+    const app = await renderApp({ scenario: "complete" });
+    background(false);
+    await api.depsRemove("translator");
+    const item = app.be.snapshot().history.find((h) => h.exists && !h.transcript)!;
+    const ask = { itemId: item.id, language: null, useCaptions: false };
+    await act(() => api.transcriptStart({ ...ask, translateTo: "fr" }).then(() => {}));
+    await app.tick(9000);
+    // It asked once, before it knew the language.
+    expect(screen.getAllByText(/quedó sin traducir$/)).toHaveLength(1);
+    const run = useTranscripts.getState().byItem[item.id];
+    expect(run.missing?.pairs).toEqual([]);
+    act(() => void useTranscripts.getState().installAndRetry(run));
+    await app.tick(2100);
+    await app.tick(2100);
+    await app.tick(3000);
+    expect(calls(app.be, "translator_install")).toHaveLength(2);
+    expect(screen.getAllByText(/quedó sin traducir$/)).toHaveLength(1);
+    expect(screen.getByText("Traducción guardada")).toBeInTheDocument();
   });
 
   it("in the background it follows the setting of the downloads", async () => {

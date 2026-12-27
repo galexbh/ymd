@@ -59,6 +59,42 @@ test("a site without captions: installs the transcriber and goes on", async ({ p
   await expect(card).toContainText("Sin instalar");
 });
 
+test("a video in another language: installs the translator and goes on", async ({ page, app }) => {
+  await app.open({ scenario: "ready" });
+  await page.getByTestId("nav-catalog").click();
+  const video = row(page, "Cómo hacer pan de masa madre");
+  await video.getByRole("button", { name: /^Transcribir / }).click();
+  const dialog = page.getByRole("dialog", { name: "Transcribir" });
+  await dialog.getByLabel("Traducir a").selectOption({ label: "Francés" });
+  await dialog.getByRole("button", { name: "Transcribir" }).click();
+  const notice = page.getByTestId(/^catalog-transcript-/);
+  await expect(notice).toContainText("Falta el Traductor");
+  await expect(notice).toContainText("El texto original ya está guardado");
+  await notice.getByRole("button", { name: "Instalar y seguir" }).click();
+  await expect(page.getByText("Traducción guardada")).toBeVisible();
+  await expect(notice).toHaveCount(0);
+
+  await page.getByTestId("nav-addons").click();
+  await page.getByTestId("addon-translator").click();
+  const sheet = page.getByRole("dialog", { name: "Traductor" });
+  await expect(sheet).toContainText("Inglés → Francés");
+  for (const image of await sheet.getByRole("presentation").all()) {
+    expect(await image.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+  }
+});
+
+test("the dialog fits the smallest window with every field", async ({ page, app }) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await app.open({ scenario: "ready" });
+  await page.getByTestId("nav-catalog").click();
+  await row(page, "Cómo hacer pan de masa madre")
+    .getByRole("button", { name: /^Transcribir / })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Transcribir" });
+  await dialog.getByLabel("Traducir a").selectOption({ label: "Francés" });
+  await expect(dialog.getByRole("button", { name: "Transcribir" })).toBeInViewport({ ratio: 1 });
+});
+
 test("the add-on's sheet fits the smallest window, and gives the focus back", async ({
   page,
   app,

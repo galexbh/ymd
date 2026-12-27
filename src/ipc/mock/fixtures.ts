@@ -307,7 +307,19 @@ export const DEP_CATALOG: Record<DepId, DepCatalogEntry> = {
     archive: true,
     verified: true,
   },
+  translator: {
+    id: "translator",
+    level: "optional",
+    file: "ymd-translate",
+    latest: "v0.1.0",
+    size: 314_000,
+    archive: true,
+    verified: true,
+  },
 };
+
+/** Simulated size of each language of the translator. */
+export const LANGUAGE_BYTES = 25_000_000;
 
 export const DEP_ORDER: DepId[] = [
   "ytdlp",
@@ -316,6 +328,7 @@ export const DEP_ORDER: DepId[] = [
   "aria2c",
   "atomicparsley",
   "transcriber",
+  "translator",
 ];
 
 // ───────────── Browsers ─────────────

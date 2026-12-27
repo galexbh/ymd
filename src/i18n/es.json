@@ -144,6 +144,18 @@
       "title": "No se pudo transcribir",
       "action": "Reintenta. Si vuelve a fallar, actualiza yt-dlp en Dependencias y copia el detalle técnico si necesitas reportarlo."
     },
+    "translator_missing": {
+      "title": "Falta el Traductor",
+      "action": "Instálalo en Add-ons y vuelve a traducir el archivo."
+    },
+    "translate_failed": {
+      "title": "No se pudo traducir",
+      "action": "El texto original está guardado. Reintenta o elige en qué idioma está."
+    },
+    "same_language": {
+      "title": "El texto ya está en ese idioma",
+      "action": "Está guardado. Si en realidad está en otro, elígelo."
+    },
     "unknown": {
       "title": "La descarga falló por un motivo inesperado",
       "action": "Reintenta. Si vuelve a fallar, actualiza yt-dlp en Dependencias y copia el detalle técnico si necesitas reportarlo."
@@ -243,6 +255,8 @@
     "jobsMixed": "{{count}} descargas terminaron: {{failed}} con error",
     "jobsMixedBody": "Abre ymd para ver qué falló en el Registro.",
     "transcriptDone": "Texto guardado",
+    "translationDone": "Traducción guardada",
+    "untranslated": "«{{title}}» quedó sin traducir",
     "transcriptFailed": "No se pudo transcribir «{{title}}»",
     "transcriptConflict": "Confirma si quieres reemplazar archivos",
     "openCatalog": "Ver en el Catálogo"
@@ -486,6 +500,7 @@
   },
   "transcript": {
     "action": "Transcribir",
+    "translate": "Traducir",
     "actionNamed": "Transcribir {{title}}",
     "open": "Abrir texto",
     "openNamed": "Abrir el texto de {{title}}",
@@ -496,6 +511,7 @@
       "captions": "Buscando subtítulos",
       "audio": "Preparando el audio",
       "transcribing": "Transcribiendo",
+      "translating": "Traduciendo",
       "saving": "Guardando el texto"
     },
     "dialog": {
@@ -514,7 +530,14 @@
       "captionsOnly": "{{language}} (solo con subtítulos)",
       "useCaptions": "Usar los subtítulos del sitio si los hay",
       "useCaptionsHint": "Es más rápido. Sin marcar, el texto se hace en tu equipo aunque el sitio los tenga.",
-      "review": "El texto automático puede fallar en nombres y cifras: conviene revisarlo."
+      "review": "El texto automático puede fallar en nombres y cifras: conviene revisarlo.",
+      "kept": "Este archivo ya tiene su texto. ymd lo traduce, con las correcciones que le hayas hecho, y guarda la traducción aparte, sin tocar el original.",
+      "keptLanguageHint": "Elígelo si ymd no reconoce el idioma del texto.",
+      "translateTo": "Traducir a",
+      "noTranslation": "No traducir",
+      "translateHint": "Guarda los dos idiomas, en archivos separados. Traduce tu equipo, salvo que el sitio tenga subtítulos hechos por una persona en ese idioma.",
+      "keptHint": "Se traduce en tu equipo: el texto no sale de él.",
+      "reviewTranslation": "La traducción automática puede fallar en nombres, jerga y chistes: conviene revisarla."
     },
     "conflict": {
       "title_one": "Ya hay un archivo con ese nombre",
@@ -526,12 +549,25 @@
     },
     "localFailed": "Reintenta. Si vuelve a fallar, quita el Transcriptor en Add-ons, instálalo de nuevo y copia el detalle técnico si necesitas reportarlo.",
     "progressNamed": "Avance de la transcripción de {{title}}",
+    "translationNamed": "Avance de la traducción de {{title}}",
     "install": {
       "action": "Instalar y seguir",
-      "body": "Convierte la voz en texto en tu equipo: ni el audio ni el texto salen de él. Ocupa {{size}} y se descarga una sola vez.",
-      "working": "Instalando el Transcriptor. La transcripción seguirá sola",
-      "ready": "El Transcriptor ya está instalado",
-      "failed": "Revisa tu conexión y el espacio libre, y reintenta."
+      "body": {
+        "transcriber": "Convierte la voz en texto en tu equipo: ni el audio ni el texto salen de él. Ocupa {{size}} y se descarga una sola vez.",
+        "translator": "Traduce en tu equipo: el texto no sale de él. Se descargan {{size}}, una sola vez.",
+        "unknown": "Traduce en tu equipo: el texto no sale de él. Primero se descarga el Traductor ({{size}}), que reconoce el idioma del texto, y después los idiomas que hagan falta, de 14 a 48 MiB cada uno."
+      },
+      "working": {
+        "transcriber": "Instalando el Transcriptor. La transcripción seguirá sola",
+        "translator": "Preparando el Traductor. La traducción seguirá sola"
+      },
+      "ready": {
+        "transcriber": "El Transcriptor ya está instalado",
+        "translator": "Ya está todo para traducir"
+      },
+      "failed": "Revisa tu conexión y el espacio libre, y reintenta.",
+      "language": "Falta descargar el idioma",
+      "saved": "El texto original ya está guardado."
     },
     "noCaptions": "Sin subtítulos del sitio"
   },
@@ -604,6 +640,10 @@
       "name": "Transcriptor",
       "locked": "El Transcriptor no se puede cambiar mientras haya transcripciones en curso o en cola. Espera a que terminen o cancélalas en el Catálogo."
     },
+    "translator": {
+      "name": "Traductor",
+      "locked": "El Traductor no se puede cambiar mientras haya traducciones en curso o en cola. Espera a que terminen o cancélalas en el Catálogo."
+    },
     "confirmRemove": {
       "title": "Quitar {{name}}",
       "body": "Se borran el programa y su modelo, y se liberan {{size}}. Los textos que ya guardaste no se tocan."
@@ -618,7 +658,9 @@
       "download": "Descarga",
       "version": "Versión",
       "languages": "Idiomas",
-      "madeWith": "Modelo de voz"
+      "downloaded": "Idiomas descargados",
+      "none": "Ninguno todavía",
+      "madeWith": "Modelo"
     },
     "transcriber": {
       "tagline": "Convierte en texto lo que se dice en tus videos y audios.",
@@ -637,6 +679,24 @@
       },
       "languages": "25 europeos, entre ellos español, inglés y portugués",
       "madeWith": "Parakeet Ultra, de NVIDIA (CC BY 4.0)"
+    },
+    "translator": {
+      "tagline": "Pasa a otro idioma el texto y los subtítulos de tus archivos.",
+      "about": "Traduce lo que se dice en un archivo del Catálogo y guarda la traducción junto al original, sin tocarlo. Va bien con charlas y tutoriales; falla más con jerga, chistes y canciones.",
+      "how": "Para usarlo, abre el Catálogo, pulsa Transcribir en la fila del archivo y elige un idioma en Traducir a. Cada idioma se descarga la primera vez que hace falta: de 14 a 48 MiB.",
+      "use": "Ir al Catálogo",
+      "features": {
+        "captions": {
+          "title": "Los dos idiomas",
+          "body": "De un video guarda subtítulos y texto en los dos idiomas, cada uno en su archivo. De un audio, solo el texto."
+        },
+        "offline": {
+          "title": "Todo en tu equipo",
+          "body": "Traduce sin conexión: el texto no sale de él."
+        }
+      },
+      "languages": "37, entre ellos español, inglés, portugués, francés y japonés",
+      "madeWith": "Firefox, de Mozilla (MPL 2.0)"
     }
   },
   "onboarding": {

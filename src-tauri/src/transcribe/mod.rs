@@ -2,10 +2,14 @@
 //!
 //! - One run at a time, in the order they were asked for; a run never takes the slot of a
 //!   download. Asking again for a file that is being worked on returns the run it already has.
-//! - `queued → captions → audio → transcribing → saving → done`. The captions of the site come
-//!   first, unless the person doesn't want them; with good ones the transcriber never starts.
-//!   When there are files with those names the run stops in `conflict`, out of the queue, until
-//!   `resolve` says whether to replace them.
+//! - `queued → captions → audio → transcribing → translating → saving → done`. The captions of the
+//!   site come first, unless the person doesn't want them; with good ones the transcriber never
+//!   starts. When there are files with those names the run stops in `conflict`, out of the queue,
+//!   until `resolve` says whether to replace them.
+//! - A translation is saved next to the original, never in its place. What a person wrote in that
+//!   language comes first, and a file that has its text already goes straight to `translating`.
+//!   When the translation fails the original is saved all the same, so trying again only
+//!   translates.
 //! - A run is in the list while there is something to do or to say about it: finished and
 //!   canceled ones leave it, and a failed one stays until it is tried again or dismissed.
 //! - Leaving the list is what stops the work: the run holds the only sender of a channel the
@@ -16,25 +20,33 @@
 //! - The logs only get how a run ended and its error code: no titles, paths or text.
 //!
 //! [`captions`] gets them from the site, [`media`] asks FFmpeg about the file and for its audio,
-//! [`engine`] turns that audio into words, [`cues`] makes the text of the two files and
-//! [`files`] writes them.
+//! [`engine`] turns that audio into words, [`cues`] makes the text of the two files,
+//! [`sentences`] and [`translate`] put it in another language and [`files`] writes them.
 
 pub mod captions;
 pub mod cues;
 pub mod engine;
 pub mod files;
 pub mod media;
+pub mod program;
+pub mod sentences;
+pub mod translate;
 
+use crate::deps::catalog::Platform;
 use crate::deps::transcriber::{self, Transcriber};
+use crate::deps::translator::{self, Translator};
 use crate::deps::Tools;
 use crate::diagnostics::{elapsed_ms, wire_name};
 use crate::history::{History, Recording};
 use crate::model::{
-    CmdResult, CommandError, ErrorCode, JobError, JobId, Settings, TranscribeRequest,
-    TranscriptJob, TranscriptSource, TranscriptStage as Stage,
+    CmdResult, CommandError, ErrorCode, JobError, JobId, MediaKind, MissingModels, Settings,
+    TranscribeRequest, TranscriptJob, TranscriptSource, TranscriptStage as Stage,
 };
-use captions::{Captions, Miss};
-use files::{Draft, Failure, Stamp};
+use captions::{Captions, Found, Miss};
+use cues::Cue;
+use files::{Draft, Earlier, Failure, Stamp};
+use program::Limits;
+use sentences::Sentence;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,6 +65,9 @@ pub trait TranscriptEnv: Send + Sync + 'static {
     fn transcriber(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Transcriber> + Send + '_>>;
+    fn translator(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Translator> + Send + '_>>;
     /// Cookies and stored accounts. May wait for the keychain.
     fn auth_args(&self) -> Vec<String>;
     fn tmp_dir(&self) -> PathBuf;
@@ -76,6 +91,7 @@ struct Task {
     /// The language the person says is spoken.
     language: Option<String>,
     use_captions: bool,
+    translate_to: Option<String>,
     /// Folder of its own, for whatever it leaves on the way.
     dir: PathBuf,
     gone: Gone,
@@ -86,6 +102,55 @@ struct Ready {
     item: Recording,
     stamp: Stamp,
     drafts: Vec<Draft>,
+    /// The text the catalog remembers: the original. A translation of it changes nothing there.
+    text: Option<PathBuf>,
+    /// Why there is no translation among them, to tell it once they are saved.
+    failed: Option<CommandError>,
+}
+
+/// What a file says.
+enum Text {
+    Captions(Vec<Cue>),
+    /// Of a song, which has no use for the times.
+    Plain(String),
+}
+
+impl Text {
+    fn sentences(&self) -> Vec<Sentence> {
+        match self {
+            Text::Captions(cues) => sentences::of_cues(cues),
+            Text::Plain(text) => sentences::of_text(text),
+        }
+    }
+
+    /// The same in another language, given each of its `sentences`.
+    fn translated(&self, sentences: &[Sentence], texts: &[String]) -> Self {
+        match self {
+            Text::Captions(cues) => {
+                let end = cues.iter().map(|cue| cue.end).max().unwrap_or_default();
+                Text::Captions(sentences::captions(sentences, texts, end))
+            }
+            Text::Plain(_) => Text::Plain(sentences::text(sentences, texts)),
+        }
+    }
+
+    fn drafts(&self, media: &Path, kind: MediaKind, language: Option<&str>) -> Vec<Draft> {
+        let (srt, text) = match self {
+            Text::Captions(cues) => (cues::srt(cues), cues::plain(cues)),
+            Text::Plain(text) => (String::new(), text.clone()),
+        };
+        files::drafts(media, kind, language, srt, text)
+    }
+}
+
+/// What a translation ended in.
+#[derive(Default)]
+struct Translation {
+    /// None when it failed.
+    drafts: Vec<Draft>,
+    failed: Option<CommandError>,
+    /// The language of the original, if it is known by now.
+    from: Option<String>,
 }
 
 /// Tells a run's work that the run is no longer in the list.
@@ -100,7 +165,7 @@ impl Gone {
 
 enum Saved {
     Done,
-    Conflict(Vec<String>, Ready),
+    Conflict(Vec<String>, Box<Ready>),
 }
 
 /// Why a run did not get to its end.
@@ -125,7 +190,7 @@ pub struct Transcripts {
     /// Held while the answer to a `conflict` writes its files, which is out of the queue.
     answer: Semaphore,
     exiting: AtomicBool,
-    limits: engine::Limits,
+    limits: Limits,
 }
 
 fn changed(why: &str) -> CommandError {
@@ -139,6 +204,16 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(f)
         .await
         .map_err(CommandError::unknown)?
+}
+
+/// The text to open for an entry of the catalog: the last one made, a translation or not. May
+/// block.
+pub fn text_of(history: &History, id: i64) -> CmdResult<Option<PathBuf>> {
+    let (item, text) = (history.recording(id)?, history.transcript_of(id)?);
+    Ok(item.zip(text).map(|(item, text)| {
+        let media = Path::new(&item.filepath);
+        files::last(media, item.kind, text.into(), translator::languages())
+    }))
 }
 
 /// `es`, from what the UI sends. `None` asks to tell it from the site.
@@ -155,11 +230,11 @@ fn language_of(asked: Option<&str>) -> CmdResult<Option<String>> {
 
 impl Transcripts {
     pub fn new(env: Arc<dyn TranscriptEnv>) -> Arc<Self> {
-        Self::with_limits(env, engine::Limits::default())
+        Self::with_limits(env, Limits::default())
     }
 
     /// For tests: nobody waits minutes for a program that hangs.
-    pub fn with_limits(env: Arc<dyn TranscriptEnv>, limits: engine::Limits) -> Arc<Self> {
+    pub fn with_limits(env: Arc<dyn TranscriptEnv>, limits: Limits) -> Arc<Self> {
         Arc::new(Self {
             env,
             runs: Mutex::default(),
@@ -186,6 +261,10 @@ impl Transcripts {
     /// Queues a transcript, or returns the one this file already has under way.
     pub async fn start(self: &Arc<Self>, req: TranscribeRequest) -> CmdResult<TranscriptJob> {
         let language = language_of(req.language.as_deref())?;
+        let translate_to = language_of(req.translate_to.as_deref())?;
+        if let Some(to) = translate_to.as_deref().filter(|to| !translator::knows(to)) {
+            return Err(CommandError::unknown(format!("nothing translates to {to}")));
+        }
         let me = Arc::clone(self);
         let item = blocking(move || Ok(me.env.history().recording(req.item_id)?))
             .await?
@@ -200,6 +279,8 @@ impl Transcripts {
             source: (!req.use_captions).then_some(TranscriptSource::Local),
             skipped: None,
             language: language.clone(),
+            translate_to: translate_to.clone(),
+            missing: None,
             conflicts: Vec::new(),
             error: None,
         };
@@ -227,6 +308,7 @@ impl Transcripts {
             item,
             language,
             use_captions: req.use_captions,
+            translate_to,
             dir: self.env.tmp_dir().join(job.run_id.to_string()),
             gone: Gone(gone),
         };
@@ -240,6 +322,28 @@ impl Transcripts {
         use Stage::{Audio, Captions, Queued, Transcribing};
         let may = |r: &Run| matches!(r.job.stage, Queued | Captions | Audio | Transcribing);
         self.lock().iter().any(may)
+    }
+
+    /// The same of the translator.
+    pub fn needs_translator(&self) -> bool {
+        use Stage::{Audio, Captions, Queued, Transcribing, Translating};
+        self.lock().iter().any(|r| {
+            let may = matches!(
+                r.job.stage,
+                Queued | Captions | Audio | Transcribing | Translating
+            );
+            may && r.job.translate_to.is_some()
+        })
+    }
+
+    /// The models a run could not go on without; nothing if it doesn't miss any.
+    pub fn missing_models(&self, run_id: &JobId) -> Option<Vec<String>> {
+        let runs = self.lock();
+        let run = runs.iter().find(|r| r.job.run_id == *run_id)?;
+        run.job
+            .missing
+            .as_ref()
+            .map(|missing| missing.pairs.clone())
     }
 
     /// Stops a run, or forgets one that failed.
@@ -322,6 +426,13 @@ impl Transcripts {
         true
     }
 
+    /// Changes a run without a word: the next announcement carries it.
+    fn note(&self, run_id: &JobId, change: impl FnOnce(&mut TranscriptJob)) {
+        if let Some(run) = self.lock().iter_mut().find(|r| r.job.run_id == *run_id) {
+            change(&mut run.job);
+        }
+    }
+
     async fn run(self: Arc<Self>, task: Task) {
         let (run_id, dir) = (task.run_id, task.dir.clone());
         let turn = tokio::select! {
@@ -355,47 +466,331 @@ impl Transcripts {
     /// Everything from the site, or from the audio, to the disk.
     async fn work(self: &Arc<Self>, task: Task) -> Result<Saved, Stop> {
         let run_id = task.run_id;
-        let first = if task.use_captions {
-            Stage::Captions
-        } else {
-            Stage::Audio
-        };
-        self.advance(&run_id, |job| job.stage = first)?;
         let (path, folder) = (task.media.clone(), task.dir.clone());
         let stamp = blocking(move || {
             std::fs::create_dir_all(&folder).map_err(CommandError::unknown)?;
             Stamp::of(&path).map_err(|e| changed(&e.to_string()))
         })
         .await?;
-        let tools = self.env.tools().await;
-        let duration = media::duration(&task.media, &tools, task.gone.clone().wait()).await?;
-
-        let found = if task.use_captions {
-            match self.captions(&task, &tools, duration).await {
-                Ok(found) => found,
-                Err(miss) => self.listen(&task, &tools, duration, Some(miss)).await?,
+        let ready = match (self.earlier(&task).await?, &task.translate_to) {
+            // The original is saved already.
+            (Some((text, language)), Some(to)) => {
+                let made = self.translation(&task, text, language, to).await?;
+                if let Some(error) = made.failed {
+                    return Err(error.into());
+                }
+                Ready {
+                    drafts: made.drafts,
+                    text: None,
+                    failed: None,
+                    item: task.item,
+                    stamp,
+                }
             }
-        } else {
-            self.listen(&task, &tools, duration, None).await?
-        };
-        let cues = found.cues;
-        let (srt, text) = blocking(move || Ok((cues::srt(&cues), cues::plain(&cues)))).await?;
-        if text.is_empty() {
-            return Err(CommandError::new(ErrorCode::NoSpeech, "there are no words").into());
-        }
-        let language = found.language.or(task.language);
-        let ready = Ready {
-            drafts: files::drafts(&task.media, task.item.kind, language.as_deref(), srt, text),
-            item: task.item,
-            stamp,
+            _ => self.make(task, stamp).await?,
         };
         self.advance(&run_id, |job| {
             job.stage = Stage::Saving;
             job.progress = None;
-            job.source = Some(found.source);
-            job.language = language;
         })?;
         Ok(self.save(&run_id, ready, false).await?)
+    }
+
+    /// The text of a file that doesn't have it, and its translation.
+    async fn make(self: &Arc<Self>, task: Task, stamp: Stamp) -> Result<Ready, Stop> {
+        let run_id = task.run_id;
+        let first = if task.use_captions {
+            Stage::Captions
+        } else {
+            Stage::Audio
+        };
+        self.advance(&run_id, |job| job.stage = first)?;
+        let tools = self.env.tools().await;
+        let duration = media::duration(&task.media, &tools, task.gone.clone().wait()).await?;
+        let (original, translated) = self.gather(&task, &tools, duration).await?;
+
+        let kind = task.item.kind;
+        let mut drafts = Vec::new();
+        let mut failed = None;
+        if let Some(Captions {
+            cues,
+            source,
+            language,
+        }) = original
+        {
+            if cues::plain(&cues).is_empty() {
+                return Err(CommandError::new(ErrorCode::NoSpeech, "there are no words").into());
+            }
+            let mut language = language.or_else(|| task.language.clone());
+            self.note(&run_id, |job| {
+                job.source = Some(source);
+                job.language.clone_from(&language);
+            });
+            // Of a song only the text is saved.
+            let text = Arc::new(match kind {
+                MediaKind::Video => Text::Captions(cues),
+                MediaKind::Audio => Text::Plain(cues::plain(&cues)),
+            });
+            let made = match &task.translate_to {
+                Some(to) if translated.is_none() => {
+                    let read = Arc::clone(&text);
+                    self.translation(&task, read, language.clone(), to).await?
+                }
+                _ => Translation::default(),
+            };
+            language = language.or(made.from);
+            failed = made.failed;
+            drafts = text.drafts(&task.media, kind, language.as_deref());
+            drafts.extend(made.drafts);
+        }
+        if let Some(cues) = translated {
+            if drafts.is_empty() {
+                self.note(&run_id, |job| job.source = Some(TranscriptSource::Captions));
+            }
+            let to = task.translate_to.as_deref();
+            drafts.extend(Text::Captions(cues).drafts(&task.media, kind, to));
+        }
+        // The first one is the original, if there is one.
+        let text = drafts
+            .iter()
+            .map(|draft| &draft.path)
+            .find(|path| path.extension().is_some_and(|ext| ext == "txt"))
+            .cloned();
+        Ok(Ready {
+            drafts,
+            text,
+            failed,
+            item: task.item,
+            stamp,
+        })
+    }
+
+    /// The transcript the file already has and its language, when it only is to be translated.
+    async fn earlier(
+        self: &Arc<Self>,
+        task: &Task,
+    ) -> Result<Option<(Arc<Text>, Option<String>)>, Stop> {
+        let Some(to) = task.translate_to.clone() else {
+            return Ok(None);
+        };
+        let me = Arc::clone(self);
+        let (id, kind) = (task.item.id, task.item.kind);
+        let (media, spoken) = (task.media.clone(), task.language.clone());
+        let found = blocking(move || {
+            // Only one ymd made.
+            let Some(text) = me.env.history().transcript_of(id)? else {
+                return Ok(Earlier::Nothing);
+            };
+            files::earlier(&media, kind, Path::new(&text), spoken.as_deref(), &to)
+                .map_err(CommandError::unknown)
+        });
+        let kept = match found.await? {
+            Earlier::Kept(kept) => kept,
+            Earlier::Nothing => return Ok(None),
+            Earlier::Same => {
+                let why = "the text it has is in that language";
+                return Err(CommandError::new(ErrorCode::SameLanguage, why).into());
+            }
+        };
+        let text = match kind {
+            // It has nothing after the last caption.
+            MediaKind::Video => blocking(move || Ok(cues::parse("srt", &kept.body, u64::MAX)))
+                .await?
+                .map(Text::Captions),
+            MediaKind::Audio => Some(Text::Plain(kept.body)),
+        };
+        let language = kept.language.or_else(|| task.language.clone());
+        Ok(text.map(|text| (Arc::new(text), language)))
+    }
+
+    /// What the site has, and what the transcriber hears when that is not enough: the original
+    /// and, if a person wrote it, the translation. There always is one of the two.
+    async fn gather(
+        self: &Arc<Self>,
+        task: &Task,
+        tools: &Tools,
+        duration: u64,
+    ) -> Result<(Option<Captions>, Option<Vec<Cue>>), Stop> {
+        let miss = if task.use_captions {
+            match self.captions(task, tools, duration).await {
+                Ok(Found {
+                    spoken: Ok(captions),
+                    translated: None,
+                }) if self.hears_better(task, &captions).await => {
+                    let language = captions.language.clone();
+                    let heard = self.listen(task, tools, duration, None, language).await;
+                    let best = match heard {
+                        Ok(heard) if !heard.cues.is_empty() => heard,
+                        Err(Stop::Canceled) => return Err(Stop::Canceled),
+                        _ => captions,
+                    };
+                    return Ok((Some(best), None));
+                }
+                Ok(Found {
+                    spoken: Ok(captions),
+                    translated,
+                }) => return Ok((Some(captions), translated)),
+                Ok(Found {
+                    spoken: Err(miss),
+                    translated: Some(cues),
+                }) => {
+                    let language = task.language.as_deref().or(miss.language.as_deref());
+                    if !self.hears(language).await {
+                        // Enough to understand the video, and nothing to install for it.
+                        return Ok((None, Some(cues)));
+                    }
+                    let (error, language) = (Some(miss.error), miss.language);
+                    let heard = self.listen(task, tools, duration, error, language).await;
+                    return match heard {
+                        Ok(heard) if !heard.cues.is_empty() => Ok((Some(heard), Some(cues))),
+                        Err(Stop::Canceled) => Err(Stop::Canceled),
+                        _ => Ok((None, Some(cues))),
+                    };
+                }
+                Ok(Found {
+                    spoken: Err(miss), ..
+                })
+                | Err(miss) => Some(miss),
+            }
+        } else {
+            None
+        };
+        let (error, language) = miss.map_or((None, None), |m| (Some(m.error), m.language));
+        let heard = self.listen(task, tools, duration, error, language).await?;
+        Ok((Some(heard), None))
+    }
+
+    /// Whether to translate what the transcriber hears and not these captions: automatic ones can
+    /// come without any punctuation, and then a translation doesn't know where sentences end.
+    async fn hears_better(&self, task: &Task, captions: &Captions) -> bool {
+        let language = task.language.as_deref().or(captions.language.as_deref());
+        task.translate_to.is_some()
+            && task.translate_to.as_deref() != language
+            && captions.source == TranscriptSource::AutoCaptions
+            && !sentences::are_punctuated(&captions.cues)
+            && self.hears(language).await
+    }
+
+    /// Whether the transcriber is there and knows `language`.
+    async fn hears(&self, language: Option<&str>) -> bool {
+        language.is_none_or(transcriber::speaks)
+            && matches!(self.env.transcriber().await, Transcriber::Ready(_))
+    }
+
+    /// Translates `text`, which is in `language` if it is known. Only a cancel is an error: any
+    /// other failure is told once the original is saved.
+    async fn translation(
+        &self,
+        task: &Task,
+        text: Arc<Text>,
+        language: Option<String>,
+        to: &str,
+    ) -> Result<Translation, Stop> {
+        self.advance(&task.run_id, |job| {
+            job.stage = Stage::Translating;
+            job.progress = Some(0.0);
+            job.language.clone_from(&language);
+        })?;
+        let read = Arc::clone(&text);
+        let sentences = Arc::new(blocking(move || Ok(read.sentences())).await?);
+        let (code, why, from, missing) = match self
+            .translate(task, &sentences, language.as_deref(), to)
+            .await
+        {
+            Ok(made) => {
+                let (media, kind, to) = (task.media.clone(), task.item.kind, to.to_string());
+                let drafts = blocking(move || {
+                    let text = text.translated(&sentences, &made.texts);
+                    Ok(text.drafts(&media, kind, Some(&to)))
+                });
+                return Ok(Translation {
+                    drafts: drafts.await?,
+                    failed: None,
+                    from: Some(made.from),
+                });
+            }
+            Err(translate::Miss::Stopped(Stop::Canceled)) => return Err(Stop::Canceled),
+            Err(translate::Miss::Stopped(Stop::Failed(e))) => (e.code, e.detail, None, None),
+            Err(translate::Miss::Same) => {
+                let why = "it is in that language already".to_string();
+                (ErrorCode::SameLanguage, why, Some(to.to_string()), None)
+            }
+            Err(translate::Miss::Models { from, pairs }) => {
+                let missing = self.size_of(pairs).await;
+                let why = "it is not installed".to_string();
+                (ErrorCode::TranslatorMissing, why, from, Some(missing))
+            }
+        };
+        let from = language.or(from);
+        self.note(&task.run_id, |job| {
+            job.missing = missing;
+            job.language.clone_from(&from);
+        });
+        Ok(Translation {
+            drafts: Vec::new(),
+            failed: Some(CommandError::new(code, why)),
+            from,
+        })
+    }
+
+    /// Those models, and what there is to download with them.
+    async fn size_of(&self, pairs: Vec<String>) -> MissingModels {
+        let program = match self.env.translator().await {
+            Translator::Ready(_) => None,
+            _ => translator::program(Platform::current()).map(|(_, pin)| pin),
+        };
+        let models = pairs.iter().filter_map(|pair| translator::model(pair));
+        let size = program.into_iter().chain(models).map(|pin| pin.bytes).sum();
+        MissingModels { pairs, size }
+    }
+
+    async fn translate(
+        &self,
+        task: &Task,
+        sentences: &Arc<Vec<Sentence>>,
+        from: Option<&str>,
+        to: &str,
+    ) -> Result<translate::Translated, translate::Miss> {
+        let impossible = |why| CommandError::new(ErrorCode::TranslateFailed, why);
+        if from == Some(to) {
+            return Err(translate::Miss::Same);
+        }
+        if from.is_some_and(|from| !translator::knows(from)) {
+            return Err(impossible("there is no model for the language it is in").into());
+        }
+        let route = from.map_or_else(Vec::new, |from| translator::route(from, to));
+        let engine = match self.env.translator().await {
+            Translator::Ready(engine) => engine,
+            Translator::Missing => {
+                let from = from.map(str::to_string);
+                return Err(translate::Miss::Models { from, pairs: route });
+            }
+            Translator::Unavailable => {
+                return Err(impossible("there is no translator for this system").into())
+            }
+        };
+        let request = translate::Request {
+            engine: &engine,
+            sentences: Arc::clone(sentences),
+            from,
+            to,
+            dir: &task.dir,
+            limits: self.limits,
+        };
+        let progress = self.percent(&task.run_id);
+        translate::translate(&request, progress, task.gone.clone().wait()).await
+    }
+
+    /// Tells how much is done, from 0 to 1, each time it is one more of a hundred.
+    fn percent<'a>(&'a self, run_id: &'a JobId) -> impl FnMut(f64) + 'a {
+        let mut shown = None;
+        move |done: f64| {
+            let percent = (done * 100.0).floor();
+            if shown != Some(percent) {
+                shown = Some(percent);
+                self.update(run_id, |job| job.progress = Some(percent / 100.0));
+            }
+        }
     }
 
     /// [`Self::update`] for a run at work: canceled, it goes no further.
@@ -405,13 +800,13 @@ impl Transcripts {
             .ok_or(Stop::Canceled)
     }
 
-    /// The captions the site has for the file.
+    /// The captions the site has for the file, and those in the language to translate it to.
     async fn captions(
         self: &Arc<Self>,
         task: &Task,
         tools: &Tools,
         duration: u64,
-    ) -> Result<Captions, Miss> {
+    ) -> Result<Found, Miss> {
         let none = |why| CommandError::new(ErrorCode::NoCaptions, why);
         if task.item.clip {
             let why = "it is a section, and the captions are for the whole video";
@@ -427,33 +822,39 @@ impl Transcripts {
         let request = captions::Request {
             item: &task.item,
             spoken: task.language.as_deref(),
+            translate_to: task.translate_to.as_deref(),
             duration,
             dir: &task.dir,
             tools,
             network: &settings.network,
             auth_args: &auth_args,
         };
-        let found = captions::fetch(&request, || task.gone.clone().wait()).await?;
-        if cues::plain(&found.cues).is_empty() {
-            return Err(Miss {
+        let mut found = captions::fetch(&request, || task.gone.clone().wait()).await?;
+        let speaks = |cues: &Vec<Cue>| !cues::plain(cues).is_empty();
+        found.translated = found.translated.filter(speaks);
+        found.spoken = found.spoken.and_then(|captions| {
+            if speaks(&captions.cues) {
+                return Ok(captions);
+            }
+            Err(Miss {
                 error: none("the captions of the site have no words"),
-                language: found.language,
-            });
-        }
+                language: captions.language,
+            })
+        });
         Ok(found)
     }
 
-    /// The same from the audio of the file, with the transcriber. `miss` is why the captions of
-    /// the site are no good, if they were asked for.
+    /// The same from the audio of the file, with the transcriber. `error` is why the captions of
+    /// the site are no good, if they were asked for, and `site` the language it says is spoken.
     async fn listen(
         &self,
         task: &Task,
         tools: &Tools,
         duration: u64,
-        miss: Option<Miss>,
+        error: Option<CommandError>,
+        site: Option<String>,
     ) -> Result<Captions, Stop> {
         let run_id = &task.run_id;
-        let (error, site) = miss.map_or((None, None), |m| (Some(m.error), m.language));
         let language = task.language.clone().or(site);
         let skipped = error.as_ref().map(|e| e.code);
         // Canceling also makes yt-dlp fail.
@@ -493,15 +894,7 @@ impl Transcripts {
             total: duration,
             limits: self.limits,
         };
-        let mut shown = None;
-        let progress = |done: f64| {
-            let percent = (done * 100.0).floor();
-            if shown != Some(percent) {
-                shown = Some(percent);
-                self.update(run_id, |job| job.progress = Some(percent / 100.0));
-            }
-        };
-        let cues = engine::transcribe(&request, progress, gone).await?;
+        let cues = engine::transcribe(&request, self.percent(run_id), gone).await?;
         Ok(Captions {
             cues,
             source: TranscriptSource::Local,
@@ -528,13 +921,15 @@ impl Transcripts {
             } else {
                 match files::create(&ready.drafts) {
                     Ok(()) => {}
-                    Err(Failure::Taken(names)) => return Ok(Saved::Conflict(names, ready)),
+                    Err(Failure::Taken(names)) => {
+                        return Ok(Saved::Conflict(names, Box::new(ready)))
+                    }
                     Err(Failure::Error(e)) => return Err(e),
                 }
             }
-            if let Some(text) = ready.drafts.last() {
+            if let Some(text) = &ready.text {
                 history
-                    .set_transcript(ready.item.id, &text.path)
+                    .set_transcript(ready.item.id, text)
                     .inspect_err(|_| {
                         // Or trying again would find its own files in the way.
                         if !over {
@@ -542,7 +937,7 @@ impl Transcripts {
                         }
                     })?;
             }
-            Ok(Saved::Done)
+            ready.failed.map_or(Ok(Saved::Done), Err)
         })
         .await
     }
@@ -559,7 +954,7 @@ impl Transcripts {
             Ok(Saved::Conflict(names, ready)) => {
                 run.job.stage = Stage::Conflict;
                 run.job.conflicts = names;
-                run.waiting = Some(ready);
+                run.waiting = Some(*ready);
             }
             Err(Stop::Canceled) => run.job.stage = Stage::Canceled,
             Err(Stop::Failed(CommandError { code, detail })) => {

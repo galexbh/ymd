@@ -5,8 +5,9 @@
 //! beside the old ones first and then renames them, so a full disk leaves the old ones alone.
 
 use crate::model::{CommandError, ErrorCode, MediaKind};
+use crate::ytdlp::args::CAPTION_MAX_BYTES;
 use std::fs::File;
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -32,14 +33,7 @@ pub fn drafts(
     srt: String,
     text: String,
 ) -> Vec<Draft> {
-    let named = |ext: &str| {
-        let mut name = media.file_stem().unwrap_or_default().to_os_string();
-        if let Some(language) = language {
-            name.push(format!(".{language}"));
-        }
-        name.push(format!(".{ext}"));
-        media.with_file_name(name)
-    };
+    let named = |ext: &str| named(media, language, ext);
     let mut drafts = Vec::new();
     if kind == MediaKind::Video {
         drafts.push(Draft {
@@ -52,6 +46,110 @@ pub fn drafts(
         body: text,
     });
     drafts
+}
+
+fn named(media: &Path, language: Option<&str>, ext: &str) -> PathBuf {
+    let mut name = media.file_stem().unwrap_or_default().to_os_string();
+    if let Some(language) = language {
+        name.push(format!(".{language}"));
+    }
+    name.push(format!(".{ext}"));
+    media.with_file_name(name)
+}
+
+/// The language in the name of `text`, a transcript of `media`. The outer `None` is for a name ymd
+/// doesn't give.
+fn language_in(media: &Path, text: &Path) -> Option<Option<String>> {
+    let name = text.file_name()?.to_str()?;
+    let rest = name.strip_prefix(media.file_stem()?.to_str()?)?;
+    let language = rest.strip_suffix(".txt")?;
+    if language.is_empty() {
+        return Some(None);
+    }
+    let code = language.strip_prefix('.')?;
+    let known = matches!(code.len(), 2 | 3) && code.bytes().all(|b| b.is_ascii_lowercase());
+    known.then(|| Some(code.to_string()))
+}
+
+/// Whether ymd wrote a text in `language` next to `media`. Of a video it writes two files: one
+/// alone is somebody else's.
+fn wrote(media: &Path, kind: MediaKind, language: Option<&str>) -> bool {
+    let there = |ext| named(media, language, ext).is_file();
+    there("txt") && (kind == MediaKind::Audio || there("srt"))
+}
+
+/// A transcript that is already there, to translate it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub language: Option<String>,
+    /// Its `.srt`, or the `.txt` of a song.
+    pub body: String,
+}
+
+/// What there is to translate to `to` next to `media`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Earlier {
+    Kept(Kept),
+    /// It is in that language.
+    Same,
+    Nothing,
+}
+
+/// Reads the transcript of `media` whose text is `text`: the original, whatever translations are
+/// beside it. `spoken` is the language the person says it is in; in another one it is no good.
+pub fn earlier(
+    media: &Path,
+    kind: MediaKind,
+    text: &Path,
+    spoken: Option<&str>,
+    to: &str,
+) -> io::Result<Earlier> {
+    let Some(language) = language_in(media, text) else {
+        return Ok(Earlier::Nothing);
+    };
+    let other = |code: &str| spoken.is_some_and(|spoken| spoken != code);
+    if language.as_deref().is_some_and(other) || !wrote(media, kind, language.as_deref()) {
+        return Ok(Earlier::Nothing);
+    }
+    if language.as_deref() == Some(to) {
+        return Ok(Earlier::Same);
+    }
+    let main = match kind {
+        MediaKind::Video => "srt",
+        MediaKind::Audio => "txt",
+    };
+    let mut body = Vec::new();
+    File::open(named(media, language.as_deref(), main))?
+        .take(CAPTION_MAX_BYTES)
+        .read_to_end(&mut body)?;
+    Ok(Earlier::Kept(Kept {
+        language,
+        body: String::from_utf8_lossy(&body).into_owned(),
+    }))
+}
+
+/// The last text made for `media`, to open it: `original`, or a newer one in `languages`.
+pub fn last(
+    media: &Path,
+    kind: MediaKind,
+    original: PathBuf,
+    languages: impl Iterator<Item = &'static str>,
+) -> PathBuf {
+    let since = |text: &Path| {
+        let meta = std::fs::metadata(text).ok()?;
+        meta.created().or_else(|_| meta.modified()).ok()
+    };
+    let translation = |language| {
+        let text = named(media, Some(language), "txt");
+        let made = text != original && wrote(media, kind, Some(language));
+        made.then(|| Some((since(&text)?, text)))?
+    };
+    // Written in the same run they can have the same date.
+    let newer = languages
+        .filter_map(translation)
+        .filter(|(made, _)| since(&original).is_none_or(|original| *made >= original))
+        .max();
+    newer.map_or(original, |(_, text)| text)
 }
 
 /// Size and date of a file, to tell later whether it is still the same.
@@ -103,25 +201,26 @@ pub fn take_back(drafts: &[Draft]) {
 
 /// Writes every file over whatever has its name. `tag` makes the temporary names unique.
 pub fn replace(drafts: &[Draft], tag: &str) -> Result<(), CommandError> {
-    let beside = |draft: &Draft| {
-        draft
-            .path
-            .with_file_name(format!(".ymd-{tag}-{}", ext(draft)))
-    };
+    let beside: Vec<PathBuf> = drafts
+        .iter()
+        .enumerate()
+        .map(|(i, draft)| draft.path.with_file_name(format!(".ymd-{tag}-{i}")))
+        .collect();
     // Only what this call made: a name that was taken is somebody else's file.
-    let undo = |made: &[Draft]| made.iter().for_each(|d| discard(&beside(d)));
-    for (i, draft) in drafts.iter().enumerate() {
-        write_new(&beside(draft), &draft.body).map_err(|e| {
-            undo(&drafts[..i]);
+    let undo = |made: &[PathBuf]| made.iter().for_each(|path| discard(path));
+    for (i, (draft, beside_it)) in drafts.iter().zip(&beside).enumerate() {
+        write_new(beside_it, &draft.body).map_err(|e| {
+            undo(&beside[..i]);
             error(&draft.path, &e)
         })?;
     }
-    for (i, draft) in drafts.iter().enumerate() {
-        std::fs::rename(beside(draft), &draft.path).map_err(|e| {
-            undo(&drafts[i..]);
+    for (i, (draft, beside_it)) in drafts.iter().zip(&beside).enumerate() {
+        std::fs::rename(beside_it, &draft.path).map_err(|e| {
+            undo(&beside[i..]);
             let mut failed = error(&draft.path, &e);
-            if let Some(done) = i.checked_sub(1).and_then(|last| drafts.get(last)) {
-                failed.detail += &format!(" ({} was replaced)", name(&done.path));
+            let done: Vec<_> = drafts[..i].iter().map(|d| name(&d.path)).collect();
+            if !done.is_empty() {
+                failed.detail += &format!(" (replaced: {})", done.join(", "));
             }
             failed
         })?;
@@ -148,15 +247,6 @@ fn discard(path: &Path) {
 
 fn name(path: &Path) -> String {
     path.file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned()
-}
-
-fn ext(draft: &Draft) -> String {
-    draft
-        .path
-        .extension()
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned()
