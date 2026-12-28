@@ -64,7 +64,7 @@ ymd es una app de escritorio gratuita para Windows, macOS y Linux, hecha sobre [
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/screenshot-addons-es-dark.webp">
-        <img src="assets/screenshot-addons-es-light.webp" alt="La sección Add-ons, con el Transcriptor, el Traductor y el Separador">
+        <img src="assets/screenshot-addons-es-light.webp" alt="La sección Add-ons, con el Transcriptor, el Traductor, el Separador y Telegram">
       </picture>
     </td>
   </tr>
@@ -76,13 +76,14 @@ ymd es una app de escritorio gratuita para Windows, macOS y Linux, hecha sobre [
 
 ## Add-ons
 
-Funciones opcionales que trabajan en tu equipo, sin conexión. Se instalan y se quitan desde la sección **Add-ons**.
+Funciones opcionales. Se instalan y se quitan desde la sección **Add-ons**. Todas trabajan en tu equipo, sin conexión, menos Telegram, que envía los archivos por sus servidores.
 
 | Add-on                                                        | Qué hace                                                                                       | Código                                                        |
 | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | [Transcriptor](https://ymd.galexbh.dev/add-ons/transcriptor/) | Convierte en texto y subtítulos lo que se dice en un video o un audio, en 25 idiomas europeos. | [`ymd-transcribe`](https://github.com/Sakuori/ymd-transcribe) |
 | [Traductor](https://ymd.galexbh.dev/add-ons/traductor/)       | Traduce ese texto y esos subtítulos entre 37 idiomas.                                          | [`ymd-translate`](https://github.com/Sakuori/ymd-translate)   |
 | [Separador](https://ymd.galexbh.dev/add-ons/separador/)       | Guarda el instrumental, solo la voz o un video de karaoke.                                     | [`ymd-separate`](https://github.com/Sakuori/ymd-separate)     |
+| [Telegram](https://ymd.galexbh.dev/add-ons/telegram/)         | Envía a tu teléfono los archivos del Catálogo, al chat de un bot de Telegram que es solo tuyo. | Parte de ymd                                                  |
 
 ## Instalación
 

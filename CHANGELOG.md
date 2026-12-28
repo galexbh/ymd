@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-28
+
 ### Novedades
 
 - **Telegram**: add-on nuevo que envía los archivos del **Catálogo** a tu teléfono. Te llegan al chat de un bot que es solo tuyo, con su título y su portada, desde **⋯ → Enviar a Telegram**. ymd te guía para crear el bot, detecta su clave al copiarla y la guarda en el llavero del sistema. Es gratis. Un audio de más de 50 MB llega en partes; un video tiene que pesar menos.
@@ -23,7 +25,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - **Dependencias y add-ons**: cancelar mientras se extrae para en el acto; una actualización que se quedó a medias se vuelve a instalar, y no se puede quitar una herramienta que acaba de empezar a usarse.
 - **Al cerrar ymd** no arranca ninguna descarga más ni queda ningún programa abierto en segundo plano.
 - **macOS**: ymd encuentra el Node, Deno, Bun o QuickJS que instalaste con Homebrew.
-- **Linux**: una lista con un nombre muy largo ya crea su carpeta.
+- **Listas**: una con un nombre larguísimo ya crea su carpeta en Linux. En todos los sistemas, un nombre de más de 200 bytes se recorta, así que los videos nuevos de una lista así van a una carpeta con el nombre más corto.
 - **Cookies**: si el disco se llena, la copia a medio escribir se borra al instante.
 
 ## [0.16.0] - 2026-12-27
@@ -410,7 +412,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/Sakuori/ymd/releases/tag/v0.17.0
 [0.16.0]: https://github.com/Sakuori/ymd/releases/tag/v0.16.0
 [0.15.0]: https://github.com/Sakuori/ymd/releases/tag/v0.15.0
 [0.14.0]: https://github.com/Sakuori/ymd/releases/tag/v0.14.0
