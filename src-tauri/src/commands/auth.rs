@@ -1,6 +1,5 @@
 use super::{blocking, State};
 use std::path::Path;
-use std::sync::Arc;
 use tauri::{AppHandle, Manager};
 use ymd_core::auth::extension;
 use ymd_core::model::{
@@ -35,8 +34,7 @@ pub async fn cookies_test(state: State<'_>, source: CookieSource) -> CmdResult<C
 
 #[tauri::command]
 pub async fn credentials_list(state: State<'_>) -> CmdResult<Vec<SiteCredential>> {
-    let keychain = Arc::clone(&state.core.keychain);
-    blocking(move || keychain.list()).await
+    state.accounts().await
 }
 
 #[tauri::command]
@@ -54,12 +52,7 @@ pub async fn credentials_delete(
     state: State<'_>,
     extractor: String,
 ) -> CmdResult<Vec<SiteCredential>> {
-    let keychain = Arc::clone(&state.core.keychain);
-    blocking(move || {
-        keychain.delete(&extractor)?;
-        keychain.list()
-    })
-    .await
+    state.delete_account(extractor).await
 }
 
 /// State of the cookie bridge, for Ajustes.

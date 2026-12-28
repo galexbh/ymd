@@ -28,7 +28,8 @@ pub struct Core {
     pub shell: Arc<dyn Shell>,
     pub deps: tokio::sync::RwLock<Arc<DepsManager>>,
     pub history: Arc<History>,
-    pub keychain: Arc<dyn SecretStore>,
+    /// It also gives the passwords, so only `app` reaches it.
+    pub(super) keychain: Arc<dyn SecretStore>,
     /// Held while a settings change is saved and applied.
     pub saving_settings: tokio::sync::Mutex<()>,
     paths: RwLock<Arc<AppPaths>>,

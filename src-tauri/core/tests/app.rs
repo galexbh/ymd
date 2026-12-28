@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use ymd_core::app::catalog::Shown;
 use ymd_core::app::{App, Event, Folders, Shell};
 use ymd_core::auth::keychain::SecretStore;
 use ymd_core::history::{History, PENDING_MAX_AGE_DAYS};
@@ -53,7 +54,8 @@ impl SecretStore for Accounts {
         self.0.lock().unwrap().push(account);
         Ok(())
     }
-    fn delete(&self, _: &str) -> anyhow::Result<()> {
+    fn delete(&self, site: &str) -> anyhow::Result<()> {
+        self.0.lock().unwrap().retain(|account| account[0] != site);
         Ok(())
     }
     fn list(&self) -> anyhow::Result<Vec<SiteCredential>> {
@@ -471,6 +473,9 @@ async fn a_tool_in_use_is_not_changed() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_tools_of_a_transcript_stay_while_it_works() {
     let home = Home::new();
+    for tool in ["ffmpeg", "ffprobe"] {
+        std::fs::copy(FAKE, home.root.join("bin").join(exe_name(tool))).unwrap();
+    }
     let (app, _) = home.open();
     // The site never says which captions it has.
     let item_id = file_from(&app, &home, "a.mp3", "fake://sleep");
@@ -570,7 +575,10 @@ async fn only_what_ymd_knows_can_be_opened() {
     let home = Home::new();
     let (app, _) = home.open();
     let id = file_in(&app, &home, "a.mp3");
-    let path = |target| app.path_of(&target).unwrap().map(PathBuf::from);
+    let path = |target| match app.shown(&target).ok()? {
+        Shown::Opened(path) => Some(PathBuf::from(path)),
+        Shown::InItsFolder(path) => panic!("{path}"),
+    };
     let song = home.root.join("Music").join("a.mp3");
     assert_eq!(path(OpenTarget::History { id }), Some(song));
     assert_eq!(path(OpenTarget::BinDir), Some(home.root.join("bin")));
@@ -589,7 +597,8 @@ async fn only_what_ymd_knows_can_be_opened() {
         voice(false),
         voice(true),
     ] {
-        assert_eq!(path(unknown), None);
+        let why = app.shown(&unknown).expect_err("nothing to open").detail;
+        assert!(why.contains("nothing to open"), "{why}");
     }
 
     // Once they are there.
@@ -600,6 +609,8 @@ async fn only_what_ymd_knows_can_be_opened() {
     }
     app.core.history.set_transcript(id, &text).unwrap();
     assert_eq!(path(OpenTarget::Transcript { id }), Some(text));
+    let in_its_folder = Shown::InItsFolder(vocals.to_string_lossy().into_owned());
+    assert_eq!(app.shown(&voice(true)).unwrap(), in_its_folder);
     assert_eq!(path(voice(false)), Some(vocals));
     let job = app.jobs.enqueue(request("fake://success")).await.unwrap();
     until(&app, &job.id, JobStage::Done).await;
@@ -646,6 +657,12 @@ async fn an_account_is_kept_without_the_spaces_around_it() {
     assert_eq!((&*kept[0].extractor, &*kept[0].username), ("vimeo", "ana"));
     // Those of a password can be part of it.
     assert_eq!(accounts.0.lock().unwrap()[0], ["vimeo", "ana", " a b "]);
+
+    let other = ["patreon", "eva", "x"].map(String::from);
+    accounts.0.lock().unwrap().push(other);
+    assert_eq!(app.accounts().await.unwrap().len(), 2);
+    let left = app.delete_account("vimeo".into()).await.unwrap();
+    assert_eq!((left.len(), &*left[0].extractor), (1, "patreon"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
