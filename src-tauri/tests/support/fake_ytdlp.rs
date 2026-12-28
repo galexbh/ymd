@@ -81,6 +81,10 @@ fn main() {
     let me = std::env::args().next().map(PathBuf::from);
     let name = me.as_deref().and_then(Path::file_stem);
     match name.and_then(|name| name.to_str()) {
+        Some(name @ ("ffmpeg" | "ffprobe")) if argv == ["-version"] => {
+            say(&format!("{name} version 8.0-fake"));
+            std::process::exit(0);
+        }
         Some("ffprobe") => std::process::exit(ffprobe(&argv)),
         Some("ffmpeg") => std::process::exit(ffmpeg(&argv)),
         Some("ymd-transcribe") => std::process::exit(transcriber(&argv)),
