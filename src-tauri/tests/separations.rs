@@ -684,6 +684,8 @@ async fn quitting_stops_everything() {
     let h = harness();
     let script = format!("pid {}\n{READY}\nhang", h.root.join("pid").display());
     let working = h.start(h.save("a.mp3", &script), &[Vocals]).await;
+    // Asked for almost at once, either of the two could be first.
+    h.until(&working, Stage::Separating).await;
     let queued = h.start(h.save("b.mp3", &well()), &[Vocals]).await;
     std::fs::write(h.song("c (voz).mp3"), "mío").unwrap();
     let asking = h.start(h.save("c.mp3", &well()), &[Vocals]).await;
