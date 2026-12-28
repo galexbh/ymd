@@ -251,7 +251,7 @@ try {
 
   // The bot of the Telegram add-on. Telegram crops it to a circle and only takes a JPEG.
   write(
-    "src-tauri/src/telegram/bot.jpg",
+    "src-tauri/core/src/telegram/bot.jpg",
     await picture(glassTile(512, 0, 0), 512, { type: "jpeg", quality: 88 }),
   );
 

@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use ymd_lib::auth::native_host::EXTENSION_ID;
+use ymd_core::auth::native_host::EXTENSION_ID;
 
 const YMD: &str = env!("CARGO_BIN_EXE_ymd");
 
@@ -179,10 +179,10 @@ fn cookies_are_sealed_at_rest_when_a_key_is_available() {
     assert_eq!(code, 0);
     assert_eq!(reply(&out)["count"], 1);
     let bytes = std::fs::read(dir.path().join("auth").join("cookies.txt")).unwrap();
-    assert!(ymd_lib::auth::jar::is_sealed(&bytes));
+    assert!(ymd_core::auth::jar::is_sealed(&bytes));
     let has = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
     assert!(!has(b"synthetic-sealed-value") && !has(b"SID") && !has(b"youtube"));
-    let plain = ymd_lib::auth::jar::open(&key, &bytes).unwrap();
+    let plain = ymd_core::auth::jar::open(&key, &bytes).unwrap();
     assert_eq!(
         String::from_utf8(plain).unwrap(),
         "# Netscape HTTP Cookie File\n\

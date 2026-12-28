@@ -1,7 +1,7 @@
 ; ymd NSIS installer hooks (bundle.windows.nsis.installerHooks).
 ;
 ; The cookie-bridge host registration (HKCU ...\NativeMessagingHosts\com.ymd.cookies) is written
-; by ymd itself on every launch (src/auth/native_registry.rs); the uninstaller removes it here.
+; by ymd itself on every launch (core/src/auth/native_registry.rs); the uninstaller removes it here.
 ;
 ; The Chrome Web Store external-extension keys make Chrome, Brave and Edge offer
 ; «ymd Cookies» on their next start. They are written while YMD_STORE_EXTENSION is defined,

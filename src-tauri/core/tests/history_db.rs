@@ -1,0 +1,982 @@
+//! History: record/query/delete/clear, search escaping, exists flag, migrations.
+
+use pretty_assertions::assert_eq;
+use std::path::Path;
+use ymd_core::history::{History, Newer, SCHEMA_VERSION};
+use ymd_core::model::*;
+use ymd_core::settings::builtin_presets;
+use ymd_core::ytdlp::progress::SavedFile;
+
+fn job(n: u64, title: Option<&str>, filepath: Option<&str>, kind: MediaKind) -> Job {
+    Job {
+        id: JobId::from_u128(n.into()),
+        seq: n,
+        url: format!("https://example.com/watch?v={n}"),
+        title: title.map(Into::into),
+        thumbnail: Some(format!("https://img.example.com/{n}.jpg")),
+        preset_id: "best".into(),
+        kind,
+        stage: JobStage::Done,
+        progress: 1.0,
+        downloaded_bytes: Some(1000 + n),
+        total_bytes: Some(1000 + n),
+        speed: None,
+        eta: None,
+        output_dir: "/out".into(),
+        filepath: filepath.map(Into::into),
+        error: None,
+        playlist_index: None,
+        playlist_count: None,
+        created_at: "2024-01-01T00:00:00Z".into(),
+        // Distinct, increasing completion times.
+        finished_at: Some(format!("2024-01-01T00:{:02}:00Z", n % 60)),
+        clip: None,
+        not_filed: false,
+    }
+}
+
+fn q(search: Option<&str>, kind: Option<MediaKind>, limit: u32, offset: u32) -> HistoryQuery {
+    HistoryQuery {
+        search: search.map(Into::into),
+        kind,
+        limit,
+        offset,
+    }
+}
+
+fn titles(p: &HistoryPage) -> Vec<&str> {
+    p.items.iter().map(|i| i.title.as_str()).collect()
+}
+
+fn preset() -> Preset {
+    builtin_presets().remove(0)
+}
+
+/// Records the file the job points at, with nothing else known about it.
+fn record(h: &History, job: &Job, preset: &Preset) -> anyhow::Result<()> {
+    let file = SavedFile {
+        path: job.filepath.clone().unwrap_or_default(),
+        ..SavedFile::default()
+    };
+    h.record(job, preset, &file)
+}
+
+fn seeded() -> History {
+    let h = History::open_in_memory().unwrap();
+    let p = preset();
+    let rows = [
+        ("Plain video", "/out/plain.mp4", MediaKind::Video),
+        ("50% off sale", "/out/sale.mp4", MediaKind::Video),
+        ("snake_case talk", "/out/snake.mp4", MediaKind::Video),
+        ("Canción ÁRBOL", "/out/cancion.mp3", MediaKind::Audio),
+        ("Back\\slash", "/out/back.mp3", MediaKind::Audio),
+        ("5000 off", "/out/5000.mp4", MediaKind::Video),
+        ("snakeXcase", "/out/snakex.mp4", MediaKind::Video),
+    ];
+    for (i, (t, f, k)) in rows.iter().enumerate() {
+        record(&h, &job(i as u64 + 1, Some(t), Some(f), *k), &p).unwrap();
+    }
+    h
+}
+
+#[test]
+fn record_returns_item_and_query_lists_newest_first() {
+    let h = seeded();
+    let page = h.query(&q(None, None, 50, 0)).unwrap();
+    assert_eq!(page.total, 7);
+    assert_eq!(
+        titles(&page),
+        [
+            "snakeXcase",
+            "5000 off",
+            "Back\\slash",
+            "Canción ÁRBOL",
+            "snake_case talk",
+            "50% off sale",
+            "Plain video"
+        ]
+    );
+    let it = &page.items[6];
+    assert_eq!(it.url, "https://example.com/watch?v=1");
+    assert_eq!(it.preset_name, "Mejor calidad");
+    assert_eq!(it.kind, MediaKind::Video);
+    assert_eq!(
+        it.thumbnail.as_deref(),
+        Some("https://img.example.com/1.jpg")
+    );
+    assert_eq!(it.completed_at, "2024-01-01T00:01:00.000Z");
+    assert_eq!(it.size, Some(1001), "missing file -> job.total_bytes");
+}
+
+#[test]
+fn search_percent_and_underscore_are_literal() {
+    let h = seeded();
+    assert_eq!(
+        titles(&h.query(&q(Some("50%"), None, 50, 0)).unwrap()),
+        ["50% off sale"]
+    );
+    assert_eq!(
+        titles(&h.query(&q(Some("snake_case"), None, 50, 0)).unwrap()),
+        ["snake_case talk"]
+    );
+    assert_eq!(
+        titles(&h.query(&q(Some("\\"), None, 50, 0)).unwrap()),
+        ["Back\\slash"]
+    );
+    assert_eq!(h.query(&q(Some("%"), None, 50, 0)).unwrap().total, 1);
+    assert_eq!(h.query(&q(Some("_"), None, 50, 0)).unwrap().total, 1);
+}
+
+#[test]
+fn search_is_case_insensitive_including_unicode() {
+    let h = seeded();
+    for needle in ["canción", "CANCIÓN", "árbol", "ÁRBOL", "PLAIN"] {
+        assert_eq!(
+            h.query(&q(Some(needle), None, 50, 0)).unwrap().total,
+            1,
+            "{needle}"
+        );
+    }
+}
+
+#[test]
+fn search_matches_url_and_filepath() {
+    let h = seeded();
+    assert_eq!(
+        titles(&h.query(&q(Some("watch?v=3"), None, 50, 0)).unwrap()),
+        ["snake_case talk"]
+    );
+    assert_eq!(
+        titles(&h.query(&q(Some("/OUT/CANCION"), None, 50, 0)).unwrap()),
+        ["Canción ÁRBOL"]
+    );
+    // Blank search = no filter.
+    assert_eq!(h.query(&q(Some("   "), None, 50, 0)).unwrap().total, 7);
+}
+
+#[test]
+fn kind_filter_and_combined_search() {
+    let h = seeded();
+    let audio = h.query(&q(None, Some(MediaKind::Audio), 50, 0)).unwrap();
+    assert_eq!(audio.total, 2);
+    assert!(audio.items.iter().all(|i| i.kind == MediaKind::Audio));
+    assert_eq!(
+        h.query(&q(None, Some(MediaKind::Video), 50, 0))
+            .unwrap()
+            .total,
+        5
+    );
+    assert_eq!(
+        h.query(&q(Some("off"), Some(MediaKind::Audio), 50, 0))
+            .unwrap()
+            .total,
+        0
+    );
+}
+
+#[test]
+fn pagination_and_total() {
+    let h = seeded();
+    let p1 = h.query(&q(None, None, 3, 0)).unwrap();
+    let p2 = h.query(&q(None, None, 3, 3)).unwrap();
+    let p3 = h.query(&q(None, None, 3, 6)).unwrap();
+    let p4 = h.query(&q(None, None, 3, 9)).unwrap();
+    assert_eq!(
+        (
+            p1.items.len(),
+            p2.items.len(),
+            p3.items.len(),
+            p4.items.len()
+        ),
+        (3, 3, 1, 0)
+    );
+    assert!([&p1, &p2, &p3, &p4].iter().all(|p| p.total == 7));
+    let mut all: Vec<i64> = [p1, p2, p3]
+        .iter()
+        .flat_map(|p| p.items.iter().map(|i| i.id))
+        .collect();
+    all.dedup();
+    assert_eq!(all.len(), 7);
+}
+
+#[test]
+fn limit_is_clamped() {
+    let h = seeded();
+    assert_eq!(h.query(&q(None, None, 0, 0)).unwrap().items.len(), 1);
+    let big = History::open_in_memory().unwrap();
+    for i in 0..510 {
+        record(
+            &big,
+            &job(
+                i,
+                Some("x"),
+                Some(&format!("/nope/{i}.mp4")),
+                MediaKind::Video,
+            ),
+            &preset(),
+        )
+        .unwrap();
+    }
+    let page = big.query(&q(None, None, 10_000, 0)).unwrap();
+    assert_eq!(page.items.len(), 500);
+    assert_eq!(page.total, 510);
+}
+
+#[test]
+fn exists_flag_and_size_from_filesystem() {
+    let dir = tempfile::tempdir().unwrap();
+    let present = dir.path().join("present.mp4");
+    std::fs::write(&present, vec![0u8; 4321]).unwrap();
+    let gone = dir.path().join("gone.mp4");
+
+    let h = History::open_in_memory().unwrap();
+    for (n, title, path) in [(1, "present", &present), (2, "gone", &gone)] {
+        let path = path.to_str().unwrap();
+        record(
+            &h,
+            &job(n, Some(title), Some(path), MediaKind::Video),
+            &preset(),
+        )
+        .unwrap();
+    }
+
+    let page = h.query(&q(None, None, 10, 0)).unwrap();
+    let by_title = |t: &str| page.items.iter().find(|i| i.title == t).unwrap();
+    assert!(by_title("present").exists);
+    assert_eq!(by_title("present").size, Some(4321));
+    assert!(!by_title("gone").exists);
+    assert_eq!(by_title("gone").size, Some(1002), "the job's own count");
+
+    // Deleting the file flips the flag on the next query.
+    std::fs::remove_file(&present).unwrap();
+    let page = h.query(&q(None, None, 10, 0)).unwrap();
+    assert!(page.items.iter().all(|i| !i.exists));
+}
+
+#[test]
+fn record_without_filepath_errors() {
+    let h = History::open_in_memory().unwrap();
+    assert!(record(&h, &job(1, Some("t"), None, MediaKind::Video), &preset()).is_err());
+    assert!(record(
+        &h,
+        &job(2, Some("t"), Some("  "), MediaKind::Video),
+        &preset()
+    )
+    .is_err());
+    assert_eq!(h.query(&q(None, None, 10, 0)).unwrap().total, 0);
+}
+
+#[test]
+fn title_falls_back_to_url() {
+    let h = History::open_in_memory().unwrap();
+    for (n, title) in [(1, None), (2, Some("  "))] {
+        record(
+            &h,
+            &job(n, title, Some("/x/a.mp4"), MediaKind::Video),
+            &preset(),
+        )
+        .unwrap();
+        let newest = &h.query(&q(None, None, 1, 0)).unwrap().items[0];
+        assert_eq!(newest.title, format!("https://example.com/watch?v={n}"));
+    }
+}
+
+#[test]
+fn missing_finished_at_uses_now() {
+    let h = History::open_in_memory().unwrap();
+    let mut j = job(1, Some("t"), Some("/x/a.mp4"), MediaKind::Video);
+    j.finished_at = None;
+    record(&h, &j, &preset()).unwrap();
+    let it = &h.query(&q(None, None, 1, 0)).unwrap().items[0];
+    assert!(chrono::DateTime::parse_from_rfc3339(&it.completed_at).is_ok());
+    assert!(it.completed_at.as_str() > "2024-01-01");
+}
+
+/// What «Abrir» opens: looked up by id, never given by the UI.
+#[test]
+fn file_of_a_recorded_download() {
+    let h = seeded();
+    let page = h.query(&q(Some("plain"), None, 1, 0)).unwrap();
+    let id = page.items[0].id;
+    assert_eq!(h.file_of(id).unwrap().as_deref(), Some("/out/plain.mp4"));
+    assert_eq!(h.file_of(-1).unwrap(), None);
+    h.delete(id).unwrap();
+    assert_eq!(h.file_of(id).unwrap(), None);
+}
+
+#[test]
+fn delete_and_clear() {
+    let h = seeded();
+    let first = h.query(&q(None, None, 1, 0)).unwrap().items[0].id;
+    h.delete(first).unwrap();
+    h.delete(999_999).unwrap(); // unknown id is a no-op
+    let page = h.query(&q(None, None, 50, 0)).unwrap();
+    assert_eq!(page.total, 6);
+    assert!(page.items.iter().all(|i| i.id != first));
+    h.clear().unwrap();
+    assert_eq!(h.query(&q(None, None, 50, 0)).unwrap().total, 0);
+}
+
+#[test]
+fn clear_missing_forgets_only_the_files_that_are_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let kept = dir.path().join("kept.mp4");
+    let gone = dir.path().join("gone.mp4");
+    let back = dir.path().join("back.mp4");
+    std::fs::write(&kept, b"x").unwrap();
+
+    let h = History::open_in_memory().unwrap();
+    let files = [
+        ("kept", kept.to_str().unwrap()),
+        ("gone", gone.to_str().unwrap()),
+        ("back", back.to_str().unwrap()),
+        // A drive that is not connected: its files may still be there.
+        ("unplugged", "/Volumes/ymd-test-unplugged/a.mp4"),
+    ];
+    for (n, (title, path)) in (1..).zip(files) {
+        record(
+            &h,
+            &job(n, Some(title), Some(path), MediaKind::Video),
+            &preset(),
+        )
+        .unwrap();
+    }
+    assert_eq!(h.missing().unwrap(), 2);
+
+    // It comes back between the count and the clean-up.
+    std::fs::write(&back, b"x").unwrap();
+    h.clear_missing().unwrap();
+    let page = h.query(&q(None, None, 50, 0)).unwrap();
+    assert_eq!(titles(&page), ["unplugged", "back", "kept"]);
+    assert_eq!(h.missing().unwrap(), 0);
+    assert_eq!(h.max_seq_hint(), 4, "numbers are not reused");
+}
+
+#[test]
+fn max_seq_hint_never_decreases() {
+    let h = History::open_in_memory().unwrap();
+    assert_eq!(h.max_seq_hint(), 0);
+    for i in 1..=3 {
+        record(
+            &h,
+            &job(i, Some("t"), Some("/x/a.mp4"), MediaKind::Video),
+            &preset(),
+        )
+        .unwrap();
+    }
+    assert_eq!(h.max_seq_hint(), 3);
+    h.clear().unwrap();
+    assert_eq!(h.max_seq_hint(), 3);
+}
+
+#[test]
+fn open_creates_dirs_persists_and_uses_wal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a/b/history.sqlite3");
+    {
+        let h = History::open(&path).unwrap();
+        record(
+            &h,
+            &job(1, Some("persisted"), Some("/x/a.mp4"), MediaKind::Audio),
+            &preset(),
+        )
+        .unwrap();
+        assert_eq!(h.schema_version().unwrap(), SCHEMA_VERSION);
+    }
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let mode: String = conn
+        .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(mode.to_lowercase(), "wal");
+    drop(conn);
+
+    let h = History::open(&path).unwrap();
+    assert_eq!(
+        titles(&h.query(&q(None, None, 10, 0)).unwrap()),
+        ["persisted"]
+    );
+    assert_eq!(h.max_seq_hint(), 1);
+}
+
+#[test]
+fn migrates_existing_v0_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.sqlite3");
+    {
+        // A v0 database: valid SQLite file, user_version 0, no tables.
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch("CREATE TABLE unrelated(x); DROP TABLE unrelated;")
+            .unwrap();
+        let v: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, 0);
+    }
+    assert!(Path::new(&path).exists());
+    let h = History::open(&path).unwrap();
+    assert_eq!(h.schema_version().unwrap(), SCHEMA_VERSION);
+    record(
+        &h,
+        &job(
+            1,
+            Some("after migration"),
+            Some("/x/a.mp4"),
+            MediaKind::Video,
+        ),
+        &preset(),
+    )
+    .unwrap();
+    assert_eq!(
+        h.query(&q(Some("migration"), None, 10, 0)).unwrap().total,
+        1
+    );
+    drop(h);
+    // Re-open is a no-op migration.
+    let h = History::open(&path).unwrap();
+    assert_eq!(h.query(&q(None, None, 10, 0)).unwrap().total, 1);
+}
+
+#[test]
+fn refuses_newer_schema() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.sqlite3");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+    }
+    assert!(History::open(&path).is_err());
+}
+
+#[test]
+fn concurrent_records_from_threads() {
+    let h = std::sync::Arc::new(History::open_in_memory().unwrap());
+    let handles: Vec<_> = (0..8)
+        .map(|t| {
+            let h = h.clone();
+            std::thread::spawn(move || {
+                for i in 0..10 {
+                    record(
+                        &h,
+                        &job(
+                            t * 100 + i,
+                            Some("t"),
+                            Some(&format!("/x/{t}-{i}.mp4")),
+                            MediaKind::Video,
+                        ),
+                        &preset(),
+                    )
+                    .unwrap();
+                }
+            })
+        })
+        .collect();
+    for th in handles {
+        th.join().unwrap();
+    }
+    assert_eq!(h.query(&q(None, None, 500, 0)).unwrap().total, 80);
+}
+
+#[test]
+fn v2_keeps_accession_number_and_preset_id() {
+    let h = History::open_in_memory().unwrap();
+    let mut j = job(42, Some("Numbered"), Some("/out/n.mp4"), MediaKind::Video);
+    j.seq = 4242;
+    record(&h, &j, &preset()).unwrap();
+    for needle in ["4242", "004242"] {
+        let page = h.query(&q(Some(needle), None, 10, 0)).unwrap();
+        assert_eq!(page.items.len(), 1, "search by {needle}");
+        assert_eq!(page.items[0].seq, Some(4242));
+        assert_eq!(page.items[0].preset_id.as_deref(), Some("best"));
+    }
+    assert!(h.max_seq_hint() >= 4242);
+}
+
+// ───────────── pending jobs ─────────────
+
+/// A fixed id for a short readable name.
+fn id_of(name: &str) -> JobId {
+    JobId::from_u128(name.bytes().fold(0, |n, b| (n << 8) | u128::from(b)))
+}
+
+fn pending(id: &str, seq: u64) -> PendingJob {
+    PendingJob {
+        id: id_of(id),
+        seq,
+        url: format!("https://example.com/{id}"),
+        preset_id: "best".into(),
+        playlist_items: None,
+        output_dir: "/out".into(),
+        title: Some(format!("Title {id}")),
+        thumbnail: None,
+        kind: MediaKind::Video,
+        created_at: "2026-10-01T10:00:00Z".into(),
+        needs_secret: false,
+        clip: None,
+    }
+}
+
+#[test]
+fn pending_rows_survive_a_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("h.sqlite3");
+    let h = History::open(&path).unwrap();
+    assert_eq!(h.schema_version().unwrap(), SCHEMA_VERSION);
+    assert!(h.pending_list().unwrap().is_empty());
+    h.pending_save(&pending("a", 13)).unwrap();
+    drop(h);
+    let h = History::open(&path).unwrap();
+    assert_eq!(h.pending_list().unwrap(), vec![pending("a", 13)]);
+}
+
+#[test]
+fn pending_rows_round_trip_replace_and_delete() {
+    let h = History::open_in_memory().unwrap();
+    let mut b = pending("b", 8);
+    b.playlist_items = Some(vec![2, 5, 9]);
+    b.kind = MediaKind::Audio;
+    b.needs_secret = true;
+    b.title = None;
+    b.thumbnail = Some("https://img/b.jpg".into());
+    h.pending_save(&b).unwrap();
+    h.pending_save(&pending("a", 3)).unwrap();
+    let mut whole = pending("c", 9);
+    whole.playlist_items = Some(vec![]);
+    h.pending_save(&whole).unwrap();
+    assert_eq!(
+        h.pending_list().unwrap(),
+        vec![pending("a", 3), b.clone(), whole]
+    );
+
+    // Same id = same row (resume saves it again).
+    let mut b2 = b.clone();
+    b2.url = "https://example.com/changed".into();
+    h.pending_save(&b2).unwrap();
+    assert_eq!(h.pending_list().unwrap().len(), 3);
+    assert_eq!(h.pending_list().unwrap()[1].url, b2.url);
+
+    h.pending_delete(&id_of("b")).unwrap();
+    h.pending_delete(&id_of("missing")).unwrap();
+    let ids: Vec<_> = h
+        .pending_list()
+        .unwrap()
+        .into_iter()
+        .map(|p| p.id)
+        .collect();
+    assert_eq!(ids, ["a", "c"].map(id_of));
+}
+
+#[test]
+fn old_pending_rows_expire() {
+    let h = History::open_in_memory().unwrap();
+    let mut old = pending("old", 1);
+    old.created_at = "2026-09-01T10:00:00Z".into();
+    let mut offset = pending("offset", 2);
+    offset.created_at = "2026-09-14T23:00:00-06:00".into(); // 2026-09-15T05:00Z
+    let mut recent = pending("recent", 3);
+    recent.created_at = "2026-10-01T10:00:00.123456+00:00".into();
+    let mut odd = pending("odd", 4);
+    odd.created_at = "not a date".into();
+    for p in [&old, &offset, &recent, &odd] {
+        h.pending_save(p).unwrap();
+    }
+    let cutoff = chrono::DateTime::parse_from_rfc3339("2026-09-16T00:00:00Z")
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    let mut expired = h.pending_expire(cutoff).unwrap();
+    expired.sort();
+    assert_eq!(expired, ["old", "offset"].map(id_of));
+    let left: Vec<_> = h
+        .pending_list()
+        .unwrap()
+        .into_iter()
+        .map(|p| p.id)
+        .collect();
+    assert_eq!(left, ["recent", "odd"].map(id_of));
+    assert!(h.pending_expire(cutoff).unwrap().is_empty());
+}
+
+/// The id names a folder in `tmp/`: a row edited by hand must not point anywhere else.
+#[test]
+fn a_pending_row_with_a_foreign_id_is_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("h.sqlite3");
+    let h = History::open(&path).unwrap();
+    h.pending_save(&pending("a", 1)).unwrap();
+    h.pending_save(&pending("b", 2)).unwrap();
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE pending_jobs SET id = '../../x' WHERE seq = 1", [])
+        .unwrap();
+    assert_eq!(h.pending_list().unwrap(), vec![pending("b", 2)]);
+}
+
+#[test]
+fn next_number_also_counts_pending_jobs() {
+    let h = History::open_in_memory().unwrap();
+    assert_eq!(h.max_seq_hint(), 0);
+    h.pending_save(&pending("a", 50)).unwrap();
+    assert_eq!(h.max_seq_hint(), 50);
+    let mut j = job(1, Some("t"), Some("/x/a.mp4"), MediaKind::Video);
+    j.seq = 70;
+    record(&h, &j, &preset()).unwrap();
+    assert_eq!(h.max_seq_hint(), 70);
+    h.pending_delete(&id_of("a")).unwrap();
+    assert_eq!(h.max_seq_hint(), 70);
+}
+
+#[test]
+fn pending_rows_keep_the_clip() {
+    let h = History::open_in_memory().unwrap();
+    let mut c = pending("c", 5);
+    c.clip = Some(Clip {
+        start: 90.5,
+        end: 165.25,
+    });
+    h.pending_save(&c).unwrap();
+    h.pending_save(&pending("d", 6)).unwrap();
+    assert_eq!(h.pending_list().unwrap(), vec![c, pending("d", 6)]);
+}
+
+#[test]
+fn migrates_a_v3_database_and_keeps_its_pending_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.sqlite3");
+    {
+        // The v3 schema as ymd 0.7 left it, with one unfinished download.
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TABLE downloads (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, title TEXT NOT NULL,
+                filepath TEXT NOT NULL, kind TEXT NOT NULL, preset_name TEXT NOT NULL,
+                size INTEGER, thumbnail TEXT, extractor TEXT, completed_at TEXT NOT NULL,
+                haystack TEXT NOT NULL DEFAULT '', seq INTEGER, preset_id TEXT);
+            CREATE TABLE pending_jobs (
+                id TEXT PRIMARY KEY, seq INTEGER NOT NULL, url TEXT NOT NULL,
+                preset_id TEXT NOT NULL, playlist_items TEXT, output_dir TEXT NOT NULL,
+                title TEXT, thumbnail TEXT, kind TEXT NOT NULL, created_at TEXT NOT NULL,
+                needs_secret INTEGER NOT NULL DEFAULT 0);
+            INSERT INTO pending_jobs (id, seq, url, preset_id, output_dir, title, kind, created_at)
+                VALUES ('{}', 4, 'https://example.com/old', 'best', '/out', 'Title old',
+                        'video', '2026-10-01T10:00:00Z');
+            PRAGMA user_version = 3;",
+            id_of("old")
+        ))
+        .unwrap();
+    }
+    let h = History::open(&path).unwrap();
+    assert_eq!(h.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(h.pending_list().unwrap(), vec![pending("old", 4)]);
+    let mut clipped = pending("new", 5);
+    clipped.clip = Some(Clip {
+        start: 0.0,
+        end: 7.0,
+    });
+    h.pending_save(&clipped).unwrap();
+    assert_eq!(h.pending_list().unwrap()[1].clip, clipped.clip);
+}
+
+// ───────────── one entry per file, and what is already here ─────────────
+
+/// A job for a playlist: its own link and thumbnail are the list's.
+fn playlist_job(n: u64, kind: MediaKind) -> Job {
+    let mut j = job(n, Some("Last title seen"), None, kind);
+    j.url = "https://www.youtube.com/playlist?list=PLlist".into();
+    j.playlist_index = Some(1);
+    j.playlist_count = Some(3);
+    j
+}
+
+fn saved(path: &Path, id: &str) -> SavedFile {
+    SavedFile {
+        path: path.to_string_lossy().into_owned(),
+        video_id: Some(id.into()),
+        site: Some("Youtube".into()),
+        title: Some(format!("Title {id}")),
+        url: Some(format!("https://www.youtube.com/watch?v={id}")),
+        thumbnail: Some(format!("https://i.ytimg.com/vi/{id}/default.jpg")),
+    }
+}
+
+fn video(site: Option<&str>, id: &str) -> MediaRef {
+    MediaRef {
+        site: site.map(Into::into),
+        id: id.into(),
+    }
+}
+
+/// `(video id, title)` of what is already here.
+fn owned(h: &History, videos: &[MediaRef]) -> Vec<(String, String)> {
+    h.owned(videos)
+        .unwrap()
+        .into_iter()
+        .map(|o| (o.video_id, o.item.title))
+        .collect()
+}
+
+#[test]
+fn each_file_of_a_playlist_has_its_own_entry() {
+    let h = History::open_in_memory().unwrap();
+    let j = playlist_job(7, MediaKind::Audio);
+    for id in ["aaaaaaaaaaa", "bbbbbbbbbbb"] {
+        h.record(
+            &j,
+            &preset(),
+            &saved(Path::new(&format!("/m/{id}.mp3")), id),
+        )
+        .unwrap();
+    }
+    let page = h.query(&q(Some("000007"), None, 10, 0)).unwrap();
+    assert_eq!(titles(&page), ["Title bbbbbbbbbbb", "Title aaaaaaaaaaa"]);
+    let first = &page.items[1];
+    assert_eq!(first.url, "https://www.youtube.com/watch?v=aaaaaaaaaaa");
+    assert_eq!(
+        first.thumbnail.as_deref(),
+        Some("https://i.ytimg.com/vi/aaaaaaaaaaa/default.jpg")
+    );
+    assert_eq!(first.extractor.as_deref(), Some("Youtube"));
+
+    // One video keeps the link it was asked with.
+    let mut single = job(8, Some("One"), None, MediaKind::Audio);
+    single.url = "https://youtu.be/ccccccccccc".into();
+    h.record(
+        &single,
+        &preset(),
+        &saved(Path::new("/m/c.mp3"), "ccccccccccc"),
+    )
+    .unwrap();
+    let newest = &h.query(&q(Some("000008"), None, 1, 0)).unwrap().items[0];
+    assert_eq!(newest.url, "https://youtu.be/ccccccccccc");
+}
+
+#[test]
+fn saving_the_same_file_again_replaces_its_entry() {
+    let h = History::open_in_memory().unwrap();
+    let file = saved(Path::new("/m/a.mp3"), "aaaaaaaaaaa");
+    h.record(&playlist_job(7, MediaKind::Audio), &preset(), &file)
+        .unwrap();
+    h.record(&playlist_job(9, MediaKind::Audio), &preset(), &file)
+        .unwrap();
+    let page = h.query(&q(None, None, 10, 0)).unwrap();
+    assert_eq!(page.total, 1);
+    assert_eq!(page.items[0].seq, Some(9));
+}
+
+/// A playlist takes one number, however many files it saves.
+#[test]
+fn a_playlist_does_not_skip_numbers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.sqlite3");
+    {
+        let h = History::open(&path).unwrap();
+        for i in 0..50 {
+            let file = saved(Path::new(&format!("/m/{i}.mp3")), &format!("id{i:09}"));
+            h.record(&playlist_job(14, MediaKind::Audio), &preset(), &file)
+                .unwrap();
+        }
+        assert_eq!(h.max_seq_hint(), 14);
+        h.clear().unwrap();
+    }
+    assert_eq!(History::open(&path).unwrap().max_seq_hint(), 14);
+}
+
+#[test]
+fn owned_finds_whole_videos_whose_file_is_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    let h = History::open_in_memory().unwrap();
+    let add = |n: u64, id: &str, name: &str, kind: MediaKind, clip: Option<Clip>| {
+        std::fs::write(at(name), b"x").unwrap();
+        let mut j = job(n, None, None, kind);
+        j.clip = clip;
+        h.record(&j, &preset(), &saved(&at(name), id)).unwrap();
+    };
+    let clip = Some(Clip {
+        start: 1.0,
+        end: 2.0,
+    });
+    add(1, "aaaaaaaaaaa", "a.mp3", MediaKind::Audio, None);
+    add(2, "aaaaaaaaaaa", "a.mp4", MediaKind::Video, None);
+    add(3, "bbbbbbbbbbb", "b.mp4", MediaKind::Video, None);
+    add(4, "ccccccccccc", "c.mp4", MediaKind::Video, clip);
+    std::fs::remove_file(at("b.mp4")).unwrap();
+
+    let youtube = Some("Youtube");
+    let all =
+        ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc", "ddddddddddd"].map(|id| video(youtube, id));
+    let found = h.owned(&all).unwrap();
+    // Both kinds of the first; not the deleted file, the section or the one never saved.
+    let kinds: Vec<_> = found
+        .iter()
+        .map(|o| (o.video_id.as_str(), o.item.kind, o.item.exists))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("aaaaaaaaaaa", MediaKind::Video, true),
+            ("aaaaaaaaaaa", MediaKind::Audio, true)
+        ]
+    );
+    // The same id on another site is another video; without a site, the id is enough.
+    assert_eq!(owned(&h, &[video(Some("Vimeo"), "aaaaaaaaaaa")]), []);
+    assert_eq!(owned(&h, &[video(None, "aaaaaaaaaaa")]).len(), 2);
+    assert_eq!(owned(&h, &[]), []);
+
+    // The newest copy answers, and an older one does when the newest is gone.
+    add(5, "aaaaaaaaaaa", "newer.mp4", MediaKind::Video, None);
+    let number = |h: &History| {
+        h.owned(&[video(youtube, "aaaaaaaaaaa")]).unwrap()[0]
+            .item
+            .seq
+    };
+    assert_eq!(number(&h), Some(5));
+    std::fs::remove_file(at("newer.mp4")).unwrap();
+    assert_eq!(number(&h), Some(2));
+}
+
+/// Entries of ymd 0.11 and earlier: no video id, and numbers that follow the row ids.
+#[test]
+fn migrates_a_v4_database_and_recognizes_its_videos() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.sqlite3");
+    let named = dir.path().join("Song [YE7VzlLtp-4].mp3");
+    let linked = dir.path().join("my own name.mp3");
+    let section = dir.path().join("Song [jNQXAC9IVRw] [0.03-0.10].mp3");
+    let short = dir.path().join("Track 12345.mp3");
+    for f in [&named, &linked, &section, &short] {
+        std::fs::write(f, b"x").unwrap();
+    }
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE downloads (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, title TEXT NOT NULL,
+                filepath TEXT NOT NULL, kind TEXT NOT NULL, preset_name TEXT NOT NULL,
+                size INTEGER, thumbnail TEXT, extractor TEXT, completed_at TEXT NOT NULL,
+                haystack TEXT NOT NULL DEFAULT '', seq INTEGER, preset_id TEXT);
+            CREATE TABLE pending_jobs (
+                id TEXT PRIMARY KEY, seq INTEGER NOT NULL, url TEXT NOT NULL,
+                preset_id TEXT NOT NULL, playlist_items TEXT, output_dir TEXT NOT NULL,
+                title TEXT, thumbnail TEXT, kind TEXT NOT NULL, created_at TEXT NOT NULL,
+                needs_secret INTEGER NOT NULL DEFAULT 0, clip_start REAL, clip_end REAL);
+            PRAGMA user_version = 4;",
+        )
+        .unwrap();
+        let rows = [
+            ("https://youtu.be/x", &named),
+            ("https://www.youtube.com/watch?v=u9lj-c29dxI&t=5", &linked),
+            ("https://example.com/section", &section),
+            ("https://example.com/12345", &short),
+        ];
+        for (n, (url, file)) in (1..).zip(rows) {
+            conn.execute(
+                "INSERT INTO downloads (url, title, filepath, kind, preset_name, completed_at, seq)
+                 VALUES (?1, ?2, ?3, 'audio', 'MP3', ?4, ?5)",
+                rusqlite::params![
+                    url,
+                    format!("row {n}"),
+                    file.to_str().unwrap(),
+                    format!("2026-12-0{n}T10:00:00.000Z"),
+                    n + 20
+                ],
+            )
+            .unwrap();
+        }
+    }
+    let h = History::open(&path).unwrap();
+    assert_eq!(h.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(h.query(&q(None, None, 10, 0)).unwrap().total, 4);
+    assert_eq!(h.max_seq_hint(), 24, "numbers go on from the last one");
+
+    let youtube = Some("Youtube");
+    let asked = ["YE7VzlLtp-4", "u9lj-c29dxI", "jNQXAC9IVRw", "12345"].map(|id| video(youtube, id));
+    // By file name and by link; not the section, nor a short id that could be any number.
+    assert_eq!(
+        owned(&h, &asked),
+        [
+            ("u9lj-c29dxI".to_string(), "row 2".to_string()),
+            ("YE7VzlLtp-4".to_string(), "row 1".to_string())
+        ]
+    );
+}
+
+#[test]
+fn the_text_of_a_download_counts_only_while_it_is_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let media = dir.path().join("Charla.mp4");
+    let text = dir.path().join("Charla.es.txt");
+    std::fs::write(&media, b"x").unwrap();
+    std::fs::write(&text, "Hola.").unwrap();
+    let h = History::open_in_memory().unwrap();
+    let j = job(1, Some("Charla"), media.to_str(), MediaKind::Video);
+    let file = saved(&media, "YE7VzlLtp-4");
+    h.record(&j, &preset(), &file).unwrap();
+
+    let entry = || h.query(&q(None, None, 1, 0)).unwrap().items.remove(0);
+    let first = entry();
+    assert!(!first.transcript);
+    assert_eq!(h.transcript_of(first.id).unwrap(), None);
+    let recording = h.recording(first.id).unwrap().unwrap();
+    assert_eq!(recording.url, j.url);
+    assert_eq!(recording.filepath, media.to_str().unwrap());
+    assert_eq!(recording.video_id.as_deref(), Some("YE7VzlLtp-4"));
+    assert!(!recording.clip);
+
+    h.set_transcript(first.id, &text).unwrap();
+    assert!(entry().transcript);
+    assert_eq!(h.transcript_of(first.id).unwrap().as_deref(), text.to_str());
+    let known = h.owned(&[video(None, "YE7VzlLtp-4")]).unwrap();
+    assert!(known[0].item.transcript);
+
+    // The file is what counts: without it there is nothing to open.
+    std::fs::remove_file(&text).unwrap();
+    assert!(!entry().transcript);
+
+    // Downloading over the same file makes a new entry, without a transcript.
+    std::fs::write(&text, "Hola.").unwrap();
+    h.record(&j, &preset(), &file).unwrap();
+    let again = entry();
+    assert!(!again.transcript);
+    assert_ne!(again.id, first.id);
+    assert!(h.recording(first.id).unwrap().is_none());
+    assert_eq!(h.transcript_of(first.id).unwrap(), None);
+    // The old entry is gone, so its text has nowhere to go.
+    h.set_transcript(first.id, &text).unwrap();
+    assert!(!entry().transcript);
+}
+
+#[test]
+fn a_damaged_catalog_is_set_aside_and_a_new_one_begins() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("history.sqlite3");
+    let damaged = b"this is not a database, whatever its name says".repeat(100);
+    std::fs::write(&db, &damaged).unwrap();
+    assert!(History::open(&db).is_err());
+
+    let h = History::open_or_begin_again(&db).unwrap();
+    assert_eq!(h.query(&q(None, None, 10, 0)).unwrap().total, 0);
+    let names: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".bak-"))
+        .collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert_eq!(std::fs::read(dir.path().join(&names[0])).unwrap(), damaged);
+}
+
+#[test]
+fn a_catalog_of_a_newer_ymd_is_left_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("history.sqlite3");
+    let newer = rusqlite::Connection::open(&db).unwrap();
+    newer
+        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+        .unwrap();
+    drop(newer);
+    let error = History::open_or_begin_again(&db).err().unwrap();
+    assert!(error.is::<Newer>(), "{error:#}");
+    let left = std::fs::read_dir(dir.path()).unwrap().flatten();
+    assert!(left
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .all(|name| !name.contains(".bak-")));
+}

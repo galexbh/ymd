@@ -11,34 +11,17 @@
     )
 )]
 
-pub mod addon;
-pub mod app;
-pub mod auth;
 pub mod commands;
-pub mod deps;
-pub mod diagnostics;
-pub mod history;
-pub mod jobs;
-pub mod model;
-pub mod open_url;
-pub mod paths;
-pub mod process;
-pub mod separate;
-pub mod settings;
 pub mod shell;
-pub mod telegram;
-pub mod timers;
-pub mod tmp;
-pub mod transcribe;
 pub mod tray;
-pub mod ytdlp;
 
-use crate::app::{App, Event, Folders};
-use crate::auth::keychain::OsKeychain;
 use crate::shell::TauriShell;
 use std::path::Path;
 use std::sync::Arc;
 use tauri::Manager;
+use ymd_core::app::{App, Event, Folders};
+use ymd_core::auth::keychain::OsKeychain;
+use ymd_core::{auth, diagnostics, open_url, paths};
 
 /// What ymd was launched with. An argument that isn't Unicode must not end the process.
 fn arguments() -> Vec<String> {

@@ -5,7 +5,7 @@ Store item: **hhojlkpllmndkaolmebblijfcjkjpdpi**, status **Published** (approved
 
 The store assigned its own extension ID. ymd accepts both IDs: the unpacked one (fixed by the
 manifest `key`) and the store one (`STORE_EXTENSION_ID` in
-`src-tauri/src/auth/native_host.rs`), so no private key has to be uploaded.
+`src-tauri/core/src/auth/native_host.rs`), so no private key has to be uploaded.
 
 The store package (`pnpm ext:zip:store`) has no `key` and no required host permission, so it
 presets no site: its welcome page offers «Use YouTube». The unpacked build ymd ships presets

@@ -1,7 +1,7 @@
 use super::State;
-use crate::model::{CmdResult, Settings};
 use std::sync::Arc;
 use tauri::AppHandle;
+use ymd_core::model::{CmdResult, Settings};
 
 #[tauri::command]
 pub async fn settings_get(state: State<'_>) -> CmdResult<Arc<Settings>> {
@@ -25,6 +25,8 @@ pub async fn settings_set(
 
 /// The link sent from the browser («Descargar con ymd»), handed over once.
 #[tauri::command]
-pub fn take_pending_url(pending: tauri::State<'_, crate::open_url::PendingUrl>) -> Option<String> {
+pub fn take_pending_url(
+    pending: tauri::State<'_, ymd_core::open_url::PendingUrl>,
+) -> Option<String> {
     pending.take()
 }

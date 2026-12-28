@@ -13,7 +13,7 @@ pub mod settings;
 pub mod telegram;
 pub mod transcribe;
 
-use crate::app::{blocking, App};
 use std::sync::Arc;
+use ymd_core::app::{blocking, App};
 
 pub type State<'a> = tauri::State<'a, Arc<App>>;

@@ -1,8 +1,8 @@
 use super::State;
-use crate::diagnostics::export;
-use crate::model::{CmdResult, CommandError};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
+use ymd_core::diagnostics::export;
+use ymd_core::model::{CmdResult, CommandError};
 
 /// «Exportar diagnóstico»: asks where to save, writes the zip and returns its path; `None`
 /// when the save dialog is cancelled. Built locally; nothing is uploaded.

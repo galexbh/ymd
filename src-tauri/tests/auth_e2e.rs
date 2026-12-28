@@ -3,10 +3,10 @@
 //! Optional: `YMD_TEST_BROWSER=brave[:Profile]` for the snapshot check.
 
 use std::path::{Path, PathBuf};
-use ymd_lib::auth::keychain::{OsKeychain, SecretStore};
-use ymd_lib::auth::{cookies, netrc};
-use ymd_lib::deps::Tools;
-use ymd_lib::paths::AppPaths;
+use ymd_core::auth::keychain::{OsKeychain, SecretStore};
+use ymd_core::auth::{cookies, netrc};
+use ymd_core::deps::Tools;
+use ymd_core::paths::AppPaths;
 
 fn ytdlp() -> Option<PathBuf> {
     std::env::var_os("YMD_TEST_YTDLP").map(PathBuf::from)
@@ -88,7 +88,7 @@ fn cookie_test_with_stored_jar() {
     let dir = tempfile::tempdir().unwrap();
     let p = paths(dir.path());
     let fixture =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/auth/cookies_valid.txt");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("core/tests/fixtures/auth/cookies_valid.txt");
     let text = std::fs::read_to_string(&fixture).unwrap();
     cookies::store_from_extension(&p, &text, "extension:brave", Some("1.4.3"), false).unwrap();
     let tools = Tools {
@@ -102,7 +102,7 @@ fn cookie_test_with_stored_jar() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let r = rt.block_on(cookies::test(
         &tools,
-        &ymd_lib::model::NetworkSettings::default(),
+        &ymd_core::model::NetworkSettings::default(),
         &args,
     ));
     eprintln!("cookie test: ok={} error={:?}", r.ok, r.error);

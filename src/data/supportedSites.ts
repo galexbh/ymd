@@ -26,7 +26,7 @@ export const SUPPORTED_SITES_PAGE =
   "https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md";
 export const YTDLP_ISSUES_URL = "https://github.com/yt-dlp/yt-dlp/issues";
 
-/** Same alphabet as `normalize_key` in src-tauri/src/auth/keychain.rs (and yt-dlp's netrc). */
+/** Same alphabet as `normalize_key` in src-tauri/core/src/auth/keychain.rs (and yt-dlp's netrc). */
 export const SITE_KEY = /^[a-z0-9.][a-z0-9._-]*$/;
 
 /** Normalise free text the way the keychain will; null when it would be rejected. */

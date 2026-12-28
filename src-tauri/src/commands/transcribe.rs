@@ -1,5 +1,5 @@
 use super::State;
-use crate::model::{CmdResult, JobId, TranscribeRequest, TranscriptJob};
+use ymd_core::model::{CmdResult, JobId, TranscribeRequest, TranscriptJob};
 
 /// Asks for the captions and the text of a file of the catalog. A file that is already being
 /// worked on answers with the run it has.

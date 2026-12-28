@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export const SOURCE_URL =
   "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/supportedsites.md";
 
-/** Same alphabet ymd's keychain accepts (`normalize_key` in src-tauri/src/auth/keychain.rs). */
+/** Same alphabet ymd's keychain accepts (`normalize_key` in src-tauri/core/src/auth/keychain.rs). */
 export const NETRC_KEY = /^[a-z0-9.][a-z0-9._-]*$/;
 
 const ENTRY = /^\s*[-*]\s+\*\*(.+?)\*\*(?::\s*(.*))?\s*$/;

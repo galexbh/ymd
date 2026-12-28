@@ -1,4 +1,4 @@
-// IPC contract — mirror of `src-tauri/src/model.rs`. Change both in the same commit.
+// IPC contract — mirror of `src-tauri/core/src/model.rs`. Change both in the same commit.
 
 // ───────────── Dependencies ─────────────
 export type DepId =

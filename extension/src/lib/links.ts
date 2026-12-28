@@ -1,5 +1,5 @@
 // Which links «Descargar con ymd» may hand over. Same rules as ymd's own check
-// (src-tauri/src/open_url.rs): http(s), at most 2048 characters, no spaces or control
+// (src-tauri/core/src/open_url.rs): http(s), at most 2048 characters, no spaces or control
 // characters, no user:pass@, and a host with a dot that is not an IP address.
 
 export const MAX_LINK_LENGTH = 2048;

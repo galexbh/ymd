@@ -33,7 +33,7 @@ El núcleo habla con el exterior por siete interfaces. Seis ya existían: `JobEn
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | A1  | `ymd-core` no depende de Tauri ni de sus complementos                                                                                                                                       | `the_core_knows_no_window`, y el compilador         |
 | A2  | Ningún círculo, y cada módulo usa solo su capa o las de abajo                                                                                                                               | `modules_only_use_the_layers_below`                 |
-| A3  | Un comando de Tauri recibe, llama y responde. Las reglas están en `app`: guardar ajustes, instalar y quitar herramientas, reanudar y descartar descargas, qué abre cada botón y el arranque | `tests/app.rs`, con un `Shell` falso                |
+| A3  | Un comando de Tauri recibe, llama y responde. Las reglas están en `app`: guardar ajustes, instalar y quitar herramientas, reanudar y descartar descargas, qué abre cada botón y el arranque | `core/tests/app.rs`, con un `Shell` falso           |
 | A4  | Una sola lista de trabajos para los tres add-ons, `addon::runs::Runs`. Empiezan en el orden en que se pidieron                                                                              | Las de los tres add-ons, sin tocar, y las de `Runs` |
 | A5  | El contrato con la interfaz no cambia                                                                                                                                                       | Vitest, Playwright y la lista de comandos           |
 | A6  | No se pierde ninguna prueba                                                                                                                                                                 | `cargo test -- --list`, antes y después             |
@@ -56,7 +56,7 @@ Un trabajo toma su sitio en la cola al pedirlo y lo conserva mientras ymd mira e
 | --- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
 | S1  | La ventana no gana ningún permiso                                                                           | `capabilities/` no cambia                   |
 | S2  | Claves, contraseñas y cookies no llegan a la interfaz, a un registro ni a los argumentos, salvo lo previsto | Las que ya había, sin tocar                 |
-| S3  | `unsafe`, `unwrap`, `expect` y `panic`, prohibidos en los dos paquetes                                      | Clippy, con reglas comunes                  |
+| S3  | `unsafe`, `unwrap`, `expect` y `panic`, prohibidos en los dos paquetes                                      | Clippy: cada paquete las prohíbe en su raíz |
 | S4  | Nada de las pruebas llega al instalador: ni el yt-dlp falso ni `YMD_DATA_DIR` ni `YMD_TELEGRAM_API`         | Búsqueda en el `ymd.exe` final              |
 | S5  | Los registros del núcleo siguen saliendo, y censurados                                                      | La del filtro, que va por nombre de paquete |
 

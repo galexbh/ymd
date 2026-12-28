@@ -7,7 +7,7 @@ const CODES = [
   "ms mt nl no pl pt ro ru sk sl sv th tr uk vi zh",
 ].flatMap((line) => line.split(" "));
 
-/** What the transcriber understands: the list of `speaks`, in `src-tauri/src/deps/transcriber.rs`. */
+/** What the transcriber understands: the list of `speaks`, in `src-tauri/core/src/deps/transcriber.rs`. */
 const UNDERSTOOD = new Set(
   "bg cs da de el en es et fi fr hr hu it lt lv mt nl pl pt ro ru sk sl sv uk".split(" "),
 );
