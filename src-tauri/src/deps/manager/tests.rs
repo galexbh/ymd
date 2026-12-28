@@ -127,8 +127,8 @@ fn interrupted_install_leftovers_are_cleaned_when_idle() {
     assert!(bin.join("yt-dlp.exe").exists());
 }
 
-#[test]
-fn stale_old_is_cleaned_on_construct() {
+#[tokio::test]
+async fn leftovers_are_cleaned_before_the_first_use() {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -159,7 +159,12 @@ fn stale_old_is_cleaned_on_construct() {
         dir.path().into(),
         Some(bin.to_str().unwrap()),
     );
-    let _m = DepsManager::new(paths, UpdateChannel::Stable);
+    let mgr = DepsManager::new(paths, UpdateChannel::Stable);
+    // ymd makes it on the main thread, which must not wait for the folder.
+    for f in &ours {
+        assert!(bin.join(f).exists(), "{f} was cleaned too soon");
+    }
+    mgr.tools().await;
     for f in &ours {
         assert!(!bin.join(f).exists(), "{f} is a leftover of ymd");
     }
@@ -372,4 +377,35 @@ async fn a_tool_in_use_is_not_removed() {
     used.set(false);
     mgr.remove_if(DepId::Ytdlp, free).await.unwrap();
     assert!(!exe.exists());
+}
+
+/// Every thread that may wait for a disk is waiting, as for a folder that doesn't answer. If any
+/// other thread looked at the folder, it would miss what arrives meanwhile.
+#[test]
+fn a_slow_folder_does_not_stop_the_rest() {
+    const THREADS: usize = 4;
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let paths = AppPaths::new(dir.path().into(), dir.path().into(), bin.to_str());
+    let mgr = DepsManager::new(paths, UpdateChannel::Stable);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(THREADS)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let slow = Arc::new(std::sync::Barrier::new(THREADS + 1));
+        for _ in 0..THREADS {
+            let slow = Arc::clone(&slow);
+            tokio::task::spawn_blocking(move || slow.wait());
+        }
+        let mut report = Box::pin(mgr.report(false));
+        assert!(futures_util::poll!(&mut report).is_pending());
+        std::fs::write(mgr.paths.bin("aria2c"), b"it arrives now").unwrap();
+        slow.wait();
+        let report = report.await.unwrap();
+        let aria2c = report.deps.iter().find(|dep| dep.id == DepId::Aria2c);
+        assert_eq!(aria2c.unwrap().state, DepState::Installed);
+    });
 }

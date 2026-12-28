@@ -7,7 +7,9 @@
 //!   locked exe on Windows);
 //! - `chmod +x` on Unix, strips `com.apple.quarantine` on macOS;
 //! - never updates yt-dlp while jobs are running (caller checks `JobManager::active_count`);
-//! - an install can be canceled until its files start to be replaced.
+//! - an install can be canceled until its files start to be replaced;
+//! - what an interrupted one left is cleaned before the folder is first used, not when the
+//!   manager is made: that is on the main thread.
 //!
 //! Archives are downloaded and extracted inside a per-install work dir in the bin dir
 //! (`.ymd-work-<dep>-<uuid>`), so the final rename never crosses filesystems. What was
@@ -31,7 +33,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{watch, Notify};
 
@@ -360,6 +362,11 @@ fn clean_old_files(bin_dir: &Path, exes: &[String]) {
     }
 }
 
+/// Cleans the folder if it was not `cleaned` yet.
+fn clean_once(cleaned: &OnceLock<()>, bin_dir: &Path, channel: UpdateChannel) {
+    cleaned.get_or_init(|| clean_old_files(bin_dir, &managed_file_names(channel)));
+}
+
 /// How long a JS runtime detection is reused: each one starts up to five `--version`
 /// processes, and every job, probe and cookie test needs the runtime.
 pub const RUNTIME_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
@@ -474,6 +481,8 @@ pub struct DepsManager {
     /// JS runtimes found last time (see [`RUNTIME_CACHE_TTL`]). A new `DepsManager` (bin dir
     /// or channel changed) starts empty; install / remove / `invalidate_tools` clear it.
     runtimes: tokio::sync::Mutex<RuntimeCache>,
+    /// Whether the folder was cleaned (see [`Self::clean_first`]).
+    cleaned: Arc<OnceLock<()>>,
     /// Entry used instead of the one of the catalog (see [`Self::with_spec`]).
     replaced: Option<DepSpec>,
     /// The same for the languages of the translator (see [`Self::with_languages`]).
@@ -508,6 +517,72 @@ fn is_whole(bin_dir: &Path, spec: &DepSpec, manifest: &Manifest) -> bool {
         || manifest.get(spec.id).is_some_and(|entry| entry.verified)
             && spec.model.as_ref().is_none_or(model)
             && spec.files().iter().all(there)
+}
+
+/// The copy the system has. A pinned tool has none: ymd only runs the file it knows.
+fn system_copy(bin_dir: &Path, spec: &DepSpec) -> Option<PathBuf> {
+    if spec.id.is_own() {
+        return None;
+    }
+    system_path(spec.exe, bin_dir)
+}
+
+/// What the disk says of a tool.
+struct Found {
+    spec: DepSpec,
+    state: DepState,
+    path: Option<PathBuf>,
+    /// What the manifest says of the managed copy.
+    entry: Option<manifest::Entry>,
+    size: Option<u64>,
+    languages: Vec<String>,
+}
+
+/// Looks for a tool in `bin_dir` and on the system. What the manifest says of it is taken out.
+fn look_for(bin_dir: &Path, spec: DepSpec, manifest: &mut Manifest) -> Found {
+    let managed = bin_dir.join(exe_name(spec.exe));
+    let (state, path) = if managed.is_file() && is_whole(bin_dir, &spec, manifest) {
+        (DepState::Installed, Some(managed))
+    } else if let Some(p) = system_copy(bin_dir, &spec) {
+        (DepState::System, Some(p))
+    } else {
+        (DepState::Missing, None)
+    };
+    let models = translator::models_dir(bin_dir);
+    let languages = if spec.id == DepId::Translator {
+        translator::installed(&models)
+    } else {
+        Vec::new()
+    };
+    let size = spec.pin().map(|archive| {
+        let on_disk = |files: Vec<PathBuf>| files.iter().filter_map(|f| size_of(f)).sum();
+        match (state, &spec.model) {
+            (DepState::Installed, _) => {
+                let extra = spec.extra.iter().map(|extra| extra.name.to_string());
+                let models = languages.iter().flat_map(|pair| {
+                    let folder = models.join(pair);
+                    translator::files(pair)
+                        .into_iter()
+                        .map(move |file| folder.join(file))
+                });
+                let program = spec.files().into_iter().chain(extra);
+                let program = program.map(|file| bin_dir.join(file));
+                on_disk(program.chain(models).collect())
+            }
+            // A good model that is already there stays.
+            (_, Some(model)) if !has_model(bin_dir, model) => archive.bytes + model.bytes,
+            _ => archive.bytes,
+        }
+    });
+    let entry = manifest.deps.remove(manifest::key(spec.id));
+    Found {
+        entry: entry.filter(|_| state == DepState::Installed),
+        spec,
+        state,
+        path,
+        size,
+        languages,
+    }
 }
 
 /// Puts the folder of a language in its place, whole.
@@ -639,7 +714,6 @@ impl DepsManager {
             .read_timeout(Duration::from_secs(60))
             .build()
             .map_err(|e| format!("{:#}", anyhow!(e)));
-        clean_old_files(&paths.bin_dir, &managed_file_names(channel));
         Self {
             paths,
             channel,
@@ -647,6 +721,7 @@ impl DepsManager {
             node_dist,
             http,
             runtimes: tokio::sync::Mutex::new(RuntimeCache::default()),
+            cleaned: Arc::default(),
             replaced: None,
             languages: None,
         }
@@ -675,6 +750,28 @@ impl DepsManager {
         self.http
             .as_ref()
             .map_err(|e| anyhow!("could not set up HTTPS connections: {e}"))
+    }
+
+    /// Cleans the folder before anything else looks at it. Not as soon as there is a manager: ymd
+    /// makes it on the main thread, and the folder can be on a slow drive.
+    async fn clean_first(&self) {
+        if self.cleaned.get().is_some() {
+            return;
+        }
+        let (cleaned, channel) = (Arc::clone(&self.cleaned), self.channel);
+        let bin_dir = self.paths.bin_dir.clone();
+        let cleaning = blocking(move || {
+            clean_once(&cleaned, &bin_dir, channel);
+            Ok(())
+        });
+        if let Err(e) = cleaning.await {
+            log::error!("cleaning the folder of the tools: {e:#}");
+        }
+    }
+
+    /// [`Self::clean_first`] for what may block.
+    fn clean_now(&self) {
+        clean_once(&self.cleaned, &self.paths.bin_dir, self.channel);
     }
 
     /// Forgets the cached JS runtime detection (something on disk or in the settings changed).
@@ -735,10 +832,15 @@ impl DepsManager {
     /// Status of every dependency + JS runtime detection. Does not hit the network
     /// unless `check_latest` is true.
     pub async fn report(&self, check_latest: bool) -> anyhow::Result<DepsReport> {
-        let manifest = Manifest::load(&self.paths.bin_dir);
-        let statuses = futures_util::future::join_all(
-            DepId::ALL.map(|id| self.status(id, &manifest, check_latest)),
-        );
+        self.clean_first().await;
+        let bin_dir = self.paths.bin_dir.clone();
+        let specs = DepId::ALL.map(|id| self.spec(id));
+        let found = blocking(move || {
+            let mut manifest = Manifest::load(&bin_dir);
+            Ok(specs.map(|spec| look_for(&bin_dir, spec, &mut manifest)))
+        });
+        let found = found.await?.map(|found| self.status(found, check_latest));
+        let statuses = futures_util::future::join_all(found);
         // A report always looks again (the user asked), and refreshes the cache for `tools`.
         let detect = async {
             let found = jsruntime::detect(&self.paths.bin_dir).await;
@@ -757,45 +859,16 @@ impl DepsManager {
         })
     }
 
-    async fn status(&self, id: DepId, manifest: &Manifest, check_latest: bool) -> DepStatus {
-        let spec = self.spec(id);
-        let bin_dir = &self.paths.bin_dir;
-        let managed = self.paths.bin(spec.exe);
-        let (state, path) = if managed.is_file() && is_whole(bin_dir, &spec, manifest) {
-            (DepState::Installed, Some(managed))
-        } else if let Some(p) = self.system_copy(&spec) {
-            (DepState::System, Some(p))
-        } else {
-            (DepState::Missing, None)
-        };
-        let models = translator::models_dir(bin_dir);
-        let languages = if id == DepId::Translator {
-            translator::installed(&models)
-        } else {
-            Vec::new()
-        };
-        let size = spec.pin().map(|archive| {
-            let on_disk = |files: Vec<PathBuf>| files.iter().filter_map(|f| size_of(f)).sum();
-            match (state, &spec.model) {
-                (DepState::Installed, _) => {
-                    let extra = spec.extra.iter().map(|extra| extra.name.to_string());
-                    let models = languages.iter().flat_map(|pair| {
-                        let folder = models.join(pair);
-                        translator::files(pair)
-                            .into_iter()
-                            .map(move |file| folder.join(file))
-                    });
-                    let program = spec.files().into_iter().chain(extra);
-                    let program = program.map(|file| bin_dir.join(file));
-                    on_disk(program.chain(models).collect())
-                }
-                // A good model that is already there stays.
-                (_, Some(model)) if !has_model(bin_dir, model) => archive.bytes + model.bytes,
-                _ => archive.bytes,
-            }
-        });
-        let entry = manifest.get(id).filter(|_| state == DepState::Installed);
-
+    async fn status(&self, found: Found, check_latest: bool) -> DepStatus {
+        let Found {
+            spec,
+            state,
+            path,
+            entry,
+            size,
+            languages,
+        } = found;
+        let id = spec.id;
         let (version, mut error) = match &path {
             Some(p) => match version::probe(p, spec.version_args, tool_for(id)).await {
                 Probe::Version(v) => (v, None),
@@ -825,7 +898,7 @@ impl DepsManager {
                             system_outdated(source, &release.tag_name, &version)
                         };
                     } else if state == DepState::Installed {
-                        update_available = match entry {
+                        update_available = match &entry {
                             Some(e) => e.revision != release.revision(source, &asset),
                             // Placed by hand: compare its version with the tag when the tag
                             // is a real version (not a rolling tag like `latest`).
@@ -866,17 +939,10 @@ impl DepsManager {
         }
     }
 
-    /// The copy the system has. A pinned tool has none: ymd only runs the file it knows.
-    fn system_copy(&self, spec: &DepSpec) -> Option<PathBuf> {
-        if spec.id.is_own() {
-            return None;
-        }
-        system_path(spec.exe, &self.paths.bin_dir)
-    }
-
     /// What there is to transcribe with. While it is being installed, replaced or removed there
     /// is nothing. May block (disk).
     pub fn transcriber(&self) -> Transcriber {
+        self.clean_now();
         let spec = self.spec(DepId::Transcriber);
         let (Some(_), Some(model)) = (&spec.source, &spec.model) else {
             return Transcriber::Unavailable;
@@ -894,6 +960,7 @@ impl DepsManager {
     /// What there is to translate with. It is there while a language is being added: each one
     /// arrives whole. May block (disk).
     pub fn translator(&self) -> Translator {
+        self.clean_now();
         let spec = self.spec(DepId::Translator);
         if spec.source.is_none() {
             return Translator::Unavailable;
@@ -912,6 +979,7 @@ impl DepsManager {
     /// What there is to separate with. It is there while its large model is being added, which
     /// arrives whole. May block (disk).
     pub fn separator(&self) -> Separator {
+        self.clean_now();
         let spec = self.spec(DepId::Separator);
         let (Some(_), Some(fast)) = (&spec.source, &spec.model) else {
             return Separator::Unavailable;
@@ -990,6 +1058,7 @@ impl DepsManager {
             let slot = install_lock(&self.paths.bin_dir, id);
             // From here on a cancel counts, even while it waits for its turn.
             let canceled = slot.cancel.notified();
+            self.clean_first().await;
             let _guard = slot.turn.lock().await;
             let result = self
                 .install_locked(id, wanted, &progress, canceled, free)
@@ -1218,7 +1287,11 @@ impl DepsManager {
         progress: &ProgressFn,
     ) -> anyhow::Result<Option<(PathBuf, PathBuf)>> {
         let place = self.paths.bin_dir.join(&*model.name);
-        if has_model(&self.paths.bin_dir, model) {
+        let there = {
+            let (bin_dir, model) = (self.paths.bin_dir.clone(), model.clone());
+            blocking(move || Ok(has_model(&bin_dir, &model))).await?
+        };
+        if there {
             emit(progress, id, DepPhase::Verifying, 0, None, None);
             if verify_file(&place, &model.sha256).await.is_ok() {
                 return Ok(None);
@@ -1286,6 +1359,7 @@ impl DepsManager {
         id: DepId,
         free: impl Fn() -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
+        self.clean_first().await;
         let slot = install_lock(&self.paths.bin_dir, id);
         let _guard = slot.turn.lock().await;
         free()?;
@@ -1301,6 +1375,7 @@ impl DepsManager {
     /// Paths handed to yt-dlp. Managed copies win over system ones.
     /// The JS runtime comes from a short-lived cache (see [`RUNTIME_CACHE_TTL`]).
     pub async fn tools(&self) -> Tools {
+        self.clean_first().await;
         let paths = self.paths.clone();
         let find = blocking(move || Ok(find_tools(&paths)));
         let (js, found) = tokio::join!(self.js_runtimes(), find);
