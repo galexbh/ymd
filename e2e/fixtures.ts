@@ -12,6 +12,8 @@ export interface OpenOptions {
   braveClosed?: boolean;
   /** Cookie bridge: `none` = registered, nothing synced (default); `synced`; `nobridge`. */
   ext?: "none" | "synced" | "outdated" | "nobridge";
+  /** Where the Telegram add-on is. */
+  telegram?: "off" | "unlinked" | "on";
 }
 
 /** Open the app in mock mode with a given backend scenario. */
@@ -21,6 +23,7 @@ export async function openApp(page: Page, opts: OpenOptions = {}): Promise<void>
     speed: String(opts.speed ?? 8),
     brave: opts.braveClosed ? "closed" : "open",
     ext: opts.ext ?? "none",
+    telegram: opts.telegram ?? "off",
   });
   await page.goto(`/?${params.toString()}`);
   await page.waitForFunction(() => Boolean(window.__YMD_MOCK__));

@@ -59,7 +59,8 @@
 //! for JSON, it adds a title, a cover and, unless the file says `mute`, sound.
 //! Named `ffmpeg`, it takes the audio out of that file: what comes after its first line, or
 //! nothing at all from a file that says `mute`. Asked for anything else, it writes its argv as a
-//! JSON line, or fails with what the file says after `unsavable`.
+//! JSON line, or fails with what the file says after `unsavable`. If the file says `swollen <n>`,
+//! the pieces of more than n seconds are too large for Telegram.
 //! Named `ymd-separate`, it reads that audio like `ymd-transcribe`: see [`separator`].
 //! Named `ymd-translate`, it shouts the sentences: see [`translator`].
 //! Named `ymd-transcribe`, it reads that audio and does what each line says: `{…}` is said as it
@@ -190,8 +191,21 @@ fn ffmpeg_saves(argv: &[String], to: &str) -> i32 {
         say_err(why);
         return 1;
     }
+    let lines = texts.iter().flat_map(|text| text.lines());
+    let most = lines
+        .filter_map(|line| line.strip_prefix("swollen "))
+        .next();
+    let most = most.and_then(|n| n.trim_matches(['\0', ' ']).parse::<f64>().ok());
+    let seconds = arg_value(argv, "-t").and_then(|t| t.parse::<f64>().ok());
     let argv = serde_json::to_string(argv).expect("argv is serialisable");
     std::fs::write(to, argv).expect("write the file");
+    if most
+        .zip(seconds)
+        .is_some_and(|(most, seconds)| seconds > most)
+    {
+        let file = std::fs::File::options().write(true).open(to);
+        file.and_then(|f| f.set_len(50_000_001)).expect("swell it");
+    }
     0
 }
 

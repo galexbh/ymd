@@ -9,6 +9,8 @@ import {
   EVT_JOB_UPDATE,
   EVT_QUEUE_SCHEDULE,
   EVT_SEPARATION_UPDATE,
+  EVT_TELEGRAM_SEND,
+  EVT_TELEGRAM_STATUS,
   EVT_TRANSCRIPT_UPDATE,
   TERMINAL_STAGES,
   type Browser,
@@ -48,6 +50,9 @@ import {
   type SeparationOptions,
   type SeparationOutput,
   type SeparationQuality,
+  type TelegramSend,
+  type TelegramStage,
+  type TelegramStatus,
   type Settings,
   type SiteCredential,
   type TranscribeRequest,
@@ -137,6 +142,10 @@ export interface MockBackendOptions {
   noAddons?: boolean;
   /** no graphics card the large model of the separator can use */
   noGraphics?: boolean;
+  /** Where Telegram is at the start. Default "off". */
+  telegram?: TelegramStage;
+  /** the system has no keychain: the key of the bot is not kept */
+  noKeychain?: boolean;
   /** Simulated latencies. Default all 0 (tests); the dev boot uses realistic values. */
   delays?: Partial<MockDelays>;
   /** Overrides merged into the default settings (then sanitized). */
@@ -360,6 +369,18 @@ const SEPARATE_STEP_MS: Record<SeparationQuality, number> = { fast: 400, best: 1
 
 const OWN: DepId[] = ["transcriber", "translator", "separator"];
 
+/** What it takes to look at a file for Telegram, and each tenth of sending it. */
+const SEND_LOOK_MS = 600;
+const SEND_STEP_MS = 400;
+/** What the person takes to create the bot and copy its key, and to press its start button. */
+const BOTFATHER_MS = 3000;
+const START_MS = 1500;
+const LINK_MS = 10 * 60_000;
+const BOT_KEY = /^[0-9]{5,20}:[A-Za-z0-9_-]{30,}$/;
+/** Not the key of any bot. */
+export const MOCK_BOT_KEY = "123456789:AAExampleExampleExample-Example_Exa";
+const BOT = "ymd_k7p3x_bot";
+
 /** The models between two languages, like `translator::route`. */
 const route = (from: string, to: string) =>
   from === "en" || to === "en" ? [`${from}-${to}`] : [`${from}-en`, `en-${to}`];
@@ -418,6 +439,16 @@ export class MockBackend {
   private bestModel = false;
   /** what each catalog entry has separated, as `id.output` */
   private readonly separated = new Set<string>();
+  private telegram: TelegramStatus;
+  /** what Telegram says of the next key, or null when it takes it */
+  private telegramRefuses: ErrorCode | null = null;
+  /** the keychain does not let go of the key */
+  private telegramOffFails = false;
+  /** the last key that was of no use */
+  private uselessKey: { key: string; code: ErrorCode } | null = null;
+  private linkExpires: TimerId | null = null;
+  /** files on their way to Telegram or failed, in order */
+  private sends: TelegramSend[] = [];
   /** runs that were told to replace the files with their names */
   private readonly replacing = new Set<string>();
   /** runs that were told not to use the captions of the site */
@@ -450,6 +481,17 @@ export class MockBackend {
     this.failDeps = new Set(options.failDeps ?? []);
     this.noAddons = options.noAddons ?? false;
     this.noGraphics = options.noGraphics ?? false;
+    const stage = options.telegram ?? "off";
+    this.telegram = {
+      stage,
+      bot: stage === "off" ? null : BOT,
+      account: stage === "on" ? { id: 77, name: "Ana", username: "ana_demo" } : null,
+      link: null,
+      kept: !options.noKeychain,
+      trouble: null,
+      fileLimit: 50_000_000,
+      partSize: 48_000_000,
+    };
     this.braveRunning = options.braveRunning ?? true;
     this.firefoxInstalled = options.firefoxInstalled ?? true;
     this.seed = options.seed ?? 7;
@@ -663,6 +705,48 @@ export class MockBackend {
     this.failRun(run, code, detail);
   }
 
+  /** The same with a file for Telegram. */
+  failSend(itemId: number, code: ErrorCode, detail = ""): void {
+    const run = this.sends.find((r) => r.itemId === itemId);
+    if (!run) throw new Error(`item ${itemId} is not on its way to Telegram`);
+    this.setSend(run, { stage: "error", progress: null, error: { code, detail } });
+    this.nextSend();
+  }
+
+  /** What Telegram says of the keys from now on; null = it takes them. */
+  setTelegramRefuses(code: ErrorCode | null): void {
+    this.telegramRefuses = code;
+  }
+
+  /** The keychain is locked, so Telegram can't be turned off. */
+  setTelegramOffFails(fails: boolean): void {
+    this.telegramOffFails = fails;
+  }
+
+  /** The person presses the start button of the bot, at the address ymd gave. */
+  pressStart(): void {
+    if (!this.telegram.link) throw new Error("ymd is not waiting for anybody");
+    this.stopLinking();
+    this.setTelegram({
+      stage: "on",
+      account: { id: 77, name: "Ana", username: "ana_demo" },
+    });
+  }
+
+  /** ymd could not write down whose the bot is. */
+  loseAccount(): void {
+    this.setTelegram({ trouble: "disk_full" });
+  }
+
+  /** While ymd waits for the account: the connection goes, or the address expires, or the bot is
+   * of no use. */
+  troubleLinking(code: ErrorCode | null): void {
+    if (code === "telegram_unreachable") return this.setTelegram({ trouble: code });
+    if (code === null) return this.setTelegram({ link: null });
+    this.telegramOff();
+    this.setTelegram({ trouble: code });
+  }
+
   /** Snapshot of the internal state (deep copies). */
   snapshot() {
     return {
@@ -673,6 +757,8 @@ export class MockBackend {
       history: clone(this.history),
       transcripts: clone(this.transcripts),
       separations: clone(this.separations),
+      telegram: clone(this.telegram),
+      sends: clone(this.sends),
       cookies: clone(this.cookies),
       credentials: this.credentialList(),
       extension: clone(this.extension),
@@ -791,6 +877,28 @@ export class MockBackend {
         return null;
       case "separations_list":
         return clone(this.separations);
+      // telegram
+      case "telegram_status":
+        return clone(this.telegram);
+      case "telegram_look_for_key":
+        return this.lookForKey();
+      case "telegram_set_key":
+        return this.useKey(String(a.key ?? "").trim());
+      case "telegram_link":
+        return this.telegramLink();
+      case "telegram_stop_linking":
+        this.stopLinking();
+        return null;
+      case "telegram_off":
+        if (this.telegramOffFails) throw commandError("unknown", "the keychain is locked");
+        return this.telegramOff();
+      case "telegram_send":
+        return this.telegramSend(Number(a.itemId));
+      case "telegram_cancel_send":
+        this.dropSends((r) => r.runId === a.runId);
+        return null;
+      case "telegram_sends":
+        return clone(this.sends);
       // settings
       case "settings_get":
         return clone(this.settings);
@@ -1811,11 +1919,12 @@ export class MockBackend {
     this.clock.setTimeout(() => this.nextTranscript(), 0);
   }
 
-  /** Like `forget_gone` of the transcripts and of the separations. */
+  /** Like `forget_gone` of the transcripts, of the separations and of Telegram. */
   private forgetRuns(): void {
     const gone = (r: { itemId: number }) => !this.history.some((h) => h.id === r.itemId);
     this.dropTranscripts(gone);
     this.dropSeparations(gone);
+    this.dropSends(gone);
   }
 
   // ───────────── Separations ─────────────
@@ -1943,6 +2052,133 @@ export class MockBackend {
       this.setSeparation(run, { stage: "canceled" });
     }
     this.clock.setTimeout(() => this.nextTranscript(), 0);
+  }
+
+  // ───────────── Telegram ─────────────
+
+  private setTelegram(change: Partial<TelegramStatus>): void {
+    this.telegram = { ...this.telegram, ...change };
+    this.emit(EVT_TELEGRAM_STATUS, clone(this.telegram));
+  }
+
+  private lookForKey(): TelegramStatus {
+    const key = this.clipboard?.trim() ?? "";
+    if (this.telegram.stage !== "off" || !BOT_KEY.test(key)) return clone(this.telegram);
+    // Without asking Telegram again.
+    if (key === this.uselessKey?.key) {
+      throw commandError(this.uselessKey.code, "Telegram: it did not work");
+    }
+    return this.useKey(key);
+  }
+
+  private useKey(key: string): TelegramStatus {
+    if (this.telegram.stage !== "off") return clone(this.telegram);
+    if (!BOT_KEY.test(key)) throw commandError("telegram_key", "it is not the key of a bot");
+    if (this.telegramRefuses) {
+      if (this.telegramRefuses === "telegram_key" || this.telegramRefuses === "telegram_busy") {
+        this.uselessKey = { key, code: this.telegramRefuses };
+      }
+      throw commandError(this.telegramRefuses, "Telegram: it did not work");
+    }
+    this.uselessKey = null;
+    if (this.clipboard?.trim() === key) this.clipboard = null;
+    this.setTelegram({ stage: "unlinked", bot: BOT, trouble: null });
+    return clone(this.telegram);
+  }
+
+  private telegramLink(): TelegramStatus {
+    if (this.telegram.stage === "off") throw commandError("telegram_key", "there is no key");
+    this.stopLinking();
+    const link = `https://t.me/${BOT}?start=${(this.nextRun++).toString(16).padStart(32, "0")}`;
+    this.setTelegram({ link, trouble: null });
+    this.linkExpires = this.clock.setTimeout(() => this.setTelegram({ link: null }), LINK_MS);
+    return clone(this.telegram);
+  }
+
+  private stopLinking(): void {
+    if (this.linkExpires !== null) this.clock.clearTimeout(this.linkExpires);
+    this.linkExpires = null;
+    // Why there is no bot any more is still to be read.
+    this.setTelegram(this.telegram.link ? { link: null, trouble: null } : {});
+  }
+
+  private telegramOff(): TelegramStatus {
+    this.stopLinking();
+    this.dropSends(() => true);
+    this.setTelegram({ stage: "off", bot: null, account: null, trouble: null });
+    return clone(this.telegram);
+  }
+
+  /** What the person does in Telegram once ymd opens it. */
+  private openUrl(url: string): void {
+    if (url.startsWith("https://t.me/botfather")) {
+      this.clock.setTimeout(() => (this.clipboard = MOCK_BOT_KEY), BOTFATHER_MS);
+    }
+    this.clock.setTimeout(() => {
+      if (url === this.telegram.link) this.pressStart();
+    }, START_MS);
+  }
+
+  private telegramSend(itemId: number): TelegramSend {
+    const item = this.history.find((h) => h.id === itemId);
+    if (!item) throw commandError("file_changed", "it is no longer in the catalog");
+    if (this.telegram.stage !== "on") {
+      throw commandError("telegram_key", "there is no account to send it to");
+    }
+    const busy = this.sends.find((r) => r.itemId === itemId && r.stage !== "error");
+    if (busy) return clone(busy);
+    this.sends = this.sends.filter((r) => r.itemId !== itemId);
+    const { fileLimit, partSize } = this.telegram;
+    const size = item.size ?? 0;
+    const run: TelegramSend = {
+      runId: `run-${this.nextRun++}`,
+      itemId,
+      title: item.title,
+      stage: "queued",
+      progress: null,
+      parts: size > fileLimit ? Math.ceil(size / partSize) : 1,
+      error: null,
+    };
+    this.sends.push(run);
+    this.setSend(run, {});
+    this.clock.setTimeout(() => this.nextSend(), 0);
+    return clone(run);
+  }
+
+  /** One at a time, whatever else is being done. */
+  private nextSend(): void {
+    if (this.sends.some((r) => r.stage !== "queued" && r.stage !== "error")) return;
+    const run = this.sends.find((r) => r.stage === "queued");
+    if (!run) return;
+    this.setSend(run, { stage: "preparing" });
+    const STEPS = 10;
+    const step = (n: number) =>
+      this.clock.setTimeout(
+        () => {
+          if (run.stage === "error" || !this.sends.includes(run)) return;
+          if (n > STEPS) {
+            this.setSend(run, { stage: "done", progress: null });
+            return this.nextSend();
+          }
+          this.setSend(run, { stage: "sending", progress: n / STEPS });
+          step(n + 1);
+        },
+        n === 0 ? SEND_LOOK_MS : SEND_STEP_MS,
+      );
+    step(0);
+  }
+
+  private setSend(run: TelegramSend, change: Partial<TelegramSend>): void {
+    Object.assign(run, change);
+    if (run.stage === "done" || run.stage === "canceled") {
+      this.sends = this.sends.filter((r) => r !== run);
+    }
+    this.emit(EVT_TELEGRAM_SEND, clone(run));
+  }
+
+  private dropSends(which: (run: TelegramSend) => boolean): void {
+    for (const run of this.sends.filter(which)) this.setSend(run, { stage: "canceled" });
+    this.clock.setTimeout(() => this.nextSend(), 0);
   }
 
   // ───────────── Settings ─────────────
@@ -2104,6 +2340,9 @@ export class MockBackend {
         // the real plugin rejects when the clipboard holds no text
         if (this.clipboard === null) throw "The clipboard contents were not available";
         return this.clipboard;
+      case "plugin:opener|open_url":
+        this.openUrl(String(a.url));
+        return null;
       default:
         // opener, notification|notify, window/webview calls, ...: succeed silently.
         return null;

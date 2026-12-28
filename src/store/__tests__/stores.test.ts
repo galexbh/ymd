@@ -251,6 +251,9 @@ describe("error fixes", () => {
     expect(fixKind("binary_missing")).toBe("install");
     expect(fixKind("cookies_locked")).toBe("closeBrowser");
     expect(fixKind("disk_full")).toBe("folders");
+    expect(fixKind("telegram_key")).toBe("addons");
+    expect(fixKind("telegram_busy")).toBe("addons");
+    expect(fixKind("telegram_unreachable")).toBe("none");
     expect(fixKind("network")).toBe("none");
   });
 });

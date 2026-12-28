@@ -25,6 +25,7 @@ pub mod process;
 pub mod separate;
 pub mod settings;
 pub mod state;
+pub mod telegram;
 pub mod timers;
 pub mod transcribe;
 pub mod tray;
@@ -316,8 +317,8 @@ fn start(app: &mut tauri::App) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// One periodic clean-up of `tmp/`: dirs of no active or resumable job and no transcript or
-/// separation under way, and cookie copies no probe, cookie test or running job can still be using.
+/// One periodic clean-up of `tmp/`: dirs of no active or resumable job and no transcript,
+/// separation or file for Telegram under way, and cookie copies no probe, cookie test or running job can still be using.
 fn sweep_temporaries(state: &AppState) -> (usize, usize) {
     let tmp = state.core.paths().tmp_dir();
     let dirs = state
@@ -328,6 +329,7 @@ fn sweep_temporaries(state: &AppState) -> (usize, usize) {
                 .map(|p| p.id)
                 .chain(state.transcripts.ids())
                 .chain(state.separations.ids())
+                .chain(state.telegram.ids())
                 .collect(),
             // Unknown rows: keep every job dir this time.
             Err(_) => std::fs::read_dir(&tmp)
@@ -409,6 +411,15 @@ pub fn run() {
             commands::separate::separation_resolve,
             commands::separate::separation_cancel,
             commands::separate::separations_list,
+            commands::telegram::telegram_status,
+            commands::telegram::telegram_look_for_key,
+            commands::telegram::telegram_set_key,
+            commands::telegram::telegram_link,
+            commands::telegram::telegram_stop_linking,
+            commands::telegram::telegram_off,
+            commands::telegram::telegram_send,
+            commands::telegram::telegram_cancel_send,
+            commands::telegram::telegram_sends,
             commands::settings::settings_get,
             commands::settings::settings_set,
             commands::settings::take_pending_url,
@@ -442,7 +453,8 @@ pub fn run() {
                         tokio::join!(
                             state.jobs.shutdown(),
                             state.transcripts.shutdown(),
-                            state.separations.shutdown()
+                            state.separations.shutdown(),
+                            state.telegram.shutdown()
                         )
                     });
                 }

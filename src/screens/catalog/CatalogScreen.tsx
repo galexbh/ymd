@@ -16,6 +16,7 @@ import {
   MicVocal,
   Search,
   SearchX,
+  Send,
   Trash2,
   Video,
   X,
@@ -27,6 +28,8 @@ import type {
   MediaKind,
   SeparationJob,
   SeparationStage,
+  TelegramSend,
+  TelegramSendStage,
   TranscriptJob,
   TranscriptStage,
 } from "../../ipc/types";
@@ -65,16 +68,18 @@ import { useNav } from "../../store/nav";
 import { useReceive } from "../../store/receive";
 import { depById, isPresent, isReady, useDeps } from "../../store/deps";
 import { useSeparations } from "../../store/separations";
+import { useTelegram } from "../../store/telegram";
 import { useTranscripts } from "../../store/transcripts";
 import { useErrorFixes } from "../shared/errorFixes";
 import { ScreenHeader } from "../shared/ScreenHeader";
-import { historyPresetName } from "../shared/labels";
+import { historyPresetName, megabytes } from "../shared/labels";
 import { SeqFigure } from "../shared/SeqFigure";
 import screen from "../shared/screen.module.css";
 import { focusUrlField } from "../receive/ingest";
 import { AddonNotice, ConflictNotice } from "./Notices";
 import { SeparateDialog } from "./SeparateDialog";
 import { SeparationNotice } from "./SeparationNotice";
+import { TelegramNotice } from "./TelegramNotice";
 import { TranscribeDialog } from "./TranscribeDialog";
 import s from "./catalog.module.css";
 
@@ -530,6 +535,24 @@ function SeparationStatus({ run }: { run: SeparationJob }) {
   );
 }
 
+/** How a file for Telegram is going, and in how many parts. */
+function SendStatus({ run }: { run: TelegramSend }) {
+  const { t } = useTranslation();
+  const { title } = run;
+  const stage = run.stage as Exclude<TelegramSendStage, "done" | "error" | "canceled">;
+  return (
+    <RunStatus
+      title={title}
+      icon={stage === "queued" || stage === "waiting" ? Clock : Send}
+      stage={t(`telegram.send.stage.${stage}`)}
+      progress={run.progress}
+      label={t("telegram.send.progressNamed", { title })}
+    >
+      {run.parts > 1 && t("telegram.send.parts", { count: run.parts })}
+    </RunStatus>
+  );
+}
+
 /** It failed or asks something: a notice under the row says it. */
 const isStopped = <T extends { stage: string }>(
   run: T | undefined,
@@ -546,14 +569,24 @@ function CatalogRow({ item }: { item: HistoryItem }) {
   const separator = useDeps((st) => isPresent(depById(st.report, "separator")));
   const transcript = useTranscripts((st) => st.byItem[item.id]);
   const separation = useSeparations((st) => st.byItem[item.id]);
+  const send = useTelegram((st) => st.byItem[item.id]);
+  const telegram = useTelegram((st) => (st.status?.stage === "on" ? st.status : null));
   const [asking, setAsking] = useState<"transcript" | "separation" | null>(null);
   const transcribing = transcript && !isStopped(transcript) ? transcript : null;
   const separating = separation && !isStopped(separation) ? separation : null;
-  const stopped = isStopped(transcript) || isStopped(separation);
-  // Both can wait their turn: the button is for the one at work, and the menu has the two.
-  const separationFirst = separating !== null && (!transcribing || transcribing.stage === "queued");
+  const sending = send && !isStopped(send) ? send : null;
+  const notices = [transcript, separation, send].filter((run) => isStopped(run)).length;
   const stopTranscript = () => void useTranscripts.getState().cancel(transcribing!.runId);
   const stopSeparation = () => void useSeparations.getState().cancel(separating!.runId);
+  const stopSend = () => void useTelegram.getState().cancel(sending!.runId);
+  // Some can wait their turn: the button is for the one at work, and the menu has them all.
+  const underWay = [
+    separating && { run: separating, name: "separate" as const, stop: stopSeparation },
+    transcribing && { run: transcribing, name: "transcript" as const, stop: stopTranscript },
+    sending && { run: sending, name: "telegram.send" as const, stop: stopSend },
+  ].filter((work) => !!work);
+  const atWork: (typeof underWay)[number] | undefined =
+    underWay.find(({ run }) => run.stage !== "queued") ?? underWay[0];
   const redownload = () => {
     useNav.getState().navigate("receive");
     const rx = useReceive.getState();
@@ -562,6 +595,7 @@ function CatalogRow({ item }: { item: HistoryItem }) {
     void rx.runProbe(item.url);
   };
   const { title } = item;
+  const tooLarge = telegram && item.size !== null && item.size > telegram.fileLimit;
   const actions: (MenuItem | false | null)[] = [
     item.transcript && {
       label: t("transcript.open"),
@@ -583,6 +617,25 @@ function CatalogRow({ item }: { item: HistoryItem }) {
           icon: MicVocal,
           onSelect: () => setAsking("separation"),
         },
+    sending
+      ? { label: t("telegram.send.cancel"), icon: X, onSelect: stopSend }
+      : telegram &&
+        item.exists && {
+          label: t("telegram.send.action"),
+          icon: Send,
+          // Telegram takes a long audio in parts, and a video has no use cut.
+          disabled: tooLarge && item.kind === "video" ? true : undefined,
+          hint: !tooLarge
+            ? undefined
+            : item.kind === "video"
+              ? t("telegram.send.tooLarge", { size: megabytes(telegram.fileLimit) })
+              : t("telegram.send.parts", { count: Math.ceil(item.size! / telegram.partSize) }),
+          onSelect: () =>
+            void useTelegram
+              .getState()
+              .send(item.id)
+              .catch(() => {}),
+        },
     { label: t("catalog.redownload"), icon: Download, onSelect: redownload },
     {
       label: t("catalog.delete"),
@@ -590,11 +643,10 @@ function CatalogRow({ item }: { item: HistoryItem }) {
       onSelect: () => void useHistory.getState().remove(item.id),
     },
   ];
-  const cancel = separationFirst ? "separate" : "transcript";
   const row = (
     <LedgerRow
       tone={item.exists ? undefined : "muted"}
-      className={stopped ? s.rowWithNotice : undefined}
+      className={notices > 0 ? s.rowWithNotice : undefined}
       data-testid={`catalog-row-${item.id}`}
     >
       <LedgerCell>
@@ -609,10 +661,11 @@ function CatalogRow({ item }: { item: HistoryItem }) {
             <span className={item.exists ? s.title : s.titleGone} title={item.title}>
               {item.title}
             </span>
-            {transcribing || separating ? (
+            {atWork ? (
               <>
                 {transcribing && <TranscriptStatus run={transcribing} />}
                 {separating && <SeparationStatus run={separating} />}
+                {sending && <SendStatus run={sending} />}
               </>
             ) : item.exists ? (
               <span className={s.file} title={item.filepath}>
@@ -641,17 +694,16 @@ function CatalogRow({ item }: { item: HistoryItem }) {
       </LedgerCell>
       <LedgerCell>
         <div className={screen.actionsCell}>
-          {(transcribing || separating) && (
-            <Tooltip align="end" content={t(`${cancel}.cancel`)}>
+          {atWork && (
+            <Tooltip align="end" content={t(`${atWork.name}.cancel`)}>
               <IconButton
                 icon={X}
                 size="sm"
-                aria-label={t(`${cancel}.cancelNamed`, { title })}
+                aria-label={t(`${atWork.name}.cancelNamed`, { title })}
                 onClick={() => {
                   // The button goes with the work.
                   backToRow();
-                  if (separationFirst) stopSeparation();
-                  else stopTranscript();
+                  atWork.stop();
                 }}
               />
             </Tooltip>
@@ -696,13 +748,13 @@ function CatalogRow({ item }: { item: HistoryItem }) {
       </LedgerCell>
     </LedgerRow>
   );
-  if (!stopped) return row;
+  if (notices === 0) return row;
   return (
     <>
       {row}
       {isStopped(transcript) && (
         <LedgerRow
-          className={isStopped(separation) ? s.rowWithNotice : undefined}
+          className={isStopped(separation) || isStopped(send) ? s.rowWithNotice : undefined}
           data-testid={`catalog-transcript-${item.id}`}
         >
           <LedgerCell colSpan={columns} className={s.noticeCell}>
@@ -720,9 +772,19 @@ function CatalogRow({ item }: { item: HistoryItem }) {
         </LedgerRow>
       )}
       {isStopped(separation) && (
-        <LedgerRow data-testid={`catalog-separation-${item.id}`}>
+        <LedgerRow
+          className={isStopped(send) ? s.rowWithNotice : undefined}
+          data-testid={`catalog-separation-${item.id}`}
+        >
           <LedgerCell colSpan={columns} className={s.noticeCell}>
             <SeparationNotice run={separation} item={item} backToRow={backToRow} />
+          </LedgerCell>
+        </LedgerRow>
+      )}
+      {isStopped(send) && (
+        <LedgerRow data-testid={`catalog-send-${item.id}`}>
+          <LedgerCell colSpan={columns} className={s.noticeCell}>
+            <TelegramNotice run={send} backToRow={backToRow} />
           </LedgerCell>
         </LedgerRow>
       )}

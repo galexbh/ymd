@@ -29,6 +29,26 @@ function setup(onSelect = vi.fn()) {
 }
 
 describe("Menu", () => {
+  it("an action that can't be chosen says why, and can be read with the keyboard", async () => {
+    const chosen = vi.fn();
+    const items = [
+      { label: "Abrir", icon: Captions, onSelect: chosen, hint: "En dos partes" },
+      { label: "Enviar", icon: Download, onSelect: chosen, hint: "Es muy grande", disabled: true },
+    ];
+    render(<Menu label="Más" tooltip="Más" items={items} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Más" }));
+    await user.keyboard("{ArrowDown}");
+    const send = screen.getByRole("menuitem", { name: "Enviar Es muy grande" });
+    expect(send).toHaveFocus();
+    expect(send).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Enter}");
+    expect(chosen).not.toHaveBeenCalled();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: /^Abrir/ }));
+    expect(chosen).toHaveBeenCalledTimes(1);
+  });
+
   it("opens on its first action, and gives the focus back before doing it", async () => {
     const { user, button, at, onSelect } = setup();
     expect(button).toHaveAttribute("aria-haspopup", "menu");

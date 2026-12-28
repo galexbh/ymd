@@ -46,6 +46,7 @@ ymd owns the whole yt-dlp toolchain:
   - Transcripts saved next to a downloaded file, as `.srt` and plain text: the site's own captions or, without them, speech to text on the computer with an optional tool.
   - Translation of a transcript into 37 languages, on the computer with another optional tool, saved next to the original.
   - Voice and music apart, on the computer with another optional tool: the instrumental, only the voice or a karaoke video, saved next to the original.
+  - Sending a file to the user's phone, with an optional Telegram bot of their own. ymd talks to Telegram directly: there is no ymd server and no key shared by its users. It is the only add-on whose files leave the computer, and it says so before it is turned on.
   - Post-processing: embed thumbnail, metadata and subtitles; SponsorBlock.
   - Editable presets.
 - **Dependencies:**
@@ -56,6 +57,7 @@ ymd owns the whole yt-dlp toolchain:
 - **Constraints:**
   - Arguments are always passed to yt-dlp as an argv list, never through a shell.
   - Saved site passwords live only in the OS keychain and never go to disk or into process arguments.
+  - The key of the Telegram bot lives only in the OS keychain. Without one it lasts until ymd closes. It is never shown again, logged or sent to the interface.
   - The cookie copy the extension keeps is stored encrypted in ymd's user-only data folder, and can be deleted in one click.
   - The one-shot video password and 2FA code typed for a single download are passed as arguments to that one yt-dlp run only, and are never stored.
   - GPL binaries are downloaded at runtime and not bundled in the installer.

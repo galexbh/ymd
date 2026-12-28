@@ -34,6 +34,15 @@
   flex: none;
   color: var(--text-muted);
 }
+.item[aria-disabled="true"] {
+  color: var(--text-muted);
+  cursor: default;
+}
+.hint {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
 /* the pointer moves the focus too: there is one highlight */
 .item:focus {
   background: var(--surface-hover);

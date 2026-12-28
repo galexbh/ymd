@@ -27,11 +27,13 @@ import {
 import { type AddonId, isAddon, isInstalling, isPresent, useDeps } from "../../store/deps";
 import { useNav } from "../../store/nav";
 import { needsSeparator, useSeparations } from "../../store/separations";
+import { useTelegram } from "../../store/telegram";
 import { needsTranscriber, needsTranslator, useTranscripts } from "../../store/transcripts";
 import { languageName } from "../catalog/languages";
 import { depName } from "../shared/labels";
 import { ScreenHeader } from "../shared/ScreenHeader";
 import screen from "../shared/screen.module.css";
+import { TelegramCard, TelegramDialog } from "./Telegram";
 import s from "./addons.module.css";
 
 type Addon = DepStatus & { id: AddonId };
@@ -65,7 +67,8 @@ export function AddonsScreen() {
   const { t } = useTranslation();
   const report = useDeps((st) => st.report);
   const loadError = useDeps((st) => st.loadError);
-  const [open, setOpen] = useState<AddonId | null>(null);
+  const telegram = useTelegram((st) => st.status);
+  const [open, setOpen] = useState<AddonId | "telegram" | null>(null);
   const addons = report?.deps.filter((d): d is Addon => isAddon(d.id)) ?? [];
 
   return (
@@ -91,6 +94,11 @@ export function AddonsScreen() {
               <AddonCard addon={addon} onOpen={() => setOpen(addon.id)} />
             </li>
           ))}
+          {telegram && (
+            <li>
+              <TelegramCard status={telegram} onOpen={() => setOpen("telegram")} />
+            </li>
+          )}
         </ul>
       ) : (
         <Skeleton variant="text" count={4} />
@@ -103,6 +111,13 @@ export function AddonsScreen() {
           onClose={() => setOpen(null)}
         />
       ))}
+      {telegram && (
+        <TelegramDialog
+          status={telegram}
+          open={open === "telegram"}
+          onClose={() => setOpen(null)}
+        />
+      )}
     </div>
   );
 }

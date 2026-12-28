@@ -11,6 +11,7 @@ export {
   sanitizeSettings,
   FAILURE_RULES,
   MAX_FINISHED_JOBS,
+  MOCK_BOT_KEY,
   PROBE_FAILURE_RULES,
 } from "./backend";
 export type {

@@ -123,3 +123,98 @@
 .facts dd {
   margin: 0;
 }
+
+/* the steps of Telegram */
+.count,
+.small {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.stepTitle {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+.steps {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.steps > li {
+  position: relative;
+  display: grid;
+  gap: var(--space-2);
+  padding-inline-start: calc(1.625rem + var(--space-3));
+  counter-increment: step;
+}
+.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  inset-block-start: -2px;
+  inset-inline-start: 0;
+  display: grid;
+  place-items: center;
+  width: 1.625rem;
+  height: 1.625rem;
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.value {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 30rem;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--well);
+}
+.value code {
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+}
+.valueName {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.byHand {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-2);
+  max-width: 30rem;
+}
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+.waiting > svg {
+  flex: none;
+  color: var(--accent);
+}
+.turning {
+  animation: turn 1.6s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.stepFoot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.aside {
+  margin-inline-end: auto;
+}

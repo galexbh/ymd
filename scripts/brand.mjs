@@ -53,9 +53,10 @@ const flatTile = (grid, size = grid) =>
 
 /**
  * The app icon: two glass cards behind the filed one, on a lit violet tile. It is drawn on Apple's
- * 1024 grid (824 tile, 100 margin); `margin` is how much of that margin the output keeps.
+ * 1024 grid (824 tile, 100 margin); `margin` is how much of that margin the output keeps, and
+ * `corner` rounds the tile: 0 fills a square that somebody else will crop.
  */
-const glassTile = (size, margin = 100) => {
+const glassTile = (size, margin = 100, corner = 185) => {
   const stop = (offset, color, opacity = 1) =>
     `<stop offset="${offset}" stop-color="${color}" stop-opacity="${opacity}"/>`;
   const down = (id, stops, extra = 'x1="0" y1="0" x2="0" y2="1"') =>
@@ -81,8 +82,10 @@ const glassTile = (size, margin = 100) => {
       ) +
       `<clipPath id="behind"><rect width="64" height="12.5"/></clipPath>` +
       `<filter id="lift" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.4" stdDeviation="1.8" flood-color="${VIOLET_DEEP}" flood-opacity="0.45"/></filter></defs>` +
-      `<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>` +
-      `<rect x="104" y="104" width="816" height="816" rx="181" fill="none" stroke="url(#rim)" stroke-width="8"/>` +
+      `<rect x="100" y="100" width="824" height="824" rx="${corner}" fill="url(#bg)"/>` +
+      (corner
+        ? `<rect x="104" y="104" width="816" height="816" rx="${corner - 4}" fill="none" stroke="url(#rim)" stroke-width="8"/>`
+        : "") +
       `<g transform="translate(224 224) scale(9)">` +
       `<g clip-path="url(#behind)">${card([18, 3, 28, 14, 4], 0.34)}</g>` +
       card([12, 12.5, 40, 18, 6], 0.58) +
@@ -124,13 +127,14 @@ const require = createRequire(import.meta.url);
 const { chromium } = require("@playwright/test");
 const browser = await chromium.launch();
 
-async function png(doc, size) {
+async function picture(doc, size, options) {
   const page = await browser.newPage({ viewport: { width: size, height: size } });
   await page.setContent(`<!doctype html><style>body{margin:0}svg{display:block}</style>${doc}`);
-  const buffer = await page.locator("svg").screenshot({ omitBackground: true });
+  const buffer = await page.locator("svg").screenshot(options);
   await page.close();
   return buffer;
 }
+const png = (doc, size) => picture(doc, size, { omitBackground: true });
 
 /** NSIS reads 24-bit BMPs only: bottom-up rows padded to 4 bytes. */
 async function bmp(rel, w, h, body) {
@@ -243,6 +247,12 @@ try {
       314,
       `<defs>${glow("a", 10, 10, 190, 0.34)}${glow("b", 160, 310, 180, 0.24)}</defs><rect width="164" height="314" fill="#eef1f2"/><rect width="164" height="314" fill="url(#a)"/><rect width="164" height="314" fill="url(#b)"/>${place(glassTile(96, 8), 34, 66, 96, 96)}${word}`,
     ),
+  );
+
+  // The bot of the Telegram add-on. Telegram crops it to a circle and only takes a JPEG.
+  write(
+    "src-tauri/src/telegram/bot.jpg",
+    await picture(glassTile(512, 0, 0), 512, { type: "jpeg", quality: 88 }),
   );
 
   // Extension: the toolbar shows 16 and 32; 128 (store, extensions page) keeps a small margin.

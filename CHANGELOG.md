@@ -4,6 +4,11 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Telegram**: add-on nuevo que envía los archivos del **Catálogo** a tu teléfono. Te llegan al chat de un bot que es solo tuyo, con su título y su portada, desde **⋯ → Enviar a Telegram**. ymd te guía para crear el bot, detecta su clave al copiarla y la guarda en el llavero del sistema. Es gratis. Un audio de más de 50 MB llega en partes; un video tiene que pesar menos.
+- A diferencia de los otros add-ons, este usa internet: los archivos pasan por los servidores de Telegram. Viene desactivado, y así ymd no se conecta a Telegram.
+
 ### Cambios
 
 - **ymd y sus add-ons viven ahora en [Sakuori](https://github.com/Sakuori)**, y la documentación, en su sitio nuevo, https://ymd.galexbh.dev, con el diseño de la app, una demostración en el navegador y una página por add-on. Las direcciones anteriores de los repositorios llevan a las nuevas, y las versiones ya instaladas siguen actualizándose.

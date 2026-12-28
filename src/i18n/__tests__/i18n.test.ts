@@ -49,6 +49,12 @@ const ERROR_CODES = {
   separator_missing: true,
   separate_failed: true,
   no_audio: true,
+  telegram_key: true,
+  telegram_busy: true,
+  telegram_blocked: true,
+  telegram_too_large: true,
+  telegram_unreachable: true,
+  telegram_failed: true,
   unknown: true,
 } satisfies Record<ErrorCode, true>;
 

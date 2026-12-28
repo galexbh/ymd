@@ -6,6 +6,7 @@
 use pretty_assertions::assert_eq;
 use serde_json::json;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
@@ -29,6 +30,8 @@ struct FakeEnv {
     separator: Mutex<Separator>,
     history: History,
     events: Mutex<Vec<SeparationJob>>,
+    /// Entries leave the catalog as soon as they are queued.
+    leaving: AtomicBool,
 }
 
 impl SeparateEnv for FakeEnv {
@@ -55,6 +58,9 @@ impl SeparateEnv for FakeEnv {
         &self.history
     }
     fn emit(&self, job: &SeparationJob) {
+        if job.stage == Stage::Queued && self.leaving.load(Ordering::SeqCst) {
+            self.history.delete(job.item_id).unwrap();
+        }
         self.events.lock().unwrap().push(job.clone());
     }
 }
@@ -94,6 +100,7 @@ fn harness() -> Harness {
         history: History::open(&root.join("history.sqlite3")).unwrap(),
         root: root.clone(),
         events: Mutex::default(),
+        leaving: AtomicBool::default(),
     });
     let limits = Limits {
         ready: Duration::from_secs(3),
@@ -684,6 +691,8 @@ async fn quitting_stops_everything() {
     let h = harness();
     let script = format!("pid {}\n{READY}\nhang", h.root.join("pid").display());
     let working = h.start(h.save("a.mp3", &script), &[Vocals]).await;
+    // Asked for almost at once, either of the two could be first.
+    h.until(&working, Stage::Separating).await;
     let queued = h.start(h.save("b.mp3", &well()), &[Vocals]).await;
     std::fs::write(h.song("c (voz).mp3"), "mío").unwrap();
     let asking = h.start(h.save("c.mp3", &well()), &[Vocals]).await;
@@ -702,6 +711,19 @@ async fn quitting_stops_everything() {
         quality: Quality::Fast,
     };
     assert!(h.separations.start(req).await.is_err());
+}
+
+/// Between looking at the entry and queuing it, when `forget_gone` does not see it yet.
+#[tokio::test]
+async fn a_file_that_leaves_is_not_separated() {
+    let h = harness();
+    let item = h.save("a.mp3", &well());
+    h.env.leaving.store(true, Ordering::SeqCst);
+    let job = h.start(item, &[Vocals]).await;
+    h.until(&job, Stage::Canceled).await;
+    assert!(h.separations.list().is_empty());
+    assert_eq!(h.names(), ["a.mp3"]);
+    h.is_idle().await;
 }
 
 /// A name never becomes an option or another protocol.

@@ -11,6 +11,7 @@
 // remembered, like real clipboard contents.
 // `?theme=light|dark` and `?lang=es|en` start with those settings instead of the system's; the demo
 // of the website uses them. Read from the URL only.
+// `?telegram=off|unlinked|on` picks where Telegram is (default `off`).
 // The live backend is available in devtools as `window.__YMD_MOCK__`.
 import {
   installMockBackend,
@@ -20,7 +21,7 @@ import {
   type MockPlatform,
 } from "./index";
 import { DEFAULT_THEME } from "../../theme/applyTheme";
-import type { Language, ThemeMode } from "../types";
+import type { Language, TelegramStage, ThemeMode } from "../types";
 import { BUNDLED_EXTENSION_VERSION, EXTENSION_SYNC_DOMAINS } from "./fixtures";
 
 declare global {
@@ -34,6 +35,7 @@ const SCENARIOS: DepsScenario[] = ["first-run", "ready", "outdated", "complete",
 
 const THEMES: ThemeMode[] = ["light", "dark"];
 const LANGUAGES: Language[] = ["es", "en"];
+const TELEGRAM: TelegramStage[] = ["off", "unlinked", "on"];
 
 function readParam(name: string): string | null {
   const fromUrl = new URLSearchParams(window.location.search).get(name);
@@ -81,6 +83,7 @@ export function bootMock(): MockBackend {
     firefoxInstalled: readParam("firefox") !== "missing",
     delays: { command: 40, probe: 900, auth: 700 },
     clipboard: url.get("clipboard"),
+    telegram: TELEGRAM.find((stage) => stage === readParam("telegram")),
     settings: { language, theme: { ...DEFAULT_THEME, mode } },
     extension: extensionFromParam(readParam("ext"), Date.now()),
   });

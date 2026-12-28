@@ -322,6 +322,18 @@ export type ErrorCode =
   | "separate_failed"
   /** the file has no sound */
   | "no_audio"
+  /** Telegram does not accept the key of the bot, or it is no longer in the keychain */
+  | "telegram_key"
+  /** another program gets the messages of the bot */
+  | "telegram_busy"
+  /** the bot may not write to the account: it was blocked, or its chat deleted */
+  | "telegram_blocked"
+  /** Telegram does not take files this large from a bot */
+  | "telegram_too_large"
+  /** there is no way to Telegram, or it did not answer */
+  | "telegram_unreachable"
+  /** something of Telegram failed for a reason without a code of its own */
+  | "telegram_failed"
   | "unknown";
 
 export interface JobError {
@@ -546,6 +558,67 @@ export interface SeparationOptions {
   bestSize: number;
 }
 
+// ───────────── Telegram ─────────────
+export type TelegramStage =
+  /** ymd does not connect to Telegram */
+  | "off"
+  /** there is a bot, and nobody pressed its start button yet */
+  | "unlinked"
+  | "on";
+
+/** The Telegram account files are sent to. */
+export interface TelegramAccount {
+  id: number;
+  name: string;
+  /** without the `@`; not everybody has one */
+  username: string | null;
+}
+
+/** What there is of Telegram. Never the key of the bot. */
+export interface TelegramStatus {
+  stage: TelegramStage;
+  /** username of the bot, without the `@` */
+  bot: string | null;
+  account: TelegramAccount | null;
+  /** the address that links an account, while ymd waits for it to be used; it works once */
+  link: string | null;
+  /** the key is in the keychain of the system; without one it goes when ymd closes */
+  kept: boolean;
+  /** why there is no bot any more, or why the wait for the account goes on; with an account, why
+   * it has to be linked again the next time ymd opens */
+  trouble: ErrorCode | null;
+  /** bytes of the largest file it takes */
+  fileLimit: number;
+  /** bytes of each part of an audio that is larger */
+  partSize: number;
+}
+
+export type TelegramSendStage =
+  /** waiting for the one before it */
+  | "queued"
+  /** looking at the file, or cutting it in parts */
+  | "preparing"
+  | "sending"
+  /** there is no connection: it tries again by itself */
+  | "waiting"
+  | "done"
+  | "error"
+  | "canceled";
+
+/** A file of the catalog on its way to the linked account. */
+export interface TelegramSend {
+  /** new on every attempt */
+  runId: string;
+  itemId: number;
+  title: string;
+  stage: TelegramSendStage;
+  /** from 0 to 1, of everything there is to send */
+  progress: number | null;
+  /** in how many it goes */
+  parts: number;
+  error: JobError | null;
+}
+
 // ───────────── Auth ─────────────
 export interface BrowserProfile {
   id: string;
@@ -629,6 +702,8 @@ export const EVT_JOB_REMOVED = "job://removed";
 export const EVT_QUEUE_SCHEDULE = "queue://schedule";
 export const EVT_TRANSCRIPT_UPDATE = "transcript://update";
 export const EVT_SEPARATION_UPDATE = "separation://update";
+export const EVT_TELEGRAM_STATUS = "telegram://status";
+export const EVT_TELEGRAM_SEND = "telegram://send";
 export const EVT_DEPS_PROGRESS = "deps://progress";
 export const EVT_DEPS_CHANGED = "deps://changed";
 /** A link from the browser is waiting (`take_pending_url`); no payload. */

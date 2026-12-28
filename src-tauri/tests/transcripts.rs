@@ -7,6 +7,7 @@
 use pretty_assertions::assert_eq;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use ymd_lib::addon::program::Limits;
@@ -46,6 +47,8 @@ struct FakeEnv {
     history: History,
     events: Mutex<Vec<TranscriptJob>>,
     cookies: Mutex<Option<PathBuf>>,
+    /// Entries leave the catalog as soon as they are queued.
+    leaving: AtomicBool,
 }
 
 impl TranscriptEnv for FakeEnv {
@@ -78,6 +81,9 @@ impl TranscriptEnv for FakeEnv {
         &self.history
     }
     fn emit(&self, job: &TranscriptJob) {
+        if job.stage == Stage::Queued && self.leaving.load(Ordering::SeqCst) {
+            self.history.delete(job.item_id).unwrap();
+        }
         self.events.lock().unwrap().push(job.clone());
     }
 }
@@ -124,6 +130,7 @@ fn harness_with(limits: Limits) -> Harness {
         root: root.clone(),
         events: Mutex::default(),
         cookies: Mutex::default(),
+        leaving: AtomicBool::default(),
     });
     Harness {
         _dir: dir,
@@ -726,6 +733,18 @@ async fn quitting_stops_everything() {
         translate_to: None,
     };
     assert!(h.transcripts.start(req).await.is_err());
+}
+
+/// Between looking at the entry and queuing it, when `forget_gone` does not see it yet.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_that_leaves_is_not_transcribed() {
+    let h = harness();
+    let item = h.save("a.mp4", "fake://sleep", |_| {});
+    h.env.leaving.store(true, Ordering::SeqCst);
+    let job = h.start(&item).await;
+    h.until(&job, Stage::Canceled).await;
+    assert!(h.transcripts.list().is_empty());
+    h.tmp_is_empty().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -10,7 +10,7 @@
 //! scheme (the servers ymd itself downloads tools from keep host and path), the video ids, server
 //! names and file names yt-dlp quotes in its errors, the user's home folder (→ `~`),
 //! `Bearer`/`Basic` credentials and cookie / auth headers, cookie- or token-named values
-//! (`SID=…`, `access_token=…`), Netscape cookie-jar values, and long base64/hex runs (≥ 32
+//! (`SID=…`, `access_token=…`), the keys of Telegram bots, Netscape cookie-jar values, and long base64/hex runs (≥ 32
 //! characters with a digit; UUIDs are kept so job ids still correlate).
 //!
 //! It fails closed: if a pattern ever did not compile, the whole text would be redacted.
@@ -34,6 +34,9 @@ fn re(pattern: &str) -> Option<Regex> {
     Regex::new(pattern).ok()
 }
 
+/// The key of a Telegram bot, also as part of an address.
+static BOT_KEY: LazyLock<Option<Regex>> =
+    LazyLock::new(|| re(r"[0-9]{5,20}(?::|%3[Aa])[A-Za-z0-9_-]{30,}"));
 /// `--flag "value"` / `["--flag", "value"]` (also JSON-escaped quotes).
 static FLAG_DQUOTED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     re(&format!(
@@ -155,6 +158,7 @@ fn redact_url(scheme: &str, rest: &str) -> String {
 /// Every rule in order; `None` when a pattern is not available.
 fn apply(text: &str, home: Option<&str>) -> Option<String> {
     let mut s = text.to_string();
+    s = BOT_KEY.as_ref()?.replace_all(&s, REDACTED).into_owned();
     // Flags first: their values may be paths or URLs the later rules would only half-clean.
     s = FLAG_DQUOTED
         .as_ref()?
@@ -317,6 +321,23 @@ mod tests {
         );
         // Other flags that merely start with the word stay.
         assert_eq!(r("--proxy-headers ok"), "--proxy-headers ok");
+    }
+
+    /// Telegram takes it in the address of every request.
+    #[test]
+    fn the_key_of_a_bot_goes() {
+        let key = "123456789:AAExampleExampleExample-Example_Exa";
+        assert_eq!(
+            r(&format!("the key {key} is wrong")),
+            "the key [redacted] is wrong"
+        );
+        assert_eq!(
+            r(&format!("POST /bot{key}/getMe")),
+            "POST /bot[redacted]/getMe"
+        );
+        let escaped = key.replace(':', "%3A");
+        assert_eq!(r(&format!("/bot{escaped}/getMe")), "/bot[redacted]/getMe");
+        assert_eq!(r("at 12345:67 of 2026-12-28"), "at 12345:67 of 2026-12-28");
     }
 
     #[test]

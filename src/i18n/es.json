@@ -169,6 +169,30 @@
       "title": "El archivo no tiene sonido",
       "action": "No hay nada que separar."
     },
+    "telegram_key": {
+      "title": "Telegram no acepta la clave de tu bot",
+      "action": "Abre Telegram en Add-ons, desactívalo y vuelve a activarlo con una clave nueva."
+    },
+    "telegram_busy": {
+      "title": "Este bot ya lo usa otro programa",
+      "action": "Dos programas no pueden recibir los mensajes del mismo bot. Crea uno nuevo para ymd."
+    },
+    "telegram_blocked": {
+      "title": "Tu bot no puede escribirte",
+      "action": "Abre el chat con tu bot, pulsa Iniciar o Desbloquear y vuelve a intentarlo."
+    },
+    "telegram_too_large": {
+      "title": "El archivo es muy grande para tu bot",
+      "action": "Telegram admite hasta 50 MB por archivo de un bot. Puedes descargarlo otra vez con un preajuste más ligero, como MP4 720p."
+    },
+    "telegram_unreachable": {
+      "title": "No se pudo conectar con Telegram",
+      "action": "Revisa tu conexión a internet y mira si el archivo llegó al chat. Si no llegó, vuelve a intentarlo."
+    },
+    "telegram_failed": {
+      "title": "Algo falló con Telegram",
+      "action": "Reintenta. Si vuelve a fallar, copia el detalle técnico si necesitas reportarlo."
+    },
     "unknown": {
       "title": "La descarga falló por un motivo inesperado",
       "action": "Reintenta. Si vuelve a fallar, actualiza yt-dlp en Dependencias y copia el detalle técnico si necesitas reportarlo."
@@ -274,6 +298,8 @@
     "transcriptConflict": "Confirma si quieres reemplazar archivos",
     "separationDone": "Separación guardada",
     "separationFailed": "No se pudo separar «{{title}}»",
+    "telegramDone": "Enviado a Telegram",
+    "telegramFailed": "No se pudo enviar «{{title}}»",
     "openCatalog": "Ver en el Catálogo"
   },
   "presets": {
@@ -302,6 +328,7 @@
     "cookieSource": "Elegir el origen de las cookies",
     "folders": "Cambiar carpeta en Ajustes",
     "updateYtdlp": "Revisar yt-dlp en Dependencias",
+    "addons": "Abrir Add-ons",
     "chooseLanguage": "Elegir el idioma"
   },
   "receive": {
@@ -640,6 +667,107 @@
       "ready": "Ya está todo para separar"
     }
   },
+  "telegram": {
+    "state": {
+      "on": "Activado",
+      "off": "Desactivado",
+      "unlinked": "Falta vincular tu cuenta"
+    },
+    "activate": "Activar",
+    "link": "Vincular",
+    "turnOff": "Desactivar",
+    "openChat": "Abrir el chat",
+    "online": {
+      "title": "Este add-on usa internet",
+      "body": "A diferencia de los otros, los archivos pasan por los servidores de Telegram. Desactivado, ymd no se conecta a Telegram."
+    },
+    "facts": {
+      "download": "Ninguna: ya viene en ymd",
+      "limit": "Límite por archivo",
+      "account": "Cuenta vinculada",
+      "bot": "Tu bot"
+    },
+    "size": "{{size}} MB",
+    "unlinked": "Ya tienes tu bot, {{bot}}. Falta que pulses Iniciar en su chat para que ymd sepa a quién enviarle los archivos.",
+    "on": {
+      "about": "Abre el menú de un archivo en el Catálogo y elige Enviar a Telegram. Te llega al chat de tu bot.",
+      "how": "Un audio de más de {{size}} MB llega en partes. Un video tiene que pesar menos.",
+      "notKept": {
+        "title": "ymd no pudo guardar tu cuenta",
+        "body": "Funciona hasta que cierres ymd. Después tendrás que vincularla otra vez."
+      }
+    },
+    "step": "Paso {{n}} de 2",
+    "create": {
+      "title": "Crea tu bot",
+      "open": "Abre <b>BotFather</b>, el bot de Telegram que crea bots, y pulsa <b>Create a New Bot</b>.",
+      "fields": "Llena estos dos campos. El otro déjalo vacío.",
+      "copyNamed": "Copiar {{value}}",
+      "finish": "Pulsa <b>Create Bot</b> y copia la clave que te da.",
+      "waiting": "Esperando la clave: ymd la detecta al copiarla",
+      "waitingFocus": "Esperando la clave: cópiala y vuelve a esta ventana",
+      "clipboard": "ymd solo mira el portapapeles mientras esta ventana está abierta, y borra la clave de ahí al guardarla.",
+      "byHand": "Pegar la clave a mano",
+      "detect": "Detectar la clave al copiarla",
+      "key": "Clave del bot",
+      "save": "Guardar",
+      "openBotFather": "Abrir BotFather",
+      "wrong": {
+        "title": "Esa clave no funciona",
+        "body": "Cópiala otra vez de BotFather, completa."
+      },
+      "unreachable": {
+        "title": "No se pudo conectar con Telegram",
+        "body": "Revisa tu conexión a internet: hay redes que bloquean Telegram.",
+        "again": "Con la clave copiada, ymd vuelve a intentarlo solo."
+      }
+    },
+    "linking": {
+      "title": "Vincula tu cuenta",
+      "saved": {
+        "title": "Clave guardada",
+        "body": "En el llavero de tu sistema. ymd no vuelve a mostrar lo que guardas ahí."
+      },
+      "notKept": {
+        "title": "La clave dura hasta que cierres ymd",
+        "body": "El llavero de tu sistema no está disponible, y ymd no guarda claves en ningún otro sitio."
+      },
+      "open": "Abre tu bot y pulsa <b>Iniciar</b>. Así ymd sabe que eres tú y no le hace caso a nadie más.",
+      "waiting": "Esperando que pulses Iniciar",
+      "unreachable": "Sin conexión con Telegram. ymd lo sigue intentando",
+      "once": "El enlace sirve una sola vez y vence en 10 minutos.",
+      "openBot": "Abrir mi bot",
+      "expired": {
+        "title": "El enlace ya no sirve",
+        "body": "Pide uno nuevo y pulsa Iniciar en tu bot."
+      },
+      "renew": "Nuevo enlace"
+    },
+    "off": {
+      "title": "¿Desactivar Telegram?",
+      "body": "ymd borra la clave de este equipo, deja de conectarse a Telegram y cancela lo que esté enviando. Tus archivos no cambian.",
+      "bot": "El bot sigue en tu cuenta. Si ya no lo quieres, bórralo en BotFather.",
+      "failed": {
+        "title": "No se pudo borrar la clave",
+        "body": "Desbloquea el llavero de tu sistema y vuelve a intentarlo."
+      }
+    },
+    "send": {
+      "action": "Enviar a Telegram",
+      "cancel": "Cancelar el envío",
+      "cancelNamed": "Cancelar el envío de {{title}}",
+      "progressNamed": "Avance del envío de {{title}}",
+      "parts_one": "Llega en {{count}} parte",
+      "parts_other": "Llega en {{count}} partes",
+      "tooLarge": "Pesa más de {{size}} MB",
+      "stage": {
+        "queued": "En cola para enviar",
+        "preparing": "Preparando el envío",
+        "sending": "Enviando a Telegram",
+        "waiting": "Esperando para reintentar el envío"
+      }
+    }
+  },
   "deps": {
     "description": "ymd instala estas herramientas en tu carpeta de usuario, comprueba su firma cuando el autor la publica y las mantiene al día.",
     "check": "Buscar actualizaciones",
@@ -787,6 +915,21 @@
         }
       },
       "madeWith": "MDX-Net, de KUIELab, y Mel-Band RoFormer, de Kimberley Jensen (MIT)"
+    },
+    "telegram": {
+      "tagline": "Manda tu música y tus videos al teléfono.",
+      "about": "Envía a tu teléfono los archivos del Catálogo. Te llegan al chat de un bot de Telegram que es solo tuyo.",
+      "how": "El bot no cuesta nada y se crea una sola vez. Para enviar, la PC tiene que estar encendida y con ymd abierto.",
+      "features": {
+        "captions": {
+          "title": "Desde el Catálogo",
+          "body": "Enviar a Telegram, en el menú del archivo, lo pone en tu teléfono con su título y su portada."
+        },
+        "offline": {
+          "title": "Y de ahí, a donde quieras",
+          "body": "En el chat puedes oírlo o verlo, guardarlo en el teléfono o reenviarlo."
+        }
+      }
     }
   },
   "onboarding": {
