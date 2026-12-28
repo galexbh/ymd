@@ -1,6 +1,6 @@
 # Separar la voz de un archivo del Catálogo
 
-Divide el sonido de un archivo en voz y música, y guarda lo que elija la persona: el instrumental, la voz o el mismo video sin voz. Lo hace el **Separador**, un programa opcional que trabaja en el equipo, sin conexión. Vive en su propio repo, [`ymd-separate`](https://github.com/Veynd/ymd-separate), y su `PROTOCOL.md` describe cómo se habla con él.
+Divide el sonido de un archivo en voz y música, y guarda lo que elija la persona: el instrumental, la voz o el mismo video sin voz. Lo hace el **Separador**, un programa opcional que trabaja en el equipo, sin conexión. Vive en su propio repo, [`ymd-separate`](https://github.com/Sakuori/ymd-separate), y su `PROTOCOL.md` describe cómo se habla con él.
 
 ## Comportamiento
 

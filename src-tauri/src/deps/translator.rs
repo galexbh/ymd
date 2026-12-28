@@ -1,5 +1,5 @@
 //! The translator: which files ymd takes, and where they end up. It is a program of its own
-//! (<https://github.com/Veynd/ymd-translate>) and a model for each direction between English and
+//! (<https://github.com/Sakuori/ymd-translate>) and a model for each direction between English and
 //! another language, which are those of Firefox. Any other two languages go through English.
 //!
 //! All of them are pinned, like those of the [transcriber](super::transcriber). A model is only
@@ -10,7 +10,7 @@ use super::translator_models::MODELS;
 use std::path::{Path, PathBuf};
 
 pub const EXE: &str = "ymd-translate";
-pub const REPO: &str = "Veynd/ymd-translate";
+pub const REPO: &str = "Sakuori/ymd-translate";
 /// The release of the program this version of ymd goes with, and the one of the models.
 pub const VERSION: &str = "v0.1.0";
 const MODELS_VERSION: &str = "models-1";

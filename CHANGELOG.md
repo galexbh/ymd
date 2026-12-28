@@ -6,7 +6,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ### Cambios
 
-- **ymd y sus add-ons viven ahora en [Veynd](https://github.com/Veynd)**, y la documentación, en su sitio nuevo, https://ymd.galexbh.dev, con el diseño de la app, una demostración en el navegador y una página por add-on. Las direcciones anteriores llevan a las nuevas, y las versiones ya instaladas siguen actualizándose.
+- **ymd y sus add-ons viven ahora en [Sakuori](https://github.com/Sakuori)**, y la documentación, en su sitio nuevo, https://ymd.galexbh.dev, con el diseño de la app, una demostración en el navegador y una página por add-on. Las direcciones anteriores de los repositorios llevan a las nuevas, y las versiones ya instaladas siguen actualizándose.
 
 ## [0.16.0] - 2026-12-27
 
@@ -392,24 +392,24 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/Veynd/ymd/compare/v0.16.0...HEAD
-[0.16.0]: https://github.com/Veynd/ymd/releases/tag/v0.16.0
-[0.15.0]: https://github.com/Veynd/ymd/releases/tag/v0.15.0
-[0.14.0]: https://github.com/Veynd/ymd/releases/tag/v0.14.0
-[0.13.0]: https://github.com/Veynd/ymd/releases/tag/v0.13.0
-[0.12.2]: https://github.com/Veynd/ymd/releases/tag/v0.12.2
-[0.12.1]: https://github.com/Veynd/ymd/releases/tag/v0.12.1
-[0.12.0]: https://github.com/Veynd/ymd/releases/tag/v0.12.0
-[0.11.0]: https://github.com/Veynd/ymd/releases/tag/v0.11.0
-[0.10.1]: https://github.com/Veynd/ymd/releases/tag/v0.10.1
-[0.10.0]: https://github.com/Veynd/ymd/releases/tag/v0.10.0
-[0.9.0]: https://github.com/Veynd/ymd/releases/tag/v0.9.0
-[0.8.0]: https://github.com/Veynd/ymd/releases/tag/v0.8.0
-[0.7.0]: https://github.com/Veynd/ymd/releases/tag/v0.7.0
-[0.6.0]: https://github.com/Veynd/ymd/releases/tag/v0.6.0
-[0.5.1]: https://github.com/Veynd/ymd/releases/tag/v0.5.1
-[0.5.0]: https://github.com/Veynd/ymd/releases/tag/v0.5.0
-[0.4.0]: https://github.com/Veynd/ymd/releases/tag/v0.4.0
-[0.3.1]: https://github.com/Veynd/ymd/releases/tag/v0.3.1
-[0.3.0]: https://github.com/Veynd/ymd/releases/tag/v0.3.0
-[0.2.0]: https://github.com/Veynd/ymd/releases/tag/v0.2.0
+[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/Sakuori/ymd/releases/tag/v0.16.0
+[0.15.0]: https://github.com/Sakuori/ymd/releases/tag/v0.15.0
+[0.14.0]: https://github.com/Sakuori/ymd/releases/tag/v0.14.0
+[0.13.0]: https://github.com/Sakuori/ymd/releases/tag/v0.13.0
+[0.12.2]: https://github.com/Sakuori/ymd/releases/tag/v0.12.2
+[0.12.1]: https://github.com/Sakuori/ymd/releases/tag/v0.12.1
+[0.12.0]: https://github.com/Sakuori/ymd/releases/tag/v0.12.0
+[0.11.0]: https://github.com/Sakuori/ymd/releases/tag/v0.11.0
+[0.10.1]: https://github.com/Sakuori/ymd/releases/tag/v0.10.1
+[0.10.0]: https://github.com/Sakuori/ymd/releases/tag/v0.10.0
+[0.9.0]: https://github.com/Sakuori/ymd/releases/tag/v0.9.0
+[0.8.0]: https://github.com/Sakuori/ymd/releases/tag/v0.8.0
+[0.7.0]: https://github.com/Sakuori/ymd/releases/tag/v0.7.0
+[0.6.0]: https://github.com/Sakuori/ymd/releases/tag/v0.6.0
+[0.5.1]: https://github.com/Sakuori/ymd/releases/tag/v0.5.1
+[0.5.0]: https://github.com/Sakuori/ymd/releases/tag/v0.5.0
+[0.4.0]: https://github.com/Sakuori/ymd/releases/tag/v0.4.0
+[0.3.1]: https://github.com/Sakuori/ymd/releases/tag/v0.3.1
+[0.3.0]: https://github.com/Sakuori/ymd/releases/tag/v0.3.0
+[0.2.0]: https://github.com/Sakuori/ymd/releases/tag/v0.2.0

@@ -7,14 +7,14 @@
 
 <p><strong>Paste a link and keep the video or music on your computer. No terminal, no flags, and your own session when a video needs it.</strong></p>
 
-[![CI](https://github.com/Veynd/ymd/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Veynd/ymd/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Veynd/ymd?display_name=tag&sort=semver)](https://github.com/Veynd/ymd/releases/latest)
+[![CI](https://github.com/Sakuori/ymd/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Sakuori/ymd/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Sakuori/ymd?display_name=tag&sort=semver)](https://github.com/Sakuori/ymd/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](../LICENSE)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
 [![Documentation](https://img.shields.io/badge/docs-ymd.galexbh.dev-5b3fc4)](https://ymd.galexbh.dev/en/)
 
-[Download](https://github.com/Veynd/ymd/releases/latest) ·
+[Download](https://github.com/Sakuori/ymd/releases/latest) ·
 [**Documentation**](https://ymd.galexbh.dev/en/) ·
 [Changelog](../CHANGELOG.md) ·
 [Contributing](../.github/CONTRIBUTING.md) ·
@@ -66,7 +66,7 @@
 
 ## Installation
 
-Download the latest version from [Releases](https://github.com/Veynd/ymd/releases/latest).
+Download the latest version from [Releases](https://github.com/Sakuori/ymd/releases/latest).
 
 | Platform            | File                                    | Notes                                      |
 | ------------------- | --------------------------------------- | ------------------------------------------ |
@@ -91,7 +91,7 @@ For videos that need a session: the ymd Cookies extension for Brave, Chrome and 
 
 Requirements: Node 24+, stable Rust and, on Linux, the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/). `corepack enable && pnpm install && pnpm tauri dev` runs the app; `pnpm dev:mock` runs the UI only, against a simulated backend.
 
-Guide, architecture, tests and releases in [Development](https://ymd.galexbh.dev/en/desarrollo/contribuir/) and in [CONTRIBUTING.md](../.github/CONTRIBUTING.md). The documentation site is in [`ymd-web`](https://github.com/Veynd/ymd-web).
+Guide, architecture, tests and releases in [Development](https://ymd.galexbh.dev/en/desarrollo/contribuir/) and in [CONTRIBUTING.md](../.github/CONTRIBUTING.md). The documentation site is in [`ymd-web`](https://github.com/Sakuori/ymd-web).
 
 | Path         | Contents                                                              |
 | ------------ | --------------------------------------------------------------------- |
