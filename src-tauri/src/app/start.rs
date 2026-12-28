@@ -9,7 +9,8 @@ use crate::diagnostics::retention;
 use crate::history::{History, PENDING_MAX_AGE_DAYS};
 use crate::model::JobId;
 use crate::paths::AppPaths;
-use crate::{jobs, settings, timers};
+use crate::tmp::{discard_tmp, sweep_orphan_tmp};
+use crate::{settings, timers};
 use anyhow::Context;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -147,7 +148,7 @@ fn forget_old_downloads(history: &History, tmp: &Path) {
     match history.pending_expire(cutoff) {
         Ok(expired) => {
             for id in &expired {
-                jobs::discard_tmp(tmp, id);
+                discard_tmp(tmp, id);
             }
             if !expired.is_empty() {
                 log::info!(
@@ -163,7 +164,7 @@ fn forget_old_downloads(history: &History, tmp: &Path) {
     match history.pending_list() {
         Ok(rows) => {
             let keep = rows.into_iter().map(|p| p.id).collect();
-            let orphans = jobs::sweep_orphan_tmp(tmp, || keep);
+            let orphans = sweep_orphan_tmp(tmp, || keep);
             if orphans > 0 {
                 log::info!("removed {orphans} left-over job folders");
             }

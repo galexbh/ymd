@@ -429,7 +429,7 @@ impl Transcripts {
         let result = work
             .await
             .unwrap_or_else(|e| Err(CommandError::unknown(e).into()));
-        crate::jobs::remove_dir_retrying(&dir).await;
+        crate::tmp::remove_dir_retrying(&dir).await;
         drop(turn);
         let (outcome, code) = match &result {
             Ok(Saved::Done) => ("done", String::new()),

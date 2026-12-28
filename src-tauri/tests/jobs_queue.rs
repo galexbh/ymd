@@ -13,6 +13,7 @@ use ymd_lib::model::{
     Clip, CommandError, EnqueueRequest, ErrorCode, HistoryItem, HistoryQuery, Job, JobId, JobStage,
     PendingJob, Preset, Settings, VideoContainer,
 };
+use ymd_lib::tmp;
 use ymd_lib::ytdlp::progress::SavedFile;
 
 #[path = "support/process.rs"]
@@ -1523,7 +1524,7 @@ fn orphan_tmp_dirs_are_swept_and_only_job_dirs_are_touched() {
         std::fs::create_dir(tmp.join(later.to_string())).unwrap();
         [kept.parse().unwrap(), starting].into()
     };
-    assert_eq!(jobs::sweep_orphan_tmp(&tmp, keep), 1);
+    assert_eq!(tmp::sweep_orphan_tmp(&tmp, keep), 1);
     for id in [starting, later] {
         assert!(tmp.join(id.to_string()).exists());
     }
@@ -1534,12 +1535,12 @@ fn orphan_tmp_dirs_are_swept_and_only_job_dirs_are_touched() {
     }
     assert!(tmp.join("ymd-cookies-1.txt").exists());
     assert_eq!(
-        jobs::sweep_orphan_tmp(&dir.path().join("missing"), HashSet::new),
+        tmp::sweep_orphan_tmp(&dir.path().join("missing"), HashSet::new),
         0
     );
 
-    assert!(jobs::discard_tmp(&tmp, &kept.parse().unwrap()));
-    assert!(!jobs::discard_tmp(&tmp, &JobId::new_v4()));
+    assert!(tmp::discard_tmp(&tmp, &kept.parse().unwrap()));
+    assert!(!tmp::discard_tmp(&tmp, &JobId::new_v4()));
     assert!(!tmp.join(kept).exists());
 }
 

@@ -114,7 +114,7 @@ impl App {
             let tmp = core.paths().tmp_dir();
             for id in ids.iter().filter(|id| !active.contains(*id)) {
                 core.history.pending_delete(id)?;
-                crate::jobs::discard_tmp(&tmp, id);
+                crate::tmp::discard_tmp(&tmp, id);
             }
             anyhow::Ok(())
         })

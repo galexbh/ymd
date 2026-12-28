@@ -3,11 +3,11 @@
 
 use super::names;
 use super::output::{read_lines, LINES_WAITING};
-use super::tmp::{self, job_dir, remove_dir_retrying};
 use super::{blocking, now, JobEnv, JobManager, Stop, EMIT_INTERVAL, STDERR_TAIL};
 use crate::diagnostics::{elapsed_ms, kind_name, stage_name, wire_name, MSG_JOB, MSG_STAGE};
 use crate::model::{ErrorCode, JobError, JobId, JobStage, MediaKind, Preset};
 use crate::process;
+use crate::tmp::{self, job_dir, remove_dir_retrying};
 use crate::ytdlp::progress::{self, Event, SavedFile};
 use crate::ytdlp::{args, errors};
 use futures_util::FutureExt;
@@ -356,7 +356,8 @@ impl JobManager {
             // Only now: an item noted here is skipped when the playlist is resumed.
             if filed.is_ok() && job.playlist_count.is_some() {
                 let dir = job_dir(&env.tmp_dir(), &job.id);
-                if let Err(e) = tmp::note_saved(&dir, &file) {
+                let (site, id) = (file.site.as_deref(), file.video_id.as_deref());
+                if let Err(e) = tmp::note_saved(&dir, site, id) {
                     tracing::warn!(error = %e, "could not note a saved item");
                 }
             }

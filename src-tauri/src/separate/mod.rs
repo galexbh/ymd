@@ -458,7 +458,7 @@ impl Separations {
             .await
             .unwrap_or_else(|e| Err(CommandError::unknown(e).into()));
         if !matches!(result, Ok(Saved::Conflict(..))) {
-            crate::jobs::remove_dir_retrying(&dir).await;
+            crate::tmp::remove_dir_retrying(&dir).await;
         }
         let (outcome, code) = match &result {
             Ok(Saved::Done) => ("done", String::new()),

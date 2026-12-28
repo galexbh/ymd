@@ -28,6 +28,7 @@ pub mod settings;
 pub mod shell;
 pub mod telegram;
 pub mod timers;
+pub mod tmp;
 pub mod transcribe;
 pub mod tray;
 pub mod ytdlp;
