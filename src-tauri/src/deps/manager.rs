@@ -1283,8 +1283,19 @@ impl DepsManager {
     }
 
     pub async fn remove(&self, id: DepId) -> anyhow::Result<()> {
+        self.remove_if(id, || Ok(())).await
+    }
+
+    /// Removes `id`, asking `free` right before: something may have begun to use its files while an
+    /// install of it ended. An error from it leaves them as they are.
+    pub async fn remove_if(
+        &self,
+        id: DepId,
+        free: impl Fn() -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
         let slot = install_lock(&self.paths.bin_dir, id);
         let _guard = slot.turn.lock().await;
+        free()?;
         let (bin_dir, spec) = (self.paths.bin_dir.clone(), self.spec(id));
         let mut files = spec.files();
         files.extend(spec.extra.map(|extra| extra.name.into_owned()));

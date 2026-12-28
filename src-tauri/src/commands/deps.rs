@@ -34,6 +34,8 @@ fn busy(why: &str) -> CommandError {
 }
 
 const YTDLP_BUSY: &str = "yt-dlp cannot be changed while downloads are running";
+const TRANSCRIBER_BUSY: &str = "the transcriber cannot be changed while it is in use";
+const TRANSLATOR_BUSY: &str = "the translator cannot be changed while it is in use";
 const SEPARATOR_BUSY: &str = "the separator cannot be changed while it is in use";
 
 async fn has_separator(state: &State<'_>) -> CmdResult<bool> {
@@ -41,32 +43,35 @@ async fn has_separator(state: &State<'_>) -> CmdResult<bool> {
     blocking(move || CmdResult::Ok(matches!(deps.separator(), Separator::Ready(_)))).await
 }
 
-/// Whether nothing is using the files of `id`.
-async fn free_to_change(state: &State<'_>, id: DepId) -> CmdResult<()> {
+/// Whether nothing needs `id`, be it there or not.
+fn not_needed(state: &AppState, id: DepId) -> CmdResult<()> {
     let why = match id {
         DepId::Ytdlp if !ytdlp_is_free(state) => YTDLP_BUSY,
-        DepId::Transcriber if state.transcripts.needs_transcriber() => {
-            let deps = state.core.deps.read().await.clone();
-            let found = blocking(move || CmdResult::Ok(deps.transcriber())).await?;
-            if !matches!(found, Transcriber::Ready(_)) {
-                return Ok(());
-            }
-            "the transcriber cannot be changed while it is in use"
-        }
-        DepId::Translator if state.transcripts.needs_translator() => {
-            let deps = state.core.deps.read().await.clone();
-            let found = blocking(move || CmdResult::Ok(deps.translator())).await?;
-            if !matches!(found, Translator::Ready(_)) {
-                return Ok(());
-            }
-            "the translator cannot be changed while it is in use"
-        }
-        DepId::Separator if state.separations.needs_separator() && has_separator(state).await? => {
-            SEPARATOR_BUSY
-        }
+        DepId::Transcriber if state.transcripts.needs_transcriber() => TRANSCRIBER_BUSY,
+        DepId::Translator if state.transcripts.needs_translator() => TRANSLATOR_BUSY,
+        DepId::Separator if state.separations.needs_separator() => SEPARATOR_BUSY,
         _ => return Ok(()),
     };
     Err(busy(why))
+}
+
+/// Whether nothing is using the files of `id`. What needs one that is not there waits for it to be
+/// installed.
+async fn free_to_change(state: &State<'_>, id: DepId) -> CmdResult<()> {
+    let Err(busy) = not_needed(state, id) else {
+        return Ok(());
+    };
+    let deps = state.core.deps.read().await.clone();
+    let there = move || match id {
+        DepId::Transcriber => matches!(deps.transcriber(), Transcriber::Ready(_)),
+        DepId::Translator => matches!(deps.translator(), Translator::Ready(_)),
+        DepId::Separator => matches!(deps.separator(), Separator::Ready(_)),
+        _ => true,
+    };
+    if blocking(move || CmdResult::Ok(there())).await? {
+        return Err(busy);
+    }
+    Ok(())
 }
 
 /// Tells every window how the tools are now. The folder can be another one than when what
@@ -151,7 +156,7 @@ pub async fn deps_cancel(state: State<'_>, id: DepId) -> CmdResult<()> {
 pub async fn deps_remove(app: AppHandle, state: State<'_>, id: DepId) -> CmdResult<DepsReport> {
     free_to_change(&state, id).await?;
     let deps = state.core.deps.read().await.clone();
-    deps.remove(id).await?;
+    deps.remove_if(id, || Ok(not_needed(&state, id)?)).await?;
     announce(&app, &state.core).await
 }
 

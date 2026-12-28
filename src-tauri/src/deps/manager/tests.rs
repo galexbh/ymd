@@ -328,3 +328,32 @@ async fn canceling_stops_the_extraction() {
     let written = std::fs::metadata(dest.join("tool")).map_or(0, |file| file.len());
     assert!(written < SIZE, "it went on to its end");
 }
+
+/// Something begins to use it while its removal waits for its turn.
+#[tokio::test]
+async fn a_tool_in_use_is_not_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let paths = AppPaths::new(dir.path().into(), dir.path().into(), bin.to_str());
+    let mgr = DepsManager::new(paths, UpdateChannel::Stable);
+    let exe = mgr.paths.bin("yt-dlp");
+    std::fs::write(&exe, b"v1").unwrap();
+    let used = std::cell::Cell::new(false);
+    let free = || {
+        anyhow::ensure!(!used.get(), "in use");
+        Ok(())
+    };
+    let slot = install_lock(&bin, DepId::Ytdlp);
+    let turn = slot.turn.lock().await;
+    let mut removal = Box::pin(mgr.remove_if(DepId::Ytdlp, free));
+    let waiting = tokio::time::timeout(Duration::from_millis(200), &mut removal).await;
+    assert!(waiting.is_err());
+    used.set(true);
+    drop(turn);
+    assert_eq!(removal.await.unwrap_err().to_string(), "in use");
+    assert!(exe.is_file());
+    used.set(false);
+    mgr.remove_if(DepId::Ytdlp, free).await.unwrap();
+    assert!(!exe.exists());
+}
