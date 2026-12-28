@@ -1729,7 +1729,7 @@ async fn real_transcriber_smoke() {
 
 /// The whole path against a real site: downloads the audio of a video, puts it in the catalog as
 /// ymd would and transcribes it. Run with:
-/// `YMD_TEST_YTDLP=/path/to/yt-dlp cargo test --features test-support --test transcripts -- --ignored --nocapture`
+/// `YMD_TEST_YTDLP=/path/to/yt-dlp cargo test -p ymd-core --features test-support --test transcripts -- --ignored --nocapture`
 /// ffmpeg and ffprobe must be next to it. `YMD_TEST_URL` is another video, and `YMD_TEST_LANG` the
 /// language spoken in it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

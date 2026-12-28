@@ -55,13 +55,14 @@ chrono = "0.4"
 log = "0.4"
 # What `tauri::generate_context!` writes uses it.
 serde_json = "1"
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["rt", "sync"] }
 tracing = "=0.1.45"
 
 [dev-dependencies]
 base64 = "0.23"
 hex = "0.4"
 tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread"] }
 
 # File and line in every backtrace, but no variables in a debugger: far less to link and to keep
 # on disk. The test profile inherits both.
@@ -79,3 +80,11 @@ opt-level = "s"
 lto = "thin"
 codegen-units = 4
 strip = true
+
+# Each crate is compiled in its own units, and each unit has its own copy of what they share: with
+# four for each half of ymd, splitting it added 49 KB to the installer. With two it adds none.
+[profile.release.package.ymd]
+codegen-units = 2
+
+[profile.release.package.ymd-core]
+codegen-units = 2

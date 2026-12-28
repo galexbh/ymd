@@ -151,18 +151,26 @@ fn no_module_ends_up_using_itself() {
     }
 }
 
+/// A `pub use` there would let a module reach one above it without naming it.
+#[test]
+fn the_root_only_lists_the_modules() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs");
+    let root = std::fs::read_to_string(root).unwrap();
+    let last_attribute = root.rfind(")]").unwrap();
+    for line in root[last_attribute + 2..].lines().filter(|l| !l.is_empty()) {
+        assert!(
+            line.starts_with("pub mod ") && line.ends_with(';'),
+            "{line}"
+        );
+    }
+}
+
 /// The compiler does the rest: what is not in the manifest cannot be used.
 #[test]
 fn the_core_knows_no_window() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
     let manifest = std::fs::read_to_string(manifest).unwrap();
-    let dependencies = manifest.lines().filter(|line| line.contains(" = "));
-    for line in dependencies {
-        assert!(
-            !line.contains("tauri") && !line.contains("\"ymd\""),
-            "{line}"
-        );
-    }
+    assert!(!manifest.contains("tauri"), "{manifest}");
 }
 
 #[test]

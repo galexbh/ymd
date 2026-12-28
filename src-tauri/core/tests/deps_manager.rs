@@ -1063,7 +1063,7 @@ async fn missing_asset_in_release_is_an_error() {
 }
 
 /// Real network: installs every dep that has a source on this platform into a temp dir.
-/// `cargo test --features test-support --test deps_manager -- --ignored --nocapture`
+/// `cargo test -p ymd-core --features test-support --test deps_manager -- --ignored --nocapture`
 #[tokio::test]
 #[ignore = "downloads ~300 MB from GitHub"]
 async fn real_network_smoke() {
@@ -1113,7 +1113,7 @@ async fn real_network_smoke() {
 
 /// Real network: resolves the current Node.js LTS on nodejs.org, downloads it, checks
 /// `SHASUMS256.txt`, extracts `node` and runs it. Set `YMD_SMOKE_DIR` to keep the bin dir.
-/// `cargo test --features test-support --test deps_manager real_node_smoke -- --ignored --nocapture`
+/// `cargo test -p ymd-core --features test-support --test deps_manager real_node_smoke -- --ignored --nocapture`
 #[tokio::test]
 #[ignore = "downloads ~30 MB from nodejs.org"]
 async fn real_node_smoke() {

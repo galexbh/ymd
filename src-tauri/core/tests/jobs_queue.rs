@@ -1936,7 +1936,7 @@ async fn two_videos_with_the_same_title_are_both_kept() {
 }
 
 /// The same with the real yt-dlp, which is the one that takes the second for downloaded. Run with:
-/// `YMD_TEST_YTDLP=/path/to/yt-dlp cargo test --features test-support --test jobs_queue -- --ignored`
+/// `YMD_TEST_YTDLP=/path/to/yt-dlp cargo test -p ymd-core --features test-support --test jobs_queue -- --ignored`
 /// ffmpeg and ffprobe must be next to it. The videos and their pages are made here.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs YMD_TEST_YTDLP"]

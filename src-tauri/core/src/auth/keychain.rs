@@ -321,7 +321,7 @@ mod tests {
         assert_eq!(store.list().unwrap()[0].extractor, "dropout");
     }
 
-    /// Touches the real OS keychain: run locally with `cargo test -- --ignored os_keychain`.
+    /// Touches the real OS keychain: run locally with `cargo test -p ymd-core -- --ignored os_keychain`.
     #[test]
     #[ignore = "needs a real OS keychain"]
     fn os_keychain_roundtrip() {

@@ -5,7 +5,7 @@
 //! - [`App`] has the queue, the add-ons and Telegram on top of it. Its methods are the use cases,
 //!   by subject: [`accounts`], [`catalog`], [`diagnostics`], [`queue`], [`settings`], [`start`]
 //!   and [`tools`].
-//! - What only a window can do goes through [`Shell`]. The commands (`src/commands/`) receive,
+//! - What only a window can do goes through [`Shell`]. The commands of the app receive,
 //!   call a method of these and answer: a rule there could not be tested without a window.
 
 pub mod accounts;
