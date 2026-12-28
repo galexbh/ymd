@@ -484,9 +484,7 @@ mod tests {
     #[test]
     fn hostile_text_is_read_once() {
         const SIZE: usize = 512 * 1024;
-        for piece in [
-            "a ", "a", "a. ", "。", "天", "เ", "ก", "กเ", "- a\n", "♪\n", "ñ、",
-        ] {
+        let read = |piece: &str| {
             let text = piece.repeat(SIZE / piece.len());
             let started = std::time::Instant::now();
             let sentences = of_cues(&[cue(0, 60_000, &text)]);
@@ -499,7 +497,15 @@ mod tests {
             assert!(!made.is_empty());
             let took = started.elapsed();
             assert!(took.as_secs() < 30, "{took:?} {piece}");
-        }
+        };
+        let pieces = [
+            "a ", "a", "a. ", "。", "天", "เ", "ก", "กเ", "- a\n", "♪\n", "ñ、",
+        ];
+        std::thread::scope(|threads| {
+            for piece in pieces {
+                threads.spawn(move || read(piece));
+            }
+        });
     }
 
     #[test]

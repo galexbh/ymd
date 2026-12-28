@@ -222,15 +222,19 @@ fn hostile_text_is_read_once() {
     bodies.push(((0..60_000).map(quotes).collect(), 60_000 * 4));
     let joined = |n: usize| format!("00:01.000 --> 00:02.000\nabcdefgh {n}\n\n");
     bodies.push(((0..200_000).map(joined).collect(), 200_000 * 10));
-    for (body, at_least) in bodies {
-        let started = std::time::Instant::now();
-        let cues = parse("vtt", &body, HOUR).unwrap();
-        let (srt, plain) = (srt(&cues), plain(&cues));
-        let took = started.elapsed();
-        let start: String = body.chars().take(60).collect();
-        assert!(srt.len() + plain.len() > at_least, "{start}");
-        assert!(took.as_secs() < 30, "{took:?} {start}");
-    }
+    std::thread::scope(|threads| {
+        for (body, at_least) in bodies {
+            threads.spawn(move || {
+                let started = std::time::Instant::now();
+                let cues = parse("vtt", &body, HOUR).unwrap();
+                let (srt, plain) = (srt(&cues), plain(&cues));
+                let took = started.elapsed();
+                let start: String = body.chars().take(60).collect();
+                assert!(srt.len() + plain.len() > at_least, "{start}");
+                assert!(took.as_secs() < 30, "{took:?} {start}");
+            });
+        }
+    });
 }
 
 #[test]
