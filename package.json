@@ -44,11 +44,11 @@
     "@tauri-apps/plugin-process": "2.4.0",
     "@tauri-apps/plugin-updater": "2.14.1",
     "i18next": "27.2.16",
-    "lucide-react": "1.94.0",
+    "lucide-react": "1.96.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-i18next": "17.1.13",
-    "zustand": "5.1.0"
+    "zustand": "5.1.1"
   },
   "packageManager": "pnpm@10.10.0+sha512.d615db246fe70f25dcfea6d8d73dee782ce23e2245e3c4f6f888249fb568149318637dca73c2c5c8ef2a4ca0d5657fb9567188bfab47f566d1ee6ce987815c39",
   "devDependencies": {
@@ -60,13 +60,13 @@
     "@types/node": "24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.1",
+    "@vitejs/plugin-react": "6.4.0",
     "@vitest/coverage-v8": "5.1.2",
     "jsdom": "31.3.0",
     "oxfmt": "0.84.0",
     "oxlint": "1.99.0",
     "typescript": "7.1.2",
-    "vite": "8.4.5",
+    "vite": "8.4.6",
     "vitest": "5.1.2"
   },
   "pnpm": {
