@@ -6,6 +6,7 @@ use super::tmp::{drop_partial_copies, note_saved, prepare};
 use super::*;
 use crate::model::{AudioFormat, AudioOptions, PostProcess, VideoContainer, VideoOptions};
 use crate::ytdlp::progress::{self, Event, SavedFile};
+use std::path::Path;
 use tokio::sync::mpsc;
 use tracing_subscriber::layer::SubscriberExt;
 
@@ -192,6 +193,57 @@ fn printing_a_request_hides_its_secrets() {
         text.contains(r#"video_password: Some("[hidden]"), twofactor: None"#),
         "{text}"
     );
+}
+
+/// A computer without yt-dlp.
+struct Bare;
+
+impl JobEnv for Bare {
+    fn settings(&self) -> Arc<Settings> {
+        Arc::new(crate::settings::defaults(Path::new("V"), Path::new("A")))
+    }
+    fn tools(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Tools> + Send + '_>> {
+        Box::pin(async { Tools::default() })
+    }
+    fn auth_args(&self, _req: &EnqueueRequest) -> Vec<String> {
+        vec![]
+    }
+    fn tmp_dir(&self) -> PathBuf {
+        std::env::temp_dir().join("ymd-test-without-yt-dlp")
+    }
+    fn archive_file(&self) -> PathBuf {
+        self.tmp_dir().join("archive.txt")
+    }
+    fn emit(&self, _job: &Job) {}
+    fn saved(&self, _job: &Job, _preset: &Preset, _file: &SavedFile) {}
+    fn is_filed(&self, _path: &str) -> bool {
+        false
+    }
+}
+
+/// ymd quits just when something is about to look for the next download.
+#[tokio::test]
+async fn nothing_starts_while_quitting() {
+    let jobs = JobManager::new(Arc::new(Bare));
+    jobs.set_start_at(Some(chrono::Utc::now() + chrono::Duration::hours(1)));
+    let mut next = req(None);
+    next.preset_id = Bare.settings().default_preset_id.clone();
+    jobs.enqueue(next).await.unwrap();
+
+    let mut list = jobs.lock();
+    list.start_at = None;
+    let (me, runtime) = (Arc::clone(&jobs), tokio::runtime::Handle::current());
+    let pump = std::thread::spawn(move || {
+        let _runtime = runtime.enter();
+        me.pump();
+    });
+    // As far as it gets without the list.
+    std::thread::sleep(Duration::from_millis(100));
+    list.exiting = true;
+    drop(list);
+    pump.join().unwrap();
+    assert_eq!(jobs.list()[0].stage, JobStage::Queued);
+    assert_eq!(jobs.lock().running, 0);
 }
 
 #[test]

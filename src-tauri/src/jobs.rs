@@ -44,7 +44,6 @@ use crate::model::{
 use crate::ytdlp::progress::SavedFile;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
@@ -232,6 +231,8 @@ struct Inner {
     finish_counter: u64,
     /// Job tmp dirs that could not be deleted yet (Windows handles); retried by `sweep_tmp`.
     leftovers: Vec<PathBuf>,
+    /// ymd is quitting: stop starting jobs, keep the tmp dirs and rows of interrupted ones.
+    exiting: bool,
 }
 
 impl Inner {
@@ -279,8 +280,6 @@ pub struct JobManager {
     env: Arc<dyn JobEnv>,
     inner: Mutex<Inner>,
     me: Weak<JobManager>,
-    /// ymd is quitting: stop starting jobs, keep the tmp dirs and rows of interrupted ones.
-    exiting: AtomicBool,
 }
 
 fn now() -> String {
@@ -308,12 +307,11 @@ impl JobManager {
             env,
             inner: Mutex::new(Inner::default()),
             me: me.clone(),
-            exiting: AtomicBool::new(false),
         })
     }
 
     fn is_exiting(&self) -> bool {
-        self.exiting.load(Ordering::SeqCst)
+        self.lock().exiting
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -573,11 +571,11 @@ impl JobManager {
     /// ymd is quitting: start nothing more and pause the running downloads, so their tmp dirs
     /// and pending rows stay to resume them. Waits (bounded) for the processes to go.
     pub async fn shutdown(&self) {
-        if self.exiting.swap(true, Ordering::SeqCst) {
-            return;
-        }
         {
             let mut g = self.lock();
+            if std::mem::replace(&mut g.exiting, true) {
+                return;
+            }
             for e in g.jobs.values_mut() {
                 if e.job.stage.is_running() {
                     e.request_stop(Stop::Pause);
@@ -592,13 +590,10 @@ impl JobManager {
 
     /// Starts queued jobs while there are free slots.
     fn pump(&self) {
-        if self.is_exiting() {
-            return;
-        }
         let mut started = Vec::new();
         {
             let mut g = self.lock();
-            if g.start_at.is_some_and(|t| chrono::Utc::now() < t) {
+            if g.exiting || g.start_at.is_some_and(|t| chrono::Utc::now() < t) {
                 return;
             }
             let limit = g.limit.unwrap_or(1).max(1);
