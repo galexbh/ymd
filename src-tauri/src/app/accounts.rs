@@ -6,6 +6,12 @@ use crate::model::{CmdResult, CookieSource, CookieTestResult, SiteCredential};
 use std::sync::Arc;
 
 impl App {
+    /// The accounts there are, without their passwords.
+    pub async fn accounts(&self) -> CmdResult<Vec<SiteCredential>> {
+        let keychain = Arc::clone(&self.core.keychain);
+        blocking(move || keychain.list()).await
+    }
+
     /// Keeps the account of a site, as it was typed or pasted: the spaces around it are not part
     /// of it, but those of a password can be. Returns the accounts there are.
     pub async fn save_account(
@@ -17,6 +23,16 @@ impl App {
         let keychain = Arc::clone(&self.core.keychain);
         blocking(move || {
             keychain.set(extractor.trim(), username.trim(), &password)?;
+            keychain.list()
+        })
+        .await
+    }
+
+    /// Deletes the account of a site. Returns the ones that are left.
+    pub async fn delete_account(&self, extractor: String) -> CmdResult<Vec<SiteCredential>> {
+        let keychain = Arc::clone(&self.core.keychain);
+        blocking(move || {
+            keychain.delete(&extractor)?;
             keychain.list()
         })
         .await

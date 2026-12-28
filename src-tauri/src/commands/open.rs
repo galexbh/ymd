@@ -1,4 +1,5 @@
 use super::{blocking, State};
+use crate::app::catalog::Shown;
 use crate::model::{CmdResult, CommandError, OpenTarget};
 use std::sync::Arc;
 
@@ -7,13 +8,11 @@ use std::sync::Arc;
 pub async fn open_item(state: State<'_>, target: OpenTarget) -> CmdResult<()> {
     let state = Arc::clone(&state);
     blocking(move || {
-        let path = state
-            .path_of(&target)?
-            .ok_or_else(|| CommandError::unknown("there is nothing to open for this item"))?;
-        if matches!(target, OpenTarget::Separation { folder: true, .. }) {
-            return tauri_plugin_opener::reveal_item_in_dir(path).map_err(CommandError::unknown);
-        }
-        tauri_plugin_opener::open_path(path, None::<&str>).map_err(CommandError::unknown)
+        let done = match state.shown(&target)? {
+            Shown::Opened(path) => tauri_plugin_opener::open_path(path, None::<&str>),
+            Shown::InItsFolder(path) => tauri_plugin_opener::reveal_item_in_dir(path),
+        };
+        done.map_err(CommandError::unknown)
     })
     .await
 }

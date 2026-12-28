@@ -33,12 +33,19 @@ fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// `line` without its comment. The `//` of an address inside a text does not begin one.
+fn without_comment(line: &str) -> &str {
+    let mut begins = line.match_indices("//").map(|(at, _)| at);
+    let begin = begins.find(|at| line[..*at].matches('"').count().is_multiple_of(2));
+    begin.map_or(line, |at| &line[..at])
+}
+
 /// The text that is part of ymd, line by line: without comments nor what is only for the tests.
 fn code(text: &str) -> String {
     let mut only_tests = false;
     let mut code = String::new();
     for line in text.lines() {
-        let line = line.split("//").next().unwrap_or("").trim_end();
+        let line = without_comment(line).trim_end();
         only_tests |= line.starts_with("#[cfg(test)]");
         if !only_tests {
             code.push_str(line);
@@ -168,7 +175,7 @@ fn it_reads_what_the_code_uses() {
     let text = "use crate::model::{Job, JobId}; // crate::history\n\
                 use crate::{\n    jobs,\n    settings::{self, load},\n    timers,\n};\n\
                 fn a() { crate::paths::a(crate::process::b(), super::c()) }\n\
-                #[cfg(test)]\nuse crate::tray::A;\n\
+                #[cfg(test)]\nconst A: &str = \"https://a\"; // crate::history\n\
                 #[cfg(test)]\nmod tests {\n    use crate::tray;\n    fn a() {}\n}\n\
                 use crate::auth;\n";
     let code = code(text);
