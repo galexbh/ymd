@@ -6,7 +6,7 @@ use super::output::{read_lines, LINES_WAITING};
 use super::tmp::{self, job_dir, remove_dir_retrying};
 use super::{blocking, now, JobEnv, JobManager, Stop, EMIT_INTERVAL, STDERR_TAIL};
 use crate::diagnostics::{elapsed_ms, kind_name, stage_name, wire_name, MSG_JOB, MSG_STAGE};
-use crate::model::{ErrorCode, Job, JobError, JobId, JobStage, MediaKind, Preset};
+use crate::model::{ErrorCode, JobError, JobId, JobStage, MediaKind, Preset};
 use crate::process;
 use crate::ytdlp::progress::{self, Event, SavedFile};
 use crate::ytdlp::{args, errors};
@@ -50,12 +50,9 @@ impl JobManager {
                 .catch_unwind()
                 .await
                 .unwrap_or_else(|panic| Outcome::Failed(panic_error(panic.as_ref())));
-            if matches!(outcome, Outcome::Stopped) {
-                if let Some(job) = self.park(&id) {
-                    guard.settled = true;
-                    self.env.emit(&job);
-                    return;
-                }
+            if matches!(outcome, Outcome::Stopped) && self.park(&id) {
+                guard.settled = true;
+                return;
             }
             // Failed because the whole session is ending: keep `tmp/<id>` and the pending row.
             let keep = self.is_exiting() && matches!(outcome, Outcome::Failed(_));
@@ -101,22 +98,25 @@ impl JobManager {
         self.discard_tmp(id).await;
     }
 
-    /// Turns a job that stopped because the user paused it into a paused one. `None` when it
-    /// was canceled, even if that came after the pause.
-    fn park(&self, id: &JobId) -> Option<Job> {
-        let (job, last_stage, stage_ms, total_ms) = {
+    /// Turns a job that stopped because the user paused it into a paused one. Not one that was
+    /// canceled, even if that came after the pause.
+    fn park(&self, id: &JobId) -> bool {
+        let (last_stage, stage_ms, total_ms) = {
             let mut g = self.lock();
-            let e = g.jobs.get_mut(id)?;
+            let Some(e) = g.jobs.get_mut(id) else {
+                return false;
+            };
             if e.stop != Some(Stop::Pause) {
-                return None;
+                return false;
             }
             let last_stage = e.job.stage;
             let stage_ms = e.stage_since.take().map_or(0, elapsed_ms);
             let total_ms = e.started.map_or(0, elapsed_ms);
             e.pause();
-            (e.job.clone(), last_stage, stage_ms, total_ms)
+            self.env.emit(&e.job);
+            (last_stage, stage_ms, total_ms)
         };
-        let outcome = stage_name(job.stage);
+        let outcome = stage_name(JobStage::Paused);
         tracing::info!(
             stage = stage_name(last_stage),
             duration_ms = stage_ms,
@@ -124,7 +124,7 @@ impl JobManager {
             "{MSG_STAGE}"
         );
         tracing::info!(duration_ms = total_ms, outcome, "{MSG_JOB}");
-        Some(job)
+        true
     }
 
     async fn execute(&self, id: &JobId) -> Outcome {
@@ -344,9 +344,9 @@ impl JobManager {
             let Some(e) = g.jobs.get_mut(id) else { return };
             e.job.filepath = Some(file.path.clone());
             e.last_emit = Some(Instant::now());
+            self.env.emit(&e.job);
             e.job.clone()
         };
-        self.env.emit(&job);
         let (env, preset) = (Arc::clone(&self.env), Arc::clone(preset));
         blocking(move || {
             env.saved(&job, &preset, &file);
@@ -364,7 +364,7 @@ impl JobManager {
     /// Applies one parsed event and emits (throttled unless the change is significant).
     fn apply(&self, id: &JobId, ev: Event) {
         let mut stage_ended: Option<(JobStage, u64)> = None;
-        let emit = {
+        {
             let mut g = self.lock();
             let Some(e) = g.jobs.get_mut(id) else { return };
             if e.stop.is_some() || e.job.stage.is_terminal() {
@@ -422,11 +422,9 @@ impl JobManager {
             let due = e.last_emit.is_none_or(|t| t.elapsed() >= EMIT_INTERVAL);
             if force || due {
                 e.last_emit = Some(Instant::now());
-                Some(e.job.clone())
-            } else {
-                None
+                self.env.emit(&e.job);
             }
-        };
+        }
         if let Some((stage, duration_ms)) = stage_ended {
             tracing::info!(
                 stage = stage_name(stage),
@@ -434,9 +432,6 @@ impl JobManager {
                 outcome = "ok",
                 "{MSG_STAGE}"
             );
-        }
-        if let Some(job) = emit {
-            self.env.emit(&job);
         }
     }
 
@@ -464,6 +459,7 @@ impl JobManager {
                 }
             }
             e.last_emit = Some(Instant::now());
+            self.env.emit(&e.job);
             let snapshot = (e.job.clone(), last_stage, stage_ms, total_ms);
             g.end(id);
             snapshot
@@ -489,7 +485,6 @@ impl JobManager {
             ),
             None => tracing::info!(duration_ms = total_ms, outcome, "{MSG_JOB}"),
         }
-        self.env.emit(&job);
         if !keep_pending {
             self.env.pending_delete(id);
         }
@@ -570,13 +565,17 @@ struct RunGuard {
 impl Drop for RunGuard {
     fn drop(&mut self) {
         let mgr = &self.mgr;
+        // Nothing here may panic again (a panic while unwinding aborts the process).
+        let guarded = |f: &dyn Fn()| drop(std::panic::catch_unwind(AssertUnwindSafe(f)));
         let failed = {
             let mut g = mgr.lock();
             g.running = g.running.saturating_sub(1);
-            let job = g.jobs.get_mut(&self.id).and_then(|e| {
-                if self.settled || e.job.stage.is_terminal() {
-                    return None;
-                }
+            let unsettled = g
+                .jobs
+                .get_mut(&self.id)
+                .filter(|e| !self.settled && !e.job.stage.is_terminal());
+            let failed = unsettled.is_some();
+            if let Some(e) = unsettled {
                 e.job.stage = JobStage::Error;
                 e.job.speed = None;
                 e.job.eta = None;
@@ -585,17 +584,13 @@ impl Drop for RunGuard {
                     code: ErrorCode::Unknown,
                     detail: "internal error: the download stopped unexpectedly".into(),
                 });
-                Some(e.job.clone())
-            });
-            if job.is_some() {
+                guarded(&|| mgr.env.emit(&e.job));
                 g.end(&self.id);
             }
-            job
+            failed
         };
-        // Nothing here may panic again (a panic while unwinding aborts the process).
-        let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            if let Some(job) = failed {
-                mgr.env.emit(&job);
+        guarded(&|| {
+            if failed {
                 if !mgr.is_exiting() {
                     mgr.env.pending_delete(&self.id);
                 }
@@ -604,6 +599,6 @@ impl Drop for RunGuard {
             if tokio::runtime::Handle::try_current().is_ok() {
                 mgr.pump();
             }
-        }));
+        });
     }
 }

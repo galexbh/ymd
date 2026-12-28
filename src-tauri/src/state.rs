@@ -181,6 +181,8 @@ impl JobEnv for Core {
     fn archive_file(&self) -> PathBuf {
         self.paths().archive_file()
     }
+    /// Tauri leaves it for the thread of the window and goes on. With its `tracing` feature it
+    /// would wait for that thread, and with the list held that must not happen.
     fn emit(&self, job: &Job) {
         let _ = self.app.emit(EVT_JOB_UPDATE, job);
     }
