@@ -4,7 +4,8 @@
 //!
 //! Behaviour (all optional, via env vars):
 //! - `FAKE_YTDLP_ARGV_FILE`: append this invocation's argv as one JSON array per line, so tests can
-//!   assert exactly what ymd passed (argv only, never a shell).
+//!   assert exactly what ymd passed (argv only, never a shell). Without it, the same goes to
+//!   `<this program>.argv`, if there is such a file.
 //! - `FAKE_YTDLP_VERSION`: what `--version` prints (default `2026.10.07`).
 //! - `FAKE_YTDLP_SCRIPT`: path to a script; one directive per line (blank lines / `#` ignored):
 //!   `out <text>`   print a line on stdout        `err <text>`   print a line on stderr
@@ -88,13 +89,16 @@ fn main() {
         _ => {}
     }
 
-    if let Some(file) = std::env::var_os("FAKE_YTDLP_ARGV_FILE") {
+    let beside = me.map(|me| me.with_extension("argv"));
+    let beside = beside.filter(|file| file.exists());
+    let asked = std::env::var_os("FAKE_YTDLP_ARGV_FILE").map(PathBuf::from);
+    if let Some(file) = asked.or(beside) {
         let line = serde_json::to_string(&argv).expect("argv is serialisable");
         let mut f = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(file)
-            .expect("open FAKE_YTDLP_ARGV_FILE");
+            .expect("open the file of the argv");
         writeln!(f, "{line}").expect("write argv");
     }
 

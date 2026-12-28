@@ -167,10 +167,11 @@ fn settings(root: &Path, concurrency: u32) -> Settings {
 }
 
 struct Harness {
-    _dir: tempfile::TempDir,
     root: PathBuf,
     env: Arc<FakeEnv>,
     jobs: Arc<JobManager>,
+    /// The last one: while the database is open, Windows does not delete it.
+    _dir: tempfile::TempDir,
 }
 
 fn harness_with(concurrency: u32, ytdlp: Option<PathBuf>) -> Harness {

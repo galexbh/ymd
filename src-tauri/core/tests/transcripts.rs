@@ -24,18 +24,23 @@ use ymd_core::ytdlp::progress::SavedFile;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 
-/// Folder with the fake under the names of the other programs, one for every test.
+/// Folder with the fake under the names of the other programs, one for every test. It is in the
+/// folder of the build: nothing runs after the last test that could delete it.
 fn ffmpeg_dir() -> PathBuf {
-    static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
     let dir = DIR.get_or_init(|| {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("transcripts");
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = std::fs::read(FAKE).unwrap();
         for name in ["ffprobe", "ffmpeg", "ymd-transcribe", "ymd-translate"] {
-            let name = ymd_core::paths::exe_name(name);
-            std::fs::copy(FAKE, dir.path().join(name)).unwrap();
+            let copy = dir.join(ymd_core::paths::exe_name(name));
+            if std::fs::read(&copy).ok().as_ref() != Some(&fake) {
+                std::fs::copy(FAKE, copy).unwrap();
+            }
         }
         dir
     });
-    dir.path().to_path_buf()
+    dir.clone()
 }
 
 struct FakeEnv {
@@ -89,10 +94,11 @@ impl TranscriptEnv for FakeEnv {
 }
 
 struct Harness {
-    _dir: tempfile::TempDir,
     root: PathBuf,
     env: Arc<FakeEnv>,
     transcripts: Arc<Transcripts>,
+    /// The last one: while the database is open, Windows does not delete it.
+    _dir: tempfile::TempDir,
 }
 
 const SPEECH: &str = r#"{"events": [

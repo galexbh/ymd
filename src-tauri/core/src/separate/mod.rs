@@ -143,7 +143,8 @@ pub struct Separations {
     turn: Arc<Semaphore>,
     /// Held while the answer to a `conflict` writes its files, which is out of the queue.
     answer: Semaphore,
-    /// Held while the program is asked about the graphics card, which is out of the queue too.
+    /// Held while the program is asked about the graphics card: for a dialog, out of the queue, or
+    /// for a run that keeps its place meanwhile.
     question: Semaphore,
     /// That ymd is closing, for the question of a dialog: it has no run to be stopped with.
     closing: watch::Sender<bool>,

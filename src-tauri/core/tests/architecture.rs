@@ -30,14 +30,23 @@ fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// The text that is part of ymd, line by line: without comments nor the tests, which go last in a
-/// file.
+/// The text that is part of ymd, line by line: without comments nor what is only for the tests.
 fn code(text: &str) -> String {
-    let lines = text
-        .lines()
-        .map(|line| line.split("//").next().unwrap_or(""));
-    let lines = lines.take_while(|line| !line.starts_with("#[cfg(test)]"));
-    lines.flat_map(|line| [line, "\n"]).collect()
+    let mut only_tests = false;
+    let mut code = String::new();
+    for line in text.lines() {
+        let line = line.split("//").next().unwrap_or("").trim_end();
+        only_tests |= line.starts_with("#[cfg(test)]");
+        if !only_tests {
+            code.push_str(line);
+        }
+        code.push('\n');
+        // As rustfmt writes it, an item ends in the first line without a margin that ends in one
+        // of these.
+        let ends = !line.starts_with([' ', '#']) && line.ends_with([';', '}']);
+        only_tests &= !ends;
+    }
+    code
 }
 
 /// The modules named after `crate::`, also those of `crate::{a, b::c}`, and their lines.
@@ -90,7 +99,14 @@ fn uses() -> BTreeMap<String, BTreeMap<String, String>> {
         }
         let used = uses.entry(module.clone()).or_default();
         let code = code(&std::fs::read_to_string(&file).unwrap());
-        for (n, other) in named(&code).into_iter().filter(|(_, o)| *o != module) {
+        // `super` in a module of the root is the root. Further inside, it is the module.
+        let at_root =
+            inside.components().count() == 1 || inside == Path::new(&module).join("mod.rs");
+        let above = at_root.then(|| code.replace("super::", "crate::"));
+        let above = above.iter().flat_map(|code| named(code));
+        let above = above.filter(|(_, o)| LAYERS.concat().contains(o));
+        let named = named(&code).into_iter().chain(above);
+        for (n, other) in named.filter(|(_, o)| *o != module) {
             let place = || format!("{}:{n}", inside.display());
             used.entry(other.to_owned()).or_insert_with(place);
         }
@@ -147,7 +163,9 @@ fn it_reads_what_the_code_uses() {
     let text = "use crate::model::{Job, JobId}; // crate::history\n\
                 use crate::{\n    jobs,\n    settings::{self, load},\n    timers,\n};\n\
                 fn a() { crate::paths::a(crate::process::b(), super::c()) }\n\
-                #[cfg(test)]\nmod tests { use crate::app; }\n";
+                #[cfg(test)]\nuse crate::app::A;\n\
+                #[cfg(test)]\nmod tests {\n    use crate::app;\n    fn a() {}\n}\n\
+                use crate::auth;\n";
     let code = code(text);
     let expected = [
         (1, "model"),
@@ -156,6 +174,7 @@ fn it_reads_what_the_code_uses() {
         (2, "timers"),
         (7, "paths"),
         (7, "process"),
+        (15, "auth"),
     ];
     assert_eq!(named(&code), expected);
 }
