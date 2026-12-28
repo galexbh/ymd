@@ -412,6 +412,18 @@ async fn turning_it_off_leaves_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn no_connection_is_left_open() {
+    let h = harness();
+    h.link().await;
+    let item = h.save("a.mp3", "");
+    let send = h.send(item).await;
+    assert_eq!(h.end(&send).await.stage, Stage::Done);
+    h.telegram.off().await.unwrap();
+    // reqwest keeps them 90 s by itself.
+    eventually("nothing open", || h.server.connections() == 0).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_keychain_that_does_not_forget_is_told() {
     let h = harness();
     h.link().await;
@@ -474,14 +486,19 @@ async fn a_key_that_is_wrong_is_tried_once() {
         code_of(h.telegram.look_for_key().await),
         ErrorCode::TelegramKey
     );
-    let status = h.telegram.look_for_key().await.unwrap();
-    assert_eq!(status.stage, TelegramStage::Off);
+    // It keeps saying why, without asking Telegram again.
+    assert_eq!(
+        code_of(h.telegram.look_for_key().await),
+        ErrorCode::TelegramKey
+    );
+    assert_eq!(h.stage(), TelegramStage::Off);
     assert_eq!(h.server.asked().len(), 1);
     // It is not ymd's to delete.
     assert_eq!(h.clipboard().as_deref(), Some(KEY));
     assert_eq!(*h.env.keys.key.lock().unwrap(), None);
-    // By hand it is asked again.
+    // By hand it is asked again, and now it leaves the clipboard.
     assert!(h.telegram.set_key(KEY).await.is_ok());
+    assert_eq!(h.clipboard(), None);
     assert_eq!(
         code_of(h.telegram.set_key("hola").await),
         ErrorCode::TelegramKey
@@ -519,6 +536,19 @@ async fn without_a_keychain_it_lasts_until_ymd_closes() {
     assert_eq!(next.status().stage, TelegramStage::Off);
     // There is nothing to delete, so the keychain does not get in the way.
     h.telegram.off().await.unwrap();
+}
+
+/// ymd ended between the file and the keychain: what is left can be turned off.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_without_its_key_can_be_turned_off() {
+    let h = harness();
+    h.telegram.set_key(KEY).await.unwrap();
+    *h.env.keys.key.lock().unwrap() = None;
+    let next = Telegram::with_service(h.env.clone(), &h.server.url, pace());
+    assert_eq!(next.status().stage, TelegramStage::Unlinked);
+    assert_eq!(code_of(next.link().await), ErrorCode::TelegramKey);
+    assert_eq!(next.off().await.unwrap().stage, TelegramStage::Off);
+    assert!(!h.env.notes().exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -696,6 +726,13 @@ async fn another_program_with_the_same_bot_ends_it() {
     h.telegram.stop_linking();
     let trouble = h.telegram.status().trouble;
     assert_eq!(trouble, Some(ErrorCode::TelegramBusy));
+    // The first step starts again, and doesn't take the same key for a new one.
+    h.copy(KEY);
+    assert_eq!(
+        code_of(h.telegram.look_for_key().await),
+        ErrorCode::TelegramBusy
+    );
+    assert_eq!(h.stage(), TelegramStage::Off);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -823,7 +860,6 @@ async fn a_cut_connection_is_tried_again() {
     let item = h.save("a.mp3", "");
     h.enlarge("a.mp3", 8_000_000);
     h.server.next("sendAudio", Reply::HangUp(100_000));
-    h.server.next("sendAudio", Reply::Error(502, "Bad Gateway"));
     h.server.next("sendAudio", Reply::Later(1));
     let send = h.send(item).await;
     assert_eq!(h.end(&send).await.stage, Stage::Done);
@@ -834,7 +870,7 @@ async fn a_cut_connection_is_tried_again() {
         .iter()
         .filter(|a| a.whole)
         .count();
-    assert_eq!(whole, 3);
+    assert_eq!(whole, 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -856,11 +892,48 @@ async fn it_does_not_try_for_ever() {
 async fn what_arrived_whole_is_not_sent_again() {
     let h = harness();
     h.link().await;
-    let item = h.save("a.mp3", "");
-    h.server.next("sendAudio", Reply::Silence);
+    let page = "HTTP/1.1 504 X\r\nContent-Length: 4\r\n\r\nOops";
+    for (n, reply) in [
+        Reply::Silence,
+        Reply::Error(502, "Bad Gateway"),
+        Reply::Raw(page.into()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let item = h.save(&format!("{n}.mp3"), "");
+        h.server.next("sendAudio", reply);
+        let send = h.send(item).await;
+        assert_eq!(h.failure(&send).await.0, ErrorCode::TelegramUnreachable);
+        assert_eq!(h.server.asked_for("sendAudio").len(), n + 1);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_audio_goes_on_from_the_part_that_is_missing() {
+    let h = harness();
+    h.link().await;
+    let item = h.save("largo.mp3", "swollen 45");
+    h.enlarge("largo.mp3", 60_000_000);
+    let sent = || {
+        let asked = h.server.asked_for("sendAudio");
+        let title = |a: &Asked| field(a, "title").to_owned();
+        asked.iter().map(title).collect::<Vec<_>>()
+    };
+    let part = |n| format!("Una canción (parte {n} de 3)");
+    h.server.next("sendAudio", Reply::Result(json!(true)));
+    h.server.next("sendAudio", Reply::Error(400, "Bad Request"));
     let send = h.send(item).await;
-    assert_eq!(h.failure(&send).await.0, ErrorCode::TelegramUnreachable);
-    assert_eq!(h.server.asked_for("sendAudio").len(), 1);
+    assert_eq!(h.failure(&send).await.0, ErrorCode::TelegramFailed);
+    assert_eq!(sent(), [part(1), part(2)]);
+
+    let send = h.send(item).await;
+    assert_eq!(h.end(&send).await.stage, Stage::Done);
+    assert_eq!(sent(), [part(1), part(2), part(2), part(3)]);
+    // Once it is whole, another one is from the beginning.
+    let send = h.send(item).await;
+    assert_eq!(h.end(&send).await.stage, Stage::Done);
+    assert_eq!(sent()[4..], [part(1), part(2), part(3)]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -887,7 +960,10 @@ async fn canceling_cuts_the_connection() {
     h.enlarge("a.mp3", 40_000_000);
     h.server.next("sendAudio", Reply::Freeze(1000));
     let (first, second) = (h.send(first).await, h.send(second).await);
-    eventually("on its way", || h.last(&first).stage == Stage::Sending).await;
+    // Until then, the second one could be who finds it frozen.
+    let arrived = || h.server.asked_for("sendAudio").len() == 1;
+    eventually("the first one gets there", arrived).await;
+    assert_eq!(h.last(&first).stage, Stage::Sending);
     // One at a time.
     assert_eq!(h.last(&second).stage, Stage::Queued);
     h.telegram.cancel_send(&first.run_id);

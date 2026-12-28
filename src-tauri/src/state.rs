@@ -22,7 +22,7 @@ use crate::transcribe::{TranscriptEnv, Transcripts};
 use crate::ytdlp::progress::SavedFile;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 /// Everything but the job queue, the transcripts, the separations and Telegram, which run on top of
@@ -323,7 +323,10 @@ impl TelegramEnv for Core {
     fn notes(&self) -> PathBuf {
         self.paths().auth_dir().join("telegram.json")
     }
+    /// Not while the window is hidden in the tray: nobody sees then that ymd is looking.
     fn clipboard(&self) -> Option<String> {
+        let window = self.app.get_webview_window("main")?;
+        window.is_visible().ok().filter(|visible| *visible)?;
         self.app.clipboard().read_text().ok()
     }
     fn clear_clipboard(&self) {

@@ -714,7 +714,8 @@
       },
       "unreachable": {
         "title": "Couldn’t connect to Telegram",
-        "body": "Check your internet connection: some networks block Telegram. With the key copied, ymd tries again by itself."
+        "body": "Check your internet connection: some networks block Telegram.",
+        "again": "With the key copied, ymd tries again by itself."
       }
     },
     "linking": {

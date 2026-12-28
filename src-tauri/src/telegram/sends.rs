@@ -5,6 +5,7 @@
 //! - `queued → preparing → sending → done`. Without a connection it is `waiting`, and tries again
 //!   by itself, each time after a longer pause. It does not when Telegram had the whole file and
 //!   did not answer: it could arrive twice.
+//! - Asked again after a failure, a long audio goes on from the part that is missing.
 //! - A run is in the list while there is something to do or to say about it, and leaving it is what
 //!   stops the work, as in `separate`.
 //! - What it makes on the way, a cover or the parts of a long audio, is in a folder of `tmp/` that
@@ -17,7 +18,7 @@ use crate::diagnostics::{elapsed_ms, wire_name};
 use crate::history::Recording;
 use crate::model::{
     CmdResult, CommandError, ErrorCode, JobError, JobId, MediaKind, TelegramSend,
-    TelegramSendStage as Stage, TelegramStage,
+    TelegramSendStage as Stage,
 };
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -26,8 +27,17 @@ use std::sync::{Arc, MutexGuard};
 use std::time::Instant;
 use tokio::sync::watch;
 
+/// How far a run got: with the same file, another one goes on from there.
+#[derive(Clone, Copy, PartialEq)]
+struct Sent {
+    size: u64,
+    parts: usize,
+    done: usize,
+}
+
 pub(super) struct Run {
     send: TelegramSend,
+    sent: Option<Sent>,
     /// Dropped with the run, which is what tells its work to stop.
     _alive: watch::Sender<()>,
 }
@@ -36,6 +46,8 @@ pub(super) struct Run {
 struct Task {
     run_id: JobId,
     item: Recording,
+    /// What an earlier run that failed had sent.
+    sent: Option<Sent>,
     /// Folder of its own, for whatever it leaves on the way.
     dir: PathBuf,
     gone: Gone,
@@ -71,30 +83,32 @@ impl Telegram {
             error: None,
         };
         let (alive, gone) = watch::channel(());
-        {
+        let sent = {
             let mut runs = self.runs();
             // With the list held: turning it off takes away what is in it.
-            if self.exiting.load(Ordering::SeqCst) || self.status().stage != TelegramStage::On {
+            if self.exiting.load(Ordering::SeqCst) || self.chat().is_none() {
                 let why = "there is no account to send it to";
                 return Err(CommandError::new(ErrorCode::TelegramKey, why));
             }
-            let mine = |r: &Run| r.send.item_id == item.id;
-            if let Some(run) = runs
-                .iter()
-                .find(|r| mine(r) && r.send.stage != Stage::Error)
-            {
-                return Ok(run.send.clone());
+            let mut sent = None;
+            if let Some(at) = runs.iter().position(|r| r.send.item_id == item.id) {
+                if runs[at].send.stage != Stage::Error {
+                    return Ok(runs[at].send.clone());
+                }
+                sent = runs.remove(at).sent;
             }
-            runs.retain(|r| !mine(r));
             runs.push(Run {
                 send: send.clone(),
+                sent,
                 _alive: alive,
             });
             self.env.send(&send);
-        }
+            sent
+        };
         let task = Task {
             run_id: send.run_id,
             item,
+            sent,
             dir: self.env.tmp_dir().join(send.run_id.to_string()),
             gone: Gone::new(gone),
         };
@@ -186,7 +200,7 @@ impl Telegram {
     async fn work(self: &Arc<Self>, task: &Arc<Task>) -> Result<(), Stop> {
         let (run_id, path) = (&task.run_id, Path::new(&task.item.filepath));
         self.advance(run_id, |send| send.stage = Stage::Preparing)?;
-        let chat = self.status().account.ok_or(Stop::Canceled)?.id;
+        let chat = self.chat().ok_or(Stop::Canceled)?;
         let its = Arc::clone(task);
         let size = blocking(move || {
             let found = std::fs::metadata(&its.item.filepath);
@@ -223,12 +237,15 @@ impl Telegram {
             english: self.env.english(),
         };
         let count = files.len();
+        // What it had sent, if it is still the same file in the same parts.
+        let already = task.sent.filter(|s| s.size == size && s.parts == count);
+        let already = already.map_or(0, |s| s.done);
         self.advance(run_id, |send| {
             send.stage = Stage::Sending;
-            send.progress = Some(0.0);
+            send.progress = Some(already as f64 / count as f64);
             send.parts = u32::try_from(count).unwrap_or(u32::MAX);
         })?;
-        for (n, file) in files.into_iter().enumerate() {
+        for (n, file) in files.into_iter().enumerate().skip(already) {
             let part = (count > 1).then_some((n, count));
             let parcel = media::parcel(file, &original, part, chat);
             // Each part weighs about the same.
@@ -236,6 +253,14 @@ impl Telegram {
             tokio::select! {
                 sent = self.deliver(run_id, &key, &parcel, done) => sent?,
                 () = gone() => return Err(Stop::Canceled),
+            }
+            let sent = Sent {
+                size,
+                parts: count,
+                done: n + 1,
+            };
+            if let Some(run) = self.runs().iter_mut().find(|r| r.send.run_id == *run_id) {
+                run.sent = Some(sent);
             }
         }
         Ok(())

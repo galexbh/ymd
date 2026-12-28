@@ -43,6 +43,8 @@ struct State {
     replies: HashMap<&'static str, VecDeque<Reply>>,
     updates: VecDeque<(i64, Value)>,
     next_update: i64,
+    /// Connections that are open.
+    open: usize,
 }
 
 #[derive(Clone)]
@@ -63,7 +65,11 @@ impl Telegram {
             for connection in listener.incoming().flatten() {
                 let server = server.clone();
                 // An error is a client that left.
-                std::thread::spawn(move || server.attend(connection));
+                std::thread::spawn(move || {
+                    server.state.lock().unwrap().open += 1;
+                    let _ = server.attend(connection);
+                    server.state.lock().unwrap().open -= 1;
+                });
             }
         });
         me
@@ -83,6 +89,10 @@ impl Telegram {
         let mut asked = self.asked();
         asked.retain(|a| a.method == method);
         asked
+    }
+
+    pub fn connections(&self) -> usize {
+        self.state.lock().unwrap().open
     }
 
     /// Somebody writes to the bot.

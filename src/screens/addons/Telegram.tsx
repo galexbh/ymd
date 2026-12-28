@@ -27,9 +27,9 @@ import s from "./addons.module.css";
 
 const BOTFATHER = "https://t.me/botfather?startapp";
 const BOT_NAME = "ymd";
-/** How often it looks for the key, and how long it waits when Telegram could not be asked. */
+/** How often it looks for the key, and the longest it waits when Telegram does not answer well. */
 const LOOK_MS = 1000;
-const UNREACHABLE_MS = 5000;
+const LOOK_MAX_MS = 30_000;
 const COPIED_MS = 1500;
 
 const FEATURES = [
@@ -279,7 +279,7 @@ function CreateStep({ status, main, onCancel }: StepProps) {
   return (
     <>
       <StepHead n={1} title={t("telegram.create.title")} />
-      {code && <KeyTrouble code={code} detail={failure?.detail} />}
+      {code && <KeyTrouble code={code} detail={failure?.detail} again={!byHand && !onFocusOnly} />}
       <ol className={s.steps}>
         <li>
           <p>
@@ -343,20 +343,23 @@ function useKeyWatch(
     if (!active) return;
     let alive = true;
     let looking = false;
+    let wait = LOOK_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = async () => {
       if (looking) return;
       looking = true;
       clearTimeout(timer);
-      let wait = LOOK_MS;
       try {
         await api.telegramLookForKey();
+        wait = LOOK_MS;
         // What it says of a key stays until there is another one.
         if (alive) onFailure((last) => (last?.code === "telegram_unreachable" ? null : last));
       } catch (e) {
         const error = toCommandError(e);
-        if (error.code === "telegram_unreachable") wait = UNREACHABLE_MS;
-        if (alive) onFailure(() => error);
+        // ymd remembers a key that is of no use. Anything else is asked again, less each time.
+        const known = error.code === "telegram_key" || error.code === "telegram_busy";
+        wait = known ? LOOK_MS : Math.min(wait * 2, LOOK_MAX_MS);
+        if (alive) onFailure((last) => (last?.code === error.code ? last : error));
       }
       looking = false;
       if (alive && !onFocusOnly) timer = setTimeout(() => void look(), wait);
@@ -372,7 +375,16 @@ function useKeyWatch(
   }, [active, onFocusOnly, onFailure]);
 }
 
-function KeyTrouble({ code, detail }: { code: CommandError["code"]; detail?: string }) {
+/** `again`: ymd tries by itself. */
+function KeyTrouble({
+  code,
+  detail,
+  again,
+}: {
+  code: CommandError["code"];
+  detail?: string;
+  again: boolean;
+}) {
   const { t } = useTranslation();
   const known =
     code === "telegram_key" ? "wrong" : code === "telegram_unreachable" ? "unreachable" : null;
@@ -380,6 +392,7 @@ function KeyTrouble({ code, detail }: { code: CommandError["code"]; detail?: str
   return (
     <Notice tone="error" title={t(`telegram.create.${known}.title`)}>
       {t(`telegram.create.${known}.body`)}
+      {again && known === "unreachable" && ` ${t("telegram.create.unreachable.again")}`}
     </Notice>
   );
 }

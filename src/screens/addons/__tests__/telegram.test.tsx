@@ -1,6 +1,6 @@
 // Turning Telegram on: the two steps, how ymd finds the key, and what can go wrong.
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { calls, renderApp, type Harness } from "../../../app/__tests__/harness";
 import { MOCK_BOT_KEY, type MockBackendOptions } from "../../../ipc/mock";
 
@@ -107,9 +107,37 @@ describe("Telegram", () => {
     app.be.setTelegramRefuses("telegram_unreachable");
     await copy(app, MOCK_BOT_KEY);
     expect(await screen.findByText("No se pudo conectar con Telegram")).toBeInTheDocument();
+    expect(screen.getByText(/ymd vuelve a intentarlo solo/)).toBeInTheDocument();
     app.be.setTelegramRefuses(null);
     fireEvent.focus(window);
     expect(await screen.findByRole("heading", { name: "Vincula tu cuenta" })).toBeInTheDocument();
+  });
+
+  it("asks less and less while Telegram does not answer well", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      const app = await start();
+      app.be.setTelegramRefuses("telegram_failed");
+      app.be.setClipboard(MOCK_BOT_KEY);
+      const before = looks(app);
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      // At 1, 3, 7, 15 and 31 s, more or less, and then each 30 s.
+      expect(looks(app) - before).toBeLessThanOrEqual(7);
+      app.be.setTelegramRefuses(null);
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(screen.getByRole("heading", { name: "Vincula tu cuenta" })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("by hand, it does not promise to try by itself", async () => {
+    const app = await start();
+    await press(app, "Pegar la clave a mano");
+    app.be.setTelegramRefuses("telegram_unreachable");
+    await app.user.type(within(dialog()).getByLabelText("Clave del bot"), `${MOCK_BOT_KEY}{Enter}`);
+    expect(await screen.findByText("No se pudo conectar con Telegram")).toBeInTheDocument();
+    expect(screen.queryByText(/ymd vuelve a intentarlo solo/)).toBeNull();
   });
 
   it("a bot of another program is refused", async () => {

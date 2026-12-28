@@ -62,19 +62,21 @@ pub async fn wait(
                 tell(None);
                 waits = pace.waits();
                 for update in updates {
-                    next = update.id + 1;
+                    next = update.id.saturating_add(1);
                     match visitor(update, code) {
                         Visitor::Owner(account) => {
                             // Otherwise it would be the first thing the next wait finds.
                             let _ = api.updates(key, next, Duration::ZERO).await;
                             return Outcome::Linked(account);
                         }
-                        Visitor::Wrong if fresh => wrong += 1,
+                        Visitor::Wrong if fresh => {
+                            wrong += 1;
+                            if wrong >= WRONG_MAX {
+                                return Outcome::Spoiled;
+                            }
+                        }
                         Visitor::Wrong | Visitor::Nobody => {}
                     }
-                }
-                if wrong >= WRONG_MAX {
-                    return Outcome::Spoiled;
                 }
                 if !fresh {
                     fresh = true;

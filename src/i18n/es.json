@@ -714,7 +714,8 @@
       },
       "unreachable": {
         "title": "No se pudo conectar con Telegram",
-        "body": "Revisa tu conexión a internet: hay redes que bloquean Telegram. Con la clave copiada, ymd vuelve a intentarlo solo."
+        "body": "Revisa tu conexión a internet: hay redes que bloquean Telegram.",
+        "again": "Con la clave copiada, ymd vuelve a intentarlo solo."
       }
     },
     "linking": {

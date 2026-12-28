@@ -445,7 +445,7 @@ export class MockBackend {
   /** the keychain does not let go of the key */
   private telegramOffFails = false;
   /** the last key that was of no use */
-  private uselessKey: string | null = null;
+  private uselessKey: { key: string; code: ErrorCode } | null = null;
   private linkExpires: TimerId | null = null;
   /** files on their way to Telegram or failed, in order */
   private sends: TelegramSend[] = [];
@@ -2058,22 +2058,25 @@ export class MockBackend {
 
   private lookForKey(): TelegramStatus {
     const key = this.clipboard?.trim() ?? "";
-    if (this.telegram.stage !== "off" || !BOT_KEY.test(key) || key === this.uselessKey) {
-      return clone(this.telegram);
+    if (this.telegram.stage !== "off" || !BOT_KEY.test(key)) return clone(this.telegram);
+    // Without asking Telegram again.
+    if (key === this.uselessKey?.key) {
+      throw commandError(this.uselessKey.code, "Telegram: it did not work");
     }
-    const status = this.useKey(key);
-    this.clipboard = null;
-    return status;
+    return this.useKey(key);
   }
 
   private useKey(key: string): TelegramStatus {
     if (this.telegram.stage !== "off") return clone(this.telegram);
     if (!BOT_KEY.test(key)) throw commandError("telegram_key", "it is not the key of a bot");
     if (this.telegramRefuses) {
-      if (this.telegramRefuses !== "telegram_unreachable") this.uselessKey = key;
+      if (this.telegramRefuses === "telegram_key" || this.telegramRefuses === "telegram_busy") {
+        this.uselessKey = { key, code: this.telegramRefuses };
+      }
       throw commandError(this.telegramRefuses, "Telegram: it did not work");
     }
     this.uselessKey = null;
+    if (this.clipboard?.trim() === key) this.clipboard = null;
     this.setTelegram({ stage: "unlinked", bot: BOT, trouble: null });
     return clone(this.telegram);
   }

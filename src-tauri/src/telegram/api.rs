@@ -32,6 +32,8 @@ const SHORT: Duration = Duration::from_secs(30);
 const TICK: Duration = Duration::from_millis(250);
 /// Characters of what Telegram says of an error that are kept.
 const DETAIL_CHARS: usize = 300;
+/// Times longer that Telegram may take with a file it has whole.
+const DIGEST: u32 = 5;
 
 /// Why Telegram did not do what it was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,6 +147,8 @@ impl Api {
             .https_only(service.starts_with("https://"))
             .redirect(Policy::none())
             .connect_timeout(CONNECT)
+            // Off, nothing may be left open. There are few requests to save on.
+            .pool_max_idle_per_host(0)
             .build()
             .map_err(|e| e.to_string())?;
         Ok(Self {
@@ -255,7 +259,7 @@ impl Api {
                     if now != moved.0 {
                         moved = (now, Instant::now());
                         progress(now);
-                    } else if moved.1.elapsed() > self.stall {
+                    } else if moved.1.elapsed() > self.stall * if whole() { DIGEST } else { 1 } {
                         let why = "it stopped half way".into();
                         return Err(Failure::Unreachable { why, whole: whole() });
                     }
@@ -265,14 +269,15 @@ impl Api {
         if broken.load(Ordering::Relaxed) {
             return Err(Failure::File("it is shorter than it was".into()));
         }
-        let _: IgnoredAny = result(answer.map_err(|e| match e {
-            Failure::Unreachable { why, .. } => Failure::Unreachable {
+        // It can also say itself that it is not well, and have delivered it.
+        match answer.and_then(result::<IgnoredAny>) {
+            Ok(_) => Ok(()),
+            Err(Failure::Unreachable { why, .. }) => Err(Failure::Unreachable {
                 why,
                 whole: whole(),
-            },
-            other => other,
-        })?)?;
-        Ok(())
+            }),
+            Err(failure) => Err(failure),
+        }
     }
 
     fn post(&self, key: &Key, method: &str) -> RequestBuilder {

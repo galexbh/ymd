@@ -116,8 +116,9 @@ struct State {
     session: Option<Session>,
     waiting: Option<Waiting>,
     trouble: Option<ErrorCode>,
-    /// The last key that was of no use, not to try it once and again while it is in the clipboard.
-    useless: Option<Key>,
+    /// The last key that was of no use and why, not to ask Telegram once and again while it is in
+    /// the clipboard.
+    useless: Option<(Arc<Key>, ErrorCode)>,
 }
 
 pub struct Telegram {
@@ -204,6 +205,12 @@ impl Telegram {
         status(&self.state())
     }
 
+    /// Who gets the files, if it is on.
+    fn chat(&self) -> Option<i64> {
+        let state = self.state();
+        Some(state.session.as_ref()?.notes.account.as_ref()?.id)
+    }
+
     /// Changes something and announces it.
     fn change<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
         let mut state = self.state();
@@ -224,20 +231,13 @@ impl Telegram {
         let Some(key) = text.as_deref().and_then(Key::parse) else {
             return Ok(self.status());
         };
-        if self.state().useless.as_ref() == Some(&key) {
-            return Ok(self.status());
-        }
-        let status = self.use_key(key).await?;
-        let env = Arc::clone(&self.env);
-        blocking(move || {
-            // Something else may have been copied meanwhile.
-            if env.clipboard() == text {
-                env.clear_clipboard();
+        if let Some((useless, code)) = &self.state().useless {
+            if **useless == key {
+                let busy = *code == ErrorCode::TelegramBusy;
+                return Err(error(if busy { Failure::Busy } else { Failure::Key }));
             }
-            Ok(())
-        })
-        .await?;
-        Ok(status)
+        }
+        self.use_key(key).await
     }
 
     /// The key as the person wrote it.
@@ -246,7 +246,7 @@ impl Telegram {
         self.use_key(Key::parse(text).ok_or_else(wrong)?).await
     }
 
-    /// Starts to use a bot, if it works and nobody else does.
+    /// Starts to use a bot, if it works and nobody else does. Its key leaves the clipboard.
     async fn use_key(self: &Arc<Self>, key: Key) -> CmdResult<TelegramStatus> {
         let _one = self.changing.lock().await;
         if self.state().session.is_some() {
@@ -255,10 +255,12 @@ impl Telegram {
         let bot = match self.check(&key).await {
             Ok(bot) => bot,
             Err(failure) => {
-                if matches!(failure, Failure::Key | Failure::Busy) {
-                    self.state().useless = Some(key);
+                let useless = matches!(failure, Failure::Key | Failure::Busy);
+                let failure = error(failure);
+                if useless {
+                    self.state().useless = Some((Arc::new(key), failure.code));
                 }
-                return Err(error(failure));
+                return Err(failure);
             }
         };
         let notes = Notes { bot, account: None };
@@ -268,6 +270,11 @@ impl Telegram {
             let kept = remember(env.as_ref(), &saved, &notes);
             if let Err(e) = &kept {
                 log::warn!("telegram: the key lasts until ymd closes: {e:#}");
+            }
+            // Something else may have been copied meanwhile.
+            let copied = env.clipboard();
+            if copied.as_deref().and_then(Key::parse).as_ref() == Some(saved.as_ref()) {
+                env.clear_clipboard();
             }
             Ok((notes, kept.is_ok()))
         })
@@ -310,7 +317,8 @@ impl Telegram {
         // It may be off by now.
         let mut state = self.state();
         let session = state.session.as_mut().ok_or_else(nothing)?;
-        Ok(Arc::clone(session.key.insert(key)))
+        // Or be another bot, that has its own.
+        Ok(Arc::clone(session.key.get_or_insert(key)))
     }
 
     /// Makes an address that links an account, and waits until it is used. An earlier one stops
@@ -366,6 +374,7 @@ impl Telegram {
         if useless {
             // The person starts again with another bot. Turning this one off ends the wait, and
             // with it the task this runs in.
+            self.state().useless = code.map(|code| (Arc::clone(key), code));
             let me = Arc::clone(self);
             tokio::spawn(async move {
                 if let Err(e) = me.off().await {
@@ -404,8 +413,9 @@ impl Telegram {
                 log::warn!("telegram: cannot remember the account: {}", e.detail);
             }
             tokio::select! {
-                () = me.greet(&key, chat) => {}
+                biased;
                 () = Gone::new(gone).wait() => {}
+                () = me.greet(&key, chat) => {}
             }
         });
     }
@@ -481,7 +491,6 @@ impl Telegram {
         let session = self.change(|state| {
             state.waiting = None;
             state.trouble = None;
-            state.useless = None;
             state.session.take()
         });
         self.drop_sends(|_| true);
@@ -533,13 +542,13 @@ fn remembered(env: &dyn TelegramEnv) -> Option<Session> {
     }
 }
 
-/// Keeps the key in the keychain, and the rest in its file. All of it, or nothing.
+/// Keeps the key in the keychain, and the rest in its file. All of it, or nothing. The file goes
+/// first: with it, whatever happens next, the key can be deleted from ymd.
 fn remember(env: &dyn TelegramEnv, key: &Key, notes: &Notes) -> anyhow::Result<()> {
-    let json = json(notes)?;
-    env.keys().set(key.secret())?;
-    write_notes(env, &json).inspect_err(|_| {
-        if let Err(e) = env.keys().delete() {
-            log::warn!("telegram: the key stays in the keychain: {e:#}");
+    write_notes(env, &json(notes)?)?;
+    env.keys().set(key.secret()).inspect_err(|_| {
+        if let Err(e) = std::fs::remove_file(env.notes()) {
+            log::warn!("telegram: what it remembers stays: {}", e.kind());
         }
     })
 }
