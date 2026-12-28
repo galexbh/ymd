@@ -96,6 +96,21 @@ describe("jobs store — action errors follow their row", () => {
   });
 });
 
+describe("jobs store — a late answer", () => {
+  it("retry keeps what the events already said", async () => {
+    const be = installMockBackend({ clock: "manual" });
+    const off = await connectJobs();
+    const { id } = await useJobs.getState().enqueue(req);
+    await api.jobCancel(id);
+    await be.manualClock.advanceAsync(0);
+    // The answer is from when it was put in the queue, and it starts right away.
+    await useJobs.getState().retry(id);
+    expect((await api.jobsList())[0].stage).toBe("downloading");
+    expect(useJobs.getState().jobs[id].stage).toBe("downloading");
+    off();
+  });
+});
+
 describe("event subscriptions are all or nothing", () => {
   it("settleListeners undoes the subscriptions that worked when one failed", async () => {
     const offA = vi.fn();
