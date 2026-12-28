@@ -74,8 +74,9 @@ fn error(kind: &str, detail: &str) -> Failure {
     }
 }
 
-/// Whether there is a graphics card the large model can use.
-pub async fn has_graphics(exe: &Path, limits: Limits) -> bool {
+/// Whether there is a graphics card the large model can use. `cancel` ends when nobody wants to
+/// know it any more.
+pub async fn has_graphics(exe: &Path, limits: Limits, cancel: impl Future<Output = ()>) -> bool {
     let mut command = crate::process::command(exe);
     command.args(["--protocol", "1", "--probe"]);
     let listen = |out| async move {
@@ -86,7 +87,7 @@ pub async fn has_graphics(exe: &Path, limits: Limits) -> bool {
             Err(why) => Err(silence(why, false)),
         }
     };
-    match program::run(NAME, &mut command, listen, std::future::pending()).await {
+    match program::run(NAME, &mut command, listen, cancel).await {
         Ok(gpu) => gpu,
         Err(Failure::Broken(why) | Failure::Failed(why)) => {
             log::warn!("separation: cannot tell about the graphics card: {why}");

@@ -237,12 +237,19 @@ fn after_map(argv: &[String]) -> impl Iterator<Item = &str> {
 
 /// Besides what the transcriber does, `tracks` leaves both of them, `short` leaves one that is not
 /// whole and `wait <path>` waits for that file. A file `probe` next to the program is what it says
-/// of the graphics card.
+/// of the graphics card, or a script with `pid <path>` and `hang`.
 fn separator(me: Option<&Path>, argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "--probe") {
         let script = me.expect("its path").with_file_name("probe");
         let yes = r#"{"type":"probe","protocol":1,"gpu":true}"#;
-        say(&std::fs::read_to_string(script).unwrap_or(yes.into()));
+        let script = std::fs::read_to_string(script).unwrap_or(yes.into());
+        for line in script.lines() {
+            match line.split_once(' ').unwrap_or((line, "")) {
+                ("pid", to) => append(to, &std::process::id().to_string()),
+                ("hang", _) => sleep_forever(),
+                _ => say(line),
+            }
+        }
         return 0;
     }
     let audio = std::fs::read(arg_value(argv, "--audio").expect("--audio")).expect("read it");
