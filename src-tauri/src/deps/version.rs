@@ -1,7 +1,7 @@
 //! Running a tool to read its version, and parsing each tool's version banner. Owner: A.
 
+use crate::ytdlp::run::{self, Failure};
 use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
 
 /// Which banner format to expect.
@@ -140,19 +140,20 @@ pub enum Probe {
 
 /// Run `exe args...` (no shell, no console window) and parse its version.
 pub async fn probe(exe: &Path, args: &[&str], tool: Tool) -> Probe {
-    let mut cmd = crate::process::command(exe);
-    cmd.args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let out = match tokio::time::timeout(PROBE_TIMEOUT, cmd.output()).await {
-        Ok(Ok(out)) => out,
-        Ok(Err(e)) => return Probe::Failed(format!("could not run {}: {e}", exe.display())),
-        Err(_) => return Probe::Failed(format!("{} did not answer in time", exe.display())),
+    probe_with_timeout(exe, args, tool, PROBE_TIMEOUT).await
+}
+
+/// [`probe`] with the time it may take. One that doesn't answer goes down with all it started.
+pub async fn probe_with_timeout(exe: &Path, args: &[&str], tool: Tool, limit: Duration) -> Probe {
+    let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+    let out = match run::output(exe, &args, Vec::new(), limit, std::future::pending()).await {
+        Ok(out) => out,
+        Err(Failure::Start(exe, e)) => return Probe::Failed(format!("could not run {exe}: {e}")),
+        Err(e) => return Probe::Failed(e.to_string()),
     };
     let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
     text.push('\n');
-    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    text.push_str(&out.stderr);
     Probe::Version(parse(tool, &text))
 }
 
