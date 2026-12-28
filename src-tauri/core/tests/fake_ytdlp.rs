@@ -26,7 +26,7 @@ fn version_flag() {
 #[test]
 fn system_queries_are_bounded() {
     use std::time::{Duration, Instant};
-    use ymd_lib::process::stdout_within;
+    use ymd_core::process::stdout_within;
     let mut v = fake();
     v.arg("--version").env("FAKE_YTDLP_VERSION", "2025.02.02");
     let out = stdout_within(v, Duration::from_secs(20)).expect("answers in time");

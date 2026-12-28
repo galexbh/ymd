@@ -1,8 +1,8 @@
 //! Auth integration tests over synthetic fixtures (no real cookie values anywhere).
 
 use std::path::{Path, PathBuf};
-use ymd_lib::auth::{browsers, cookies};
-use ymd_lib::paths::AppPaths;
+use ymd_core::auth::{browsers, cookies};
+use ymd_core::paths::AppPaths;
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

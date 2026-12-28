@@ -1,5 +1,5 @@
 use super::{blocking, State};
-use crate::model::{CmdResult, HistoryPage, HistoryQuery, MediaRef, OwnedItem};
+use ymd_core::model::{CmdResult, HistoryPage, HistoryQuery, MediaRef, OwnedItem};
 
 #[tauri::command]
 pub async fn history_query(state: State<'_>, query: HistoryQuery) -> CmdResult<HistoryPage> {

@@ -1,8 +1,8 @@
 //! The window's side of [`Shell`]: Tauri and its plugins.
 
-use crate::app::{Event, Shell};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_clipboard_manager::ClipboardExt;
+use ymd_core::app::{Event, Shell};
 
 pub struct TauriShell(pub AppHandle);
 

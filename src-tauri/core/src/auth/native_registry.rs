@@ -449,7 +449,7 @@ mod tests {
     #[test]
     fn nsis_hooks_cover_every_key() {
         let nsh = std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("windows/hooks.nsh"),
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../windows/hooks.nsh"),
         )
         .unwrap();
         let (post, pre) = nsh

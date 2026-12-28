@@ -4,7 +4,7 @@ import { isTranslated, isUnderstood, languageOptions } from "../languages";
 
 describe("spoken languages", () => {
   it("the ones of the transcriber are those the backend knows", () => {
-    const rust = readFileSync("src-tauri/src/deps/transcriber.rs", "utf8");
+    const rust = readFileSync("src-tauri/core/src/deps/transcriber.rs", "utf8");
     const list = /const LANGUAGES: \[&str; (\d+)\] = \[([^\]]+)\]/.exec(rust)!;
     const codes = list[2].match(/[a-z]{2}/g)!;
     expect(codes).toHaveLength(Number(list[1]));
@@ -13,7 +13,7 @@ describe("spoken languages", () => {
   });
 
   it("the ones of the translator are those there is a model for", () => {
-    const rust = readFileSync("src-tauri/src/deps/translator_models.rs", "utf8");
+    const rust = readFileSync("src-tauri/core/src/deps/translator_models.rs", "utf8");
     const pairs = [...rust.matchAll(/"([a-z]{2})-([a-z]{2})"/g)].map((m) => [m[1], m[2]]);
     const offered = languageOptions("es").map((o) => o.value);
     const translated = offered.filter(isTranslated).filter((code) => code !== "en");

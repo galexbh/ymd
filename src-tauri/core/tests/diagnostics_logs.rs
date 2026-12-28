@@ -8,11 +8,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
-use ymd_lib::deps::Tools;
-use ymd_lib::diagnostics::logging::json_layer;
-use ymd_lib::jobs::{JobEnv, JobManager};
-use ymd_lib::model::{EnqueueRequest, Job, JobId, Preset, Settings};
-use ymd_lib::ytdlp::progress::SavedFile;
+use ymd_core::deps::Tools;
+use ymd_core::diagnostics::logging::json_layer;
+use ymd_core::jobs::{JobEnv, JobManager};
+use ymd_core::model::{EnqueueRequest, Job, JobId, Preset, Settings};
+use ymd_core::ytdlp::progress::SavedFile;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 const PASSWORD: &str = "hunter2-video-pass";
@@ -83,7 +83,7 @@ async fn downloads_log_stages_and_outcomes_without_secrets() {
 
     let dir = tempfile::tempdir().unwrap();
     let mut settings =
-        ymd_lib::settings::defaults(&dir.path().join("Videos"), &dir.path().join("Music"));
+        ymd_core::settings::defaults(&dir.path().join("Videos"), &dir.path().join("Music"));
     settings.concurrency = 2;
     let preset = settings.default_preset_id.clone();
     let jobs = JobManager::new(Arc::new(Env {

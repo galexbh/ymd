@@ -13,6 +13,7 @@ on:
     paths:
       - src-tauri/Cargo.lock
       - src-tauri/Cargo.toml
+      - src-tauri/core/Cargo.toml
       - .github/workflows/warm-release-cache.yml
   # GitHub evicts caches unused for 7 days; a weekly restore keeps them alive, and a new stable
   # Rust (part of the key) gets a fresh build.

@@ -100,7 +100,7 @@ pub fn appender(dir: &Path) -> anyhow::Result<RollingFileAppender> {
 fn targets() -> Targets {
     Targets::new()
         .with_default(LevelFilter::WARN)
-        .with_target("ymd_lib", LevelFilter::INFO)
+        // `ymd_core`, `ymd_lib` and `ymd`: a target is the beginning of the name.
         .with_target("ymd", LevelFilter::INFO)
 }
 
@@ -176,6 +176,24 @@ mod tests {
         }
     }
 
+    /// The two crates of ymd and its executable. A name that changed would leave the logs empty.
+    #[test]
+    fn everything_of_ymd_is_recorded() {
+        let sink = Sink::default();
+        let subscriber = tracing_subscriber::registry().with(json_layer(sink.clone()));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info!("of the core");
+            tracing::info!(target: "ymd_lib::tray", "of the window");
+            tracing::info!(target: "ymd", "of the executable --video-password hunter2");
+        });
+        let out = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
+        for who in ["of the core", "of the window", "of the executable"] {
+            assert!(out.contains(who), "{who}: {out}");
+        }
+        assert!(!out.contains("hunter2"), "{out}");
+        assert!(module_path!().starts_with("ymd_core::"));
+    }
+
     #[test]
     fn records_are_json_and_redacted() {
         let sink = Sink::default();
@@ -189,6 +207,7 @@ mod tests {
             );
             tracing::debug!("not kept");
             tracing::info!(target: "hyper", "other crates only from warn");
+            tracing::debug!(target: "ymd_lib::tray", "not kept");
         });
         let out = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
         let lines: Vec<&str> = out.lines().collect();

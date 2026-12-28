@@ -10,17 +10,17 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use ymd_lib::addon::program::Limits;
-use ymd_lib::deps::transcriber::{Engine, Transcriber};
-use ymd_lib::deps::translator::{self, Translator};
-use ymd_lib::deps::Tools;
-use ymd_lib::history::History;
-use ymd_lib::model::{
+use ymd_core::addon::program::Limits;
+use ymd_core::deps::transcriber::{Engine, Transcriber};
+use ymd_core::deps::translator::{self, Translator};
+use ymd_core::deps::Tools;
+use ymd_core::history::History;
+use ymd_core::model::{
     ErrorCode, HistoryItem, HistoryQuery, Job, JobStage, MediaKind, Settings, TranscribeRequest,
     TranscriptJob, TranscriptSource, TranscriptStage as Stage,
 };
-use ymd_lib::transcribe::{TranscriptEnv, Transcripts};
-use ymd_lib::ytdlp::progress::SavedFile;
+use ymd_core::transcribe::{TranscriptEnv, Transcripts};
+use ymd_core::ytdlp::progress::SavedFile;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 
@@ -30,7 +30,7 @@ fn ffmpeg_dir() -> PathBuf {
     let dir = DIR.get_or_init(|| {
         let dir = tempfile::tempdir().unwrap();
         for name in ["ffprobe", "ffmpeg", "ymd-transcribe", "ymd-translate"] {
-            let name = ymd_lib::paths::exe_name(name);
+            let name = ymd_core::paths::exe_name(name);
             std::fs::copy(FAKE, dir.path().join(name)).unwrap();
         }
         dir
@@ -115,7 +115,7 @@ fn harness_with(limits: Limits) -> Harness {
         std::fs::create_dir(root.join(name)).unwrap();
     }
     std::fs::write(root.join("site/speech.json3"), SPEECH).unwrap();
-    let settings = ymd_lib::settings::defaults(&root.join("Vídeos"), &root.join("Música"));
+    let settings = ymd_core::settings::defaults(&root.join("Vídeos"), &root.join("Música"));
     let env = Arc::new(FakeEnv {
         settings: Arc::new(settings),
         tools: Mutex::new(Tools {
@@ -144,7 +144,7 @@ fn harness_with(limits: Limits) -> Harness {
 fn harness_with_transcriber() -> Harness {
     let h = harness();
     *h.env.transcriber.lock().unwrap() = Transcriber::Ready(Engine {
-        exe: ffmpeg_dir().join(ymd_lib::paths::exe_name("ymd-transcribe")),
+        exe: ffmpeg_dir().join(ymd_core::paths::exe_name("ymd-transcribe")),
         model: "Módulo de voz.gguf".into(),
     });
     h
@@ -300,7 +300,7 @@ impl Harness {
             std::fs::write(models.join(pair).join("model.bin"), "").unwrap();
         }
         *self.env.translator.lock().unwrap() = Translator::Ready(translator::Engine {
-            exe: ffmpeg_dir().join(ymd_lib::paths::exe_name("ymd-translate")),
+            exe: ffmpeg_dir().join(ymd_core::paths::exe_name("ymd-translate")),
             models,
         });
         self
@@ -319,7 +319,7 @@ impl Harness {
 
     /// Path of the text the catalog opens.
     fn opens(&self, item: &HistoryItem) -> Option<PathBuf> {
-        ymd_lib::transcribe::text_of(&self.env.history, item.id).unwrap()
+        ymd_core::transcribe::text_of(&self.env.history, item.id).unwrap()
     }
 
     fn events_of(&self, job: &TranscriptJob) -> Vec<TranscriptJob> {
@@ -1632,7 +1632,7 @@ async fn real_ffmpeg_keeps_the_times() {
     ] {
         let (file, pcm) = (dir.path().join(name), dir.path().join("audio.pcm"));
         let long = if filter == hole { "7" } else { "4" };
-        let made = std::process::Command::new(ffmpeg.join(ymd_lib::paths::exe_name("ffmpeg")))
+        let made = std::process::Command::new(ffmpeg.join(ymd_core::paths::exe_name("ffmpeg")))
             .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
             .arg(format!("color=s=64x64:r=10:d={}", total as f64 / 1000.0))
             .args(["-itsoffset", before, "-f", "lavfi", "-i"])
@@ -1642,11 +1642,11 @@ async fn real_ffmpeg_keeps_the_times() {
             .status();
         assert!(made.unwrap().success());
         let never = std::future::pending();
-        ymd_lib::addon::media::samples(
+        ymd_core::addon::media::samples(
             &file,
             &pcm,
             total,
-            &ymd_lib::transcribe::AUDIO,
+            &ymd_core::transcribe::AUDIO,
             &tools,
             never,
         )

@@ -7,16 +7,16 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use ymd_lib::app::{App, Event, Folders, Shell};
-use ymd_lib::auth::keychain::SecretStore;
-use ymd_lib::history::{History, PENDING_MAX_AGE_DAYS};
-use ymd_lib::model::{
+use ymd_core::app::{App, Event, Folders, Shell};
+use ymd_core::auth::keychain::SecretStore;
+use ymd_core::history::{History, PENDING_MAX_AGE_DAYS};
+use ymd_core::model::{
     CookieSource, DepId, DepState, EnqueueRequest, Job, JobId, JobStage, Language, OpenTarget,
     PendingJob, SeparateRequest, SeparationOutput, SeparationQuality, SeparationStage, Settings,
     SiteCredential,
 };
-use ymd_lib::paths::exe_name;
-use ymd_lib::ytdlp::progress::SavedFile;
+use ymd_core::paths::exe_name;
+use ymd_core::ytdlp::progress::SavedFile;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 
@@ -73,11 +73,11 @@ impl Home {
             std::fs::create_dir_all(root.join(name)).unwrap();
         }
         std::fs::copy(FAKE, root.join("bin").join(exe_name("yt-dlp"))).unwrap();
-        let mut settings = ymd_lib::settings::defaults(&root.join("Videos"), &root.join("Music"));
+        let mut settings = ymd_core::settings::defaults(&root.join("Videos"), &root.join("Music"));
         settings.bin_dir = Some(root.join("bin").to_string_lossy().into_owned());
         settings.auto_update = false;
         let home = Self { _dir: dir, root };
-        ymd_lib::settings::save(&home.settings_file(), &settings).unwrap();
+        ymd_core::settings::save(&home.settings_file(), &settings).unwrap();
         home
     }
 
@@ -86,8 +86,8 @@ impl Home {
     }
 
     fn stored(&self) -> Settings {
-        let defaults = ymd_lib::settings::defaults(Path::new("/v"), Path::new("/m"));
-        ymd_lib::settings::load(&self.settings_file(), defaults)
+        let defaults = ymd_core::settings::defaults(Path::new("/v"), Path::new("/m"));
+        ymd_core::settings::load(&self.settings_file(), defaults)
     }
 
     fn tmp(&self, name: &str) -> PathBuf {
@@ -230,7 +230,7 @@ async fn it_opens_without_the_folder_of_the_tools() {
     std::fs::write(&taken, "a file").unwrap();
     let mut settings = home.stored();
     settings.bin_dir = Some(taken.join("bin").to_string_lossy().into_owned());
-    ymd_lib::settings::save(&home.settings_file(), &settings).unwrap();
+    ymd_core::settings::save(&home.settings_file(), &settings).unwrap();
     let (app, _) = home.open();
     assert_eq!(app.core.paths().bin_dir, taken.join("bin"));
 }

@@ -2,10 +2,10 @@
 
 use pretty_assertions::assert_eq;
 use std::path::Path;
-use ymd_lib::history::{History, Newer, SCHEMA_VERSION};
-use ymd_lib::model::*;
-use ymd_lib::settings::builtin_presets;
-use ymd_lib::ytdlp::progress::SavedFile;
+use ymd_core::history::{History, Newer, SCHEMA_VERSION};
+use ymd_core::model::*;
+use ymd_core::settings::builtin_presets;
+use ymd_core::ytdlp::progress::SavedFile;
 
 fn job(n: u64, title: Option<&str>, filepath: Option<&str>, kind: MediaKind) -> Job {
     Job {

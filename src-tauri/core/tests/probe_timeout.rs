@@ -5,10 +5,10 @@
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use ymd_lib::deps::version::{self, Probe, Tool};
-use ymd_lib::deps::Tools;
-use ymd_lib::model::{ErrorCode, NetworkSettings};
-use ymd_lib::ytdlp::probe;
+use ymd_core::deps::version::{self, Probe, Tool};
+use ymd_core::deps::Tools;
+use ymd_core::model::{ErrorCode, NetworkSettings};
+use ymd_core::ytdlp::probe;
 
 #[path = "support/child.rs"]
 mod child;

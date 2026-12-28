@@ -1,6 +1,6 @@
 use super::{blocking, State};
-use crate::model::{CmdResult, CommandError, OpenTarget};
 use std::sync::Arc;
+use ymd_core::model::{CmdResult, CommandError, OpenTarget};
 
 /// Opens a finished download or one of ymd's folders with the system's default app.
 #[tauri::command]

@@ -120,7 +120,7 @@ mod tests {
         assert!(STORE_LISTING_URL.ends_with(&format!("/{STORE_EXTENSION_ID}")));
         let ts = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../src/screens/settings/extension.ts"),
+                .join("../../src/screens/settings/extension.ts"),
         )
         .unwrap();
         assert!(

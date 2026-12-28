@@ -1,5 +1,5 @@
 // Whether a site's session is there, judged by cookie names only (values are never read).
-// Same rules as ymd (src-tauri/src/auth/cookies.rs, SESSION_RULES).
+// Same rules as ymd (src-tauri/core/src/auth/cookies.rs, SESSION_RULES).
 import { cookieDomainAllowed } from "./domains";
 
 /** Sites whose session shows in cookie names, and the names that prove it. */

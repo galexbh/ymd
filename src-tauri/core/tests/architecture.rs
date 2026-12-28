@@ -5,17 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// From the base up. A module uses those of its own layer and of the ones below it.
-const LAYERS: [&[&str]; 7] = [
+const LAYERS: [&[&str]; 6] = [
     &["model", "open_url", "paths", "process", "timers", "tmp"],
     &["diagnostics", "settings"],
     &["deps", "ytdlp"],
     &["addon", "auth", "history"],
     &["jobs", "separate", "telegram", "transcribe"],
     &["app"],
-    // The window. The only one that knows Tauri.
-    &["commands", "lib", "main", "shell", "tray"],
 ];
-const WINDOW: usize = LAYERS.len() - 1;
 
 fn layer(module: &str) -> usize {
     let found = LAYERS.iter().position(|layer| layer.contains(&module));
@@ -88,6 +85,9 @@ fn uses() -> BTreeMap<String, BTreeMap<String, String>> {
         let inside = file.strip_prefix(&src).unwrap();
         let first = inside.iter().next().unwrap().to_string_lossy();
         let module = first.trim_end_matches(".rs").to_owned();
+        if module == "lib" {
+            continue;
+        }
         let used = uses.entry(module.clone()).or_default();
         let code = code(&std::fs::read_to_string(&file).unwrap());
         for (n, other) in named(&code).into_iter().filter(|(_, o)| *o != module) {
@@ -128,22 +128,17 @@ fn no_module_ends_up_using_itself() {
     }
 }
 
+/// The compiler does the rest: what is not in the manifest cannot be used.
 #[test]
-fn only_the_window_knows_tauri() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    sources(&src, &mut files);
-    for file in files {
-        let inside = file.strip_prefix(&src).unwrap();
-        let first = inside.iter().next().unwrap().to_string_lossy();
-        if layer(first.trim_end_matches(".rs")) == WINDOW {
-            continue;
-        }
-        let code = code(&std::fs::read_to_string(&file).unwrap());
-        for (n, line) in code.lines().enumerate() {
-            let place = format!("{}:{}", inside.display(), n + 1);
-            assert!(!line.contains("tauri"), "{place}: {line}");
-        }
+fn the_core_knows_no_window() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let manifest = std::fs::read_to_string(manifest).unwrap();
+    let dependencies = manifest.lines().filter(|line| line.contains(" = "));
+    for line in dependencies {
+        assert!(
+            !line.contains("tauri") && !line.contains("\"ymd\""),
+            "{line}"
+        );
     }
 }
 
@@ -152,7 +147,7 @@ fn it_reads_what_the_code_uses() {
     let text = "use crate::model::{Job, JobId}; // crate::history\n\
                 use crate::{\n    jobs,\n    settings::{self, load},\n    timers,\n};\n\
                 fn a() { crate::paths::a(crate::process::b(), super::c()) }\n\
-                #[cfg(test)]\nmod tests { use crate::tray; }\n";
+                #[cfg(test)]\nmod tests { use crate::app; }\n";
     let code = code(text);
     let expected = [
         (1, "model"),

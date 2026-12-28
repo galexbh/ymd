@@ -158,7 +158,7 @@ jobs:
         run: |
           mkdir -p ../dist
           [ -f ../dist/index.html ] || echo '<!doctype html><title>ymd</title>' > ../dist/index.html
-          cargo llvm-cov --locked --no-report --features test-support -- --ignored smoke_
+          cargo llvm-cov --locked --no-report --workspace --features test-support -- --ignored smoke_
 
       - name: Upload logs
         if: always()

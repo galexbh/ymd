@@ -1,6 +1,6 @@
 use super::{blocking, State};
-use crate::model::{CmdResult, JobId, SeparateRequest, SeparationJob, SeparationOptions};
 use std::sync::Arc;
+use ymd_core::model::{CmdResult, JobId, SeparateRequest, SeparationJob, SeparationOptions};
 
 /// What there is to choose from before separating a file of the catalog.
 #[tauri::command]

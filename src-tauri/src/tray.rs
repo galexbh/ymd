@@ -2,13 +2,13 @@
 //! keep running and «Descargar con ymd» answers at once); «Salir» in the icon's menu quits.
 //! When the tray cannot be created (some Linux desktops), the X closes ymd as before.
 
-use crate::app::{App, Event};
-use crate::model::{Language, Settings};
 use crate::shell::{focus_main, tell};
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Runtime, Window, WindowEvent};
+use ymd_core::app::{App, Event};
+use ymd_core::model::{Language, Settings};
 
 pub const TRAY_ID: &str = "main";
 const MENU_OPEN: &str = "open";
@@ -24,7 +24,7 @@ pub struct TrayLabels {
 /// What the dialog says when ymd cannot start, in the system's language: the settings may be
 /// what could not be read.
 pub fn cannot_start_text(system_locale: Option<&str>, why: &anyhow::Error) -> String {
-    let newer = why.is::<crate::history::Newer>();
+    let newer = why.is::<ymd_core::history::Newer>();
     match (Language::System.is_english(system_locale), newer) {
         (true, true) => "The Catalog was saved by a later version of ymd. \
                          Install the latest version to open it."
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn close_hides_only_with_the_setting_and_a_tray() {
-        let mut s = crate::settings::defaults(Path::new("/v"), Path::new("/a"));
+        let mut s = ymd_core::settings::defaults(Path::new("/v"), Path::new("/a"));
         assert_eq!(
             close_action(&s, true),
             CloseAction::Hide { first_time: true }

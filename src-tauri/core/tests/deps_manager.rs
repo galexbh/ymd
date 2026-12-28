@@ -8,16 +8,16 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
-use ymd_lib::deps::catalog::{self, ArchiveKind, Checksum, DepSpec, Host, Pin, Platform, Source};
-use ymd_lib::deps::download::{self, Size};
-use ymd_lib::deps::manager::{Canceled, DepsManager, ProgressFn};
-use ymd_lib::deps::manifest::Manifest;
-use ymd_lib::deps::nodejs;
-use ymd_lib::deps::separator::Separator;
-use ymd_lib::deps::transcriber::Transcriber;
-use ymd_lib::deps::translator::{self, Translator};
-use ymd_lib::model::{DepId, DepPhase, DepProgress, DepState, UpdateChannel};
-use ymd_lib::paths::{exe_name, AppPaths};
+use ymd_core::deps::catalog::{self, ArchiveKind, Checksum, DepSpec, Host, Pin, Platform, Source};
+use ymd_core::deps::download::{self, Size};
+use ymd_core::deps::manager::{Canceled, DepsManager, ProgressFn};
+use ymd_core::deps::manifest::Manifest;
+use ymd_core::deps::nodejs;
+use ymd_core::deps::separator::Separator;
+use ymd_core::deps::transcriber::Transcriber;
+use ymd_core::deps::translator::{self, Translator};
+use ymd_core::model::{DepId, DepPhase, DepProgress, DepState, UpdateChannel};
+use ymd_core::paths::{exe_name, AppPaths};
 
 const CHANNEL: UpdateChannel = UpdateChannel::Stable;
 /// Path of the fake nodejs.org `dist/` on the mock server.
@@ -337,7 +337,7 @@ fn publish_node<'a>(
     ]
 }
 
-fn node_status(r: &ymd_lib::model::DepsReport) -> ymd_lib::model::DepStatus {
+fn node_status(r: &ymd_core::model::DepsReport) -> ymd_core::model::DepStatus {
     r.deps
         .iter()
         .find(|d| d.id == DepId::Node)
@@ -595,7 +595,7 @@ async fn update_replaces_previous_version() {
         .await
         .unwrap();
 
-    let st = |r: &ymd_lib::model::DepsReport| {
+    let st = |r: &ymd_core::model::DepsReport| {
         r.deps
             .iter()
             .find(|d| d.id == DepId::Ytdlp)
@@ -734,7 +734,7 @@ fn serve<'a>(server: &'a MockServer, path: &str, body: &[u8]) -> httpmock::Mock<
     })
 }
 
-async fn transcriber_status(mgr: &DepsManager) -> ymd_lib::model::DepStatus {
+async fn transcriber_status(mgr: &DepsManager) -> ymd_core::model::DepStatus {
     let report = mgr.report(false).await.unwrap();
     let mut deps = report.deps.into_iter();
     deps.find(|d| d.id == DepId::Transcriber).unwrap()
@@ -1218,7 +1218,7 @@ fn language(pair: &str) -> String {
     format!("/pinned/{pair}")
 }
 
-async fn translator_status(mgr: &DepsManager) -> ymd_lib::model::DepStatus {
+async fn translator_status(mgr: &DepsManager) -> ymd_core::model::DepStatus {
     let report = mgr.report(false).await.unwrap();
     let mut deps = report.deps.into_iter();
     deps.find(|d| d.id == DepId::Translator).unwrap()
@@ -1409,7 +1409,7 @@ fn with_separator(version: &str) -> WithSeparator {
     }
 }
 
-async fn separator_status(mgr: &DepsManager) -> ymd_lib::model::DepStatus {
+async fn separator_status(mgr: &DepsManager) -> ymd_core::model::DepStatus {
     let report = mgr.report(false).await.unwrap();
     let mut deps = report.deps.into_iter();
     deps.find(|d| d.id == DepId::Separator).unwrap()

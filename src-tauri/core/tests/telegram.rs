@@ -12,16 +12,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use ymd_lib::deps::Tools;
-use ymd_lib::history::History;
-use ymd_lib::model::{
+use ymd_core::deps::Tools;
+use ymd_core::history::History;
+use ymd_core::model::{
     CmdResult, ErrorCode, HistoryQuery, Job, JobStage, MediaKind, TelegramSend,
     TelegramSendStage as Stage, TelegramStage, TelegramStatus,
 };
-use ymd_lib::paths::exe_name;
-use ymd_lib::telegram::key::KeyStore;
-use ymd_lib::telegram::{Pace, Telegram, TelegramEnv};
-use ymd_lib::ytdlp::progress::SavedFile;
+use ymd_core::paths::exe_name;
+use ymd_core::telegram::key::KeyStore;
+use ymd_core::telegram::{Pace, Telegram, TelegramEnv};
+use ymd_core::ytdlp::progress::SavedFile;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 const KEY: &str = "123456789:AAExampleExampleExample-Example_Exa";
@@ -286,7 +286,7 @@ impl Harness {
             url: None,
             thumbnail: None,
         };
-        let settings = ymd_lib::settings::defaults(&self.root, &self.root);
+        let settings = ymd_core::settings::defaults(&self.root, &self.root);
         self.env
             .history
             .record(&job, &settings.presets[0], &file)

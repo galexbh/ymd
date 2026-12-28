@@ -1,9 +1,9 @@
 //! `report` / `tools` / `remove` with a tool found on PATH. The test proper runs in a process of
 //! its own, with a PATH that holds only that tool.
 
-use ymd_lib::deps::manager::DepsManager;
-use ymd_lib::model::{DepId, DepState, UpdateChannel};
-use ymd_lib::paths::AppPaths;
+use ymd_core::deps::manager::DepsManager;
+use ymd_core::model::{DepId, DepState, UpdateChannel};
+use ymd_core::paths::AppPaths;
 
 #[path = "support/child.rs"]
 mod child;

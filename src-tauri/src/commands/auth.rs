@@ -1,16 +1,16 @@
 use super::{blocking, State};
-use crate::auth::extension;
-use crate::model::{
-    Browser, BrowserInfo, CmdResult, CommandError, CookieFileInfo, CookieSource, CookieTestResult,
-    ExtensionStatus, SiteCredential,
-};
 use std::path::Path;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
+use ymd_core::auth::extension;
+use ymd_core::model::{
+    Browser, BrowserInfo, CmdResult, CommandError, CookieFileInfo, CookieSource, CookieTestResult,
+    ExtensionStatus, SiteCredential,
+};
 
 #[tauri::command]
 pub async fn browsers_detect() -> CmdResult<Vec<BrowserInfo>> {
-    tokio::task::spawn_blocking(crate::auth::browsers::detect)
+    tokio::task::spawn_blocking(ymd_core::auth::browsers::detect)
         .await
         .map_err(CommandError::unknown)
 }
@@ -18,13 +18,13 @@ pub async fn browsers_detect() -> CmdResult<Vec<BrowserInfo>> {
 #[tauri::command]
 pub async fn cookies_info(state: State<'_>) -> CmdResult<Option<CookieFileInfo>> {
     let paths = state.core.paths();
-    blocking(move || Ok::<_, CommandError>(crate::auth::cookies::info(&paths))).await
+    blocking(move || Ok::<_, CommandError>(ymd_core::auth::cookies::info(&paths))).await
 }
 
 #[tauri::command]
 pub async fn cookies_clear(state: State<'_>) -> CmdResult<()> {
     let paths = state.core.paths();
-    blocking(move || crate::auth::cookies::clear(&paths)).await
+    blocking(move || ymd_core::auth::cookies::clear(&paths)).await
 }
 
 /// Tests a cookie source without saving it.

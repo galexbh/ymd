@@ -3,10 +3,10 @@
 //! media URLs sanitized). See `tests/fixtures/ytdlp/` and `tests/fixtures/stderr/`.
 
 use std::path::PathBuf;
-use ymd_lib::model::{ErrorCode, JobStage, ProbeKind};
-use ymd_lib::ytdlp::errors;
-use ymd_lib::ytdlp::probe;
-use ymd_lib::ytdlp::progress::{parse_line, Event, SavedFile};
+use ymd_core::model::{ErrorCode, JobStage, ProbeKind};
+use ymd_core::ytdlp::errors;
+use ymd_core::ytdlp::probe;
+use ymd_core::ytdlp::progress::{parse_line, Event, SavedFile};
 
 fn fixture(rel: &str) -> String {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -223,9 +223,9 @@ fn the_hourly_limit_is_not_an_unavailable_video() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_rate_limit_told_in_a_warning_reaches_the_user() {
-    use ymd_lib::auth::cookies;
-    use ymd_lib::deps::Tools;
-    use ymd_lib::model::NetworkSettings;
+    use ymd_core::auth::cookies;
+    use ymd_core::deps::Tools;
+    use ymd_core::model::NetworkSettings;
     const URL: &str = "fake://error/rate_limited";
     let tools = Tools {
         ytdlp: Some(env!("CARGO_BIN_EXE_fake-ytdlp").into()),
@@ -250,9 +250,9 @@ async fn a_rate_limit_told_in_a_warning_reaches_the_user() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn cookies_youtube_turns_down_fail_the_test_although_ytdlp_exits_0() {
-    use ymd_lib::auth::cookies;
-    use ymd_lib::deps::Tools;
-    use ymd_lib::model::NetworkSettings;
+    use ymd_core::auth::cookies;
+    use ymd_core::deps::Tools;
+    use ymd_core::model::NetworkSettings;
     let tools = Tools {
         ytdlp: Some(env!("CARGO_BIN_EXE_fake-ytdlp").into()),
         ..Tools::default()

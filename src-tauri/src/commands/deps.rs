@@ -1,5 +1,5 @@
 use super::State;
-use crate::model::{CmdResult, DepId, DepsReport, JobId};
+use ymd_core::model::{CmdResult, DepId, DepsReport, JobId};
 
 #[tauri::command]
 pub async fn deps_report(state: State<'_>, check_latest: bool) -> CmdResult<DepsReport> {

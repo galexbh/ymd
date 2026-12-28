@@ -95,6 +95,7 @@ jobs:
               - pnpm-lock.yaml
               - extension/package.json
               - src-tauri/Cargo.toml
+              - src-tauri/core/Cargo.toml
               - src-tauri/Cargo.lock
 
   # Cheap and always on: formatting covers docs too (README, CHANGELOG…).
@@ -342,12 +343,12 @@ jobs:
 
       - name: cargo clippy
         working-directory: src-tauri
-        run: cargo clippy --locked --all-targets --features test-support -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets --features test-support -- -D warnings
 
       - name: cargo test
         if: runner.os != 'Linux'
         working-directory: src-tauri
-        run: cargo test --locked --features test-support
+        run: cargo test --locked --workspace --features test-support
 
       # The same suite, instrumented: a gate exactly like cargo test, plus the coverage report
       # (no threshold). Replaces the separate coverage job that rebuilt everything on main.
@@ -357,7 +358,7 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: src-tauri
         run: |
-          cargo llvm-cov --locked --features test-support --failure-mode all --lcov --output-path lcov.info
+          cargo llvm-cov --locked --workspace --features test-support --failure-mode all --lcov --output-path lcov.info
           {
             echo '### Rust coverage'
             echo '```'

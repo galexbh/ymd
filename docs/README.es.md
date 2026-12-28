@@ -114,12 +114,13 @@ pnpm tauri dev    # la app completa
 pnpm dev:mock     # solo la interfaz, con un backend simulado
 ```
 
-| Ruta         | Contenido                                                             |
-| ------------ | --------------------------------------------------------------------- |
-| `src/`       | Interfaz (React 19, TypeScript)                                       |
-| `src-tauri/` | Backend (Rust, Tauri 2): cola, dependencias, autenticación, historial |
-| `extension/` | Extensión ymd Cookies (Manifest V3)                                   |
-| `e2e/`       | Tests end-to-end                                                      |
+| Ruta              | Contenido                                                                              |
+| ----------------- | -------------------------------------------------------------------------------------- |
+| `src/`            | Interfaz (React 19, TypeScript)                                                        |
+| `src-tauri/`      | La aplicación (Rust, Tauri 2): ventana, bandeja y comandos                             |
+| `src-tauri/core/` | `ymd-core`, lo que hace ymd, sin ventana: cola, dependencias, autenticación, historial |
+| `extension/`      | Extensión ymd Cookies (Manifest V3)                                                    |
+| `e2e/`            | Tests end-to-end                                                                       |
 
 Todo cambio entra con tests. Empieza por [CONTRIBUTING.md](../.github/CONTRIBUTING.md); la [documentación de desarrollo](https://ymd.galexbh.dev/desarrollo/contribuir/) cubre la arquitectura, los tests y las versiones. El sitio web está en [`ymd-web`](https://github.com/Sakuori/ymd-web), y las novedades, en el [changelog](../CHANGELOG.md).
 

@@ -368,11 +368,11 @@ mod tests {
         std::fs::create_dir_all(dir).unwrap();
         // raw lines as a bug might have written them: unredacted secrets
         let today = [
-            r#"{"timestamp":"2026-10-10T10:00:00Z","level":"INFO","fields":{"message":"spawn","argv":"[\"--video-password\", \"hunter2\", \"--twofactor\", \"2fa-424242\", \"--cookies\", \"C:\\\\Users\\\\ana\\\\jar.txt\"]"},"target":"ymd_lib::jobs"}"#,
-            r#"{"timestamp":"2026-10-10T10:00:01Z","level":"WARN","fields":{"message":"ERROR: https://www.youtube.com/watch?v=x&token=tok-abc Cookie: SID=SyntheticSidValue"},"target":"ymd_lib::jobs"}"#,
-            r#"{"timestamp":"2026-10-10T10:00:02Z","level":"INFO","fields":{"message":"auth Bearer FAKE_TOKEN at /home/ana/x"},"target":"ymd_lib::jobs"}"#,
-            r#"{"timestamp":"2026-10-10T10:00:09Z","level":"INFO","fields":{"message":"stage finished","stage":"downloading","duration_ms":8000,"outcome":"ok"},"target":"ymd_lib::jobs","span":{"id":"3f2a8d5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a","kind":"video","preset":"best","name":"job"}}"#,
-            r#"{"timestamp":"2026-10-10T10:00:10Z","level":"INFO","fields":{"message":"job finished","duration_ms":9000,"outcome":"done"},"target":"ymd_lib::jobs","span":{"id":"3f2a8d5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a","kind":"video","preset":"best","name":"job"}}"#,
+            r#"{"timestamp":"2026-10-10T10:00:00Z","level":"INFO","fields":{"message":"spawn","argv":"[\"--video-password\", \"hunter2\", \"--twofactor\", \"2fa-424242\", \"--cookies\", \"C:\\\\Users\\\\ana\\\\jar.txt\"]"},"target":"ymd_core::jobs"}"#,
+            r#"{"timestamp":"2026-10-10T10:00:01Z","level":"WARN","fields":{"message":"ERROR: https://www.youtube.com/watch?v=x&token=tok-abc Cookie: SID=SyntheticSidValue"},"target":"ymd_core::jobs"}"#,
+            r#"{"timestamp":"2026-10-10T10:00:02Z","level":"INFO","fields":{"message":"auth Bearer FAKE_TOKEN at /home/ana/x"},"target":"ymd_core::jobs"}"#,
+            r#"{"timestamp":"2026-10-10T10:00:09Z","level":"INFO","fields":{"message":"stage finished","stage":"downloading","duration_ms":8000,"outcome":"ok"},"target":"ymd_core::jobs","span":{"id":"3f2a8d5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a","kind":"video","preset":"best","name":"job"}}"#,
+            r#"{"timestamp":"2026-10-10T10:00:10Z","level":"INFO","fields":{"message":"job finished","duration_ms":9000,"outcome":"done"},"target":"ymd_core::jobs","span":{"id":"3f2a8d5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a","kind":"video","preset":"best","name":"job"}}"#,
         ]
         .join("\n")
         .replace("FAKE_TOKEN", &fake_token());

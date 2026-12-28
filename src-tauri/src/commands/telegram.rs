@@ -1,6 +1,6 @@
 use super::{blocking, State};
-use crate::model::{CmdResult, JobId, TelegramSend, TelegramStatus};
 use std::sync::Arc;
+use ymd_core::model::{CmdResult, JobId, TelegramSend, TelegramStatus};
 
 /// Whether there is a bot, and whose files it takes.
 #[tauri::command]

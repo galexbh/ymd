@@ -1,5 +1,5 @@
 use super::State;
-use crate::model::{CmdResult, EnqueueRequest, Job, JobId, PendingJob, ProbeResult};
+use ymd_core::model::{CmdResult, EnqueueRequest, Job, JobId, PendingJob, ProbeResult};
 
 #[tauri::command]
 pub async fn probe(state: State<'_>, url: String) -> CmdResult<ProbeResult> {

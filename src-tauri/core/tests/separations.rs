@@ -10,17 +10,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
-use ymd_lib::addon::program::Limits;
-use ymd_lib::deps::separator::{self, Engine, Separator};
-use ymd_lib::deps::Tools;
-use ymd_lib::history::History;
-use ymd_lib::model::{
+use ymd_core::addon::program::Limits;
+use ymd_core::deps::separator::{self, Engine, Separator};
+use ymd_core::deps::Tools;
+use ymd_core::history::History;
+use ymd_core::model::{
     BestQuality, ErrorCode, HistoryQuery, Job, JobStage, MediaKind, SeparateRequest, SeparationJob,
     SeparationOutput as Output, SeparationQuality as Quality, SeparationStage as Stage,
 };
-use ymd_lib::paths::exe_name;
-use ymd_lib::separate::{file_of, media, SeparateEnv, Separations};
-use ymd_lib::ytdlp::progress::SavedFile;
+use ymd_core::paths::exe_name;
+use ymd_core::separate::{file_of, media, SeparateEnv, Separations};
+use ymd_core::ytdlp::progress::SavedFile;
 use Output::{Instrumental, Karaoke, Vocals};
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
@@ -147,7 +147,7 @@ impl Harness {
             url: None,
             thumbnail: None,
         };
-        let settings = ymd_lib::settings::defaults(&self.root, &self.root);
+        let settings = ymd_core::settings::defaults(&self.root, &self.root);
         let preset = &settings.presets[0];
         self.env.history.record(&job, preset, &file).unwrap();
         let all = HistoryQuery {
@@ -1041,7 +1041,7 @@ async fn real_ffmpeg_keeps_everything_but_the_sound() {
 
     let never = std::future::pending::<()>;
     let silent = media::look(&root.join("mudo.mp4"), &tools, never()).await;
-    let Err(ymd_lib::addon::Stop::Failed(e)) = silent else {
+    let Err(ymd_core::addon::Stop::Failed(e)) = silent else {
         panic!("{silent:?}")
     };
     assert_eq!(e.code, ErrorCode::NoAudio);
@@ -1062,7 +1062,7 @@ async fn real_ffmpeg_keeps_everything_but_the_sound() {
         let found = media::look(&original, &tools, never()).await.unwrap();
         assert!((3990..4100).contains(&found.duration), "{name}: {found:?}");
         let pcm = root.join("mix.pcm");
-        ymd_lib::addon::media::samples(
+        ymd_core::addon::media::samples(
             &original,
             &pcm,
             found.duration,

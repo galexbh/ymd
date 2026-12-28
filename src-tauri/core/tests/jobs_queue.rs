@@ -6,15 +6,15 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use ymd_lib::deps::Tools;
-use ymd_lib::history::History;
-use ymd_lib::jobs::{self, JobEnv, JobManager, EMIT_INTERVAL};
-use ymd_lib::model::{
+use ymd_core::deps::Tools;
+use ymd_core::history::History;
+use ymd_core::jobs::{self, JobEnv, JobManager, EMIT_INTERVAL};
+use ymd_core::model::{
     Clip, CommandError, EnqueueRequest, ErrorCode, HistoryItem, HistoryQuery, Job, JobId, JobStage,
     PendingJob, Preset, Settings, VideoContainer,
 };
-use ymd_lib::tmp;
-use ymd_lib::ytdlp::progress::SavedFile;
+use ymd_core::tmp;
+use ymd_core::ytdlp::progress::SavedFile;
 
 #[path = "support/process.rs"]
 mod process;
@@ -806,9 +806,9 @@ async fn speed_limit_setting_reaches_the_download() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn network_settings_reach_the_download() {
     let h = harness(1);
-    h.env.settings.lock().unwrap().network = ymd_lib::model::NetworkSettings {
+    h.env.settings.lock().unwrap().network = ymd_core::model::NetworkSettings {
         proxy: Some("socks5h://127.0.0.1:1080".into()),
-        ip_version: ymd_lib::model::IpVersion::V6,
+        ip_version: ymd_core::model::IpVersion::V6,
         socket_timeout_s: Some(20),
         retries: Some(3),
     };
@@ -1148,7 +1148,7 @@ async fn resumed_number_moves_the_counter_forward_only() {
         output_dir: h.root.join("Videos").to_string_lossy().into_owned(),
         title: Some("T".into()),
         thumbnail: None,
-        kind: ymd_lib::model::MediaKind::Video,
+        kind: ymd_core::model::MediaKind::Video,
         created_at: "2026-01-01T00:00:00Z".into(),
         needs_secret: false,
         clip: None,

@@ -19,7 +19,7 @@
     "**/*.toml",
     "pnpm-lock.yaml",
     ".claude",
-    "src-tauri/tests/fixtures",
+    "src-tauri/core/tests/fixtures",
     "scripts/__fixtures__",
     "src-tauri/**/snapshots",
     "*.snap",

@@ -5,7 +5,7 @@
 //! The browser launches `ymd chrome-extension://<id>/ [--parent-window=N]` once per
 //! `chrome.runtime.sendNativeMessage` call. [`host_main`] checks the origin, reads exactly one
 //! length-prefixed JSON message from stdin, writes exactly one reply to stdout and returns the
-//! exit code. It runs before Tauri starts (see `ymd_lib::maybe_run_native_host`).
+//! exit code. It runs before Tauri starts (see `maybe_run_native_host`).
 //!
 //! Cookie values never reach a log line or an error detail.
 

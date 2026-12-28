@@ -2,8 +2,8 @@
 
 use pretty_assertions::assert_eq;
 use std::path::{Path, PathBuf};
-use ymd_lib::model::*;
-use ymd_lib::settings::{self, builtin_presets, defaults, load, sanitize, save};
+use ymd_core::model::*;
+use ymd_core::settings::{self, builtin_presets, defaults, load, sanitize, save};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
