@@ -62,7 +62,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU0MjY3NkNDQTE5RkY3NjQKUldSazk1K2h6SFltVk5Pb25sbW4wR3dwMVdKV0FleHJYamlQVGpaVEZLMEIrUkgweHpPRHFTalEK",
-      "endpoints": ["https://github.com/Veynd/ymd/releases/latest/download/latest.json"],
+      "endpoints": ["https://github.com/Sakuori/ymd/releases/latest/download/latest.json"],
       "windows": {
         "installMode": "passive"
       }

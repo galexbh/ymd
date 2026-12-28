@@ -4,7 +4,7 @@ version = "0.16.0"
 description = "A calm desktop front end for yt-dlp"
 authors = ["galexbh"]
 license = "MIT"
-repository = "https://github.com/Veynd/ymd"
+repository = "https://github.com/Sakuori/ymd"
 edition = "2021"
 # Tauri 2 already needs 1.90; ymd itself uses `std::fs::File::lock` (1.89).
 rust-version = "1.90"

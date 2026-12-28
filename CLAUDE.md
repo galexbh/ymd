@@ -2,7 +2,7 @@
 
 ymd is a desktop GUI for yt-dlp: Tauri v2 (Rust, `src-tauri/`), React 19 + TypeScript + Vite
 (`src/`) and a Chromium extension that hands over cookies (`extension/`). The website and the docs are
-in another repository, `Veynd/ymd-web`, cloned next to this one.
+in another repository, `Sakuori/ymd-web`, cloned next to this one.
 
 ## Read when the task needs it
 

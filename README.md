@@ -7,14 +7,14 @@
 
 <p><strong>Pega un enlace y guarda el video o la música en tu equipo. Sin terminal ni comandos, y con tu sesión cuando el video la pide.</strong></p>
 
-[![CI](https://github.com/Veynd/ymd/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Veynd/ymd/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Veynd/ymd?display_name=tag&sort=semver)](https://github.com/Veynd/ymd/releases/latest)
+[![CI](https://github.com/Sakuori/ymd/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Sakuori/ymd/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Sakuori/ymd?display_name=tag&sort=semver)](https://github.com/Sakuori/ymd/releases/latest)
 [![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
 ![Plataformas](https://img.shields.io/badge/plataformas-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
 [![Documentación](https://img.shields.io/badge/docs-ymd.galexbh.dev-5b3fc4)](https://ymd.galexbh.dev/)
 
-[Descargar](https://github.com/Veynd/ymd/releases/latest) ·
+[Descargar](https://github.com/Sakuori/ymd/releases/latest) ·
 [**Documentación**](https://ymd.galexbh.dev/) ·
 [Changelog](CHANGELOG.md) ·
 [Contribuir](.github/CONTRIBUTING.md) ·
@@ -66,7 +66,7 @@
 
 ## Instalación
 
-Descarga la última versión desde [Releases](https://github.com/Veynd/ymd/releases/latest).
+Descarga la última versión desde [Releases](https://github.com/Sakuori/ymd/releases/latest).
 
 | Plataforma          | Archivo                                 | Notas                                                   |
 | ------------------- | --------------------------------------- | ------------------------------------------------------- |
@@ -91,7 +91,7 @@ Para videos que exigen sesión: extensión ymd Cookies para Brave, Chrome y Edge
 
 Requisitos: Node 24+, Rust estable y, en Linux, los [prerrequisitos de Tauri 2](https://v2.tauri.app/start/prerequisites/). `corepack enable && pnpm install && pnpm tauri dev` arranca la app; `pnpm dev:mock`, solo la interfaz con un backend simulado.
 
-Guía, arquitectura, tests y releases en [Desarrollo](https://ymd.galexbh.dev/desarrollo/contribuir/) y en [CONTRIBUTING.md](.github/CONTRIBUTING.md). El sitio de documentación está en [`ymd-web`](https://github.com/Veynd/ymd-web).
+Guía, arquitectura, tests y releases en [Desarrollo](https://ymd.galexbh.dev/desarrollo/contribuir/) y en [CONTRIBUTING.md](.github/CONTRIBUTING.md). El sitio de documentación está en [`ymd-web`](https://github.com/Sakuori/ymd-web).
 
 | Ruta         | Contenido                                                             |
 | ------------ | --------------------------------------------------------------------- |

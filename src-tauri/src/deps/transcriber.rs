@@ -1,5 +1,5 @@
 //! The transcriber: which files ymd takes, and where they end up. It is a program of its own
-//! (<https://github.com/Veynd/ymd-transcribe>) and a speech model that somebody else publishes.
+//! (<https://github.com/Sakuori/ymd-transcribe>) and a speech model that somebody else publishes.
 //!
 //! Both are pinned: ymd carries their size and their SHA-256, because a checksum published next
 //! to a file only proves that the two arrived together. So a new version of either one comes with
@@ -9,7 +9,7 @@ use super::catalog::{Arch, ArchiveKind, Os, Pin, Platform};
 use std::path::PathBuf;
 
 pub const EXE: &str = "ymd-transcribe";
-pub const REPO: &str = "Veynd/ymd-transcribe";
+pub const REPO: &str = "Sakuori/ymd-transcribe";
 /// The release this version of ymd goes with.
 pub const VERSION: &str = "v0.1.0";
 

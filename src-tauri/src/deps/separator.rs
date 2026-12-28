@@ -1,5 +1,5 @@
 //! The separator: which files ymd takes, and where they end up. It is two programs that come together
-//! (<https://github.com/Veynd/ymd-separate>) and two models that other people made.
+//! (<https://github.com/Sakuori/ymd-separate>) and two models that other people made.
 //!
 //! All of them are pinned, like those of the [transcriber](super::transcriber). The large model
 //! needs a graphics card, so it is only downloaded when a person asks for the quality it gives.
@@ -10,7 +10,7 @@ use std::path::PathBuf;
 pub const EXE: &str = "ymd-separate";
 /// What works with the large model. The other one runs it.
 pub const GPU_EXE: &str = "ymd-separate-gpu";
-pub const REPO: &str = "Veynd/ymd-separate";
+pub const REPO: &str = "Sakuori/ymd-separate";
 /// The release of the programs this version of ymd goes with, and the one of the models.
 pub const VERSION: &str = "v0.1.0";
 const MODELS_VERSION: &str = "models-1";

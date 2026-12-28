@@ -3,7 +3,7 @@
 Subtítulos y texto de un archivo ya descargado, con un botón. Salen de dos sitios:
 
 1. **Subtítulos del sitio**, si los tiene y sirven.
-2. **Transcriptor**, un programa opcional que convierte la voz en texto en el equipo. Vive en su propio repo, [`ymd-transcribe`](https://github.com/Veynd/ymd-transcribe), y su `PROTOCOL.md` describe cómo se habla con él.
+2. **Transcriptor**, un programa opcional que convierte la voz en texto en el equipo. Vive en su propio repo, [`ymd-transcribe`](https://github.com/Sakuori/ymd-transcribe), y su `PROTOCOL.md` describe cómo se habla con él.
 
 ## Comportamiento
 
