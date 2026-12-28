@@ -6,7 +6,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ### Cambios
 
-- **ymd y sus add-ons viven ahora en [Veynd](https://github.com/Veynd)**, y la documentación, en https://veynd.github.io/ymd/. Las direcciones anteriores llevan a las nuevas, y las versiones ya instaladas siguen actualizándose.
+- **ymd y sus add-ons viven ahora en [Veynd](https://github.com/Veynd)**, y la documentación, en su sitio nuevo, https://ymd.galexbh.dev, con el diseño de la app, una demostración en el navegador y una página por add-on. Las direcciones anteriores llevan a las nuevas, y las versiones ya instaladas siguen actualizándose.
 
 ## [0.16.0] - 2026-12-27
 

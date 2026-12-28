@@ -9,6 +9,8 @@
 // `?platform=windows|macos|linux` picks the system it pretends to run on (default `windows`).
 // `?clipboard=<text>` seeds the simulated clipboard; it is read from the URL only and never
 // remembered, like real clipboard contents.
+// `?theme=light|dark` and `?lang=es|en` start with those settings instead of the system's; the demo
+// of the website uses them. Read from the URL only.
 // The live backend is available in devtools as `window.__YMD_MOCK__`.
 import {
   installMockBackend,
@@ -17,6 +19,8 @@ import {
   type MockExtensionOptions,
   type MockPlatform,
 } from "./index";
+import { DEFAULT_THEME } from "../../theme/applyTheme";
+import type { Language, ThemeMode } from "../types";
 import { BUNDLED_EXTENSION_VERSION, EXTENSION_SYNC_DOMAINS } from "./fixtures";
 
 declare global {
@@ -27,6 +31,9 @@ declare global {
 
 const PLATFORMS: MockPlatform[] = ["windows", "macos", "linux"];
 const SCENARIOS: DepsScenario[] = ["first-run", "ready", "outdated", "complete", "system-outdated"];
+
+const THEMES: ThemeMode[] = ["light", "dark"];
+const LANGUAGES: Language[] = ["es", "en"];
 
 function readParam(name: string): string | null {
   const fromUrl = new URLSearchParams(window.location.search).get(name);
@@ -63,6 +70,9 @@ export function bootMock(): MockBackend {
   const scenario = SCENARIOS.includes(s as DepsScenario) ? (s as DepsScenario) : "ready";
   const platform = PLATFORMS.find((p) => p === readParam("platform"));
   const speed = Number(readParam("speed") ?? "1");
+  const url = new URLSearchParams(window.location.search);
+  const mode = THEMES.find((m) => m === url.get("theme")) ?? "system";
+  const language = LANGUAGES.find((l) => l === url.get("lang")) ?? "system";
   const backend = installMockBackend({
     scenario,
     platform,
@@ -70,7 +80,8 @@ export function bootMock(): MockBackend {
     braveRunning: readParam("brave") !== "closed",
     firefoxInstalled: readParam("firefox") !== "missing",
     delays: { command: 40, probe: 900, auth: 700 },
-    clipboard: new URLSearchParams(window.location.search).get("clipboard"),
+    clipboard: url.get("clipboard"),
+    settings: { language, theme: { ...DEFAULT_THEME, mode } },
     extension: extensionFromParam(readParam("ext"), Date.now()),
   });
   window.__YMD_MOCK__ = backend;

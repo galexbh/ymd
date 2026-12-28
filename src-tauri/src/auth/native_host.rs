@@ -1,6 +1,6 @@
 //! Native-messaging host for the ymd Cookies extension. Contract:
-//! `website/src/content/docs/desarrollo/puente-de-cookies.md`
-//! (<https://veynd.github.io/ymd/desarrollo/puente-de-cookies/>).
+//! `desarrollo/puente-de-cookies.md` in the `ymd-web` repository
+//! (<https://ymd.galexbh.dev/desarrollo/puente-de-cookies/>).
 //!
 //! The browser launches `ymd chrome-extension://<id>/ [--parent-window=N]` once per
 //! `chrome.runtime.sendNativeMessage` call. [`host_main`] checks the origin, reads exactly one

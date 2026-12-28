@@ -17,9 +17,7 @@
     ".claude",
     "src-tauri/gen",
     "node_modules",
-    "extension/dist",
-    "website/dist",
-    "website/.astro"
+    "extension/dist"
   ],
   "overrides": [
     {
@@ -237,7 +235,7 @@
       }
     },
     {
-      "files": ["public/**/*.js", "website/public/**/*.js"],
+      "files": ["public/**/*.js"],
       "rules": {
         "constructor-super": "error",
         "for-direction": "error",

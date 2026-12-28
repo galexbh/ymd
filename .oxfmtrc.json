@@ -24,11 +24,6 @@
     "src-tauri/**/snapshots",
     "*.snap",
     "docs/DESIGN.md",
-    "src/data/supported-sites.json",
-    "website/**/*.astro",
-    "website/.astro",
-    "website/.screens",
-    "website/public/diagramas/**/*.html",
-    "website/public/google*.html"
+    "src/data/supported-sites.json"
   ]
 }
