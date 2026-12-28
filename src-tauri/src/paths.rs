@@ -27,7 +27,6 @@ pub fn set_aside(file: &Path) -> std::io::Result<PathBuf> {
 }
 
 impl AppPaths {
-    /// Build from explicit roots (used by tests and by `from_app`).
     pub fn new(data_dir: PathBuf, config_dir: PathBuf, bin_override: Option<&str>) -> Self {
         let bin_dir = match bin_override.map(str::trim).filter(|s| !s.is_empty()) {
             Some(custom) => PathBuf::from(custom),
@@ -38,15 +37,6 @@ impl AppPaths {
             data_dir,
             config_dir,
         }
-    }
-
-    /// Resolve from the Tauri path resolver.
-    pub fn from_app(app: &tauri::AppHandle, bin_override: Option<&str>) -> anyhow::Result<Self> {
-        use tauri::Manager;
-        let resolver = app.path();
-        let data_dir = resolver.app_data_dir()?;
-        let config_dir = resolver.app_config_dir()?;
-        Ok(Self::new(data_dir, config_dir, bin_override))
     }
 
     pub fn settings_file(&self) -> PathBuf {

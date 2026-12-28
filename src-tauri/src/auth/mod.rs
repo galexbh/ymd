@@ -9,6 +9,7 @@ pub mod browser_exe;
 pub mod browsers;
 pub mod cookies;
 pub mod default_browser;
+pub mod extension;
 pub mod jar;
 pub mod keychain;
 pub mod native_host;

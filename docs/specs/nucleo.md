@@ -1,0 +1,78 @@
+# ymd en dos paquetes: el núcleo y la ventana
+
+ymd se divide en `ymd-core`, que sabe todo lo que hace ymd y no conoce ninguna ventana, y la aplicación de Tauri, que recibe lo que pide la interfaz, llama al núcleo y responde. Es una arquitectura hexagonal: las reglas en el centro, y lo de fuera detrás de interfaces que las pruebas sustituyen.
+
+## Estructura
+
+```
+src-tauri/
+  Cargo.toml    espacio de trabajo y la aplicación
+  src/          main, lib, commands/, tray, shell
+  tests/        las pruebas que necesitan el ejecutable de ymd
+  core/         el paquete ymd-core
+    src/        todo lo demás
+    tests/      las demás pruebas, sus archivos y el yt-dlp falso
+```
+
+Cada módulo del núcleo usa los de su capa o los de abajo, y nunca en círculo:
+
+| Capa             | Módulos                                                  |
+| ---------------- | -------------------------------------------------------- |
+| 6. Casos de uso  | `app`                                                    |
+| 5. Trabajos      | `jobs`, `transcribe`, `separate`, `telegram`             |
+| 4. Servicios     | `auth`, `history`, `addon`                               |
+| 3. Herramientas  | `ytdlp`, `deps`                                          |
+| 2. Configuración | `settings`, `diagnostics`                                |
+| 1. Base          | `model`, `paths`, `process`, `tmp`, `timers`, `open_url` |
+
+El núcleo habla con el exterior por siete interfaces. Seis ya existían: `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `TelegramEnv`, `SecretStore` y `KeyStore`. La séptima es `app::Shell`, la ventana: le da los avisos, el idioma del sistema y el portapapeles mientras se ve.
+
+## Requisitos
+
+| #   | Requisito                                                                                                                                                                                   | Prueba                                              |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| A1  | `ymd-core` no depende de Tauri ni de sus complementos                                                                                                                                       | `the_core_knows_no_window`, y el compilador         |
+| A2  | Ningún círculo, y cada módulo usa solo su capa o las de abajo                                                                                                                               | `modules_only_use_the_layers_below`                 |
+| A3  | Un comando de Tauri recibe, llama y responde. Las reglas están en `app`: guardar ajustes, instalar y quitar herramientas, reanudar y descartar descargas, qué abre cada botón y el arranque | `tests/app.rs`, con un `Shell` falso                |
+| A4  | Una sola lista de trabajos para los tres add-ons, `addon::runs::Runs`. Empiezan en el orden en que se pidieron                                                                              | Las de los tres add-ons, sin tocar, y las de `Runs` |
+| A5  | El contrato con la interfaz no cambia                                                                                                                                                       | Vitest, Playwright y la lista de comandos           |
+| A6  | No se pierde ninguna prueba                                                                                                                                                                 | `cargo test -- --list`, antes y después             |
+| A7  | El historial de cada archivo se conserva                                                                                                                                                    | Un commit que solo mueve. `git log --follow`        |
+| A8  | `pnpm test:rust`, `pnpm lint:rust` y el CI cubren los dos paquetes                                                                                                                          | El recuento de A6 en el CI                          |
+
+`Runs` conserva las diferencias que son a propósito:
+
+|                                  | Transcriptor          | Separador                     | Telegram            |
+| -------------------------------- | --------------------- | ----------------------------- | ------------------- |
+| Pregunta por archivos existentes | Al guardar            | Antes de empezar y al guardar | Nunca               |
+| Cancelar mientras guarda         | No, termina enseguida | Sí, la copia es larga         | No guarda           |
+| Un reintento hereda              | Nada                  | Nada                          | Las partes enviadas |
+
+## Seguridad
+
+| #   | Requisito                                                                                                   | Prueba                                      |
+| --- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| S1  | La ventana no gana ningún permiso                                                                           | `capabilities/` no cambia                   |
+| S2  | Claves, contraseñas y cookies no llegan a la interfaz, a un registro ni a los argumentos, salvo lo previsto | Las que ya había, sin tocar                 |
+| S3  | `unsafe`, `unwrap`, `expect` y `panic`, prohibidos en los dos paquetes                                      | Clippy, con reglas comunes                  |
+| S4  | Nada de las pruebas llega al instalador: ni el yt-dlp falso ni `YMD_DATA_DIR` ni `YMD_TELEGRAM_API`         | Búsqueda en el `ymd.exe` final              |
+| S5  | Los registros del núcleo siguen saliendo, y censurados                                                      | La del filtro, que va por nombre de paquete |
+
+## Rendimiento
+
+| #   | Requisito                              | Límite                                      |
+| --- | -------------------------------------- | ------------------------------------------- |
+| P1  | Tamaño del instalador                  | +50 KB como mucho sobre 5 717 842 bytes     |
+| P2  | Memoria en reposo y tiempo de arranque | Sin diferencia apreciable, en cinco medidas |
+| P3  | Recompilar y probar tras un cambio     | No peor que con un solo paquete             |
+
+## Decisiones
+
+| Tema         | Decisión                                                     | Por qué                                                       |
+| ------------ | ------------------------------------------------------------ | ------------------------------------------------------------- |
+| Lugar        | `src-tauri/core/`                                            | `Cargo.lock`, las cachés y la auditoría se quedan donde están |
+| SQLite       | Sin interfaz                                                 | Las pruebas usan una base real, que dice más que una falsa    |
+| Tipos        | Uno solo para el núcleo y la interfaz: `model.rs`            | Duplicarlos añade conversiones y errores, y no quita ninguno  |
+| Carpetas     | Por función. Sin `domain`, `application` ni `infrastructure` | Con ellas no se puede probar nada que hoy no se pueda         |
+| Versión      | Una para los dos paquetes                                    | La usan el puente de cookies y las descargas                  |
+| Dependencias | Ninguna nueva                                                | No hace falta                                                 |

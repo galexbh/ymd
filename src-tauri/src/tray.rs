@@ -2,10 +2,13 @@
 //! keep running and «Descargar con ymd» answers at once); «Salir» in the icon's menu quits.
 //! When the tray cannot be created (some Linux desktops), the X closes ymd as before.
 
+use crate::app::{App, Event};
 use crate::model::{Language, Settings};
+use crate::shell::{focus_main, tell};
+use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, Runtime, Window, WindowEvent};
+use tauri::{AppHandle, Manager, Runtime, Window, WindowEvent};
 
 pub const TRAY_ID: &str = "main";
 const MENU_OPEN: &str = "open";
@@ -18,23 +21,11 @@ pub struct TrayLabels {
     pub quit: &'static str,
 }
 
-/// Whether `lang` is English; `System` follows `system_locale` (a BCP 47 / POSIX tag) and, like
-/// the UI, falls back to Spanish.
-pub fn is_english(lang: Language, system_locale: Option<&str>) -> bool {
-    match lang {
-        Language::En => true,
-        Language::Es => false,
-        Language::System => system_locale
-            .map(|l| l.trim().to_ascii_lowercase())
-            .is_some_and(|l| l.starts_with("en") && !l[2..].starts_with(char::is_alphabetic)),
-    }
-}
-
 /// What the dialog says when ymd cannot start, in the system's language: the settings may be
 /// what could not be read.
 pub fn cannot_start_text(system_locale: Option<&str>, why: &anyhow::Error) -> String {
     let newer = why.is::<crate::history::Newer>();
-    match (is_english(Language::System, system_locale), newer) {
+    match (Language::System.is_english(system_locale), newer) {
         (true, true) => "The Catalog was saved by a later version of ymd. \
                          Install the latest version to open it."
             .into(),
@@ -46,9 +37,9 @@ pub fn cannot_start_text(system_locale: Option<&str>, why: &anyhow::Error) -> St
     }
 }
 
-/// Labels for `lang` (see [`is_english`]).
+/// Labels for `lang` (see [`Language::is_english`]).
 pub fn tray_labels(lang: Language, system_locale: Option<&str>) -> TrayLabels {
-    if is_english(lang, system_locale) {
+    if lang.is_english(system_locale) {
         TrayLabels {
             open: "Open ymd",
             quit: "Quit",
@@ -94,7 +85,7 @@ pub fn create<R: Runtime>(app: &AppHandle<R>, lang: Language) -> bool {
             .menu(&build_menu(app, lang)?)
             .show_menu_on_left_click(false)
             .on_menu_event(|app, event| match event.id.as_ref() {
-                MENU_OPEN => crate::open_url::focus_main(app),
+                MENU_OPEN => focus_main(app),
                 // Same path as closing the last window: the run loop's exit events stop the
                 // downloads (`JobManager::shutdown`), keeping them resumable on next start.
                 MENU_QUIT => app.exit(0),
@@ -107,7 +98,7 @@ pub fn create<R: Runtime>(app: &AppHandle<R>, lang: Language) -> bool {
                     ..
                 } = event
                 {
-                    crate::open_url::focus_main(tray.app_handle());
+                    focus_main(tray.app_handle());
                 }
             });
         if let Some(icon) = app.default_window_icon() {
@@ -134,19 +125,6 @@ pub fn relabel<R: Runtime>(app: &AppHandle<R>, lang: Language) {
     }
 }
 
-/// Writes down that the notice was shown. Not from the window's thread, which would wait for the
-/// disk, nor while the settings are being saved, or one of the two changes would be lost.
-async fn remember_notice(state: std::sync::Arc<crate::state::AppState>) {
-    let _saving = state.core.saving_settings.lock().await;
-    let settings = state.core.update_settings(|s| s.tray_hint_shown = true);
-    let file = state.core.paths().settings_file();
-    let save = move || crate::settings::save(&file, &settings);
-    let saved = tokio::task::spawn_blocking(save).await;
-    if let Err(e) = saved.map_err(anyhow::Error::from).and_then(|saved| saved) {
-        log::warn!("tray: cannot save the notice flag: {e:#}");
-    }
-}
-
 /// `on_window_event` hook: the main window's X hides it to the tray when the setting asks for
 /// it; the first time, the setting remembers it and the UI is told to show the notice.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -157,7 +135,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         return;
     }
     let app = window.app_handle();
-    let Some(state) = app.try_state::<std::sync::Arc<crate::state::AppState>>() else {
+    let Some(state) = app.try_state::<Arc<App>>() else {
         return;
     };
     let tray_ready = app.tray_by_id(TRAY_ID).is_some();
@@ -167,8 +145,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             api.prevent_close();
             let _ = window.hide();
             if first_time {
-                tauri::async_runtime::spawn(remember_notice(std::sync::Arc::clone(&state)));
-                let _ = app.emit(crate::model::EVT_HIDDEN_TO_TRAY, ());
+                let state = Arc::clone(&state);
+                tauri::async_runtime::spawn(async move { state.remember_tray_notice().await });
+                tell(app, Event::HiddenToTray);
             }
         }
     }

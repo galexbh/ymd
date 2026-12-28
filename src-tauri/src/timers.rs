@@ -25,13 +25,13 @@ pub fn due(last: Option<SystemTime>, now: SystemTime, period: Duration) -> bool 
 }
 
 /// Runs `job` every `period` of wall-clock time, checking every `tick`. With `run_now` the
-/// first run happens right away; otherwise one `period` after now.
+/// first run happens right away; otherwise one `period` after now. In tokio's runtime.
 pub fn spawn_periodic<F, Fut>(period: Duration, tick: Duration, run_now: bool, mut job: F)
 where
     F: FnMut() -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    tauri::async_runtime::spawn(async move {
+    tokio::spawn(async move {
         let mut last = (!run_now).then(SystemTime::now);
         loop {
             let now = SystemTime::now();

@@ -44,7 +44,7 @@
 //! Built-in scenarios behave like the real yt-dlp for the argv ymd builds (`ytdlp::args`): they
 //! parse `-P home:/temp:`, `-o`, `--print`, `--progress-template`, `-x`, `--audio-format`,
 //! `--merge-output-format`, `--playlist-items`, `--download-archive` (items listed there are
-//! skipped, saved ones are added) and `-- <url>`, leave a file that is already there as it is, render the requested marker
+//! skipped, saved ones are added), `--simulate` (nothing is saved) and `-- <url>`, leave a file that is already there as it is, render the requested marker
 //! templates (`YMD|{json}`, `YMD_META|`, `YMD_ITEM|`, `YMD_FILE|` on stdout; `YMD_PP|` on stderr)
 //! with a subset of yt-dlp's output-template syntax, and write a real file under `home:`. When
 //! the argv carries no templates, ymd's default ones are used and the plain
@@ -611,6 +611,7 @@ struct Args {
     prints: Vec<(String, String)>,
     progress: Vec<(String, String)>,
     json: bool,
+    simulate: bool,
     no_warnings: bool,
     extract_audio: bool,
     audio_format: Option<String>,
@@ -632,6 +633,7 @@ fn parse_args(argv: &[String]) -> Args {
         let value = || argv.get(i + 1).cloned().unwrap_or_default();
         match arg {
             "-J" | "--dump-single-json" => a.json = true,
+            "--simulate" => a.simulate = true,
             "--no-warnings" => a.no_warnings = true,
             "-x" | "--extract-audio" => a.extract_audio = true,
             "-P" | "--paths" => {
@@ -877,6 +879,9 @@ fn scenario(argv: &[String]) -> i32 {
             say_err(&format!("fake-ytdlp: unknown scenario {other:?}"));
             return 2;
         }
+    }
+    if args.simulate {
+        return 0;
     }
 
     if args.json {

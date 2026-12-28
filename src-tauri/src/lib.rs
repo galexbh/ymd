@@ -12,6 +12,7 @@
 )]
 
 pub mod addon;
+pub mod app;
 pub mod auth;
 pub mod commands;
 pub mod deps;
@@ -24,18 +25,17 @@ pub mod paths;
 pub mod process;
 pub mod separate;
 pub mod settings;
-pub mod state;
+pub mod shell;
 pub mod telegram;
 pub mod timers;
 pub mod transcribe;
 pub mod tray;
 pub mod ytdlp;
 
+use crate::app::{App, Event, Folders};
 use crate::auth::keychain::OsKeychain;
-use crate::history::History;
-use crate::paths::AppPaths;
-use crate::state::{AppState, Core};
-use anyhow::Context;
+use crate::shell::TauriShell;
+use std::path::Path;
 use std::sync::Arc;
 use tauri::Manager;
 
@@ -58,10 +58,14 @@ pub fn maybe_run_netrc_helper() -> Option<i32> {
         eprintln!("{NO_DATA_DIR}");
         return Some(1);
     };
-    let store = OsKeychain {
+    Some(auth::netrc::helper_main(&args[1..], &accounts(&data_dir)))
+}
+
+/// The accounts of the keychain. The helper has to find the ones the window saved.
+fn accounts(data_dir: &Path) -> OsKeychain {
+    OsKeychain {
         index_file: data_dir.join("auth").join("accounts.json"),
-    };
-    Some(auth::netrc::helper_main(&args[1..], &store))
+    }
 }
 
 /// Runs the cookie-bridge native-messaging host when a Chromium browser launched ymd as
@@ -157,25 +161,23 @@ fn tell_and_quit(app: &tauri::AppHandle, why: &anyhow::Error) {
         .show(move |_| handle.exit(1));
 }
 
-fn start(app: &mut tauri::App) -> anyhow::Result<()> {
-    let handle = app.handle().clone();
-    let path = app.path();
-    let data_dir = path.app_data_dir()?;
-    let config_dir = path.app_config_dir()?;
-    let video_dir = path.video_dir().unwrap_or_else(|_| data_dir.join("Videos"));
-    let audio_dir = path.audio_dir().unwrap_or_else(|_| data_dir.join("Music"));
+fn start(tauri: &mut tauri::App) -> anyhow::Result<()> {
+    let handle = tauri.handle().clone();
+    let path = tauri.path();
+    let data = path.app_data_dir()?;
+    let folders = Folders {
+        config: path.app_config_dir()?,
+        videos: path.video_dir().unwrap_or_else(|_| data.join("Videos")),
+        music: path.audio_dir().unwrap_or_else(|_| data.join("Music")),
+        data,
+    };
 
     // Local logs first, so everything below is recorded. Old files go before the new one opens.
-    let logs_dir = paths::logs_dir(&data_dir);
-    diagnostics::retention::prune_logs(
-        &logs_dir,
-        std::time::SystemTime::now(),
-        diagnostics::retention::max_age(),
-        diagnostics::retention::LOG_MAX_BYTES,
-    );
+    let logs_dir = paths::logs_dir(&folders.data);
+    diagnostics::retention::prune(&logs_dir);
     if let Some(guard) = diagnostics::logging::init_app(&logs_dir) {
         // Flushed on `RunEvent::Exit` (Tauri never drops managed state).
-        app.manage(guard);
+        tauri.manage(guard);
     }
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
@@ -184,84 +186,14 @@ fn start(app: &mut tauri::App) -> anyhow::Result<()> {
         "ymd started"
     );
 
-    let defaults = settings::defaults(&video_dir, &audio_dir);
-    let settings = settings::load(&config_dir.join("settings.json"), defaults);
-    let paths = AppPaths::new(data_dir, config_dir, settings.bin_dir.as_deref());
-    // It can be on a drive that isn't there now. The tools show as missing then, and another
-    // folder can be chosen. A network drive takes seconds to say so, and nothing here needs it.
-    let bin_dir = paths.bin_dir.clone();
-    std::thread::spawn(move || {
-        if let Err(e) = std::fs::create_dir_all(&bin_dir) {
-            log::warn!("tools: cannot use the folder {}: {e}", bin_dir.display());
-        }
-    });
-    for dir in [
-        &paths.data_dir,
-        &paths.config_dir,
-        &paths.tmp_dir(),
-        &paths.auth_dir(),
-    ] {
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    }
-    // Plain cookie copies outlive their job only after a crash; none may stay on disk.
-    let swept = auth::cookies::sweep_stale_copies(&paths.tmp_dir());
-    if swept > 0 {
-        log::info!("removed {swept} left-over cookie copies");
-    }
-    // Temp files of an interrupted cookie sync (a native host killed mid-write).
-    let swept = auth::cookies::sweep_auth_temps(&paths);
-    if swept > 0 {
-        log::info!("removed {swept} left-over cookie temp files");
-    }
-
-    let history = Arc::new(History::open_or_begin_again(&paths.history_db())?);
-    // Downloads nobody resumed for weeks: forget the row and delete the partial files.
-    let cutoff = chrono::Utc::now() - chrono::Duration::days(history::PENDING_MAX_AGE_DAYS);
-    match history.pending_expire(cutoff) {
-        Ok(expired) => {
-            for id in &expired {
-                jobs::discard_tmp(&paths.tmp_dir(), id);
-            }
-            if !expired.is_empty() {
-                log::info!(
-                    "forgot {} unfinished downloads older than 14 days",
-                    expired.len()
-                );
-            }
-        }
-        Err(e) => log::warn!("pending jobs: cannot expire old ones: {e:#}"),
-    }
-    // Job dirs survive only for downloads that can still be resumed (nothing auto-starts:
-    // the Cola screen offers them). Any other `tmp/<uuid>` is left over from a crash.
-    match history.pending_list() {
-        Ok(rows) => {
-            let keep = rows.into_iter().map(|p| p.id).collect();
-            let orphans = jobs::sweep_orphan_tmp(&paths.tmp_dir(), || keep);
-            if orphans > 0 {
-                log::info!("removed {orphans} left-over job folders");
-            }
-        }
-        // Any of them could be one that can still be resumed.
-        Err(e) => log::warn!("pending jobs: cannot read them, nothing is cleaned up: {e:#}"),
-    }
-    let keychain = Arc::new(OsKeychain {
-        index_file: paths.auth_dir().join("accounts.json"),
-    });
-
-    let language = settings.language;
-    let state = Arc::new(AppState::new(Core::new(
-        handle.clone(),
-        paths,
-        settings,
-        history,
-        keychain,
-    )));
-    app.manage(state.clone());
-    tray::create(&handle, language);
+    let keychain = Arc::new(accounts(&folders.data));
+    let state = App::open(folders, Arc::new(TauriShell(handle.clone())), keychain)?;
+    tauri.manage(Arc::clone(&state));
+    tray::create(&handle, state.core.settings().language);
 
     // «Descargar con ymd» on a cold start: the browser link came in this process's argv.
     if let Some(url) = open_url::parse_open_url_arg(&arguments()) {
-        app.state::<open_url::PendingUrl>().set(url);
+        tauri.state::<open_url::PendingUrl>().set(url);
     }
 
     // Cookie bridge: (re)register the native-messaging host so it points at this ymd, which the
@@ -276,79 +208,8 @@ fn start(app: &mut tauri::App) -> anyhow::Result<()> {
         Err(e) => log::warn!("cookie bridge: cannot resolve the executable: {e}"),
     });
 
-    // Log retention: daily, by the wall clock (startup already pruned).
-    timers::spawn_periodic(timers::DAY, timers::DAILY_TICK, false, move || {
-        let logs_dir = logs_dir.clone();
-        async move {
-            let prune = move || {
-                diagnostics::retention::prune_logs(
-                    &logs_dir,
-                    std::time::SystemTime::now(),
-                    diagnostics::retention::max_age(),
-                    diagnostics::retention::LOG_MAX_BYTES,
-                )
-            };
-            if let Ok(removed) = tokio::task::spawn_blocking(prune).await {
-                tracing::info!(removed, "old log files pruned");
-            }
-        }
-    });
-
-    // yt-dlp auto-update: on startup, then once a day by the wall clock.
-    let update_state = state.clone();
-    timers::spawn_periodic(timers::DAY, timers::DAILY_TICK, true, move || {
-        commands::deps::auto_update(handle.clone(), update_state.clone())
-    });
-
-    // Temporary files (job dirs a Windows handle kept, crash leftovers, cookie copies): a tray
-    // session can last for weeks, so they are swept every 30 minutes too.
-    timers::spawn_periodic(timers::SWEEP_PERIOD, timers::SWEEP_TICK, false, move || {
-        let state = state.clone();
-        async move {
-            let result = tokio::task::spawn_blocking(move || sweep_temporaries(&state)).await;
-            if let Ok((dirs, copies)) = result {
-                if dirs + copies > 0 {
-                    log::info!(
-                        "periodic sweep: removed {dirs} job folders, {copies} cookie copies"
-                    );
-                }
-            }
-        }
-    });
+    tauri::async_runtime::spawn(async move { state.keep_up() });
     Ok(())
-}
-
-/// One periodic clean-up of `tmp/`: dirs of no active or resumable job and no transcript,
-/// separation or file for Telegram under way, and cookie copies no probe, cookie test or running job can still be using.
-fn sweep_temporaries(state: &AppState) -> (usize, usize) {
-    let tmp = state.core.paths().tmp_dir();
-    let dirs = state
-        .jobs
-        .sweep_tmp(|| match state.core.history.pending_list() {
-            Ok(rows) => rows
-                .into_iter()
-                .map(|p| p.id)
-                .chain(state.transcripts.ids())
-                .chain(state.separations.ids())
-                .chain(state.telegram.ids())
-                .collect(),
-            // Unknown rows: keep every job dir this time.
-            Err(_) => std::fs::read_dir(&tmp)
-                .map(|it| {
-                    it.flatten()
-                        .filter_map(|e| {
-                            model::JobId::try_parse(&e.file_name().to_string_lossy()).ok()
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-        });
-    let copies = auth::cookies::sweep_stale_copies_while_running(
-        &state.core.paths().tmp_dir(),
-        auth::cookies::STALE_COPY_AGE,
-        &state.jobs.active_ids(),
-    );
-    (dirs, copies)
 }
 
 pub fn run() {
@@ -358,12 +219,11 @@ pub fn run() {
         // First: a second `ymd` (e.g. `ymd --open-url` from the cookie-bridge host) hands its
         // argv to this one and exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            use tauri::Emitter;
             if let Some(url) = open_url::parse_open_url_arg(&argv) {
                 app.state::<open_url::PendingUrl>().set(url);
-                let _ = app.emit(model::EVT_OPEN_URL, ());
+                shell::tell(app, Event::OpenUrl);
             }
-            open_url::focus_main(app);
+            shell::focus_main(app);
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -449,15 +309,8 @@ pub fn run() {
             // «Salir» in the tray (`app.exit(0)`) or the last window closing: kill the
             // downloads now, but keep their `.part` files and rows so they can be resumed.
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
-                if let Some(state) = app.try_state::<Arc<AppState>>() {
-                    tauri::async_runtime::block_on(async {
-                        tokio::join!(
-                            state.jobs.shutdown(),
-                            state.transcripts.shutdown(),
-                            state.separations.shutdown(),
-                            state.telegram.shutdown()
-                        )
-                    });
+                if let Some(state) = app.try_state::<Arc<App>>() {
+                    tauri::async_runtime::block_on(state.shutdown());
                 }
                 if matches!(event, tauri::RunEvent::Exit) {
                     tracing::info!("ymd exiting");
@@ -468,7 +321,7 @@ pub fn run() {
             }
             // macOS: clicking the Dock icon brings back a window hidden to the menu bar.
             #[cfg(target_os = "macos")]
-            tauri::RunEvent::Reopen { .. } => open_url::focus_main(app),
+            tauri::RunEvent::Reopen { .. } => shell::focus_main(app),
             _ => {}
         }
     });

@@ -1,0 +1,79 @@
+//! What ymd needs from the program it lives in: Tauri in the app (`shell.rs`), a fake one in the
+//! tests. Nothing else in ymd knows that there is a window.
+
+use crate::model::{
+    DepProgress, DepsReport, Job, JobId, QueueSchedule, SeparationJob, TelegramSend,
+    TelegramStatus, TranscriptJob, EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS, EVT_HIDDEN_TO_TRAY,
+    EVT_JOB_REMOVED, EVT_JOB_UPDATE, EVT_OPEN_URL, EVT_QUEUE_SCHEDULE, EVT_SEPARATION_UPDATE,
+    EVT_TELEGRAM_SEND, EVT_TELEGRAM_STATUS, EVT_TRANSCRIPT_UPDATE,
+};
+use serde::Serialize;
+
+pub trait Shell: Send + Sync + 'static {
+    /// Tells the window something. It must not call back into ymd nor wait: some lists are held
+    /// meanwhile, so that what happens is told in order.
+    fn emit(&self, event: Event<'_>);
+    /// The language of the system, such as `es-HN`.
+    fn locale(&self) -> Option<String>;
+    /// The text of the clipboard. Nothing while the window is hidden: nobody sees then that ymd
+    /// is looking. May block.
+    fn clipboard(&self) -> Option<String>;
+    fn clear_clipboard(&self);
+}
+
+/// Everything the window is told. It serializes as its payload.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(untagged)]
+pub enum Event<'a> {
+    Job(&'a Job),
+    JobRemoved(&'a JobId),
+    QueueSchedule(&'a QueueSchedule),
+    Transcript(&'a TranscriptJob),
+    Separation(&'a SeparationJob),
+    TelegramStatus(&'a TelegramStatus),
+    TelegramSend(&'a TelegramSend),
+    DepProgress(&'a DepProgress),
+    DepsChanged(&'a DepsReport),
+    OpenUrl,
+    HiddenToTray,
+}
+
+impl Event<'_> {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Job(_) => EVT_JOB_UPDATE,
+            Self::JobRemoved(_) => EVT_JOB_REMOVED,
+            Self::QueueSchedule(_) => EVT_QUEUE_SCHEDULE,
+            Self::Transcript(_) => EVT_TRANSCRIPT_UPDATE,
+            Self::Separation(_) => EVT_SEPARATION_UPDATE,
+            Self::TelegramStatus(_) => EVT_TELEGRAM_STATUS,
+            Self::TelegramSend(_) => EVT_TELEGRAM_SEND,
+            Self::DepProgress(_) => EVT_DEPS_PROGRESS,
+            Self::DepsChanged(_) => EVT_DEPS_CHANGED,
+            Self::OpenUrl => EVT_OPEN_URL,
+            Self::HiddenToTray => EVT_HIDDEN_TO_TRAY,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, to_value};
+
+    #[test]
+    fn an_event_is_its_payload() {
+        let schedule = QueueSchedule { start_at: None };
+        let event = Event::QueueSchedule(&schedule);
+        assert_eq!(event.name(), "queue://schedule");
+        assert_eq!(to_value(event).unwrap(), to_value(&schedule).unwrap());
+
+        let id = JobId::nil();
+        assert_eq!(
+            to_value(Event::JobRemoved(&id)).unwrap(),
+            json!(id.to_string())
+        );
+        // What Tauri sends for `()`.
+        assert_eq!(to_value(Event::OpenUrl).unwrap(), to_value(()).unwrap());
+    }
+}
