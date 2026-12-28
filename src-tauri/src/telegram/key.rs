@@ -4,6 +4,7 @@
 //! memory of ymd and in the keychain of the system: `Debug` hides it, and there is no way to
 //! print it by accident.
 
+use sha2::{Digest, Sha256};
 use std::fmt;
 
 /// The largest text looked at: whatever is longer is something else that was copied.
@@ -33,7 +34,16 @@ impl Key {
     pub fn secret(&self) -> &str {
         &self.0
     }
+
+    /// Tells this key from another one without keeping either.
+    pub fn print(&self) -> Print {
+        Print(Sha256::digest(&self.0).into())
+    }
 }
+
+/// The fingerprint of a key, which can't be turned back into it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Print([u8; 32]);
 
 impl fmt::Debug for Key {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

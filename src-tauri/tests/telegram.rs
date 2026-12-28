@@ -96,6 +96,8 @@ struct FakeEnv {
     clipboard: Mutex<Option<String>>,
     /// Copied right after somebody reads the clipboard.
     copied_next: Mutex<Option<String>>,
+    /// Entries leave the catalog as soon as they are queued.
+    leaving: AtomicBool,
     statuses: Mutex<Vec<TelegramStatus>>,
     sends: Mutex<Vec<TelegramSend>>,
 }
@@ -141,6 +143,9 @@ impl TelegramEnv for FakeEnv {
         self.statuses.lock().unwrap().push(status.clone());
     }
     fn send(&self, send: &TelegramSend) {
+        if send.stage == Stage::Queued && self.leaving.load(Ordering::SeqCst) {
+            self.history.delete(send.item_id).unwrap();
+        }
         self.sends.lock().unwrap().push(send.clone());
     }
 }
@@ -160,6 +165,7 @@ fn pace() -> Pace {
         tries: 3,
         stall: Duration::from_millis(1500),
         link: Duration::from_secs(20),
+        busy: Duration::from_millis(500),
     }
 }
 
@@ -184,6 +190,7 @@ fn harness_with(pace: Pace) -> Harness {
         keys: FakeKeys::default(),
         clipboard: Mutex::default(),
         copied_next: Mutex::default(),
+        leaving: AtomicBool::default(),
         statuses: Mutex::default(),
         sends: Mutex::default(),
     });
@@ -523,6 +530,25 @@ async fn a_bot_that_works_for_another_program_is_not_used() {
     assert!(!h.env.notes().exists());
 }
 
+/// The other program can let go of it while its key is still in the clipboard.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_busy_bot_is_asked_again() {
+    let h = harness();
+    let hook = json!({ "url": "https://example.com/hook" });
+    h.server.next("getWebhookInfo", Reply::Result(hook));
+    h.copy(KEY);
+    let look = || h.telegram.look_for_key();
+    assert_eq!(code_of(look().await), ErrorCode::TelegramBusy);
+    // Not each time the window looks.
+    let asked = h.server.asked().len();
+    assert_eq!(code_of(look().await), ErrorCode::TelegramBusy);
+    assert_eq!(h.server.asked().len(), asked);
+
+    tokio::time::sleep(pace().busy).await;
+    assert_eq!(look().await.unwrap().stage, TelegramStage::Unlinked);
+    assert_eq!(h.clipboard(), None);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn without_a_keychain_it_lasts_until_ymd_closes() {
     let h = harness();
@@ -580,6 +606,27 @@ async fn it_remembers_without_connecting_nor_asking_the_keychain() {
 }
 
 // ───────────────────────────── The account ─────────────────────────────
+
+/// It works, but the next time ymd opens it has to be linked again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_that_could_not_be_kept_is_told() {
+    let h = harness();
+    h.telegram.set_key(KEY).await.unwrap();
+    // A folder in its place: the file can't be replaced.
+    std::fs::remove_file(h.env.notes()).unwrap();
+    std::fs::create_dir(h.env.notes()).unwrap();
+    h.telegram.link().await.unwrap();
+    h.server.person_says(ANA, &format!("/start {}", h.code()));
+    eventually("it says so", || h.telegram.status().trouble.is_some()).await;
+    assert_eq!(h.stage(), TelegramStage::On);
+    let item = h.save("a.mp3", "");
+    let send = h.send(item).await;
+    assert_eq!(h.end(&send).await.stage, Stage::Done);
+
+    // It goes with the bot.
+    std::fs::remove_dir(h.env.notes()).unwrap();
+    assert_eq!(h.telegram.off().await.unwrap().trouble, None);
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn pressing_start_links_the_account() {
@@ -994,6 +1041,31 @@ async fn a_long_audio_goes_on_from_the_part_that_is_missing() {
     assert_eq!(sent()[4..], [part(1), part(2), part(3)]);
 }
 
+/// The parts that are missing are those of another audio, though it weighs the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_file_starts_from_the_first_part() {
+    let h = harness();
+    h.link().await;
+    let item = h.save("largo.mp3", "swollen 45");
+    h.enlarge("largo.mp3", 60_000_000);
+    h.server.next("sendAudio", Reply::Result(json!(true)));
+    h.server.next("sendAudio", Reply::Error(400, "Bad Request"));
+    let send = h.send(item).await;
+    assert_eq!(h.failure(&send).await.0, ErrorCode::TelegramFailed);
+
+    let file = std::fs::File::options()
+        .write(true)
+        .open(h.song("largo.mp3"));
+    let later = std::time::SystemTime::now() + Duration::from_secs(60);
+    file.unwrap().set_modified(later).unwrap();
+    let send = h.send(item).await;
+    assert_eq!(h.end(&send).await.stage, Stage::Done);
+    let asked = h.server.asked_for("sendAudio");
+    let titles: Vec<_> = asked[2..].iter().map(|a| field(a, "title")).collect();
+    let part = |n| format!("Una canción (parte {n} de 3)");
+    assert_eq!(titles, [part(1), part(2), part(3)]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_that_stops_moving_is_tried_again() {
     let h = harness();
@@ -1029,6 +1101,19 @@ async fn canceling_cuts_the_connection() {
     assert_eq!(h.end(&second).await.stage, Stage::Done);
     assert_eq!(h.last(&first).stage, Stage::Canceled);
     h.is_idle().await;
+}
+
+/// Between looking at the entry and queuing it, when `forget_gone` does not see it yet.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_leaves_is_not_sent() {
+    let h = harness();
+    h.link().await;
+    let item = h.save("a.mp3", "");
+    h.env.leaving.store(true, Ordering::SeqCst);
+    let send = h.send(item).await;
+    assert_eq!(h.end(&send).await.stage, Stage::Canceled);
+    assert_eq!(h.server.asked_for("sendAudio").len(), 0);
+    assert!(h.telegram.sends().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]

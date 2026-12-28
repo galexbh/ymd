@@ -691,7 +691,11 @@
     "unlinked": "You already have your bot, {{bot}}. Press Start in its chat so ymd knows who to send the files to.",
     "on": {
       "about": "Open a file’s menu in the Catalog and choose Send to Telegram. It arrives in your bot’s chat.",
-      "how": "Audio over {{size}} MB arrives in parts. A video has to be smaller."
+      "how": "Audio over {{size}} MB arrives in parts. A video has to be smaller.",
+      "notKept": {
+        "title": "ymd couldn’t save your account",
+        "body": "It works until you close ymd. After that you’ll have to link it again."
+      }
     },
     "step": "Step {{n}} of 2",
     "create": {

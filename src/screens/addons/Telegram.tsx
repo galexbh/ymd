@@ -206,6 +206,11 @@ function About({ id, status }: { id: string; status: TelegramStatus }) {
         </>
       )}
       {stage !== "off" && !status.kept && <NotKept />}
+      {stage === "on" && status.trouble && (
+        <Notice tone="warning" title={t("telegram.on.notKept.title")}>
+          {t("telegram.on.notKept.body")}
+        </Notice>
+      )}
       <dl className={s.facts}>
         {stage === "off" && (
           <Fact name={t("addons.facts.download")}>{t("telegram.facts.download")}</Fact>

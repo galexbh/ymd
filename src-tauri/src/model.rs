@@ -963,7 +963,8 @@ pub struct TelegramStatus {
     pub link: Option<String>,
     /// The key is in the keychain of the system. Without one it goes when ymd closes.
     pub kept: bool,
-    /// Why there is no bot any more, or why the wait for the account goes on.
+    /// Why there is no bot any more, or why the wait for the account goes on. With an account, why
+    /// it has to be linked again the next time ymd opens.
     pub trouble: Option<ErrorCode>,
     /// Bytes of the largest file it takes.
     pub file_limit: u64,

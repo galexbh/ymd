@@ -232,6 +232,13 @@ describe("Telegram", () => {
     expect(screen.queryByText("Clave guardada")).toBeNull();
   });
 
+  it("says when the account has to be linked again the next time", async () => {
+    const app = await open({ telegram: "on" });
+    expect(screen.queryByText("ymd no pudo guardar tu cuenta")).toBeNull();
+    act(() => app.be.loseAccount());
+    expect(await screen.findByText("ymd no pudo guardar tu cuenta")).toBeInTheDocument();
+  });
+
   it("turning it off asks first, and starts again from the beginning", async () => {
     const app = await open({ telegram: "on" });
     await press(app, "Desactivar");

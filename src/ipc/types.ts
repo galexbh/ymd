@@ -584,7 +584,8 @@ export interface TelegramStatus {
   link: string | null;
   /** the key is in the keychain of the system; without one it goes when ymd closes */
   kept: boolean;
-  /** why there is no bot any more, or why the wait for the account goes on */
+  /** why there is no bot any more, or why the wait for the account goes on; with an account, why
+   * it has to be linked again the next time ymd opens */
   trouble: ErrorCode | null;
   /** bytes of the largest file it takes */
   fileLimit: number;

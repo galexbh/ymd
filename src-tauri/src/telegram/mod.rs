@@ -25,12 +25,12 @@ use crate::model::{
 };
 use anyhow::Context;
 use api::{Api, Failure};
-use key::{Key, KeyStore};
+use key::{Key, KeyStore, Print};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{watch, Semaphore};
 
 /// The bot gets the icon of ymd.
@@ -65,6 +65,8 @@ pub struct Pace {
     pub stall: Duration,
     /// How long the address that links an account works.
     pub link: Duration,
+    /// Before asking again for a bot that works for another program.
+    pub busy: Duration,
 }
 
 impl Default for Pace {
@@ -75,6 +77,7 @@ impl Default for Pace {
             tries: 10,
             stall: Duration::from_secs(60),
             link: Duration::from_secs(10 * 60),
+            busy: Duration::from_secs(30),
         }
     }
 }
@@ -116,9 +119,44 @@ struct State {
     session: Option<Session>,
     waiting: Option<Waiting>,
     trouble: Option<ErrorCode>,
-    /// The last key that was of no use and why, not to ask Telegram once and again while it is in
-    /// the clipboard.
-    useless: Option<(Arc<Key>, ErrorCode)>,
+    useless: Option<Useless>,
+}
+
+/// The last key that was of no use, not to ask Telegram once and again while it is in the
+/// clipboard.
+struct Useless {
+    print: Print,
+    why: Uselessness,
+}
+
+enum Uselessness {
+    Wrong,
+    /// Another program has the bot, and it was asked then. It can let go of it.
+    Busy(Instant),
+}
+
+impl Useless {
+    /// Nothing if what failed says nothing of the key.
+    fn new(key: &Key, failure: &Failure) -> Option<Self> {
+        let why = match failure {
+            Failure::Key => Uselessness::Wrong,
+            Failure::Busy => Uselessness::Busy(Instant::now()),
+            _ => return None,
+        };
+        let print = key.print();
+        Some(Self { print, why })
+    }
+
+    /// Why `key` is not worth asking for yet.
+    fn of(&self, key: &Key, busy: Duration) -> Option<Failure> {
+        if self.print != key.print() {
+            return None;
+        }
+        match self.why {
+            Uselessness::Wrong => Some(Failure::Key),
+            Uselessness::Busy(asked) => (asked.elapsed() < busy).then_some(Failure::Busy),
+        }
+    }
 }
 
 pub struct Telegram {
@@ -231,11 +269,9 @@ impl Telegram {
         let Some(key) = text.as_deref().and_then(Key::parse) else {
             return Ok(self.status());
         };
-        if let Some((useless, code)) = &self.state().useless {
-            if **useless == key {
-                let busy = *code == ErrorCode::TelegramBusy;
-                return Err(error(if busy { Failure::Busy } else { Failure::Key }));
-            }
+        let known = |useless: &Useless| useless.of(&key, self.pace.busy);
+        if let Some(failure) = self.state().useless.as_ref().and_then(known) {
+            return Err(error(failure));
         }
         self.use_key(key).await
     }
@@ -255,12 +291,10 @@ impl Telegram {
         let bot = match self.check(&key).await {
             Ok(bot) => bot,
             Err(failure) => {
-                let useless = matches!(failure, Failure::Key | Failure::Busy);
-                let failure = error(failure);
-                if useless {
-                    self.state().useless = Some((Arc::new(key), failure.code));
+                if let Some(useless) = Useless::new(&key, &failure) {
+                    self.state().useless = Some(useless);
                 }
-                return Err(failure);
+                return Err(error(failure));
             }
         };
         let notes = Notes { bot, account: None };
@@ -369,12 +403,12 @@ impl Telegram {
             link::Outcome::Spoiled => None,
             link::Outcome::Failed(failure) => Some(failure),
         };
-        let useless = matches!(failure, Some(Failure::Key | Failure::Busy));
+        let useless = failure.as_ref().and_then(|f| Useless::new(key, f));
         let code = failure.map(|failure| error(failure).code);
-        if useless {
+        if useless.is_some() {
             // The person starts again with another bot. Turning this one off ends the wait, and
             // with it the task this runs in.
-            self.state().useless = code.map(|code| (Arc::clone(key), code));
+            self.state().useless = useless;
             let me = Arc::clone(self);
             tokio::spawn(async move {
                 if let Err(e) = me.off().await {
@@ -411,6 +445,13 @@ impl Telegram {
         tokio::spawn(async move {
             if let Err(e) = me.remember_account().await {
                 log::warn!("telegram: cannot remember the account: {}", e.detail);
+                me.change(|state| {
+                    // It may be off by now, or be another bot.
+                    let alive = state.session.as_ref().map(|s| s.alive.subscribe());
+                    if alive.is_some_and(|alive| alive.same_channel(&gone)) {
+                        state.trouble = Some(e.code);
+                    }
+                });
             }
             tokio::select! {
                 biased;

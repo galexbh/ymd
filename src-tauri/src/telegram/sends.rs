@@ -13,6 +13,7 @@
 
 use super::api::Failure;
 use super::{error, media, Key, Telegram};
+use crate::addon::files::Stamp;
 use crate::addon::{blocking, changed, Gone, Stop, SHUTDOWN_LIMIT};
 use crate::diagnostics::{elapsed_ms, wire_name};
 use crate::history::Recording;
@@ -30,7 +31,7 @@ use tokio::sync::watch;
 /// How far a run got: with the same file, another one goes on from there.
 #[derive(Clone, Copy, PartialEq)]
 struct Sent {
-    size: u64,
+    of: Stamp,
     parts: usize,
     done: usize,
 }
@@ -201,17 +202,22 @@ impl Telegram {
         let (run_id, path) = (&task.run_id, Path::new(&task.item.filepath));
         self.advance(run_id, |send| send.stage = Stage::Preparing)?;
         let chat = self.chat().ok_or(Stop::Canceled)?;
-        let its = Arc::clone(task);
-        let size = blocking(move || {
-            let found = std::fs::metadata(&its.item.filepath);
-            let found = found.map_err(|e| changed(&e.kind().to_string()))?;
-            if !found.is_file() {
+        let (me, its) = (Arc::clone(self), Arc::clone(task));
+        let stamp = blocking(move || {
+            // It could leave before the run was in the list, for `forget_gone` to find it.
+            if me.env.history().recording(its.item.id)?.is_none() {
+                return Ok(None);
+            }
+            let file = Path::new(&its.item.filepath);
+            let stamp = Stamp::of(file).map_err(|e| changed(&e.kind().to_string()))?;
+            if !file.is_file() {
                 return Err(changed("it is not a file"));
             }
             std::fs::create_dir_all(&its.dir).map_err(CommandError::unknown)?;
-            Ok(found.len())
-        })
-        .await?;
+            Ok(Some(stamp))
+        });
+        let stamp = stamp.await?.ok_or(Stop::Canceled)?;
+        let size = stamp.size();
         if size > media::FILE_LIMIT && task.item.kind == MediaKind::Video {
             return Err(error(Failure::TooLarge).into());
         }
@@ -238,7 +244,7 @@ impl Telegram {
         };
         let count = files.len();
         // What it had sent, if it is still the same file in the same parts.
-        let already = task.sent.filter(|s| s.size == size && s.parts == count);
+        let already = task.sent.filter(|s| s.of == stamp && s.parts == count);
         let already = already.map_or(0, |s| s.done);
         self.advance(run_id, |send| {
             send.stage = Stage::Sending;
@@ -255,7 +261,7 @@ impl Telegram {
                 () = gone() => return Err(Stop::Canceled),
             }
             let sent = Sent {
-                size,
+                of: stamp,
                 parts: count,
                 done: n + 1,
             };

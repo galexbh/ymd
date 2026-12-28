@@ -691,7 +691,11 @@
     "unlinked": "Ya tienes tu bot, {{bot}}. Falta que pulses Iniciar en su chat para que ymd sepa a quién enviarle los archivos.",
     "on": {
       "about": "Abre el menú de un archivo en el Catálogo y elige Enviar a Telegram. Te llega al chat de tu bot.",
-      "how": "Un audio de más de {{size}} MB llega en partes. Un video tiene que pesar menos."
+      "how": "Un audio de más de {{size}} MB llega en partes. Un video tiene que pesar menos.",
+      "notKept": {
+        "title": "ymd no pudo guardar tu cuenta",
+        "body": "Funciona hasta que cierres ymd. Después tendrás que vincularla otra vez."
+      }
     },
     "step": "Paso {{n}} de 2",
     "create": {

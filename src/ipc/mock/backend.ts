@@ -733,6 +733,11 @@ export class MockBackend {
     });
   }
 
+  /** ymd could not write down whose the bot is. */
+  loseAccount(): void {
+    this.setTelegram({ trouble: "disk_full" });
+  }
+
   /** While ymd waits for the account: the connection goes, or the address expires, or the bot is
    * of no use. */
   troubleLinking(code: ErrorCode | null): void {
