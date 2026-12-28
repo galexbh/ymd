@@ -1,5 +1,6 @@
-//! Tauri commands: thin async wrappers over the domain modules. Every command returns
-//! `CmdResult<T>` so the UI always gets `{ code, detail }` on failure.
+//! Tauri commands: each one receives, calls ymd (`app`) and answers. A rule here could not be
+//! tested without a window. Every command returns `CmdResult<T>` so the UI always gets
+//! `{ code, detail }` on failure.
 
 pub mod auth;
 pub mod deps;
@@ -12,21 +13,7 @@ pub mod settings;
 pub mod telegram;
 pub mod transcribe;
 
-use crate::model::{CmdResult, CommandError};
-use crate::state::AppState;
+use crate::app::{blocking, App};
 use std::sync::Arc;
 
-pub type State<'a> = tauri::State<'a, Arc<AppState>>;
-
-/// Runs `f` on tokio's blocking pool. For the disk, SQLite and above all the keychain, which
-/// can wait for the user to unlock it: a command must not hold a thread downloads run on.
-async fn blocking<T, E>(f: impl FnOnce() -> Result<T, E> + Send + 'static) -> CmdResult<T>
-where
-    T: Send + 'static,
-    E: Into<CommandError> + Send + 'static,
-{
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(CommandError::unknown)?
-        .map_err(Into::into)
-}
+pub type State<'a> = tauri::State<'a, Arc<App>>;

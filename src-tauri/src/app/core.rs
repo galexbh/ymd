@@ -1,5 +1,6 @@
-//! Application state, and the real `JobEnv` built on it. Owner: integration (main thread).
+//! What everything shares, and the real side of the ports of the queue, the add-ons and Telegram.
 
+use super::shell::{Event, Shell};
 use crate::auth::keychain::SecretStore;
 use crate::deps::manager::DepsManager;
 use crate::deps::separator::Separator;
@@ -7,12 +8,10 @@ use crate::deps::transcriber::Transcriber;
 use crate::deps::translator::Translator;
 use crate::deps::Tools;
 use crate::history::History;
-use crate::jobs::{JobEnv, JobManager};
+use crate::jobs::JobEnv;
 use crate::model::{
     EnqueueRequest, Job, JobId, PendingJob, Preset, QueueSchedule, SeparationJob, Settings,
-    TelegramSend, TelegramStatus, TranscriptJob, EVT_JOB_REMOVED, EVT_JOB_UPDATE,
-    EVT_QUEUE_SCHEDULE, EVT_SEPARATION_UPDATE, EVT_TELEGRAM_SEND, EVT_TELEGRAM_STATUS,
-    EVT_TRANSCRIPT_UPDATE,
+    TelegramSend, TelegramStatus, TranscriptJob,
 };
 use crate::paths::AppPaths;
 use crate::separate::{SeparateEnv, Separations};
@@ -22,16 +21,15 @@ use crate::transcribe::{TranscriptEnv, Transcripts};
 use crate::ytdlp::progress::SavedFile;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
-use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_clipboard_manager::ClipboardExt;
 
 /// Everything but the job queue, the transcripts, the separations and Telegram, which run on top of
 /// it (see the `JobEnv`, `TranscriptEnv`, `SeparateEnv` and `TelegramEnv` impls).
 pub struct Core {
-    pub app: AppHandle,
+    pub shell: Arc<dyn Shell>,
     pub deps: tokio::sync::RwLock<Arc<DepsManager>>,
     pub history: Arc<History>,
-    pub keychain: Arc<dyn SecretStore>,
+    /// It also gives the passwords, so only `app` reaches it.
+    pub(super) keychain: Arc<dyn SecretStore>,
     /// Held while a settings change is saved and applied.
     pub saving_settings: tokio::sync::Mutex<()>,
     paths: RwLock<Arc<AppPaths>>,
@@ -47,43 +45,9 @@ struct Works {
     telegram: Weak<Telegram>,
 }
 
-/// What the commands get.
-pub struct AppState {
-    pub core: Arc<Core>,
-    pub jobs: Arc<JobManager>,
-    pub transcripts: Arc<Transcripts>,
-    pub separations: Arc<Separations>,
-    pub telegram: Arc<Telegram>,
-}
-
-impl AppState {
-    pub fn new(core: Core) -> Self {
-        let core = Arc::new(core);
-        // What the add-ons do is heavy, so it goes one at a time.
-        let turn = Arc::new(tokio::sync::Semaphore::new(1));
-        let transcripts = Transcripts::new(core.clone(), Arc::clone(&turn));
-        let separations = Separations::new(core.clone(), turn);
-        let telegram = Telegram::new(core.clone());
-        let works = Works {
-            transcripts: Arc::downgrade(&transcripts),
-            separations: Arc::downgrade(&separations),
-            telegram: Arc::downgrade(&telegram),
-        };
-        // Never set before: `core` was made just now.
-        let _ = core.works.set(works);
-        Self {
-            jobs: JobManager::new(core.clone()),
-            transcripts,
-            separations,
-            telegram,
-            core,
-        }
-    }
-}
-
 impl Core {
     pub fn new(
-        app: AppHandle,
+        shell: Arc<dyn Shell>,
         paths: AppPaths,
         settings: Settings,
         history: Arc<History>,
@@ -91,7 +55,7 @@ impl Core {
     ) -> Self {
         let deps = DepsManager::new(paths.clone(), settings.ytdlp_channel);
         Self {
-            app,
+            shell,
             deps: tokio::sync::RwLock::new(Arc::new(deps)),
             history,
             keychain,
@@ -99,6 +63,39 @@ impl Core {
             paths: RwLock::new(Arc::new(paths)),
             settings: RwLock::new(Arc::new(settings)),
             works: OnceLock::new(),
+        }
+    }
+
+    /// Who works on files of the catalog, to be told when one leaves it.
+    pub(super) fn serves(
+        &self,
+        transcripts: &Arc<Transcripts>,
+        separations: &Arc<Separations>,
+        telegram: &Arc<Telegram>,
+    ) {
+        let works = Works {
+            transcripts: Arc::downgrade(transcripts),
+            separations: Arc::downgrade(separations),
+            telegram: Arc::downgrade(telegram),
+        };
+        if self.works.set(works).is_err() {
+            log::error!("the works of a core are set only once");
+        }
+    }
+
+    /// Stops what is being made from files that are no longer in the catalog. May block (SQLite).
+    pub fn forget_gone(&self) {
+        let Some(works) = self.works.get() else {
+            return;
+        };
+        if let Some(transcripts) = works.transcripts.upgrade() {
+            transcripts.forget_gone();
+        }
+        if let Some(separations) = works.separations.upgrade() {
+            separations.forget_gone();
+        }
+        if let Some(telegram) = works.telegram.upgrade() {
+            telegram.forget_gone();
         }
     }
 
@@ -130,15 +127,33 @@ impl Core {
         change(Arc::make_mut(&mut current));
         Arc::clone(&current)
     }
+    /// The manager of the tools in use now. Not under its lock: what it does can take long, and
+    /// saving settings would wait.
+    pub async fn deps(&self) -> Arc<DepsManager> {
+        self.deps.read().await.clone()
+    }
     pub async fn tools(&self) -> Tools {
-        // Not under the lock: it may look for the runtimes, and saving settings would wait.
-        let deps = self.deps.read().await.clone();
-        deps.tools().await
+        self.deps().await.tools().await
+    }
+    pub async fn transcriber(&self) -> Transcriber {
+        let deps = self.deps().await;
+        let found = tokio::task::spawn_blocking(move || deps.transcriber()).await;
+        found.unwrap_or(Transcriber::Missing)
+    }
+    pub async fn translator(&self) -> Translator {
+        let deps = self.deps().await;
+        let found = tokio::task::spawn_blocking(move || deps.translator()).await;
+        found.unwrap_or(Translator::Missing)
+    }
+    pub async fn separator(&self) -> Separator {
+        let deps = self.deps().await;
+        let found = tokio::task::spawn_blocking(move || deps.separator()).await;
+        found.unwrap_or(Separator::Missing)
     }
     /// Whether ymd speaks English now.
     fn english(&self) -> bool {
-        let system = tauri_plugin_os::locale();
-        crate::tray::is_english(self.settings().language, system.as_deref())
+        let system = self.shell.locale();
+        self.settings().language.is_english(system.as_deref())
     }
     /// The running executable, used as the `--netrc-cmd` helper.
     pub fn helper_exe() -> PathBuf {
@@ -181,16 +196,14 @@ impl JobEnv for Core {
     fn archive_file(&self) -> PathBuf {
         self.paths().archive_file()
     }
-    /// Tauri leaves it for the thread of the window and goes on. With its `tracing` feature it
-    /// would wait for that thread, and with the list held that must not happen.
     fn emit(&self, job: &Job) {
-        let _ = self.app.emit(EVT_JOB_UPDATE, job);
+        self.shell.emit(Event::Job(job));
     }
     fn schedule_changed(&self, start_at: Option<&str>) {
         let payload = QueueSchedule {
             start_at: start_at.map(String::from),
         };
-        let _ = self.app.emit(EVT_QUEUE_SCHEDULE, &payload);
+        self.shell.emit(Event::QueueSchedule(&payload));
     }
     fn first_seq(&self) -> u64 {
         // Accession numbers continue after the last archived download.
@@ -201,17 +214,7 @@ impl JobEnv for Core {
     fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) -> anyhow::Result<()> {
         self.history.record(job, preset, file)?;
         // The entry of a file that was downloaded again is a new one.
-        if let Some(works) = self.works.get() {
-            if let Some(transcripts) = works.transcripts.upgrade() {
-                transcripts.forget_gone();
-            }
-            if let Some(separations) = works.separations.upgrade() {
-                separations.forget_gone();
-            }
-            if let Some(telegram) = works.telegram.upgrade() {
-                telegram.forget_gone();
-            }
-        }
+        self.forget_gone();
         Ok(())
     }
     fn is_filed(&self, path: &str) -> bool {
@@ -232,7 +235,7 @@ impl JobEnv for Core {
     }
     /// An old finished job was evicted from the list: the UI drops its row too.
     fn removed(&self, id: &JobId) {
-        let _ = self.app.emit(EVT_JOB_REMOVED, id);
+        self.shell.emit(Event::JobRemoved(id));
     }
 }
 
@@ -247,20 +250,12 @@ impl TranscriptEnv for Core {
     fn transcriber(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Transcriber> + Send + '_>> {
-        Box::pin(async {
-            let deps = self.deps.read().await.clone();
-            let found = tokio::task::spawn_blocking(move || deps.transcriber()).await;
-            found.unwrap_or(Transcriber::Missing)
-        })
+        Box::pin(Core::transcriber(self))
     }
     fn translator(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Translator> + Send + '_>> {
-        Box::pin(async {
-            let deps = self.deps.read().await.clone();
-            let found = tokio::task::spawn_blocking(move || deps.translator()).await;
-            found.unwrap_or(Translator::Missing)
-        })
+        Box::pin(Core::translator(self))
     }
     fn auth_args(&self) -> Vec<String> {
         Core::auth_args(self, None)
@@ -272,7 +267,7 @@ impl TranscriptEnv for Core {
         &self.history
     }
     fn emit(&self, job: &TranscriptJob) {
-        let _ = self.app.emit(EVT_TRANSCRIPT_UPDATE, job);
+        self.shell.emit(Event::Transcript(job));
     }
 }
 
@@ -284,11 +279,7 @@ impl SeparateEnv for Core {
     fn separator(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Separator> + Send + '_>> {
-        Box::pin(async {
-            let deps = self.deps.read().await.clone();
-            let found = tokio::task::spawn_blocking(move || deps.separator()).await;
-            found.unwrap_or(Separator::Missing)
-        })
+        Box::pin(Core::separator(self))
     }
     fn english(&self) -> bool {
         Core::english(self)
@@ -300,7 +291,7 @@ impl SeparateEnv for Core {
         &self.history
     }
     fn emit(&self, job: &SeparationJob) {
-        let _ = self.app.emit(EVT_SEPARATION_UPDATE, job);
+        self.shell.emit(Event::Separation(job));
     }
 }
 
@@ -324,21 +315,16 @@ impl TelegramEnv for Core {
     fn notes(&self) -> PathBuf {
         self.paths().auth_dir().join("telegram.json")
     }
-    /// Not while the window is hidden in the tray: nobody sees then that ymd is looking.
     fn clipboard(&self) -> Option<String> {
-        let window = self.app.get_webview_window("main")?;
-        window.is_visible().ok().filter(|visible| *visible)?;
-        self.app.clipboard().read_text().ok()
+        self.shell.clipboard()
     }
     fn clear_clipboard(&self) {
-        if self.app.clipboard().clear().is_err() {
-            log::warn!("telegram: the key could not be taken out of the clipboard");
-        }
+        self.shell.clear_clipboard();
     }
     fn status(&self, status: &TelegramStatus) {
-        let _ = self.app.emit(EVT_TELEGRAM_STATUS, status);
+        self.shell.emit(Event::TelegramStatus(status));
     }
     fn send(&self, send: &TelegramSend) {
-        let _ = self.app.emit(EVT_TELEGRAM_SEND, send);
+        self.shell.emit(Event::TelegramSend(send));
     }
 }

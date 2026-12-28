@@ -288,6 +288,20 @@ pub enum Language {
     En,
 }
 
+impl Language {
+    /// `System` follows `system_locale` (a BCP 47 / POSIX tag) and, like the UI, falls back to
+    /// Spanish.
+    pub fn is_english(self, system_locale: Option<&str>) -> bool {
+        match self {
+            Self::En => true,
+            Self::Es => false,
+            Self::System => system_locale
+                .map(|l| l.trim().to_ascii_lowercase())
+                .is_some_and(|l| l.starts_with("en") && !l[2..].starts_with(char::is_alphabetic)),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {

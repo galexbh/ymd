@@ -2,9 +2,9 @@
 
 use super::output::{forward_lines, LineSplitter, LINES_WAITING};
 use super::run::{panic_error, read_line, truncate};
-use super::tmp::{drop_partial_copies, note_saved, prepare};
 use super::*;
 use crate::model::{AudioFormat, AudioOptions, PostProcess, VideoContainer, VideoOptions};
+use crate::tmp::{drop_partial_copies, note_saved, prepare};
 use crate::ytdlp::progress::{self, Event, SavedFile};
 use std::path::Path;
 use tokio::sync::mpsc;
@@ -426,15 +426,9 @@ fn aria2c_parts_go_when_another_downloader_takes_over() {
 fn saved_playlist_items_are_listed_for_yt_dlp() {
     let f = folders();
     assert_eq!(prepare(&f.tmp, &f.out, None, false).unwrap(), None);
-    let file = |site: Option<&str>, id: Option<&str>| SavedFile {
-        path: "a".into(),
-        site: site.map(String::from),
-        video_id: id.map(String::from),
-        ..SavedFile::default()
-    };
-    note_saved(&f.tmp, &file(Some("Youtube"), Some("dQw4w9WgXcQ"))).unwrap();
-    note_saved(&f.tmp, &file(None, Some("x"))).unwrap();
-    note_saved(&f.tmp, &file(Some("Vimeo"), Some("76979871"))).unwrap();
+    note_saved(&f.tmp, Some("Youtube"), Some("dQw4w9WgXcQ")).unwrap();
+    note_saved(&f.tmp, None, Some("x")).unwrap();
+    note_saved(&f.tmp, Some("Vimeo"), Some("76979871")).unwrap();
     let list = prepare(&f.tmp, &f.out, None, false).unwrap().unwrap();
     let expected = "youtube dQw4w9WgXcQ\nvimeo 76979871\n";
     assert_eq!(std::fs::read_to_string(&list).unwrap(), expected);

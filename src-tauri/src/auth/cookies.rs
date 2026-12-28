@@ -14,7 +14,7 @@ use crate::model::{
     CmdResult, CommandError, CookieFileInfo, CookieTestResult, ErrorCode, JobError, NetworkSettings,
 };
 use crate::paths::AppPaths;
-use crate::ytdlp::run;
+use crate::process::run;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};

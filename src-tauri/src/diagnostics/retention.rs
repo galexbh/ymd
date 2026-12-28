@@ -48,6 +48,11 @@ pub fn log_files(dir: &Path) -> Vec<LogFile> {
     files
 }
 
+/// [`prune_logs`] with ymd's limits, now.
+pub fn prune(dir: &Path) -> usize {
+    prune_logs(dir, SystemTime::now(), max_age(), LOG_MAX_BYTES)
+}
+
 /// Deletes log files older than `max_age`, then the oldest ones until the rest fit in
 /// `max_bytes` (the newest file, today's, is never deleted for size). Returns how many
 /// files were removed.

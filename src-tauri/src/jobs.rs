@@ -35,13 +35,14 @@
 //!   (`job finished`). The URL and the argv are never logged.
 //!
 //! This file is the queue; [`run`] is one download from start to end, [`output`] splits what
-//! yt-dlp prints into lines, and [`tmp`] looks after the jobs' folders.
+//! yt-dlp prints into lines, and [`crate::tmp`] looks after the jobs' folders.
 
 use crate::deps::Tools;
 use crate::model::{
     CommandError, EnqueueRequest, ErrorCode, Job, JobId, JobStage, MediaKind, PendingJob, Preset,
     Settings,
 };
+use crate::tmp::sweep_orphan_tmp;
 use crate::ytdlp::progress::SavedFile;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -52,10 +53,6 @@ use tokio::sync::Notify;
 mod names;
 mod output;
 mod run;
-mod tmp;
-
-pub(crate) use tmp::remove_dir_retrying;
-pub use tmp::{discard_tmp, sweep_orphan_tmp};
 
 /// Minimum time between two throttled progress emissions of the same job (≤ 4/s).
 pub const EMIT_INTERVAL: Duration = Duration::from_millis(250);

@@ -4,7 +4,8 @@
 //!
 //! Behaviour (all optional, via env vars):
 //! - `FAKE_YTDLP_ARGV_FILE`: append this invocation's argv as one JSON array per line, so tests can
-//!   assert exactly what ymd passed (argv only, never a shell).
+//!   assert exactly what ymd passed (argv only, never a shell). Without it, the same goes to
+//!   `<this program>.argv`, if there is such a file.
 //! - `FAKE_YTDLP_VERSION`: what `--version` prints (default `2026.10.07`).
 //! - `FAKE_YTDLP_SCRIPT`: path to a script; one directive per line (blank lines / `#` ignored):
 //!   `out <text>`   print a line on stdout        `err <text>`   print a line on stderr
@@ -44,7 +45,7 @@
 //! Built-in scenarios behave like the real yt-dlp for the argv ymd builds (`ytdlp::args`): they
 //! parse `-P home:/temp:`, `-o`, `--print`, `--progress-template`, `-x`, `--audio-format`,
 //! `--merge-output-format`, `--playlist-items`, `--download-archive` (items listed there are
-//! skipped, saved ones are added) and `-- <url>`, leave a file that is already there as it is, render the requested marker
+//! skipped, saved ones are added), `--simulate` (nothing is saved) and `-- <url>`, leave a file that is already there as it is, render the requested marker
 //! templates (`YMD|{json}`, `YMD_META|`, `YMD_ITEM|`, `YMD_FILE|` on stdout; `YMD_PP|` on stderr)
 //! with a subset of yt-dlp's output-template syntax, and write a real file under `home:`. When
 //! the argv carries no templates, ymd's default ones are used and the plain
@@ -80,6 +81,10 @@ fn main() {
     let me = std::env::args().next().map(PathBuf::from);
     let name = me.as_deref().and_then(Path::file_stem);
     match name.and_then(|name| name.to_str()) {
+        Some(name @ ("ffmpeg" | "ffprobe")) if argv == ["-version"] => {
+            say(&format!("{name} version 8.0-fake"));
+            std::process::exit(0);
+        }
         Some("ffprobe") => std::process::exit(ffprobe(&argv)),
         Some("ffmpeg") => std::process::exit(ffmpeg(&argv)),
         Some("ymd-transcribe") => std::process::exit(transcriber(&argv)),
@@ -88,13 +93,16 @@ fn main() {
         _ => {}
     }
 
-    if let Some(file) = std::env::var_os("FAKE_YTDLP_ARGV_FILE") {
+    let beside = me.map(|me| me.with_extension("argv"));
+    let beside = beside.filter(|file| file.exists());
+    let asked = std::env::var_os("FAKE_YTDLP_ARGV_FILE").map(PathBuf::from);
+    if let Some(file) = asked.or(beside) {
         let line = serde_json::to_string(&argv).expect("argv is serialisable");
         let mut f = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(file)
-            .expect("open FAKE_YTDLP_ARGV_FILE");
+            .expect("open the file of the argv");
         writeln!(f, "{line}").expect("write argv");
     }
 
@@ -611,6 +619,7 @@ struct Args {
     prints: Vec<(String, String)>,
     progress: Vec<(String, String)>,
     json: bool,
+    simulate: bool,
     no_warnings: bool,
     extract_audio: bool,
     audio_format: Option<String>,
@@ -632,6 +641,7 @@ fn parse_args(argv: &[String]) -> Args {
         let value = || argv.get(i + 1).cloned().unwrap_or_default();
         match arg {
             "-J" | "--dump-single-json" => a.json = true,
+            "--simulate" => a.simulate = true,
             "--no-warnings" => a.no_warnings = true,
             "-x" | "--extract-audio" => a.extract_audio = true,
             "-P" | "--paths" => {
@@ -877,6 +887,9 @@ fn scenario(argv: &[String]) -> i32 {
             say_err(&format!("fake-ytdlp: unknown scenario {other:?}"));
             return 2;
         }
+    }
+    if args.simulate {
+        return 0;
     }
 
     if args.json {

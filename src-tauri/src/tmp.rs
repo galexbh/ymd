@@ -1,11 +1,10 @@
-//! The jobs' folders in `tmp/`, one per job, named by its id.
+//! The folders in `tmp/`: one per job of the queue and per run of an add-on, named by its id.
 //!
 //! yt-dlp takes a file that is already there for a finished one, so what it was writing when it
 //! was killed (paused, or ymd quit) would pass for the download. [`prepare`] removes the three
 //! kinds of half-made files it does not recognize; its own `.part` files stay, to continue them.
 
 use crate::model::{AudioFormat, JobId};
-use crate::ytdlp::progress::SavedFile;
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -13,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// `tmp/<id>`: where yt-dlp works for a job, named by its id in lowercase, hyphenated form.
-pub(super) fn job_dir(tmp_dir: &Path, id: &JobId) -> PathBuf {
+pub(crate) fn job_dir(tmp_dir: &Path, id: &JobId) -> PathBuf {
     tmp_dir.join(id.to_string())
 }
 
@@ -76,9 +75,10 @@ const SAVED_ITEMS: &str = "saved.txt";
 /// The copy yt-dlp gets. It adds lines to its archive, some before ymd has recorded the file.
 const SKIP_ITEMS: &str = "skip.txt";
 
-/// Notes a saved playlist item, so a resumed job does not go through it again.
-pub(super) fn note_saved(dir: &Path, file: &SavedFile) -> io::Result<()> {
-    let (Some(site), Some(id)) = (&file.site, &file.video_id) else {
+/// Notes a saved playlist item, so a resumed job does not go through it again. One that does not
+/// say its site and its id cannot be told from the others.
+pub(crate) fn note_saved(dir: &Path, site: Option<&str>, id: Option<&str>) -> io::Result<()> {
+    let (Some(site), Some(id)) = (site, id) else {
         return Ok(());
     };
     let mut list = File::options()
@@ -91,7 +91,7 @@ pub(super) fn note_saved(dir: &Path, file: &SavedFile) -> io::Result<()> {
 /// Leaves `dir` ready for yt-dlp to go on from where it was killed; nothing to do in a new one.
 /// `audio` is the format of an audio preset and `aria2c` says who downloads this time. Returns
 /// the archive with the playlist items that are already saved, if there are any.
-pub(super) fn prepare(
+pub(crate) fn prepare(
     dir: &Path,
     output_dir: &Path,
     audio: Option<AudioFormat>,
@@ -116,7 +116,7 @@ pub(super) fn prepare(
 
 /// Deletes from `output_dir` the files yt-dlp was still copying there from `dir`, which it does
 /// when they are on different drives. The original is only deleted after the copy.
-pub(super) fn drop_partial_copies(dir: &Path, output_dir: &Path) -> io::Result<()> {
+pub(crate) fn drop_partial_copies(dir: &Path, output_dir: &Path) -> io::Result<()> {
     for original in files_under(dir)? {
         let Ok(name) = original.strip_prefix(dir) else {
             continue;
@@ -244,7 +244,7 @@ fn remove(file: &Path) -> io::Result<()> {
 
 /// Runs `f` again, for up to 2 s, while Windows says that another program has the file open:
 /// a process that was just killed takes a moment to let go of it.
-pub(super) fn while_in_use<T>(f: impl Fn() -> io::Result<T>) -> io::Result<T> {
+pub(crate) fn while_in_use<T>(f: impl Fn() -> io::Result<T>) -> io::Result<T> {
     const SHARING_VIOLATION: i32 = 32;
     for _ in 0..20 {
         match f() {

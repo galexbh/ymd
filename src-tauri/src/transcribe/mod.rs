@@ -32,6 +32,7 @@ pub mod translate;
 
 use crate::addon::files::{self as place, Draft, Failure, Stamp};
 use crate::addon::program::Limits;
+use crate::addon::runs::{self, Job, Runs, Started, Ticket};
 use crate::addon::{blocking, changed, media, Gone, Stop, SHUTDOWN_LIMIT};
 use crate::deps::catalog::Platform;
 use crate::deps::transcriber::{self, Transcriber};
@@ -40,7 +41,7 @@ use crate::deps::Tools;
 use crate::diagnostics::{elapsed_ms, wire_name};
 use crate::history::{History, Recording};
 use crate::model::{
-    CmdResult, CommandError, ErrorCode, JobError, JobId, MediaKind, MissingModels, Settings,
+    CmdResult, CommandError, ErrorCode, JobId, MediaKind, MissingModels, Settings,
     TranscribeRequest, TranscriptJob, TranscriptSource, TranscriptStage as Stage,
 };
 use captions::{Captions, Found, Miss};
@@ -49,10 +50,9 @@ use files::Earlier;
 use sentences::Sentence;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 use std::time::Instant;
-use tokio::sync::{watch, Semaphore};
+use tokio::sync::Semaphore;
 
 /// The audio the transcriber takes: 115 MB an hour.
 pub const AUDIO: media::Samples = media::Samples {
@@ -79,12 +79,23 @@ pub trait TranscriptEnv: Send + Sync + 'static {
     fn emit(&self, job: &TranscriptJob);
 }
 
-struct Run {
-    job: TranscriptJob,
-    /// Dropped with the run, which is what tells its work to stop.
-    _alive: watch::Sender<()>,
-    /// What to write, while it waits in `conflict`.
-    waiting: Option<Ready>,
+impl Job for TranscriptJob {
+    fn run_id(&self) -> JobId {
+        self.run_id
+    }
+    fn item_id(&self) -> i64 {
+        self.item_id
+    }
+    fn end(&mut self, how: Result<(), Stop>) {
+        self.stage = match how {
+            Ok(()) => Stage::Done,
+            Err(Stop::Canceled) => Stage::Canceled,
+            Err(Stop::Failed(e)) => {
+                self.error = Some(runs::reason(e, ErrorCode::TranscribeFailed));
+                Stage::Error
+            }
+        };
+    }
 }
 
 /// What a run works on.
@@ -175,12 +186,12 @@ enum Saved {
 
 pub struct Transcripts {
     env: Arc<dyn TranscriptEnv>,
-    runs: Mutex<Vec<Run>>,
+    /// Each one with what to write, while it waits in `conflict`.
+    runs: Runs<TranscriptJob, Option<Ready>>,
     /// Held by the run at work, of this list or of another add-on.
     turn: Arc<Semaphore>,
     /// Held while the answer to a `conflict` writes its files, which is out of the queue.
     answer: Semaphore,
-    exiting: AtomicBool,
     limits: Limits,
 }
 
@@ -217,27 +228,23 @@ impl Transcripts {
     }
 
     fn with(env: Arc<dyn TranscriptEnv>, turn: Arc<Semaphore>, limits: Limits) -> Arc<Self> {
+        let announce = Arc::clone(&env);
         Arc::new(Self {
             env,
-            runs: Mutex::default(),
+            runs: Runs::new(move |job| announce.emit(job)),
             turn,
             answer: Semaphore::new(1),
-            exiting: AtomicBool::new(false),
             limits,
         })
     }
 
-    fn lock(&self) -> MutexGuard<'_, Vec<Run>> {
-        self.runs.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     pub fn list(&self) -> Vec<TranscriptJob> {
-        self.lock().iter().map(|r| r.job.clone()).collect()
+        self.runs.list()
     }
 
     /// Folders in `tmp/` that are in use.
     pub fn ids(&self) -> HashSet<JobId> {
-        self.lock().iter().map(|r| r.job.run_id).collect()
+        self.runs.ids()
     }
 
     /// Queues a transcript, or returns the one this file already has under way.
@@ -266,24 +273,12 @@ impl Transcripts {
             conflicts: Vec::new(),
             error: None,
         };
-        let (alive, gone) = watch::channel(());
-        {
-            let mut runs = self.lock();
-            if self.exiting.load(Ordering::SeqCst) {
-                return Err(CommandError::unknown("ymd is closing"));
-            }
-            let mine = |r: &Run| r.job.item_id == item.id;
-            if let Some(run) = runs.iter().find(|r| mine(r) && r.job.stage != Stage::Error) {
-                return Ok(run.job.clone());
-            }
-            runs.retain(|r| !mine(r));
-            runs.push(Run {
-                job: job.clone(),
-                _alive: alive,
-                waiting: None,
-            });
-            self.env.emit(&job);
-        }
+        let ticket = || Some(runs::take_ticket(&self.turn));
+        let (gone, ticket) = match self.runs.start(&job, ticket) {
+            Started::New(gone, ticket) => (gone, ticket),
+            Started::Joined(job) => return Ok(job),
+            Started::Closed => return Err(CommandError::unknown("ymd is closing")),
+        };
         let task = Task {
             run_id: job.run_id,
             media: PathBuf::from(&item.filepath),
@@ -292,9 +287,9 @@ impl Transcripts {
             use_captions: req.use_captions,
             translate_to,
             dir: self.env.tmp_dir().join(job.run_id.to_string()),
-            gone: Gone::new(gone),
+            gone,
         };
-        tokio::spawn(Arc::clone(self).run(task));
+        tokio::spawn(Arc::clone(self).run(task, ticket));
         Ok(job)
     }
 
@@ -302,30 +297,26 @@ impl Transcripts {
     /// they are.
     pub fn needs_transcriber(&self) -> bool {
         use Stage::{Audio, Captions, Queued, Transcribing};
-        let may = |r: &Run| matches!(r.job.stage, Queued | Captions | Audio | Transcribing);
-        self.lock().iter().any(may)
+        let may = |stage| matches!(stage, Queued | Captions | Audio | Transcribing);
+        self.runs.any(|job| may(job.stage))
     }
 
     /// The same of the translator.
     pub fn needs_translator(&self) -> bool {
         use Stage::{Audio, Captions, Queued, Transcribing, Translating};
-        self.lock().iter().any(|r| {
+        self.runs.any(|job| {
             let may = matches!(
-                r.job.stage,
+                job.stage,
                 Queued | Captions | Audio | Transcribing | Translating
             );
-            may && r.job.translate_to.is_some()
+            may && job.translate_to.is_some()
         })
     }
 
     /// The models a run could not go on without; nothing if it doesn't miss any.
     pub fn missing_models(&self, run_id: &JobId) -> Option<Vec<String>> {
-        let runs = self.lock();
-        let run = runs.iter().find(|r| r.job.run_id == *run_id)?;
-        run.job
-            .missing
-            .as_ref()
-            .map(|missing| missing.pairs.clone())
+        self.runs
+            .with(run_id, |job, _| Some(job.missing.as_ref()?.pairs.clone()))?
     }
 
     /// Stops a run, or forgets one that failed.
@@ -341,21 +332,15 @@ impl Transcripts {
         }
         // Before looking for the run, so that `shutdown` either waits for it or takes it away.
         let _writing = self.answer.acquire().await;
-        let (ready, agreed) = {
-            let mut runs = self.lock();
-            let nothing = || CommandError::unknown("there is nothing to replace");
-            let run = runs
-                .iter_mut()
-                .find(|r| r.job.run_id == *run_id)
-                .ok_or_else(nothing)?;
-            let ready = run.waiting.take().ok_or_else(nothing)?;
-            // Under the same lock: from here on it can no longer be canceled.
-            run.job.stage = Stage::Saving;
+        let answered = self.runs.change(run_id, |job, waiting| {
+            let ready = waiting.take()?;
+            // With the list held: from here on it can no longer be canceled.
+            job.stage = Stage::Saving;
             // The yes is for the files it asked about, and no other.
-            let agreed = std::mem::take(&mut run.job.conflicts);
-            self.env.emit(&run.job);
-            (ready, agreed)
-        };
+            Some((ready, std::mem::take(&mut job.conflicts)))
+        });
+        let nothing = || CommandError::unknown("there is nothing to replace");
+        let (ready, agreed) = answered.ok_or_else(nothing)?;
         let result = self.save(run_id, ready, agreed).await;
         self.finish(run_id, result.map_err(Stop::from));
         Ok(())
@@ -363,21 +348,13 @@ impl Transcripts {
 
     /// Stops the runs whose entry is no longer in the catalog. May block (SQLite).
     pub fn forget_gone(&self) {
-        let items: HashSet<i64> = self.lock().iter().map(|r| r.job.item_id).collect();
-        for id in items {
-            if matches!(self.env.history().recording(id), Ok(None)) {
-                self.drop_runs(|job| job.item_id == id);
-            }
-        }
+        let orphans = self.runs.orphans(self.env.history());
+        self.drop_runs(|job| orphans.contains(&job.item_id));
     }
 
     /// Stops everything and waits, not for long, until nothing is running.
     pub async fn shutdown(&self) {
-        {
-            // With the lock, so that none starts in between.
-            let _runs = self.lock();
-            self.exiting.store(true, Ordering::SeqCst);
-        }
+        self.runs.close();
         self.drop_runs(|_| true);
         let idle = async { tokio::join!(self.turn.acquire(), self.answer.acquire()) };
         if tokio::time::timeout(SHUTDOWN_LIMIT, idle).await.is_err() {
@@ -385,41 +362,16 @@ impl Transcripts {
         }
     }
 
-    /// Takes runs out of the list, which stops their work, and announces them as canceled. One
-    /// that is writing its files is left alone: it ends at once.
+    /// Stops runs. One that is writing its files is left alone: it ends at once.
     fn drop_runs(&self, which: impl Fn(&TranscriptJob) -> bool) {
-        self.lock().retain_mut(|run| {
-            if run.job.stage == Stage::Saving || !which(&run.job) {
-                return true;
-            }
-            run.job.stage = Stage::Canceled;
-            self.env.emit(&run.job);
-            false
-        });
+        self.runs
+            .take_out(|job| job.stage != Stage::Saving && which(job));
     }
 
-    /// Changes a run and announces it. `false` when it is no longer in the list.
-    fn update(&self, run_id: &JobId, change: impl FnOnce(&mut TranscriptJob)) -> bool {
-        let mut runs = self.lock();
-        let Some(run) = runs.iter_mut().find(|r| r.job.run_id == *run_id) else {
-            return false;
-        };
-        change(&mut run.job);
-        self.env.emit(&run.job);
-        true
-    }
-
-    /// Changes a run without a word: the next announcement carries it.
-    fn note(&self, run_id: &JobId, change: impl FnOnce(&mut TranscriptJob)) {
-        if let Some(run) = self.lock().iter_mut().find(|r| r.job.run_id == *run_id) {
-            change(&mut run.job);
-        }
-    }
-
-    async fn run(self: Arc<Self>, task: Task) {
+    async fn run(self: Arc<Self>, task: Task, ticket: Ticket) {
         let (run_id, dir) = (task.run_id, task.dir.clone());
         let turn = tokio::select! {
-            turn = self.turn.acquire() => turn,
+            turn = ticket => turn,
             () = task.gone.clone().wait() => return,
         };
         let started = Instant::now();
@@ -429,7 +381,7 @@ impl Transcripts {
         let result = work
             .await
             .unwrap_or_else(|e| Err(CommandError::unknown(e).into()));
-        crate::jobs::remove_dir_retrying(&dir).await;
+        crate::tmp::remove_dir_retrying(&dir).await;
         drop(turn);
         let (outcome, code) = match &result {
             Ok(Saved::Done) => ("done", String::new()),
@@ -479,7 +431,7 @@ impl Transcripts {
             }
             _ => self.make(task, stamp).await?,
         };
-        self.advance(&run_id, |job| {
+        self.runs.advance(&run_id, |job| {
             job.stage = Stage::Saving;
             job.progress = None;
         })?;
@@ -494,7 +446,7 @@ impl Transcripts {
         } else {
             Stage::Audio
         };
-        self.advance(&run_id, |job| job.stage = first)?;
+        self.runs.advance(&run_id, |job| job.stage = first)?;
         let tools = self.env.tools().await;
         let duration = media::duration(&task.media, &tools, task.gone.clone().wait()).await?;
         let (original, translated) = self.gather(&task, &tools, duration).await?;
@@ -513,7 +465,7 @@ impl Transcripts {
                 return Err(CommandError::new(ErrorCode::NoSpeech, "there are no words").into());
             }
             let mut language = language.or_else(|| task.language.clone());
-            self.note(&run_id, |job| {
+            self.runs.with(&run_id, |job, _| {
                 job.source = Some(source);
                 job.language.clone_from(&language);
             });
@@ -536,7 +488,9 @@ impl Transcripts {
         }
         if let Some(cues) = translated {
             if drafts.is_empty() {
-                self.note(&run_id, |job| job.source = Some(TranscriptSource::Captions));
+                self.runs.with(&run_id, |job, _| {
+                    job.source = Some(TranscriptSource::Captions)
+                });
             }
             let (text, to) = (Arc::new(Text::Captions(cues)), task.translate_to.clone());
             drafts.extend(written(text, &task.media, kind, to).await?);
@@ -677,7 +631,7 @@ impl Transcripts {
         language: Option<String>,
         to: &str,
     ) -> Result<Translation, Stop> {
-        self.advance(&task.run_id, |job| {
+        self.runs.advance(&task.run_id, |job| {
             job.stage = Stage::Translating;
             job.progress = Some(0.0);
             job.language.clone_from(&language);
@@ -713,7 +667,7 @@ impl Transcripts {
             }
         };
         let from = language.or(from);
-        self.note(&task.run_id, |job| {
+        self.runs.with(&task.run_id, |job, _| {
             job.missing = missing;
             job.language.clone_from(&from);
         });
@@ -779,16 +733,12 @@ impl Transcripts {
             let percent = (done * 100.0).floor();
             if shown != Some(percent) {
                 shown = Some(percent);
-                self.update(run_id, |job| job.progress = Some(percent / 100.0));
+                // Canceled, this ends in a moment.
+                let _ = self
+                    .runs
+                    .advance(run_id, |job| job.progress = Some(percent / 100.0));
             }
         }
-    }
-
-    /// [`Self::update`] for a run at work: canceled, it goes no further.
-    fn advance(&self, run_id: &JobId, change: impl FnOnce(&mut TranscriptJob)) -> Result<(), Stop> {
-        self.update(run_id, change)
-            .then_some(())
-            .ok_or(Stop::Canceled)
     }
 
     /// The captions the site has for the file, and those in the language to translate it to.
@@ -849,7 +799,7 @@ impl Transcripts {
         let language = task.language.clone().or(site);
         let skipped = error.as_ref().map(|e| e.code);
         // Canceling also makes yt-dlp fail.
-        self.advance(run_id, |job| {
+        self.runs.advance(run_id, |job| {
             job.language.clone_from(&language);
             job.skipped = skipped;
         })?;
@@ -863,7 +813,8 @@ impl Transcripts {
             let none = || CommandError::new(ErrorCode::TranscribeFailed, none);
             return Err(error.unwrap_or_else(none).into());
         }
-        self.advance(run_id, |job| job.source = Some(TranscriptSource::Local))?;
+        self.runs
+            .advance(run_id, |job| job.source = Some(TranscriptSource::Local))?;
         if !speaks {
             let why = "the transcriber does not know this language";
             return Err(CommandError::new(ErrorCode::LanguageUnsupported, why).into());
@@ -873,11 +824,12 @@ impl Transcripts {
             return Err(CommandError::new(ErrorCode::TranscriberMissing, why).into());
         };
 
-        self.advance(run_id, |job| job.stage = Stage::Audio)?;
+        self.runs.advance(run_id, |job| job.stage = Stage::Audio)?;
         let audio = task.dir.join("audio.pcm");
         let gone = || task.gone.clone().wait();
         media::samples(&task.media, &audio, duration, &AUDIO, tools, gone()).await?;
-        self.advance(run_id, |job| job.stage = Stage::Transcribing)?;
+        self.runs
+            .advance(run_id, |job| job.stage = Stage::Transcribing)?;
         let request = engine::Request {
             engine: &engine,
             audio: &audio,
@@ -937,32 +889,18 @@ impl Transcripts {
 
     /// Announces how a run ended. Only a failure or a question keeps it in the list.
     fn finish(&self, run_id: &JobId, result: Result<Saved, Stop>) {
-        let mut runs = self.lock();
-        let Some(at) = runs.iter().position(|r| r.job.run_id == *run_id) else {
-            return;
-        };
-        let run = &mut runs[at];
         match result {
-            Ok(Saved::Done) => run.job.stage = Stage::Done,
             Ok(Saved::Conflict(names, ready)) => {
-                run.job.stage = Stage::Conflict;
-                run.job.conflicts = names;
-                run.waiting = Some(*ready);
+                self.runs.change(run_id, |job, waiting| {
+                    job.stage = Stage::Conflict;
+                    job.conflicts = names;
+                    *waiting = Some(*ready);
+                    Some(())
+                });
             }
-            Err(Stop::Canceled) => run.job.stage = Stage::Canceled,
-            Err(Stop::Failed(CommandError { code, detail })) => {
-                // `Unknown` talks about a download.
-                let code = match code {
-                    ErrorCode::Unknown => ErrorCode::TranscribeFailed,
-                    code => code,
-                };
-                run.job.stage = Stage::Error;
-                run.job.error = Some(JobError { code, detail });
+            ended => {
+                self.runs.finish(run_id, ended.map(|_| ()));
             }
-        }
-        self.env.emit(&run.job);
-        if matches!(run.job.stage, Stage::Done | Stage::Canceled) {
-            runs.remove(at);
         }
     }
 }

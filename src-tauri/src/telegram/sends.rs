@@ -14,58 +14,66 @@
 use super::api::Failure;
 use super::{error, media, Key, Telegram};
 use crate::addon::files::Stamp;
+use crate::addon::runs::{self, Job, Started, Ticket};
 use crate::addon::{blocking, changed, Gone, Stop, SHUTDOWN_LIMIT};
 use crate::diagnostics::{elapsed_ms, wire_name};
 use crate::history::Recording;
 use crate::model::{
-    CmdResult, CommandError, ErrorCode, JobError, JobId, MediaKind, TelegramSend,
-    TelegramSendStage as Stage,
+    CmdResult, CommandError, ErrorCode, JobId, MediaKind, TelegramSend, TelegramSendStage as Stage,
 };
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
-use std::sync::{Arc, MutexGuard};
+use std::sync::Arc;
 use std::time::Instant;
-use tokio::sync::watch;
 
 /// How far a run got: with the same file, another one goes on from there.
 #[derive(Clone, Copy, PartialEq)]
-struct Sent {
+pub(super) struct Sent {
     of: Stamp,
     parts: usize,
     done: usize,
 }
 
-pub(super) struct Run {
-    send: TelegramSend,
-    sent: Option<Sent>,
-    /// Dropped with the run, which is what tells its work to stop.
-    _alive: watch::Sender<()>,
+impl Job for TelegramSend {
+    fn run_id(&self) -> JobId {
+        self.run_id
+    }
+    fn item_id(&self) -> i64 {
+        self.item_id
+    }
+    fn end(&mut self, how: Result<(), Stop>) {
+        self.stage = match how {
+            Ok(()) => {
+                self.progress = None;
+                Stage::Done
+            }
+            Err(Stop::Canceled) => Stage::Canceled,
+            Err(Stop::Failed(e)) => {
+                self.progress = None;
+                self.error = Some(runs::reason(e, ErrorCode::TelegramFailed));
+                Stage::Error
+            }
+        };
+    }
 }
 
 /// What a run works on.
 struct Task {
     run_id: JobId,
     item: Recording,
-    /// What an earlier run that failed had sent.
-    sent: Option<Sent>,
     /// Folder of its own, for whatever it leaves on the way.
     dir: PathBuf,
     gone: Gone,
 }
 
 impl Telegram {
-    fn runs(&self) -> MutexGuard<'_, Vec<Run>> {
-        self.runs.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     pub fn sends(&self) -> Vec<TelegramSend> {
-        self.runs().iter().map(|r| r.send.clone()).collect()
+        self.runs.list()
     }
 
     /// Folders in `tmp/` that are in use.
     pub fn ids(&self) -> HashSet<JobId> {
-        self.runs().iter().map(|r| r.send.run_id).collect()
+        self.runs.ids()
     }
 
     /// Queues a file of the catalog, or returns the run it already has.
@@ -83,95 +91,51 @@ impl Telegram {
             parts: 1,
             error: None,
         };
-        let (alive, gone) = watch::channel(());
-        let sent = {
-            let mut runs = self.runs();
-            // With the list held: turning it off takes away what is in it.
-            if self.exiting.load(Ordering::SeqCst) || self.chat().is_none() {
+        // With the list held: turning it off takes away what is in it.
+        let ticket = || self.chat().map(|_| runs::take_ticket(&self.turn));
+        let (gone, ticket) = match self.runs.start(&send, ticket) {
+            Started::New(gone, ticket) => (gone, ticket),
+            Started::Joined(send) => return Ok(send),
+            Started::Closed => {
                 let why = "there is no account to send it to";
                 return Err(CommandError::new(ErrorCode::TelegramKey, why));
             }
-            let mut sent = None;
-            if let Some(at) = runs.iter().position(|r| r.send.item_id == item.id) {
-                if runs[at].send.stage != Stage::Error {
-                    return Ok(runs[at].send.clone());
-                }
-                sent = runs.remove(at).sent;
-            }
-            runs.push(Run {
-                send: send.clone(),
-                sent,
-                _alive: alive,
-            });
-            self.env.send(&send);
-            sent
         };
         let task = Task {
             run_id: send.run_id,
             item,
-            sent,
             dir: self.env.tmp_dir().join(send.run_id.to_string()),
-            gone: Gone::new(gone),
+            gone,
         };
-        tokio::spawn(Arc::clone(self).run(Arc::new(task)));
+        tokio::spawn(Arc::clone(self).run(Arc::new(task), ticket));
         Ok(send)
     }
 
     /// Stops a run, or forgets one that failed.
     pub fn cancel_send(&self, run_id: &JobId) {
-        self.drop_sends(|send| send.run_id == *run_id);
+        self.runs.take_out(|send| send.run_id == *run_id);
     }
 
     /// Stops the runs whose entry is no longer in the catalog. May block (SQLite).
     pub fn forget_gone(&self) {
-        let items: HashSet<i64> = self.runs().iter().map(|r| r.send.item_id).collect();
-        for id in items {
-            if matches!(self.env.history().recording(id), Ok(None)) {
-                self.drop_sends(|send| send.item_id == id);
-            }
-        }
+        let orphans = self.runs.orphans(self.env.history());
+        self.runs.take_out(|send| orphans.contains(&send.item_id));
     }
 
     /// Stops everything and waits, not for long, until nothing is on its way.
     pub async fn shutdown(&self) {
-        {
-            // With the list held, so that none starts in between.
-            let _runs = self.runs();
-            self.exiting.store(true, Ordering::SeqCst);
-        }
+        self.runs.close();
         self.stop_linking();
-        self.drop_sends(|_| true);
+        self.runs.take_out(|_| true);
         let idle = tokio::time::timeout(SHUTDOWN_LIMIT, self.turn.acquire());
         if idle.await.is_err() {
             log::warn!("telegram: closing without waiting any longer");
         }
     }
 
-    /// Takes runs out of the list, which stops their work, and announces them as canceled.
-    pub(super) fn drop_sends(&self, which: impl Fn(&TelegramSend) -> bool) {
-        self.runs().retain_mut(|run| {
-            if !which(&run.send) {
-                return true;
-            }
-            run.send.stage = Stage::Canceled;
-            self.env.send(&run.send);
-            false
-        });
-    }
-
-    /// Changes a run and announces it. Canceled, it goes no further.
-    fn advance(&self, run_id: &JobId, change: impl FnOnce(&mut TelegramSend)) -> Result<(), Stop> {
-        let mut runs = self.runs();
-        let run = runs.iter_mut().find(|r| r.send.run_id == *run_id);
-        let run = run.ok_or(Stop::Canceled)?;
-        change(&mut run.send);
-        self.env.send(&run.send);
-        Ok(())
-    }
-
-    async fn run(self: Arc<Self>, task: Arc<Task>) {
+    async fn run(self: Arc<Self>, task: Arc<Task>, ticket: Ticket) {
         let turn = tokio::select! {
-            turn = self.turn.acquire() => turn,
+            turn = ticket => turn,
             () = task.gone.clone().wait() => return,
         };
         let started = Instant::now();
@@ -181,7 +145,7 @@ impl Telegram {
         let result = work
             .await
             .unwrap_or_else(|e| Err(CommandError::unknown(e).into()));
-        crate::jobs::remove_dir_retrying(&task.dir).await;
+        crate::tmp::remove_dir_retrying(&task.dir).await;
         drop(turn);
         let (outcome, code) = match &result {
             Ok(()) => ("done", String::new()),
@@ -194,13 +158,14 @@ impl Telegram {
             error_code = code,
             "telegram send finished"
         );
-        self.finish(&task.run_id, result);
+        self.runs.finish(&task.run_id, result);
     }
 
     /// Everything from the file to the last of its parts.
     async fn work(self: &Arc<Self>, task: &Arc<Task>) -> Result<(), Stop> {
         let (run_id, path) = (&task.run_id, Path::new(&task.item.filepath));
-        self.advance(run_id, |send| send.stage = Stage::Preparing)?;
+        self.runs
+            .advance(run_id, |send| send.stage = Stage::Preparing)?;
         let chat = self.chat().ok_or(Stop::Canceled)?;
         let (me, its) = (Arc::clone(self), Arc::clone(task));
         let stamp = blocking(move || {
@@ -243,10 +208,11 @@ impl Telegram {
             english: self.env.english(),
         };
         let count = files.len();
-        // What it had sent, if it is still the same file in the same parts.
-        let already = task.sent.filter(|s| s.of == stamp && s.parts == count);
+        // What an earlier run had sent, if it is still the same file in the same parts.
+        let already = self.runs.with(run_id, |_, sent| *sent).flatten();
+        let already = already.filter(|s| s.of == stamp && s.parts == count);
         let already = already.map_or(0, |s| s.done);
-        self.advance(run_id, |send| {
+        self.runs.advance(run_id, |send| {
             send.stage = Stage::Sending;
             send.progress = Some(already as f64 / count as f64);
             send.parts = u32::try_from(count).unwrap_or(u32::MAX);
@@ -265,9 +231,7 @@ impl Telegram {
                 parts: count,
                 done: n + 1,
             };
-            if let Some(run) = self.runs().iter_mut().find(|r| r.send.run_id == *run_id) {
-                run.sent = Some(sent);
-            }
+            self.runs.with(run_id, |_, so_far| *so_far = Some(sent));
         }
         Ok(())
     }
@@ -291,7 +255,9 @@ impl Telegram {
                 if percent > shown {
                     shown = percent;
                     // Canceled, this ends in a moment.
-                    let _ = self.advance(run_id, |send| send.progress = Some(percent / 100.0));
+                    let _ = self
+                        .runs
+                        .advance(run_id, |send| send.progress = Some(percent / 100.0));
                 }
             };
             let failure = match api.send(key, parcel, progress).await {
@@ -308,42 +274,15 @@ impl Telegram {
             let Some(pause) = pause else {
                 return Err(error(failure).into());
             };
-            self.advance(run_id, |send| {
+            self.runs.advance(run_id, |send| {
                 send.stage = Stage::Waiting;
                 send.progress = None;
             })?;
             tokio::time::sleep(pause).await;
-            self.advance(run_id, |send| {
+            self.runs.advance(run_id, |send| {
                 send.stage = Stage::Sending;
                 send.progress = Some(done(0.0));
             })?;
-        }
-    }
-
-    /// Announces how a run ended. Only a failure keeps it in the list.
-    fn finish(&self, run_id: &JobId, result: Result<(), Stop>) {
-        let mut runs = self.runs();
-        let Some(at) = runs.iter().position(|r| r.send.run_id == *run_id) else {
-            return;
-        };
-        let send = &mut runs[at].send;
-        send.progress = None;
-        match result {
-            Ok(()) => send.stage = Stage::Done,
-            Err(Stop::Canceled) => send.stage = Stage::Canceled,
-            Err(Stop::Failed(CommandError { code, detail })) => {
-                // `Unknown` talks about a download.
-                let code = match code {
-                    ErrorCode::Unknown => ErrorCode::TelegramFailed,
-                    code => code,
-                };
-                send.stage = Stage::Error;
-                send.error = Some(JobError { code, detail });
-            }
-        }
-        self.env.send(send);
-        if send.stage != Stage::Error {
-            runs.remove(at);
         }
     }
 }

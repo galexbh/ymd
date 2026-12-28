@@ -17,6 +17,7 @@ use crate::deps::{jsruntime, Tools};
 use crate::model::{
     AudioFormat, AudioOptions, Clip, IpVersion, MediaKind, NetworkSettings, Preset, VideoContainer,
 };
+use crate::settings::DEFAULT_FILENAME_TEMPLATE;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -44,10 +45,6 @@ pub const FILE_PRINT: &str =
 /// title below: a site allows longer ones than most disks do.
 pub const PLAYLIST_TEMPLATE_PREFIX: &str =
     "%(playlist,playlist_id|playlist).200B/%(playlist_index)s - ";
-/// Default output template. `.180B` truncates the title to 180 *bytes* (yt-dlp's `B`
-/// precision modifier), so multi-byte titles cannot push a file name past the 255-byte
-/// component limit / Windows `MAX_PATH` once the id and extension are appended.
-pub const DEFAULT_FILENAME_TEMPLATE: &str = "%(title).180B.%(ext)s";
 /// Goes into a template that does not name the video's id, so that two videos with the same
 /// title never share a file; `jobs::names` takes it off when the download is in its place.
 pub const ID_MARK: &str = " [%(id)s]";

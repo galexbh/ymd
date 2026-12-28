@@ -26,7 +26,10 @@ use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
 
-pub use crate::ytdlp::args::DEFAULT_FILENAME_TEMPLATE;
+/// Default output template. `.180B` truncates the title to 180 *bytes* (yt-dlp's `B`
+/// precision modifier), so multi-byte titles cannot push a file name past the 255-byte
+/// component limit / Windows `MAX_PATH` once the id and extension are appended.
+pub const DEFAULT_FILENAME_TEMPLATE: &str = "%(title).180B.%(ext)s";
 
 /// Format of the settings file; one without a number is the first. In 2 the default template
 /// stopped naming the video's id.

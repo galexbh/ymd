@@ -124,16 +124,6 @@ fn keep_stdio_private() {
     }
 }
 
-/// Brings the main window to the front (restores it when minimized).
-pub fn focus_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    use tauri::Manager;
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

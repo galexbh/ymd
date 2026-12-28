@@ -4,7 +4,7 @@
 //! the same title the second would be lost. [`without_id`] takes the id off once the file is in
 //! its place, unless that name is taken.
 
-use super::tmp::while_in_use;
+use crate::tmp::while_in_use;
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
