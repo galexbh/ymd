@@ -1,13 +1,17 @@
 //! Output of yt-dlp and of what it starts, as lines of bounded length.
 
-use super::MAX_LINE_BYTES;
+use super::{MAX_LINE_BYTES, MAX_OWN_LINE_BYTES};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::sync::mpsc;
+use tracing::Instrument;
+
+/// What the lines ymd asks yt-dlp for begin with, but for those of the progress.
+const OWN_PREFIX: &[u8] = b"YMD_";
 
 /// Splits a byte stream into lines on `\n` **and** `\r` (yt-dlp, ffmpeg and aria2c redraw
-/// progress with a bare `\r`), keeping at most [`MAX_LINE_BYTES`] of each line: the rest of
-/// an over-long line is dropped, so a stream without separators can't grow memory. Empty
-/// lines are skipped.
+/// progress with a bare `\r`), keeping at most [`MAX_LINE_BYTES`] of each line, or
+/// [`MAX_OWN_LINE_BYTES`] of one of ymd's: the rest of an over-long line is dropped, so a
+/// stream without separators can't grow memory. Empty lines are skipped.
 #[derive(Default)]
 pub(super) struct LineSplitter {
     buf: Vec<u8>,
@@ -20,7 +24,9 @@ impl LineSplitter {
         for &b in bytes {
             if b == b'\n' || b == b'\r' {
                 self.flush(out);
-            } else if self.buf.len() < MAX_LINE_BYTES {
+            } else if self.buf.len() < MAX_LINE_BYTES
+                || (self.buf.len() < MAX_OWN_LINE_BYTES && self.is_own())
+            {
                 self.buf.push(b);
             } else {
                 self.overflow = true;
@@ -28,8 +34,15 @@ impl LineSplitter {
         }
     }
 
+    fn is_own(&self) -> bool {
+        self.buf.starts_with(OWN_PREFIX)
+    }
+
     /// Ends the current line (at a separator or EOF).
     pub(super) fn flush(&mut self, out: &mut impl FnMut(String)) {
+        if self.overflow && self.is_own() {
+            tracing::warn!("a line ymd asked yt-dlp for was too long and was cut");
+        }
         if !self.buf.is_empty() {
             out(String::from_utf8_lossy(&self.buf).into_owned());
         }
@@ -47,7 +60,7 @@ pub(super) fn read_lines<R>(stream: R, is_stderr: bool, tx: mpsc::Sender<(bool, 
 where
     R: AsyncRead + Unpin + Send + 'static,
 {
-    tokio::spawn(forward_lines(stream, is_stderr, tx));
+    tokio::spawn(forward_lines(stream, is_stderr, tx).in_current_span());
 }
 
 pub(super) async fn forward_lines<R>(

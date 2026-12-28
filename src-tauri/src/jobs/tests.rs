@@ -1,12 +1,13 @@
 //! Unit tests of [`super`].
 
 use super::output::{forward_lines, LineSplitter, LINES_WAITING};
-use super::run::{panic_error, truncate};
+use super::run::{panic_error, read_line, truncate};
 use super::tmp::{drop_partial_copies, note_saved, prepare};
 use super::*;
 use crate::model::{AudioFormat, AudioOptions, PostProcess, VideoContainer, VideoOptions};
 use crate::ytdlp::progress::{self, Event, SavedFile};
 use tokio::sync::mpsc;
+use tracing_subscriber::layer::SubscriberExt;
 
 fn preset(kind: MediaKind, dir: Option<&str>) -> Preset {
     Preset {
@@ -83,6 +84,56 @@ fn over_long_lines_are_capped() {
     let lines = split(&[&long]);
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].len(), MAX_LINE_BYTES);
+}
+
+/// A line of `len` bytes that begins with `start`.
+fn line(start: &str, len: usize) -> String {
+    format!("{start}{}\n", "x".repeat(len - start.len()))
+}
+
+#[test]
+fn only_the_lines_of_ymd_can_be_long() {
+    for (start, longest) in [
+        ("YMD_FILE|", MAX_OWN_LINE_BYTES),
+        ("YMD_META|", MAX_OWN_LINE_BYTES),
+        ("YMD|{", MAX_LINE_BYTES),
+        ("WARNING: YMD_FILE|", MAX_LINE_BYTES),
+    ] {
+        for (len, kept) in [(longest, longest), (MAX_OWN_LINE_BYTES + 5, longest)] {
+            let bytes = line(start, len) + "next";
+            let lines = split(&[&bytes.as_bytes()[..5], &bytes.as_bytes()[5..]]);
+            let lens: Vec<_> = lines.iter().map(String::len).collect();
+            assert_eq!(lens, [kept, 4], "{start} {len}");
+        }
+    }
+}
+
+#[test]
+fn a_line_of_ymd_that_is_lost_is_told_without_what_it_says() {
+    let told = |act: &dyn Fn()| {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log");
+        let file = Arc::new(std::fs::File::create(&log).unwrap());
+        let layer = crate::diagnostics::logging::json_layer(file);
+        let subscriber = tracing_subscriber::registry().with(layer);
+        tracing::subscriber::with_default(subscriber, act);
+        let log = std::fs::read_to_string(log).unwrap();
+        assert!(!log.contains("private"), "{log}");
+        log.lines().count()
+    };
+    let cut = |start: &str, len| told(&|| drop(split(&[line(start, len).as_bytes()])));
+    assert_eq!(cut("YMD_FILE|private", MAX_OWN_LINE_BYTES + 1), 1);
+    assert_eq!(cut("YMD_FILE|private", MAX_OWN_LINE_BYTES), 0);
+    assert_eq!(cut("private", MAX_LINE_BYTES + 1), 0);
+
+    let read = |line: &str| told(&|| drop(read_line(line)));
+    assert_eq!(read(r#"YMD_FILE|{"filepath": "private"#), 1);
+    assert_eq!(read(r#"YMD_FILE|{"filepath": "private"}"#), 0);
+    // What a site does not say, and what is not ymd's.
+    for line in ["YMD_META|NA", "YMD_ITEM|NA|NA", "YMD_PP|finished|Merger"] {
+        assert_eq!(read(line), 0, "{line}");
+    }
+    assert_eq!(read("WARNING: private"), 0);
 }
 
 #[tokio::test]

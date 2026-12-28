@@ -65,6 +65,9 @@ pub const STDERR_TAIL: usize = 50;
 pub const MAX_FINISHED_JOBS: usize = 200;
 /// Longest output line kept from yt-dlp / ffmpeg / aria2c; the rest of a longer line is dropped.
 pub const MAX_LINE_BYTES: usize = 8 * 1024;
+/// The same for the lines ymd asks for (`YMD_…`). They carry titles and paths, in which each
+/// character can take twelve bytes, and without the one of its file a download has no entry.
+pub const MAX_OWN_LINE_BYTES: usize = 256 * 1024;
 
 /// Everything a job needs from the outside world; faked in tests.
 pub trait JobEnv: Send + Sync + 'static {

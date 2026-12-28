@@ -255,7 +255,7 @@ impl JobManager {
                     return Outcome::Stopped;
                 }
                 msg = rx.recv() => match msg {
-                    Some((is_stderr, line)) => match progress::parse_line(&line) {
+                    Some((is_stderr, line)) => match read_line(&line) {
                         Some(Event::File(file)) => self.file_saved(id, &preset, marked, file).await,
                         Some(ev) => self.apply(id, ev),
                         None if is_stderr && !line.trim().is_empty() => {
@@ -320,7 +320,7 @@ impl JobManager {
     ) {
         let grace = tokio::time::Instant::now() + process::PIPE_GRACE;
         while let Ok(Some((_, line))) = tokio::time::timeout_at(grace, rx.recv()).await {
-            if let Some(Event::File(file)) = progress::parse_line(&line) {
+            if let Some(Event::File(file)) = read_line(&line) {
                 self.file_saved(id, preset, marked, file).await;
             }
         }
@@ -495,6 +495,16 @@ impl JobManager {
         }
         self.evict();
     }
+}
+
+/// What a line of yt-dlp says. Of ymd's own, only the one of a file always says something: the
+/// others may be about what a site doesn't give.
+pub(super) fn read_line(line: &str) -> Option<Event> {
+    let event = progress::parse_line(line);
+    if event.is_none() && line.starts_with(args::FILE_PREFIX) {
+        tracing::warn!("yt-dlp saved a file, but the line about it can't be read");
+    }
+    event
 }
 
 /// Takes the id ymd added off the name of a file that has just been saved.

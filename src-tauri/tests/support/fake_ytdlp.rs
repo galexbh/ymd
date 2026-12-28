@@ -18,6 +18,7 @@
 //!   (`fake://<scenario>[/<arg>]`, so tests running in parallel can each pick their own):
 //!   - `success[/<id>]` (default): one item, always with the same title; video (merge) or audio
 //!     (`-x`) depending on argv;
+//!   - `titled/<n>`: the same, with a title of n characters that are not ASCII;
 //!   - `playlist[/<ms>]`: three items (or the `--playlist-items` given), `<ms>` per step;
 //!   - `playlist-fail`: the same, but the second item is unavailable: like yt-dlp, it goes on
 //!     with the rest and exits 1;
@@ -656,6 +657,21 @@ fn split_when(v: &str, default: &str) -> (String, String) {
     }
 }
 
+/// JSON as Python writes it: what is not ASCII goes as `\uXXXX`.
+fn python_json(value: serde_json::Value) -> String {
+    let mut out = String::new();
+    for c in value.to_string().chars() {
+        if c.is_ascii() {
+            out.push(c);
+            continue;
+        }
+        for unit in c.encode_utf16(&mut [0; 2]) {
+            out.push_str(&format!("\\u{unit:04x}"));
+        }
+    }
+    out
+}
+
 /// Minimal output-template renderer: `%(a,b|default)s`, `%(x.y)s`, `%(x)j`, `%(n)03d` and
 /// `%(.{a,b})j` (an object with those fields; one that is not known is left out).
 fn render(tmpl: &str, fields: &HashMap<&str, String>) -> String {
@@ -684,7 +700,7 @@ fn render(tmpl: &str, fields: &HashMap<&str, String>) -> String {
                 .split(',')
                 .filter_map(|k| Some((k.to_string(), fields.get(k)?.as_str().into())))
                 .collect();
-            out.push_str(&serde_json::Value::from(object).to_string());
+            out.push_str(&python_json(object.into()));
             rest = &spec_and_more[conv_len..];
             continue;
         }
@@ -695,7 +711,7 @@ fn render(tmpl: &str, fields: &HashMap<&str, String>) -> String {
                 let v = fields.get(n)?;
                 // The progress dict is already JSON; any other field is a string.
                 Some(if json && n != "progress" {
-                    serde_json::Value::from(v.as_str()).to_string()
+                    python_json(v.as_str().into())
                 } else {
                     v.clone()
                 })
@@ -804,7 +820,7 @@ fn scenario(argv: &[String]) -> i32 {
     };
 
     match name.as_str() {
-        "success" | "playlist" | "playlist-fail" | "playlist-hang" | "slow" | "hang"
+        "success" | "titled" | "playlist" | "playlist-fail" | "playlist-hang" | "slow" | "hang"
         | "hang-once" | "orphan" => {}
         "sleep" => {
             let Ok(ms) = arg.parse() else { sleep_forever() };
@@ -879,7 +895,10 @@ fn scenario(argv: &[String]) -> i32 {
             index: 0,
             autonumber: 0,
             count: 0,
-            title: "Fake Video".into(),
+            title: match name.as_str() {
+                "titled" => "漢".repeat(arg.parse().expect("how long the title is")),
+                _ => "Fake Video".into(),
+            },
             id: match name.as_str() {
                 "success" if !arg.is_empty() => arg.clone(),
                 _ => "dQw4w9WgXcQ".into(),

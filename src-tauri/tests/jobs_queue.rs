@@ -333,6 +333,23 @@ async fn success_video_reaches_done_with_file() {
     h.wait_terminal(&second.id).await;
 }
 
+/// yt-dlp writes each of these characters with six, so their line is much longer than the title.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_very_long_title_reaches_the_catalog() {
+    let h = harness(1);
+    // No file can have a name that long.
+    h.env.settings.lock().unwrap().filename_template = "%(id)s.%(ext)s".into();
+    let job = h.start("fake://titled/2000", "mp4-1080").await;
+    let done = h.wait_terminal(&job.id).await;
+    assert_eq!(done.stage, JobStage::Done, "{:?}", done.error);
+    let title = "漢".repeat(2000);
+    assert!(done.title.as_ref() == Some(&title), "the row has its title");
+    let catalog = h.catalog();
+    assert_eq!(catalog.len(), 1);
+    assert!(catalog[0].title == title && catalog[0].exists);
+    assert_eq!(done.filepath.as_ref(), Some(&catalog[0].filepath));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn audio_and_output_dir_override() {
     let h = harness(2);
