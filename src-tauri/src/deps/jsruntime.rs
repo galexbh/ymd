@@ -1,11 +1,12 @@
 //! JS runtime detection for yt-dlp-ejs. Owner: A.
-//! Priority: managed Node.js in bin dir, then node, deno, bun, qjs on PATH.
+//! Priority: managed Node.js in bin dir, then node, deno, bun, qjs on the system.
 //!
 //! Supported ranges come from the yt-dlp wiki page "EJS"
 //! (<https://github.com/yt-dlp/yt-dlp/wiki/EJS>, checked 2026-10): Deno >= 2.3.0,
 //! Node >= 22.0.0, Bun 1.2.11 ..= 1.3.14 (deprecated), QuickJS >= 2023-12-09 (QuickJS-NG: any).
 //! Runtimes outside those ranges are left out of the result, because yt-dlp would refuse them.
 
+use super::manager::{on_system, HOMEBREW};
 use super::version::{self, Probe, Tool};
 use crate::model::{JsRuntimeInfo, JsRuntimeName};
 use std::path::{Path, PathBuf};
@@ -70,8 +71,9 @@ fn log_once(msg: String) -> bool {
     new
 }
 
-/// The runtimes there are, highest priority first. It looks through the whole `PATH`, so it blocks.
-fn candidates(bin_dir: &Path) -> Vec<Candidate> {
+/// The runtimes there are, highest priority first. It looks through the whole `PATH` and the folders
+/// of `homebrew`, so it blocks.
+fn candidates(bin_dir: &Path, homebrew: &[impl AsRef<Path>]) -> Vec<Candidate> {
     let mut candidates = Vec::new();
     let managed_node = bin_dir.join(crate::paths::exe_name("node"));
     if managed_node.is_file() {
@@ -87,10 +89,8 @@ fn candidates(bin_dir: &Path) -> Vec<Candidate> {
         ("bun", JsRuntimeName::Bun),
         ("qjs", JsRuntimeName::Quickjs),
     ] {
-        if let Ok(path) = which::which(exe) {
-            if name == JsRuntimeName::Node && same_file(&path, &managed_node) {
-                continue;
-            }
+        let ours = |path: &Path| name == JsRuntimeName::Node && same_file(path, &managed_node);
+        if let Some(path) = on_system(exe, homebrew, ours) {
             candidates.push(Candidate {
                 name,
                 path,
@@ -104,7 +104,7 @@ fn candidates(bin_dir: &Path) -> Vec<Candidate> {
 /// All runtimes found, highest priority first.
 pub async fn detect(bin_dir: &Path) -> Vec<JsRuntimeInfo> {
     let bin_dir = bin_dir.to_path_buf();
-    let found = tokio::task::spawn_blocking(move || candidates(&bin_dir)).await;
+    let found = tokio::task::spawn_blocking(move || candidates(&bin_dir, HOMEBREW)).await;
     let candidates = found.unwrap_or_else(|e| {
         log::error!("looking for JS runtimes: {e}");
         Vec::new()
@@ -197,6 +197,28 @@ mod tests {
             managed: false,
         };
         assert_eq!(ytdlp_arg(&rt), "quickjs:/usr/bin/qjs");
+    }
+
+    /// All of them are in a folder that is not on `PATH`, as that of Homebrew is not for an app
+    /// opened from Finder.
+    #[test]
+    fn runtimes_are_looked_for_where_the_tools_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let (bin, homebrew) = (dir.path().join("bin"), dir.path().join("homebrew"));
+        std::fs::create_dir(&homebrew).unwrap();
+        let exes = ["node", "deno", "bun", "qjs"];
+        let place = |exe: &str| homebrew.join(crate::paths::exe_name(exe));
+        for exe in exes {
+            std::fs::write(place(exe), b"").unwrap();
+        }
+        let found = candidates(&bin, &[&homebrew]);
+        let names: Vec<_> = found.iter().map(|c| c.name).collect();
+        assert_eq!(names, [Node, Deno, Bun, Quickjs]);
+        for (exe, found) in exes.into_iter().zip(&found) {
+            // This computer may have some of them, and `PATH` goes first.
+            let expected = which::which(exe).unwrap_or_else(|_| place(exe));
+            assert_eq!((&found.path, found.managed), (&expected, false));
+        }
     }
 
     #[tokio::test]

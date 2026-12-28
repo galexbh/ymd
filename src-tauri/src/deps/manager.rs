@@ -101,8 +101,28 @@ fn system_outdated(
             .is_some_and(|v| !version::at_least(v, version::normalize_tag(tag)))
 }
 
-/// Path of `exe` on the system (PATH, plus Homebrew dirs on macOS, which GUI apps launched
-/// from Finder do not get on PATH). Anything inside `bin_dir` is managed, not system.
+/// Where Homebrew puts the programs on macOS: GUI apps launched from Finder do not get it on PATH.
+pub(super) const HOMEBREW: &[&str] = if cfg!(target_os = "macos") {
+    &["/opt/homebrew/bin", "/usr/local/bin"]
+} else {
+    &[]
+};
+
+/// Path of `exe` on the system: on PATH or else in one of the `more` folders. A copy that is
+/// `ours` doesn't count.
+pub(super) fn on_system(
+    exe: &str,
+    more: &[impl AsRef<Path>],
+    ours: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    let more = more.iter().map(|dir| dir.as_ref().join(exe_name(exe)));
+    let listed = which::which(exe).into_iter();
+    listed
+        .chain(more.filter(|file| file.is_file()))
+        .find(|file| !ours(file))
+}
+
+/// Path of `exe` on the system. Anything inside `bin_dir` is managed, not system.
 fn system_path(exe: &str, bin_dir: &Path) -> Option<PathBuf> {
     let inside_bin = |p: &Path| {
         p.parent().is_some_and(|d| {
@@ -110,20 +130,7 @@ fn system_path(exe: &str, bin_dir: &Path) -> Option<PathBuf> {
                 || matches!((d.canonicalize(), bin_dir.canonicalize()), (Ok(a), Ok(b)) if a == b)
         })
     };
-    if let Ok(found) = which::which(exe) {
-        if !inside_bin(&found) {
-            return Some(found);
-        }
-    }
-    if cfg!(target_os = "macos") {
-        for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
-            let p = Path::new(dir).join(exe);
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-    }
-    None
+    on_system(exe, HOMEBREW, inside_bin)
 }
 
 /// The tools as they are now, except for the JS runtime. Managed copies win over system ones.
