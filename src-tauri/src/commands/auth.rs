@@ -46,12 +46,7 @@ pub async fn credentials_set(
     username: String,
     password: String,
 ) -> CmdResult<Vec<SiteCredential>> {
-    let keychain = Arc::clone(&state.core.keychain);
-    blocking(move || {
-        keychain.set(extractor.trim(), username.trim(), &password)?;
-        keychain.list()
-    })
-    .await
+    state.save_account(extractor, username, password).await
 }
 
 #[tauri::command]

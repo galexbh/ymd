@@ -66,11 +66,12 @@ impl SeparateEnv for FakeEnv {
 }
 
 struct Harness {
-    _dir: tempfile::TempDir,
     root: PathBuf,
     env: Arc<FakeEnv>,
     turn: Arc<Semaphore>,
     separations: Arc<Separations>,
+    /// The last one: while the database is open, Windows does not delete it.
+    _dir: tempfile::TempDir,
 }
 
 const READY: &str = r#"{"type":"ready","protocol":1,"total":100}"#;
@@ -705,7 +706,7 @@ async fn quitting_stops_everything() {
     let h = harness();
     let script = format!("pid {}\n{READY}\nhang", h.root.join("pid").display());
     let working = h.start(h.save("a.mp3", &script), &[Vocals]).await;
-    // Asked for almost at once, either of the two could be first.
+    // At work when ymd closes, with the other two behind it.
     h.until(&working, Stage::Separating).await;
     let queued = h.start(h.save("b.mp3", &well()), &[Vocals]).await;
     std::fs::write(h.song("c (voz).mp3"), "mío").unwrap();

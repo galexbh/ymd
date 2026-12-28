@@ -2,9 +2,26 @@
 
 use super::{blocking, App, Core};
 use crate::auth::cookies;
-use crate::model::{CmdResult, CookieSource, CookieTestResult};
+use crate::model::{CmdResult, CookieSource, CookieTestResult, SiteCredential};
+use std::sync::Arc;
 
 impl App {
+    /// Keeps the account of a site, as it was typed or pasted: the spaces around it are not part
+    /// of it, but those of a password can be. Returns the accounts there are.
+    pub async fn save_account(
+        &self,
+        extractor: String,
+        username: String,
+        password: String,
+    ) -> CmdResult<Vec<SiteCredential>> {
+        let keychain = Arc::clone(&self.core.keychain);
+        blocking(move || {
+            keychain.set(extractor.trim(), username.trim(), &password)?;
+            keychain.list()
+        })
+        .await
+    }
+
     /// Tests a cookie source without saving it.
     pub async fn test_cookies(&self, source: CookieSource) -> CmdResult<CookieTestResult> {
         let tools = self.core.tools().await;

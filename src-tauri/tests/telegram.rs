@@ -151,11 +151,12 @@ impl TelegramEnv for FakeEnv {
 }
 
 struct Harness {
-    _dir: tempfile::TempDir,
     root: PathBuf,
     env: Arc<FakeEnv>,
     server: server::Telegram,
     telegram: Arc<Telegram>,
+    /// The last one: while the database is open, Windows does not delete it.
+    _dir: tempfile::TempDir,
 }
 
 fn pace() -> Pace {

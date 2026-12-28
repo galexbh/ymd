@@ -48,6 +48,8 @@ El núcleo habla con el exterior por siete interfaces. Seis ya existían: `JobEn
 | Cancelar mientras guarda         | No, termina enseguida | Sí, la copia es larga         | No guarda           |
 | Un reintento hereda              | Nada                  | Nada                          | Las partes enviadas |
 
+Un trabajo toma su sitio en la cola al pedirlo y lo conserva mientras ymd mira el archivo. Si esa primera mirada tarda, por ejemplo al preguntar por la tarjeta gráfica o con un disco de red apagado, los siguientes esperan. Al cancelarlo, o si queda en una pregunta, deja su sitio.
+
 ## Seguridad
 
 | #   | Requisito                                                                                                   | Prueba                                      |

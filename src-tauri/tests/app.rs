@@ -13,7 +13,7 @@ use ymd_lib::history::{History, PENDING_MAX_AGE_DAYS};
 use ymd_lib::model::{
     CookieSource, DepId, DepState, EnqueueRequest, Job, JobId, JobStage, Language, OpenTarget,
     PendingJob, SeparateRequest, SeparationOutput, SeparationQuality, SeparationStage, Settings,
-    SiteCredential,
+    SiteCredential, TranscribeRequest, TranscriptStage,
 };
 use ymd_lib::paths::exe_name;
 use ymd_lib::ytdlp::progress::SavedFile;
@@ -40,20 +40,29 @@ impl Shell for FakeShell {
     fn clear_clipboard(&self) {}
 }
 
-struct NoAccounts;
+/// The site, the user and the password of each one.
+#[derive(Default)]
+struct Accounts(Mutex<Vec<[String; 3]>>);
 
-impl SecretStore for NoAccounts {
+impl SecretStore for Accounts {
     fn get(&self, _: &str) -> anyhow::Result<Option<(String, String)>> {
         Ok(None)
     }
-    fn set(&self, _: &str, _: &str, _: &str) -> anyhow::Result<()> {
-        anyhow::bail!("there is no keychain here")
+    fn set(&self, site: &str, user: &str, password: &str) -> anyhow::Result<()> {
+        let account = [site, user, password].map(String::from);
+        self.0.lock().unwrap().push(account);
+        Ok(())
     }
     fn delete(&self, _: &str) -> anyhow::Result<()> {
         Ok(())
     }
     fn list(&self) -> anyhow::Result<Vec<SiteCredential>> {
-        Ok(vec![])
+        let accounts = self.0.lock().unwrap();
+        let accounts = accounts.iter().map(|[site, user, _]| SiteCredential {
+            extractor: site.clone(),
+            username: user.clone(),
+        });
+        Ok(accounts.collect())
     }
 }
 
@@ -115,6 +124,10 @@ impl Home {
     }
 
     fn open(&self) -> (Arc<App>, Arc<FakeShell>) {
+        self.open_with(Arc::default())
+    }
+
+    fn open_with(&self, accounts: Arc<Accounts>) -> (Arc<App>, Arc<FakeShell>) {
         let folders = Folders {
             data: self.root.join("data"),
             config: self.root.join("config"),
@@ -122,7 +135,7 @@ impl Home {
             music: self.root.join("Music"),
         };
         let shell = Arc::new(FakeShell::default());
-        let app = App::open(folders, shell.clone(), Arc::new(NoAccounts)).unwrap();
+        let app = App::open(folders, shell.clone(), accounts).unwrap();
         (app, shell)
     }
 }
@@ -168,10 +181,14 @@ async fn until(app: &App, id: &JobId, stage: JobStage) {
 
 /// Puts a file in the catalog.
 fn file_in(app: &App, home: &Home, name: &str) -> i64 {
+    file_from(app, home, name, "https://example.com/a")
+}
+
+fn file_from(app: &App, home: &Home, name: &str, url: &str) -> i64 {
     let path = home.root.join("Music").join(name);
     std::fs::write(&path, "100.02 s\n").unwrap();
     let job: Job = serde_json::from_value(json!({
-        "id": JobId::new_v4(), "seq": 1, "url": "https://example.com/a", "title": "Una",
+        "id": JobId::new_v4(), "seq": 1, "url": url, "title": "Una",
         "thumbnail": null, "presetId": "mp3-320", "kind": "audio", "stage": "done",
         "progress": 1.0, "downloadedBytes": null, "totalBytes": null, "speed": null,
         "eta": null, "outputDir": home.root, "filepath": path, "error": null,
@@ -196,6 +213,45 @@ fn file_in(app: &App, home: &Home, name: &str) -> i64 {
     let items = app.core.history.query(&all).unwrap().items;
     let item = items.iter().find(|i| i.filepath == file.path);
     item.expect("just recorded").id
+}
+
+/// Asks for the voice of a file. There is no separator: the run fails, and stays to say so.
+async fn separation_that_fails(app: &App, item_id: i64) -> JobId {
+    let run = app.separations.start(SeparateRequest {
+        item_id,
+        outputs: vec![SeparationOutput::Vocals],
+        quality: SeparationQuality::Fast,
+    });
+    let run_id = run.await.unwrap().run_id;
+    wait_for("the separation", || {
+        app.separations.list()[0].stage == SeparationStage::Error
+    })
+    .await;
+    run_id
+}
+
+/// The same of its text, without looking for captions.
+async fn transcript_that_fails(app: &App, item_id: i64) -> JobId {
+    let run = app.transcripts.start(TranscribeRequest {
+        item_id,
+        language: None,
+        use_captions: false,
+        translate_to: None,
+    });
+    let run_id = run.await.unwrap().run_id;
+    wait_for("the transcript", || {
+        app.transcripts.list()[0].stage == TranscriptStage::Error
+    })
+    .await;
+    run_id
+}
+
+async fn wait_for(what: &str, there: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !there() {
+        assert!(started.elapsed() < Duration::from_secs(20), "{what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 // ───────────────────────────── Opening ─────────────────────────────
@@ -242,12 +298,23 @@ async fn the_sweep_leaves_what_is_in_use() {
     let (app, _) = home.open();
     let orphan = home.tmp(&JobId::new_v4().to_string());
     std::fs::create_dir(&orphan).unwrap();
+    // Those of the add-ons, that are in no table.
+    let item = file_in(&app, &home, "a.mp3");
+    let runs = [
+        separation_that_fails(&app, item).await,
+        transcript_that_fails(&app, item).await,
+    ];
+    for run in runs {
+        std::fs::create_dir(home.tmp(&run.to_string())).unwrap();
+    }
     // A probe may be reading it.
     let cookies = home.tmp(&format!("cookies-{}.txt", JobId::new_v4().simple()));
     std::fs::write(&cookies, "plain").unwrap();
     assert_eq!(app.sweep_temporaries(), (1, 0));
     assert!(!orphan.exists() && cookies.exists());
-    assert!(home.tmp(&kept.to_string()).is_dir());
+    for used in [kept, runs[0], runs[1]] {
+        assert!(home.tmp(&used.to_string()).is_dir());
+    }
 }
 
 // ───────────────────────────── Settings ─────────────────────────────
@@ -281,6 +348,23 @@ async fn saving_the_settings_applies_them() {
 
     let again = app.save_settings(Settings::clone(&saved.settings)).await;
     assert!(!again.unwrap().language_changed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn more_downloads_at_once_start_at_once() {
+    let home = Home::new();
+    let mut one = home.stored();
+    one.concurrency = 1;
+    ymd_lib::settings::save(&home.settings_file(), &one).unwrap();
+    let (app, _) = home.open();
+    let first = app.jobs.enqueue(request("fake://sleep")).await.unwrap();
+    until(&app, &first.id, JobStage::Downloading).await;
+    let second = app.jobs.enqueue(request("fake://sleep")).await.unwrap();
+    until(&app, &second.id, JobStage::Queued).await;
+    one.concurrency = 2;
+    app.save_settings(one).await.unwrap();
+    until(&app, &second.id, JobStage::Downloading).await;
+    app.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -383,13 +467,49 @@ async fn a_tool_in_use_is_not_changed() {
     assert_eq!(shell.payloads("deps://changed").len(), 1);
 }
 
+/// Neither what it is using, nor what it will need further on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_tools_of_a_transcript_stay_while_it_works() {
+    let home = Home::new();
+    let (app, _) = home.open();
+    // The site never says which captions it has.
+    let item_id = file_from(&app, &home, "a.mp3", "fake://sleep");
+    let run = app.transcripts.start(TranscribeRequest {
+        item_id,
+        language: None,
+        use_captions: true,
+        translate_to: Some("en".into()),
+    });
+    let run_id = run.await.unwrap().run_id;
+    wait_for("the captions", || {
+        app.transcripts.list()[0].stage == TranscriptStage::Captions
+    })
+    .await;
+    for (tool, whose) in [
+        (DepId::Transcriber, "transcrib"),
+        (DepId::Translator, "translat"),
+    ] {
+        let why = app.remove_tool(tool).await.expect_err("in use").detail;
+        assert!(why.contains(whose), "{why}");
+    }
+    app.transcripts.cancel(&run_id);
+    for tool in [DepId::Transcriber, DepId::Translator] {
+        app.remove_tool(tool).await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn it_installs_only_for_a_run_that_waits_for_it() {
     let home = Home::new();
     let (app, _) = home.open();
     let nobody = JobId::new_v4();
-    assert!(app.install_translator_for(&nobody).await.is_err());
-    assert!(app.install_separator_for(&nobody).await.is_err());
+    for refused in [
+        app.install_translator_for(&nobody).await,
+        app.install_separator_for(&nobody).await,
+    ] {
+        let why = refused.expect_err("nobody waits for it").detail;
+        assert!(why.contains("is not waiting for"), "{why}");
+    }
 }
 
 #[tokio::test]
@@ -407,28 +527,45 @@ async fn what_is_made_from_an_entry_goes_with_it() {
     let home = Home::new();
     let (app, shell) = home.open();
     let item_id = file_in(&app, &home, "a.mp3");
-    let run = app.separations.start(SeparateRequest {
-        item_id,
-        outputs: vec![SeparationOutput::Vocals],
-        quality: SeparationQuality::Fast,
-    });
-    let run = run.await.unwrap();
-    // Without the separator it stays there to say so.
-    let started = Instant::now();
-    while app.separations.list()[0].stage != SeparationStage::Error {
-        assert!(started.elapsed() < Duration::from_secs(20));
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    let separation = separation_that_fails(&app, item_id).await;
+    let transcript = transcript_that_fails(&app, item_id).await;
     app.forget(move |h| h.delete(item_id)).await.unwrap();
-    assert!(app.separations.list().is_empty());
-    let last = shell.payloads("separation://update").pop().unwrap();
-    assert_eq!(
-        (&last["runId"], &last["stage"]),
-        (&json!(run.run_id), &json!("canceled"))
-    );
+    assert!(app.separations.list().is_empty() && app.transcripts.list().is_empty());
+    for (event, run_id) in [
+        ("separation://update", separation),
+        ("transcript://update", transcript),
+    ] {
+        let last = shell.payloads(event).pop().unwrap();
+        assert_eq!(
+            (&last["runId"], &last["stage"]),
+            (&json!(run_id), &json!("canceled"))
+        );
+    }
 }
 
-#[tokio::test]
+/// Its entry is another one, and what was asked of the old one is not about this file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_that_is_downloaded_again_begins_again() {
+    let home = Home::new();
+    let (app, _) = home.open();
+    let download = || async {
+        let job = app.jobs.enqueue(request("fake://success")).await.unwrap();
+        until(&app, &job.id, JobStage::Done).await;
+        app.jobs.file_of(&job.id).unwrap()
+    };
+    let file = download().await;
+    let all = serde_json::from_value(json!({
+        "search": null, "kind": null, "limit": 10, "offset": 0,
+    }))
+    .unwrap();
+    let item = app.core.history.query(&all).unwrap().items[0].id;
+    separation_that_fails(&app, item).await;
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(download().await, file);
+    assert!(app.separations.list().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_what_ymd_knows_can_be_opened() {
     let home = Home::new();
     let (app, _) = home.open();
@@ -454,6 +591,20 @@ async fn only_what_ymd_knows_can_be_opened() {
     ] {
         assert_eq!(path(unknown), None);
     }
+
+    // Once they are there.
+    let music = home.root.join("Music");
+    let (text, vocals) = (music.join("a.txt"), music.join("a (voz).mp3"));
+    for file in [&text, &vocals] {
+        std::fs::write(file, "x").unwrap();
+    }
+    app.core.history.set_transcript(id, &text).unwrap();
+    assert_eq!(path(OpenTarget::Transcript { id }), Some(text));
+    assert_eq!(path(voice(false)), Some(vocals));
+    let job = app.jobs.enqueue(request("fake://success")).await.unwrap();
+    until(&app, &job.id, JobStage::Done).await;
+    let saved = path(OpenTarget::Job { id: job.id }).unwrap();
+    assert!(saved.starts_with(music) && saved.is_file(), "{saved:?}");
 }
 
 // ───────────────────────────── The rest ─────────────────────────────
@@ -472,9 +623,29 @@ async fn the_diagnostics_say_nothing_of_the_person() {
         info.contains(env!("CARGO_PKG_VERSION")) && info.contains("es-HN"),
         "{info}"
     );
-    for private in ["Un título", &*home.root.to_string_lossy()] {
-        assert!(!info.contains(private), "{info}");
+    // Neither there nor in another file: the catalog and the settings stay at home.
+    let names = zip.file_names().map(|name| name.unwrap().into_owned());
+    let names: Vec<_> = names.collect();
+    for name in names {
+        let known = ["info.txt", "timings.txt"].contains(&&*name) || name.starts_with("logs/");
+        assert!(known, "{name}");
+        let text = std::io::read_to_string(zip.by_name(&name).unwrap()).unwrap();
+        for private in ["Un título", &*home.root.to_string_lossy()] {
+            assert!(!text.contains(private), "{name}: {text}");
+        }
     }
+}
+
+#[tokio::test]
+async fn an_account_is_kept_without_the_spaces_around_it() {
+    let home = Home::new();
+    let accounts = Arc::new(Accounts::default());
+    let (app, _) = home.open_with(Arc::clone(&accounts));
+    let [site, user, password] = [" vimeo\n", "\tana ", " a b "].map(String::from);
+    let kept = app.save_account(site, user, password).await.unwrap();
+    assert_eq!((&*kept[0].extractor, &*kept[0].username), ("vimeo", "ana"));
+    // Those of a password can be part of it.
+    assert_eq!(accounts.0.lock().unwrap()[0], ["vimeo", "ana", " a b "]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -482,9 +653,23 @@ async fn a_cookie_source_is_tested_without_saving_it() {
     let home = Home::new();
     let (app, _) = home.open();
     let before = home.stored();
+    let paths = app.core.paths();
+    let cookies = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2000000000\tSID\tx\n";
+    ymd_lib::auth::cookies::store_from_extension(&paths, cookies, "test", None, true).unwrap();
+    let jar = std::fs::read(paths.cookies_file()).unwrap();
+    let argv = home.root.join("bin").join("yt-dlp.argv");
+    std::fs::write(&argv, "").unwrap();
+
     let tested = app.test_cookies(CookieSource::Extension).await.unwrap();
     assert!(tested.ok, "{:?}", tested.error);
     assert_eq!(home.stored(), before);
+    // yt-dlp writes in the file it is given: a copy, which is gone.
+    let argv = std::fs::read_to_string(argv).unwrap();
+    let argv: Vec<String> = serde_json::from_str(argv.lines().last().unwrap()).unwrap();
+    let given = argv.iter().skip_while(|arg| *arg != "--cookies").nth(1);
+    let given = PathBuf::from(given.expect("its cookies"));
+    assert!(given.starts_with(paths.tmp_dir()), "{given:?}");
+    assert_eq!(std::fs::read(paths.cookies_file()).unwrap(), jar);
     let left = std::fs::read_dir(home.root.join("data").join("tmp")).unwrap();
     assert_eq!(left.count(), 0);
 }
@@ -495,7 +680,22 @@ async fn closing_keeps_what_can_go_on() {
     let (app, _) = home.open();
     let job = app.jobs.enqueue(request("fake://sleep")).await.unwrap();
     until(&app, &job.id, JobStage::Downloading).await;
+    let item_id = file_in(&app, &home, "a.mp3");
     app.shutdown().await;
+    assert_eq!(app.jobs.active_count(), 0);
+    let late = app.transcripts.start(TranscribeRequest {
+        item_id,
+        language: None,
+        use_captions: false,
+        translate_to: None,
+    });
+    assert_eq!(late.await.unwrap_err().detail, "ymd is closing");
+    let late = app.separations.start(SeparateRequest {
+        item_id,
+        outputs: vec![SeparationOutput::Vocals],
+        quality: SeparationQuality::Fast,
+    });
+    assert_eq!(late.await.unwrap_err().detail, "ymd is closing");
     drop(app);
     let (app, _) = home.open();
     let pending = app.pending().await.unwrap();
