@@ -19,6 +19,10 @@ export interface MenuItem {
   label: string;
   icon: LucideIcon;
   onSelect: () => void;
+  /** a second line: what will happen, or why it can't be chosen */
+  hint?: string;
+  /** it stays in the list, and can have the focus, so the hint can be read */
+  disabled?: boolean;
 }
 
 export interface MenuProps {
@@ -174,14 +178,20 @@ export function Menu({ label, tooltip, items, ref, "data-testid": testId }: Menu
                 role="menuitem"
                 tabIndex={-1}
                 className={s.item}
+                aria-disabled={item.disabled || undefined}
                 onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
                 onClick={() => {
+                  if (item.disabled) return;
                   close();
                   item.onSelect();
                 }}
               >
                 <Icon icon={item.icon} size={16} />
-                {item.label}
+                <span>
+                  {/* The space is for whoever hears it. */}
+                  {item.hint ? `${item.label} ` : item.label}
+                  {item.hint && <small className={s.hint}>{item.hint}</small>}
+                </span>
               </button>
             ))}
           </div>,
