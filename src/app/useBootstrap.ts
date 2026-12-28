@@ -10,10 +10,12 @@ import { connectBrowserLinks, connectClipboard } from "../store/clipboard";
 import { useNav } from "../store/nav";
 import { useSettings } from "../store/settings";
 import { connectSeparations } from "../store/separations";
+import { connectTelegram } from "../store/telegram";
 import { connectTranscripts } from "../store/transcripts";
 import { connectJobNotice } from "./jobNotice";
 import { showInFolder } from "./native";
 import { connectSeparationNotice } from "./separationNotice";
+import { connectTelegramNotice } from "./telegramNotice";
 import { connectTranscriptNotice } from "./transcriptNotice";
 import { connectTrayNotice } from "./trayNotice";
 import { connectAppUpdates } from "./updateNotice";
@@ -51,12 +53,13 @@ export function useBootstrap() {
     offs.push(connectAppUpdates());
     offs.push(connectTrayNotice());
     offs.push(connectJobNotice());
-    offs.push(connectTranscriptNotice(), connectSeparationNotice());
+    offs.push(connectTranscriptNotice(), connectSeparationNotice(), connectTelegramNotice());
     void Promise.allSettled([
       connectJobs(),
       connectDeps(),
       connectTranscripts(),
       connectSeparations(),
+      connectTelegram(),
     ]).then((results) => {
       for (const r of results) {
         if (r.status === "rejected") {

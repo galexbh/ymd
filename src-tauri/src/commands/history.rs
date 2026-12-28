@@ -43,6 +43,7 @@ async fn forgetting(
         let changed = change(&h);
         state.transcripts.forget_gone();
         state.separations.forget_gone();
+        state.telegram.forget_gone();
         changed
     })
     .await

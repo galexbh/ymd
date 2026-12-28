@@ -9,6 +9,7 @@ pub mod jobs;
 pub mod open;
 pub mod separate;
 pub mod settings;
+pub mod telegram;
 pub mod transcribe;
 
 use crate::model::{CmdResult, CommandError};

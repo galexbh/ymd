@@ -24,6 +24,8 @@ import type {
   SeparationJob,
   SeparationOptions,
   Settings,
+  TelegramSend,
+  TelegramStatus,
   SiteCredential,
   TranscribeRequest,
   TranscriptJob,
@@ -115,6 +117,25 @@ export const api = {
   separationCancel: (runId: string) => invoke<void>("separation_cancel", { runId }),
   /** the runs under way, waiting for an answer or failed */
   separationsList: () => invoke<SeparationJob[]>("separations_list"),
+
+  // telegram
+  /** whether there is a bot, and whose files it takes */
+  telegramStatus: () => invoke<TelegramStatus>("telegram_status"),
+  /** looks at the clipboard, once, for the key of a bot, and uses it; the key does not come here */
+  telegramLookForKey: () => invoke<TelegramStatus>("telegram_look_for_key"),
+  telegramSetKey: (key: string) => invoke<TelegramStatus>("telegram_set_key", { key }),
+  /** waits for the start button of the bot to be pressed, at the address in `link` */
+  telegramLink: () => invoke<TelegramStatus>("telegram_link"),
+  /** stops waiting for it; the bot stays */
+  telegramStopLinking: () => invoke<void>("telegram_stop_linking"),
+  /** deletes the key, and stops everything that uses it */
+  telegramOff: () => invoke<TelegramStatus>("telegram_off"),
+  /** sends a catalog entry to the linked account; one on its way answers with the run it has */
+  telegramSend: (itemId: number) => invoke<TelegramSend>("telegram_send", { itemId }),
+  /** stops a run, or forgets one that failed */
+  telegramCancelSend: (runId: string) => invoke<void>("telegram_cancel_send", { runId }),
+  /** the runs under way or failed */
+  telegramSends: () => invoke<TelegramSend[]>("telegram_sends"),
 
   // settings
   settingsGet: () => invoke<Settings>("settings_get"),

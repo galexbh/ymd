@@ -47,6 +47,9 @@ const DEP_NAMES: Record<Exclude<DepId, AddonId>, string> = {
 export const depName = (t: TFunction, id: DepId): string =>
   isAddon(id) ? t(`deps.${id}.name`) : DEP_NAMES[id];
 
+/** The number Telegram gives its limits in: millions of bytes. */
+export const megabytes = (bytes: number) => Math.floor(bytes / 1_000_000);
+
 export const JS_RUNTIME_NAMES = {
   deno: "Deno",
   node: "Node.js",

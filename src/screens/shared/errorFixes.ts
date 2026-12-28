@@ -14,6 +14,7 @@ export type FixKind =
   | "folders"
   | "closeBrowser"
   | "updateYtdlp"
+  | "addons"
   | "none";
 
 export function fixKind(code: ErrorCode): FixKind {
@@ -39,6 +40,9 @@ export function fixKind(code: ErrorCode): FixKind {
     case "transcribe_failed":
     case "unknown":
       return "updateYtdlp";
+    case "telegram_key":
+    case "telegram_busy":
+      return "addons";
     default:
       return "none";
   }
@@ -125,6 +129,9 @@ export function useErrorFixes() {
         break;
       case "updateYtdlp":
         out.push({ label: t("fix.updateYtdlp"), onClick: () => navigate("deps") });
+        break;
+      case "addons":
+        out.push({ label: t("fix.addons"), primary: true, onClick: () => navigate("addons") });
         break;
       default:
         break;

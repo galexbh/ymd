@@ -592,6 +592,18 @@ pub enum ErrorCode {
     SeparateFailed,
     /// The file has no sound.
     NoAudio,
+    /// Telegram does not accept the key of the bot, or it is no longer in the keychain.
+    TelegramKey,
+    /// Another program gets the messages of the bot.
+    TelegramBusy,
+    /// The bot may not write to the account: it was blocked, or its chat deleted.
+    TelegramBlocked,
+    /// Telegram does not take files this large from a bot.
+    TelegramTooLarge,
+    /// There is no way to Telegram, or it did not answer.
+    TelegramUnreachable,
+    /// Something of Telegram failed for a reason without a code of its own.
+    TelegramFailed,
     Unknown,
 }
 
@@ -917,6 +929,80 @@ pub struct SeparationOptions {
     pub best_size: u64,
 }
 
+// ───────────────────────────── Telegram ─────────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TelegramStage {
+    /// ymd does not connect to Telegram.
+    Off,
+    /// There is a bot, and nobody pressed its start button yet.
+    Unlinked,
+    On,
+}
+
+/// The Telegram account files are sent to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelegramAccount {
+    pub id: i64,
+    pub name: String,
+    /// Without the `@`. Not everybody has one.
+    pub username: Option<String>,
+}
+
+/// What there is of Telegram. Never the key of the bot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelegramStatus {
+    pub stage: TelegramStage,
+    /// Username of the bot, without the `@`.
+    pub bot: Option<String>,
+    pub account: Option<TelegramAccount>,
+    /// The address that links an account, while ymd waits for it to be used. It works once.
+    pub link: Option<String>,
+    /// The key is in the keychain of the system. Without one it goes when ymd closes.
+    pub kept: bool,
+    /// Why there is no bot any more, or why the wait for the account goes on.
+    pub trouble: Option<ErrorCode>,
+    /// Bytes of the largest file it takes.
+    pub file_limit: u64,
+    /// Bytes of each part of an audio that is larger.
+    pub part_size: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TelegramSendStage {
+    /// Waiting for the one before it.
+    Queued,
+    /// Looking at the file, or cutting it in parts.
+    Preparing,
+    Sending,
+    /// There is no connection: it tries again by itself.
+    Waiting,
+    Done,
+    Error,
+    Canceled,
+}
+
+/// A file of the catalog on its way to the linked account.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelegramSend {
+    /// New on every attempt, so a late event of the previous one is told apart.
+    pub run_id: JobId,
+    /// `HistoryItem::id`.
+    pub item_id: i64,
+    pub title: String,
+    pub stage: TelegramSendStage,
+    /// From 0 to 1, of everything there is to send.
+    pub progress: Option<f64>,
+    /// In how many it goes.
+    pub parts: u32,
+    pub error: Option<JobError>,
+}
+
 // ───────────────────────────── Auth ─────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1073,6 +1159,10 @@ pub const EVT_QUEUE_SCHEDULE: &str = "queue://schedule";
 pub const EVT_TRANSCRIPT_UPDATE: &str = "transcript://update";
 /// Payload: `SeparationJob`.
 pub const EVT_SEPARATION_UPDATE: &str = "separation://update";
+/// Payload: `TelegramStatus`.
+pub const EVT_TELEGRAM_STATUS: &str = "telegram://status";
+/// Payload: `TelegramSend`.
+pub const EVT_TELEGRAM_SEND: &str = "telegram://send";
 pub const EVT_DEPS_PROGRESS: &str = "deps://progress";
 pub const EVT_DEPS_CHANGED: &str = "deps://changed";
 /// A link from the browser is waiting (`take_pending_url`); no payload.

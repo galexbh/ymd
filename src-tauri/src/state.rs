@@ -10,19 +10,23 @@ use crate::history::History;
 use crate::jobs::{JobEnv, JobManager};
 use crate::model::{
     EnqueueRequest, Job, JobId, PendingJob, Preset, QueueSchedule, SeparationJob, Settings,
-    TranscriptJob, EVT_JOB_REMOVED, EVT_JOB_UPDATE, EVT_QUEUE_SCHEDULE, EVT_SEPARATION_UPDATE,
+    TelegramSend, TelegramStatus, TranscriptJob, EVT_JOB_REMOVED, EVT_JOB_UPDATE,
+    EVT_QUEUE_SCHEDULE, EVT_SEPARATION_UPDATE, EVT_TELEGRAM_SEND, EVT_TELEGRAM_STATUS,
     EVT_TRANSCRIPT_UPDATE,
 };
 use crate::paths::AppPaths;
 use crate::separate::{SeparateEnv, Separations};
+use crate::telegram::key::{KeyStore, SystemKeys};
+use crate::telegram::{Telegram, TelegramEnv};
 use crate::transcribe::{TranscriptEnv, Transcripts};
 use crate::ytdlp::progress::SavedFile;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 use tauri::{AppHandle, Emitter};
+use tauri_plugin_clipboard_manager::ClipboardExt;
 
-/// Everything but the job queue, the transcripts and the separations, which run on top of it (see
-/// the `JobEnv`, `TranscriptEnv` and `SeparateEnv` impls).
+/// Everything but the job queue, the transcripts, the separations and Telegram, which run on top of
+/// it (see the `JobEnv`, `TranscriptEnv`, `SeparateEnv` and `TelegramEnv` impls).
 pub struct Core {
     pub app: AppHandle,
     pub deps: tokio::sync::RwLock<Arc<DepsManager>>,
@@ -33,7 +37,14 @@ pub struct Core {
     paths: RwLock<Arc<AppPaths>>,
     settings: RwLock<Arc<Settings>>,
     /// Told when a download replaces a file of the catalog. Weak: they own this `Core`.
-    works: OnceLock<(Weak<Transcripts>, Weak<Separations>)>,
+    works: OnceLock<Works>,
+}
+
+/// What works on files of the catalog.
+struct Works {
+    transcripts: Weak<Transcripts>,
+    separations: Weak<Separations>,
+    telegram: Weak<Telegram>,
 }
 
 /// What the commands get.
@@ -42,6 +53,7 @@ pub struct AppState {
     pub jobs: Arc<JobManager>,
     pub transcripts: Arc<Transcripts>,
     pub separations: Arc<Separations>,
+    pub telegram: Arc<Telegram>,
 }
 
 impl AppState {
@@ -51,13 +63,19 @@ impl AppState {
         let turn = Arc::new(tokio::sync::Semaphore::new(1));
         let transcripts = Transcripts::new(core.clone(), Arc::clone(&turn));
         let separations = Separations::new(core.clone(), turn);
-        let works = (Arc::downgrade(&transcripts), Arc::downgrade(&separations));
+        let telegram = Telegram::new(core.clone());
+        let works = Works {
+            transcripts: Arc::downgrade(&transcripts),
+            separations: Arc::downgrade(&separations),
+            telegram: Arc::downgrade(&telegram),
+        };
         // Never set before: `core` was made just now.
         let _ = core.works.set(works);
         Self {
             jobs: JobManager::new(core.clone()),
             transcripts,
             separations,
+            telegram,
             core,
         }
     }
@@ -116,6 +134,11 @@ impl Core {
         // Not under the lock: it may look for the runtimes, and saving settings would wait.
         let deps = self.deps.read().await.clone();
         deps.tools().await
+    }
+    /// Whether ymd speaks English now.
+    fn english(&self) -> bool {
+        let system = tauri_plugin_os::locale();
+        crate::tray::is_english(self.settings().language, system.as_deref())
     }
     /// The running executable, used as the `--netrc-cmd` helper.
     pub fn helper_exe() -> PathBuf {
@@ -178,12 +201,15 @@ impl JobEnv for Core {
             log::warn!("history record failed: {e:#}");
         }
         // The entry of a file that was downloaded again is a new one.
-        if let Some((transcripts, separations)) = self.works.get() {
-            if let Some(transcripts) = transcripts.upgrade() {
+        if let Some(works) = self.works.get() {
+            if let Some(transcripts) = works.transcripts.upgrade() {
                 transcripts.forget_gone();
             }
-            if let Some(separations) = separations.upgrade() {
+            if let Some(separations) = works.separations.upgrade() {
                 separations.forget_gone();
+            }
+            if let Some(telegram) = works.telegram.upgrade() {
+                telegram.forget_gone();
             }
         }
     }
@@ -264,8 +290,7 @@ impl SeparateEnv for Core {
         })
     }
     fn english(&self) -> bool {
-        let system = tauri_plugin_os::locale();
-        crate::tray::is_english(Core::settings(self).language, system.as_deref())
+        Core::english(self)
     }
     fn tmp_dir(&self) -> PathBuf {
         self.paths().tmp_dir()
@@ -275,5 +300,41 @@ impl SeparateEnv for Core {
     }
     fn emit(&self, job: &SeparationJob) {
         let _ = self.app.emit(EVT_SEPARATION_UPDATE, job);
+    }
+}
+
+/// Telegram's view of the live app.
+impl TelegramEnv for Core {
+    fn tools(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Tools> + Send + '_>> {
+        Box::pin(Core::tools(self))
+    }
+    fn english(&self) -> bool {
+        Core::english(self)
+    }
+    fn tmp_dir(&self) -> PathBuf {
+        self.paths().tmp_dir()
+    }
+    fn history(&self) -> &History {
+        &self.history
+    }
+    fn keys(&self) -> &dyn KeyStore {
+        &SystemKeys
+    }
+    fn notes(&self) -> PathBuf {
+        self.paths().auth_dir().join("telegram.json")
+    }
+    fn clipboard(&self) -> Option<String> {
+        self.app.clipboard().read_text().ok()
+    }
+    fn clear_clipboard(&self) {
+        if self.app.clipboard().clear().is_err() {
+            log::warn!("telegram: the key could not be taken out of the clipboard");
+        }
+    }
+    fn status(&self, status: &TelegramStatus) {
+        let _ = self.app.emit(EVT_TELEGRAM_STATUS, status);
+    }
+    fn send(&self, send: &TelegramSend) {
+        let _ = self.app.emit(EVT_TELEGRAM_SEND, send);
     }
 }

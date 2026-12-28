@@ -9,6 +9,8 @@ import {
   EVT_OPEN_URL,
   EVT_QUEUE_SCHEDULE,
   EVT_SEPARATION_UPDATE,
+  EVT_TELEGRAM_SEND,
+  EVT_TELEGRAM_STATUS,
   EVT_TRANSCRIPT_UPDATE,
   type DepProgress,
   type DepsReport,
@@ -16,6 +18,8 @@ import {
   type JobId,
   type QueueSchedule,
   type SeparationJob,
+  type TelegramSend,
+  type TelegramStatus,
   type TranscriptJob,
 } from "./types";
 
@@ -30,6 +34,10 @@ export const events = {
     listen<TranscriptJob>(EVT_TRANSCRIPT_UPDATE, (e) => cb(e.payload)),
   onSeparationUpdate: (cb: (job: SeparationJob) => void): Promise<UnlistenFn> =>
     listen<SeparationJob>(EVT_SEPARATION_UPDATE, (e) => cb(e.payload)),
+  onTelegramStatus: (cb: (status: TelegramStatus) => void): Promise<UnlistenFn> =>
+    listen<TelegramStatus>(EVT_TELEGRAM_STATUS, (e) => cb(e.payload)),
+  onTelegramSend: (cb: (send: TelegramSend) => void): Promise<UnlistenFn> =>
+    listen<TelegramSend>(EVT_TELEGRAM_SEND, (e) => cb(e.payload)),
   onDepsProgress: (cb: (p: DepProgress) => void): Promise<UnlistenFn> =>
     listen<DepProgress>(EVT_DEPS_PROGRESS, (e) => cb(e.payload)),
   onDepsChanged: (cb: (r: DepsReport) => void): Promise<UnlistenFn> =>
