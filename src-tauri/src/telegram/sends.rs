@@ -14,7 +14,7 @@
 use super::api::Failure;
 use super::{error, media, Key, Telegram};
 use crate::addon::files::Stamp;
-use crate::addon::runs::{self, Job, Started};
+use crate::addon::runs::{self, Job, Started, Ticket};
 use crate::addon::{blocking, changed, Gone, Stop, SHUTDOWN_LIMIT};
 use crate::diagnostics::{elapsed_ms, wire_name};
 use crate::history::Recording;
@@ -92,8 +92,9 @@ impl Telegram {
             error: None,
         };
         // With the list held: turning it off takes away what is in it.
-        let gone = match self.runs.start(&send, || self.chat().is_some()) {
-            Started::New(gone) => gone,
+        let ticket = || self.chat().map(|_| runs::take_ticket(&self.turn));
+        let (gone, ticket) = match self.runs.start(&send, ticket) {
+            Started::New(gone, ticket) => (gone, ticket),
             Started::Joined(send) => return Ok(send),
             Started::Closed => {
                 let why = "there is no account to send it to";
@@ -106,7 +107,7 @@ impl Telegram {
             dir: self.env.tmp_dir().join(send.run_id.to_string()),
             gone,
         };
-        tokio::spawn(Arc::clone(self).run(Arc::new(task)));
+        tokio::spawn(Arc::clone(self).run(Arc::new(task), ticket));
         Ok(send)
     }
 
@@ -132,9 +133,9 @@ impl Telegram {
         }
     }
 
-    async fn run(self: Arc<Self>, task: Arc<Task>) {
+    async fn run(self: Arc<Self>, task: Arc<Task>, ticket: Ticket) {
         let turn = tokio::select! {
-            turn = self.turn.acquire() => turn,
+            turn = ticket => turn,
             () = task.gone.clone().wait() => return,
         };
         let started = Instant::now();

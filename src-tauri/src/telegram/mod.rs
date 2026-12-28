@@ -171,7 +171,7 @@ pub struct Telegram {
     /// Each one with how far it got.
     runs: Runs<TelegramSend, Option<sends::Sent>>,
     /// Held by the file on its way: they go one at a time.
-    turn: Semaphore,
+    turn: Arc<Semaphore>,
 }
 
 /// What is wrong, for the window.
@@ -223,7 +223,7 @@ impl Telegram {
             state: Mutex::new(state),
             changing: tokio::sync::Mutex::default(),
             runs: Runs::new(move |send| announce.send(send)),
-            turn: Semaphore::new(1),
+            turn: Arc::new(Semaphore::new(1)),
         })
     }
 

@@ -32,7 +32,7 @@ pub mod translate;
 
 use crate::addon::files::{self as place, Draft, Failure, Stamp};
 use crate::addon::program::Limits;
-use crate::addon::runs::{self, Job, Runs, Started};
+use crate::addon::runs::{self, Job, Runs, Started, Ticket};
 use crate::addon::{blocking, changed, media, Gone, Stop, SHUTDOWN_LIMIT};
 use crate::deps::catalog::Platform;
 use crate::deps::transcriber::{self, Transcriber};
@@ -273,8 +273,9 @@ impl Transcripts {
             conflicts: Vec::new(),
             error: None,
         };
-        let gone = match self.runs.start(&job, || true) {
-            Started::New(gone) => gone,
+        let ticket = || Some(runs::take_ticket(&self.turn));
+        let (gone, ticket) = match self.runs.start(&job, ticket) {
+            Started::New(gone, ticket) => (gone, ticket),
             Started::Joined(job) => return Ok(job),
             Started::Closed => return Err(CommandError::unknown("ymd is closing")),
         };
@@ -288,7 +289,7 @@ impl Transcripts {
             dir: self.env.tmp_dir().join(job.run_id.to_string()),
             gone,
         };
-        tokio::spawn(Arc::clone(self).run(task));
+        tokio::spawn(Arc::clone(self).run(task, ticket));
         Ok(job)
     }
 
@@ -367,10 +368,10 @@ impl Transcripts {
             .take_out(|job| job.stage != Stage::Saving && which(job));
     }
 
-    async fn run(self: Arc<Self>, task: Task) {
+    async fn run(self: Arc<Self>, task: Task, ticket: Ticket) {
         let (run_id, dir) = (task.run_id, task.dir.clone());
         let turn = tokio::select! {
-            turn = self.turn.acquire() => turn,
+            turn = ticket => turn,
             () = task.gone.clone().wait() => return,
         };
         let started = Instant::now();

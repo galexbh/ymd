@@ -2,6 +2,8 @@
 //!
 //! - A file has one run at most. Asking for it again gives the one it has, unless that one failed:
 //!   then the new one takes its place.
+//! - They work in the order they were asked for: a run gets in the list and in the queue for its
+//!   turn at once ([`Ticket`]).
 //! - Leaving the list is what stops the work: the run holds the only sender of a channel the work
 //!   watches ([`Gone`]).
 //! - What changes is announced with the list held, so that it comes out in order. Who hears it
@@ -12,9 +14,12 @@
 use super::{Gone, Stop};
 use crate::history::History;
 use crate::model::{CommandError, ErrorCode, JobError, JobId};
+use futures_util::FutureExt;
 use std::collections::HashSet;
-use std::sync::{Mutex, MutexGuard};
-use tokio::sync::watch;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard};
+use tokio::sync::{watch, AcquireError, OwnedSemaphorePermit, Semaphore};
 
 /// What is announced of a run.
 pub trait Job: Clone {
@@ -32,6 +37,19 @@ pub fn reason(error: CommandError, unknown: ErrorCode) -> JobError {
     };
     let detail = error.detail;
     JobError { code, detail }
+}
+
+/// A place in the queue. Waiting for it gives the turn, and dropping it lets the next one go.
+pub type Ticket = Pin<Box<dyn Future<Output = Result<OwnedSemaphorePermit, AcquireError>> + Send>>;
+
+/// Gets in the queue for `turn` now, and not when somebody begins to wait for it.
+pub fn take_ticket(turn: &Arc<Semaphore>) -> Ticket {
+    let mut ticket = Box::pin(Arc::clone(turn).acquire_owned());
+    // The semaphore counts from the first time it is asked.
+    match ticket.as_mut().now_or_never() {
+        Some(turn) => Box::pin(std::future::ready(turn)),
+        None => ticket,
+    }
 }
 
 pub struct Run<J, X> {
@@ -56,7 +74,7 @@ pub struct Runs<J, X> {
 
 /// What came of asking for a run.
 pub enum Started<J> {
-    New(Gone),
+    New(Gone, Ticket),
     /// The file has this one under way.
     Joined(J),
     /// Nothing gets in.
@@ -96,13 +114,13 @@ impl<J: Job, X: Default> Runs<J, X> {
         self.lock().runs.iter().any(|run| which(&run.job))
     }
 
-    /// Puts a run in the list, with what was kept with the one of the same file that failed. `may`
-    /// is asked with the list held.
-    pub fn start(&self, job: &J, may: impl FnOnce() -> bool) -> Started<J> {
+    /// Puts a run in the list, with what was kept with the one of the same file that failed.
+    /// `ticket` is asked for with the list held, and without one the run does not get in.
+    pub fn start(&self, job: &J, ticket: impl FnOnce() -> Option<Ticket>) -> Started<J> {
         let mut list = self.lock();
-        if list.closed || !may() {
+        let Some(ticket) = (!list.closed).then(ticket).flatten() else {
             return Started::Closed;
-        }
+        };
         let mine = |run: &Run<J, X>| run.job.item_id() == job.item_id();
         if let Some(run) = list.runs.iter().find(|run| mine(run) && !run.failed) {
             return Started::Joined(run.job.clone());
@@ -116,7 +134,7 @@ impl<J: Job, X: Default> Runs<J, X> {
             _alive: alive,
         });
         (self.announce)(job);
-        Started::New(Gone::new(gone))
+        Started::New(Gone::new(gone), ticket)
     }
 
     /// Looks at a run, or changes it without a word: the next announcement carries it. Nothing when
@@ -242,10 +260,15 @@ mod tests {
 
     fn add<X: Default>(runs: &Runs<Work, X>, item_id: i64) -> (Work, Gone) {
         let work = work(item_id);
-        match runs.start(&work, || true) {
-            Started::New(gone) => (work, gone),
+        match runs.start(&work, free) {
+            Started::New(gone, _) => (work, gone),
             _ => panic!("it did not get in"),
         }
+    }
+
+    /// The turn of somebody who has nobody before.
+    fn free() -> Option<Ticket> {
+        Some(take_ticket(&Arc::new(Semaphore::new(1))))
     }
 
     fn failure() -> Result<(), Stop> {
@@ -256,7 +279,7 @@ mod tests {
     fn asking_again_joins_the_run_there_is() {
         let (runs, heard) = runs::<()>();
         let (first, _gone) = add(&runs, 1);
-        let Started::Joined(same) = runs.start(&work(1), || true) else {
+        let Started::Joined(same) = runs.start(&work(1), free) else {
             panic!("a file has one run at most");
         };
         assert_eq!(same, first);
@@ -391,14 +414,43 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn the_turns_are_in_the_order_of_the_list() {
+        let (runs, _) = runs::<()>();
+        let turn = Arc::new(Semaphore::new(1));
+        let mut tickets = [1, 2, 3, 4].map(|item_id| {
+            let ticket = || Some(take_ticket(&turn));
+            let Started::New(_, ticket) = runs.start(&work(item_id), ticket) else {
+                panic!("it did not get in");
+            };
+            Some(ticket)
+        });
+        // The third one leaves without having waited, and the last one is who is in a hurry.
+        tickets[2] = None;
+        let order = Mutex::new(Vec::new());
+        let waits = tickets.into_iter().enumerate().rev();
+        let waits = waits.filter_map(|(n, ticket)| Some((n + 1, ticket?)));
+        futures_util::future::join_all(waits.map(|(item_id, ticket)| {
+            let order = &order;
+            async move {
+                let _turn = ticket.await.unwrap();
+                order.lock().unwrap().push(item_id);
+                tokio::task::yield_now().await;
+            }
+        }))
+        .await;
+        assert_eq!(order.into_inner().unwrap(), [1, 2, 4]);
+        assert_eq!(turn.available_permits(), 1);
+    }
+
     #[test]
     fn once_closed_nothing_gets_in() {
         let (runs, heard) = runs::<()>();
-        assert!(matches!(runs.start(&work(1), || false), Started::Closed));
+        assert!(matches!(runs.start(&work(1), || None), Started::Closed));
         let (one, _gone) = add(&runs, 1);
         runs.close();
-        assert!(matches!(runs.start(&work(2), || true), Started::Closed));
-        assert!(matches!(runs.start(&work(1), || true), Started::Closed));
+        assert!(matches!(runs.start(&work(2), free), Started::Closed));
+        assert!(matches!(runs.start(&work(1), free), Started::Closed));
         assert!(
             runs.advance(&one.run_id, |_| {}).is_ok(),
             "what is in goes on"

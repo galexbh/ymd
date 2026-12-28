@@ -7,6 +7,8 @@
 //!   anything else, and before its turn: a model that is not there, and files with those names,
 //!   which leave it in `conflict` until `resolve` says whether to replace them. The question comes
 //!   again only if somebody makes such a file meanwhile; then what was separated waits for it.
+//!   A run keeps its place in the queue while it is looked at, and gives it up to ask: with an
+//!   answer it goes to the end.
 //! - A run is in the list while there is something to do or to say about it: finished and canceled
 //!   ones leave it, and a failed one stays until it is tried again or dismissed.
 //! - Leaving the list is what stops the work: the run holds the only sender of a channel the work
@@ -25,7 +27,7 @@ pub mod names;
 
 use crate::addon::files::{self as place, Body, Draft, Failure, Stamp};
 use crate::addon::program::Limits;
-use crate::addon::runs::{self, Job, Runs, Started};
+use crate::addon::runs::{self, Job, Runs, Started, Ticket};
 use crate::addon::{blocking, changed, Gone, Stop, SHUTDOWN_LIMIT};
 use crate::deps::catalog::Platform;
 use crate::deps::separator::{self, Engine, Separator};
@@ -270,8 +272,9 @@ impl Separations {
             conflicts: Vec::new(),
             error: None,
         };
-        let gone = match self.runs.start(&job, || true) {
-            Started::New(gone) => gone,
+        let ticket = || Some(runs::take_ticket(&self.turn));
+        let (gone, ticket) = match self.runs.start(&job, ticket) {
+            Started::New(gone, ticket) => (gone, ticket),
             Started::Joined(job) => return Ok(job),
             Started::Closed => return Err(CommandError::unknown("ymd is closing")),
         };
@@ -288,7 +291,7 @@ impl Separations {
             dir: self.env.tmp_dir().join(job.run_id.to_string()),
             gone,
         };
-        tokio::spawn(Arc::clone(self).run(task));
+        tokio::spawn(Arc::clone(self).run(task, ticket));
         Ok(job)
     }
 
@@ -339,7 +342,8 @@ impl Separations {
         match waiting {
             Waiting::Work(mut task) => {
                 task.agreed = agreed;
-                tokio::spawn(Arc::clone(self).run(*task));
+                let ticket = runs::take_ticket(&self.turn);
+                tokio::spawn(Arc::clone(self).run(*task, ticket));
             }
             Waiting::Files(mut ready) => {
                 ready.agreed = agreed;
@@ -378,15 +382,26 @@ impl Separations {
         }
     }
 
-    async fn run(self: Arc<Self>, task: Task) {
+    async fn run(self: Arc<Self>, task: Task, ticket: Ticket) {
         let (run_id, dir, gone) = (task.run_id, task.dir.clone(), task.gone.clone());
-        let task = match self.look_first(task).await {
+        let mut look = std::pin::pin!(self.look_first(task));
+        // It keeps its place in the queue meanwhile. Canceled, the next one doesn't wait for this: a
+        // disk of the network can take long to answer.
+        let looked = tokio::select! {
+            looked = &mut look => looked,
+            () = gone.clone().wait() => {
+                drop(ticket);
+                let _ = look.await;
+                return;
+            }
+        };
+        let task = match looked {
             Ok(Ok(task)) => task,
             Ok(Err(conflict)) => return self.finish(&run_id, Ok(conflict)).await,
             Err(e) => return self.finish(&run_id, Err(e.into())).await,
         };
         let turn = tokio::select! {
-            turn = self.turn.acquire() => turn,
+            turn = ticket => turn,
             () = gone.wait() => return,
         };
         let (started, quality) = (Instant::now(), task.quality);
