@@ -46,6 +46,8 @@ struct FakeEnv {
     /// When the last slow `auth_args` began and ended.
     auth_call: Mutex<Option<(Instant, Instant)>>,
     announcing: Mutex<Option<Announcing>>,
+    /// Nothing more fits in the catalog.
+    catalog_full: Mutex<bool>,
 }
 
 impl FakeEnv {
@@ -98,12 +100,15 @@ impl JobEnv for FakeEnv {
     fn is_filed(&self, path: &str) -> bool {
         self.history.has_file(path).unwrap()
     }
-    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) {
+    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) -> anyhow::Result<()> {
+        if *self.catalog_full.lock().unwrap() {
+            anyhow::bail!("database or disk is full");
+        }
         self.saved
             .lock()
             .unwrap()
             .push((job.clone(), preset.id.clone(), file.clone()));
-        self.history.record(job, preset, file).unwrap();
+        self.history.record(job, preset, file)
     }
     fn first_seq(&self) -> u64 {
         self.first_seq
@@ -195,6 +200,7 @@ fn harness_of(concurrency: u32, tools: Tools) -> Harness {
         slow_auth: Mutex::new(None),
         auth_call: Mutex::new(None),
         announcing: Mutex::new(None),
+        catalog_full: Mutex::new(false),
     });
     let jobs = JobManager::new(env.clone());
     Harness {
@@ -1429,6 +1435,35 @@ async fn a_resumed_playlist_skips_the_items_it_saved() {
         !h.root.join("archive.txt").exists(),
         "not the user's archive"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_that_could_not_be_filed_is_told() {
+    let h = harness(1);
+    let full = |full: bool| *h.env.catalog_full.lock().unwrap() = full;
+    // The file is there, so the download did not fail.
+    full(true);
+    let one = h.start("fake://success", "mp4-1080").await;
+    let done = h.wait_terminal(&one.id).await;
+    assert_eq!((done.stage, done.not_filed), (JobStage::Done, true));
+    assert!(Path::new(&done.filepath.unwrap()).is_file());
+    assert!(h.events_of(&one.id).last().unwrap().1.not_filed);
+    assert!(h.catalog().is_empty());
+
+    // In a playlist, resuming it goes through that video again.
+    let mut r = req("fake://playlist-hang", "mp3-320");
+    r.playlist_items = Some(vec![4, 6, 9]);
+    let list = h.jobs.enqueue(r).await.unwrap();
+    hang_pids(&h.tmp_of(&list.id)).await;
+    h.jobs.pause(&[list.id]);
+    assert!(h.wait_stage(&list.id, JobStage::Paused).await.not_filed);
+    full(false);
+    h.jobs.unpause(&[list.id]);
+    let done = h.wait_terminal(&list.id).await;
+    let titles: Vec<_> = h.catalog().into_iter().map(|i| i.title).collect();
+    assert_eq!(titles, ["Fake Item 4", "Fake Item 6", "Fake Item 9"]);
+    // They are all there in the end.
+    assert_eq!((done.stage, done.not_filed), (JobStage::Done, false));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

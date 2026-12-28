@@ -215,21 +215,39 @@ impl JobEnv for Bare {
         self.tmp_dir().join("archive.txt")
     }
     fn emit(&self, _job: &Job) {}
-    fn saved(&self, _job: &Job, _preset: &Preset, _file: &SavedFile) {}
+    fn saved(&self, _job: &Job, _preset: &Preset, _file: &SavedFile) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn is_filed(&self, _path: &str) -> bool {
         false
     }
 }
 
-/// ymd quits just when something is about to look for the next download.
-#[tokio::test]
-async fn nothing_starts_while_quitting() {
+/// A queue with a download that waits.
+async fn waiting() -> (Arc<JobManager>, Job) {
     let jobs = JobManager::new(Arc::new(Bare));
     jobs.set_start_at(Some(chrono::Utc::now() + chrono::Duration::hours(1)));
     let mut next = req(None);
     next.preset_id = Bare.settings().default_preset_id.clone();
-    jobs.enqueue(next).await.unwrap();
+    let job = jobs.enqueue(next).await.unwrap();
+    (jobs, job)
+}
 
+#[tokio::test]
+async fn a_job_from_before_not_filed_existed_can_be_read() {
+    let (_, job) = waiting().await;
+    let mut json = serde_json::to_value(job).unwrap();
+    assert_eq!(
+        json.as_object_mut().unwrap().remove("notFiled"),
+        Some(false.into())
+    );
+    assert!(!serde_json::from_value::<Job>(json).unwrap().not_filed);
+}
+
+/// ymd quits just when something is about to look for the next download.
+#[tokio::test]
+async fn nothing_starts_while_quitting() {
+    let (jobs, _) = waiting().await;
     let mut list = jobs.lock();
     list.start_at = None;
     let (me, runtime) = (Arc::clone(&jobs), tokio::runtime::Handle::current());

@@ -31,6 +31,7 @@ fn job(n: u64, title: Option<&str>, filepath: Option<&str>, kind: MediaKind) -> 
         // Distinct, increasing completion times.
         finished_at: Some(format!("2024-01-01T00:{:02}:00Z", n % 60)),
         clip: None,
+        not_filed: false,
     }
 }
 

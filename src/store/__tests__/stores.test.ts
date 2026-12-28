@@ -36,6 +36,7 @@ const job = (p: Partial<Job>): Job => ({
   createdAt: "",
   finishedAt: null,
   clip: null,
+  notFiled: false,
   ...p,
 });
 

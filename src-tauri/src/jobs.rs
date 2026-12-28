@@ -82,8 +82,9 @@ pub trait JobEnv: Send + Sync + 'static {
     /// are called with the list held: they must not wait for anything nor call the queue.
     fn emit(&self, job: &Job);
     /// A file is in its final place: record it. Once per file, so a playlist that fails or is
-    /// canceled halfway keeps the ones it saved. May block (SQLite).
-    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile);
+    /// canceled halfway keeps the ones it saved. An error means that it has no entry. May block
+    /// (SQLite).
+    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) -> anyhow::Result<()>;
     /// Whether this file is already recorded: one from an earlier download keeps its name. May
     /// block (SQLite).
     fn is_filed(&self, path: &str) -> bool;
@@ -179,6 +180,9 @@ struct Entry {
     finished_tick: u64,
     /// A video password / 2FA code was given and dropped when the job ended.
     secret_dropped: bool,
+    /// Videos with a file but no entry in the catalog (`Job::not_filed`). Resuming a playlist
+    /// tries them again.
+    unfiled: Vec<String>,
 }
 
 impl Entry {
@@ -395,6 +399,7 @@ impl JobManager {
                 created_at,
                 finished_at: None,
                 clip: req.clip,
+                not_filed: false,
             };
             let pending = pending_of(&job, &req);
             g.jobs.insert(
@@ -409,6 +414,7 @@ impl JobManager {
                     stage_since: None,
                     finished_tick: 0,
                     secret_dropped: false,
+                    unfiled: Vec::new(),
                 },
             );
             (job, pending)

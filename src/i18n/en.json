@@ -441,6 +441,10 @@
     "playlistPart": "Entry {{index}} of {{count}}",
     "progressOf": "Progress of {{title}}",
     "actionFailed": "The action could not be completed",
+    "notFiled": {
+      "file": "The file was downloaded, but it isn’t in the Catalog",
+      "list": "At least one file of the playlist was downloaded, but it isn’t in the Catalog"
+    },
     "action": {
       "pause": "Pause",
       "pauseNamed": "Pause {{title}}",

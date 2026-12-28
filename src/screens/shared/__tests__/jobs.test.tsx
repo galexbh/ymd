@@ -100,6 +100,39 @@ describe("download card", () => {
     expect(text).not.toMatch(/MiB\/s|Resta/);
   });
 
+  it.each([
+    ["watch?v=abcdef12345", "El archivo se descargó, pero no está en el Catálogo"],
+    [
+      "playlist?list=PLabc123",
+      "Al menos un archivo de la lista se descargó, pero no está en el Catálogo",
+    ],
+  ])("says that a file of %s is not in the Catalog", async (link, words) => {
+    const { be, tick } = await renderApp({ route: "queue" });
+    const download = async () => {
+      const { id } = await api.enqueue({
+        url: `https://www.youtube.com/${link}`,
+        presetId: "best",
+        playlistItems: link.startsWith("playlist") ? [1, 2] : null,
+        outputDir: null,
+        videoPassword: null,
+        twofactor: null,
+        clip: null,
+        title: null,
+        thumbnail: null,
+      });
+      await tick(120_000);
+      return screen.getByTestId(`queue-item-${id}`);
+    };
+    const filed = await download();
+    be.setCatalogFull(true);
+    const lost = await download();
+    // It is no failure: the file is there, and can be opened.
+    for (const el of [filed, lost]) expect(el).toHaveAttribute("data-stage", "done");
+    expect(within(lost).getByRole("status")).toHaveTextContent(words);
+    expect(within(lost).getByRole("button", { name: /^Abrir/ })).toBeInTheDocument();
+    expect(within(filed).queryByRole("status")).toBeNull();
+  });
+
   it("shows a failure with its fix, which folds away", async () => {
     const { el } = await card("error", { error: { code: "unknown", detail: "ERROR: roto" } });
     expect(within(el).getByText("ERROR: roto")).toBeInTheDocument();

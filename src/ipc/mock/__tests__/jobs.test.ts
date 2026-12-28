@@ -224,6 +224,24 @@ describe("mock backend — jobs", () => {
     );
   });
 
+  it("says which downloads the catalog could not store; they are done all the same", async () => {
+    const t = setup();
+    const before = t.be.snapshot().history.length;
+    t.be.setCatalogFull(true);
+    await api.enqueue(req(VIDEO));
+    await t.clock.advanceAsync(60_000, 250);
+    t.be.setCatalogFull(false);
+    await api.enqueue(req("https://vimeo.com/76979871"));
+    await t.clock.advanceAsync(60_000, 250);
+    const jobs = (await api.jobsList()).sort((a, b) => a.seq - b.seq);
+    expect(jobs.map((j) => [j.stage, j.notFiled])).toEqual([
+      ["done", true],
+      ["done", false],
+    ]);
+    expect(jobs[0].filepath).not.toBeNull();
+    expect(t.be.snapshot().history).toHaveLength(before + 1);
+  });
+
   it("enqueue validates the preset and requires yt-dlp", async () => {
     setup();
     await expect(api.enqueue(req(VIDEO, "missing"))).rejects.toMatchObject({ code: "unknown" });

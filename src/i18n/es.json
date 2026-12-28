@@ -441,6 +441,10 @@
     "playlistPart": "Entrada {{index}} de {{count}}",
     "progressOf": "Avance de {{title}}",
     "actionFailed": "No se pudo completar la acción",
+    "notFiled": {
+      "file": "El archivo se descargó, pero no está en el Catálogo",
+      "list": "Al menos un archivo de la lista se descargó, pero no está en el Catálogo"
+    },
     "action": {
       "pause": "Pausar",
       "pauseNamed": "Pausar {{title}}",

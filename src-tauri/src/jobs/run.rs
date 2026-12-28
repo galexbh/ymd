@@ -326,8 +326,8 @@ impl JobManager {
         }
     }
 
-    /// Notes the file on the job, emits it and records it. `marked`: its name carries the id
-    /// only because ymd added it.
+    /// Notes the file on the job, emits it and records it; if the catalog can't store it, the
+    /// job says so. `marked`: its name carries the id only because ymd added it.
     async fn file_saved(
         &self,
         id: &JobId,
@@ -348,17 +348,34 @@ impl JobManager {
             e.job.clone()
         };
         let (env, preset) = (Arc::clone(&self.env), Arc::clone(preset));
-        blocking(move || {
-            env.saved(&job, &preset, &file);
+        let (file, filed) = blocking(move || {
+            let filed = env.saved(&job, &preset, &file);
+            if let Err(e) = &filed {
+                tracing::warn!(error = %format!("{e:#}"), "a file could not be stored in the catalog");
+            }
             // Only now: an item noted here is skipped when the playlist is resumed.
-            if job.playlist_count.is_some() {
+            if filed.is_ok() && job.playlist_count.is_some() {
                 let dir = job_dir(&env.tmp_dir(), &job.id);
                 if let Err(e) = tmp::note_saved(&dir, &file) {
                     tracing::warn!(error = %e, "could not note a saved item");
                 }
             }
+            (file, filed.is_ok())
         })
         .await;
+        let video = file.video_id.unwrap_or(file.path);
+        let mut g = self.lock();
+        let Some(e) = g.jobs.get_mut(id) else { return };
+        e.unfiled.retain(|v| *v != video);
+        if !filed {
+            e.unfiled.push(video);
+        }
+        let not_filed = !e.unfiled.is_empty();
+        if e.job.not_filed != not_filed {
+            e.job.not_filed = not_filed;
+            e.last_emit = Some(Instant::now());
+            self.env.emit(&e.job);
+        }
     }
 
     /// Applies one parsed event and emits (throttled unless the change is significant).

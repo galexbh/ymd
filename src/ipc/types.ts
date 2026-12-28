@@ -368,6 +368,8 @@ export interface Job {
   finishedAt: string | null;
   /** the time range being downloaded; null = the whole video */
   clip: Clip | null;
+  /** at least one of its files is on disk, but the catalog could not store it */
+  notFiled: boolean;
 }
 
 /**
