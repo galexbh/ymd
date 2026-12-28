@@ -248,13 +248,6 @@ fn remove_managed(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Whether any install or remove holds a lock on `bin_dir` right now.
-fn any_install_running(bin_dir: &Path) -> bool {
-    let map = INSTALL_LOCKS.lock().unwrap_or_else(|p| p.into_inner());
-    map.iter()
-        .any(|((dir, _), l)| dir == bin_dir && l.turn.try_lock().is_err())
-}
-
 /// A file an install of ours can leave next to a managed executable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Leftover {
@@ -337,14 +330,18 @@ fn restore_replaced(bin_dir: &Path) {
     }
 }
 
-/// Best-effort removal of what previous swaps left next to `exes` and, when no install is
-/// running, of the downloads and `.ymd-work-*` dirs an interrupted install left behind. Every
-/// other file in the folder belongs to the user and stays.
+/// Best-effort removal of what previous swaps left next to `exes` and of the downloads and
+/// `.ymd-work-*` dirs an interrupted install left behind. Every other file in the folder belongs
+/// to the user and stays. While an install or a remove runs, those files are its own: it does
+/// nothing.
 fn clean_old_files(bin_dir: &Path, exes: &[String]) {
-    let installing = any_install_running(bin_dir);
-    if !installing {
-        restore_replaced(bin_dir);
+    // It takes the turn of every tool, so that none begins until the end.
+    let slots = DepId::ALL.map(|id| install_lock(bin_dir, id));
+    let turns: Result<Vec<_>, _> = slots.iter().map(|slot| slot.turn.try_lock()).collect();
+    if turns.is_err() {
+        return;
     }
+    restore_replaced(bin_dir);
     let Ok(entries) = std::fs::read_dir(bin_dir) else {
         return;
     };
@@ -352,17 +349,13 @@ fn clean_old_files(bin_dir: &Path, exes: &[String]) {
         let name = e.file_name();
         let name = name.to_string_lossy();
         if e.file_type().is_ok_and(|t| t.is_dir()) {
-            if !installing && name.starts_with(".ymd-work-") {
+            if name.starts_with(".ymd-work-") {
                 let _ = std::fs::remove_dir_all(e.path());
             }
             continue;
         }
-        match leftover_of(&name, exes) {
-            Some(Leftover::Partial) if installing => {}
-            Some(_) => {
-                let _ = std::fs::remove_file(e.path());
-            }
-            None => {}
+        if leftover_of(&name, exes).is_some() {
+            let _ = std::fs::remove_file(e.path());
         }
     }
 }

@@ -168,6 +168,22 @@ fn stale_old_is_cleaned_on_construct() {
     }
 }
 
+/// It goes back to its place if the new one can't take it.
+#[test]
+fn a_copy_that_is_being_replaced_is_not_a_leftover() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir.path().join("yt-dlp.exe.old");
+    std::fs::write(&old, b"v1").unwrap();
+    let exes = ["yt-dlp.exe".to_string()];
+    let slot = install_lock(dir.path(), DepId::Ytdlp);
+    let turn = slot.turn.try_lock().unwrap();
+    clean_old_files(dir.path(), &exes);
+    assert!(old.is_file());
+    drop(turn);
+    clean_old_files(dir.path(), &exes);
+    assert!(!old.exists());
+}
+
 /// An update that failed half-way, and could not be undone, left only the `.old` copy.
 #[test]
 fn a_tool_left_only_as_old_is_put_back() {
