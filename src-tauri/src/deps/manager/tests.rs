@@ -227,3 +227,64 @@ fn suffix() {
         Path::new("a/yt-dlp.exe.part")
     );
 }
+
+/// Two programs that go together. An update stops at the one that is `missing` among the new ones.
+#[test]
+fn a_half_done_update_is_not_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let mut spec = catalog::spec(DepId::Separator, Platform::current(), "");
+    (spec.model, spec.extra) = (None, None);
+    let names = ["ymd-separate", "ymd-separate-gpu"].map(exe_name);
+    let update = |version: &str, missing: Option<usize>| {
+        let new = tempfile::tempdir().unwrap();
+        let staged = |(i, name): (usize, &String)| {
+            let from = new.path().join(name);
+            if missing != Some(i) {
+                std::fs::write(&from, version).unwrap();
+            }
+            (from, bin.join(name))
+        };
+        let program = Program {
+            release: Release {
+                tag_name: version.into(),
+                published_at: None,
+                assets: Vec::new(),
+            },
+            asset: Asset {
+                name: "program.tar.gz".into(),
+                browser_download_url: String::new(),
+                size: 0,
+                updated_at: None,
+                digest: None,
+            },
+            verified: true,
+            files: names.iter().enumerate().map(staged).collect(),
+        };
+        let fetched = Fetched {
+            program: Some(program),
+            languages: Vec::new(),
+            extra: None,
+        };
+        put(&bin, &spec, fetched)
+    };
+    let there = || {
+        let read = |name| std::fs::read_to_string(bin.join(name)).unwrap();
+        names.each_ref().map(read)
+    };
+    let whole = || is_whole(&bin, &spec, &Manifest::load(&bin));
+
+    update("v1", None).unwrap();
+    assert!(whole());
+    update("v2", Some(1)).unwrap_err();
+    assert_eq!(there(), ["v2", "v1"]);
+    assert!(!whole(), "one of each version");
+    update("v2", None).unwrap();
+    assert_eq!(there(), ["v2", "v2"]);
+    assert!(whole());
+    // Nothing was replaced, so there is nothing to repair.
+    update("v3", Some(0)).unwrap_err();
+    assert_eq!(there(), ["v2", "v2"]);
+    assert!(whole());
+}

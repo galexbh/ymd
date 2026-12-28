@@ -511,14 +511,37 @@ fn put_language(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::rename(from, to)
 }
 
+/// Writes down whether what there is of `id` is `verified`, and returns what was written before.
+fn set_verified(bin_dir: &Path, id: DepId, verified: bool) -> anyhow::Result<bool> {
+    let mut before = false;
+    manifest::update(bin_dir, |m| {
+        if let Some(entry) = m.deps.get_mut(manifest::key(id)) {
+            before = std::mem::replace(&mut entry.verified, verified);
+        }
+    })?;
+    Ok(before)
+}
+
 /// Puts what was fetched for `spec` in its place and writes it down.
 fn put(bin_dir: &Path, spec: &DepSpec, fetched: Fetched) -> anyhow::Result<()> {
     for (from, to) in &fetched.languages {
         put_language(from, to).with_context(|| format!("could not write {}", to.display()))?;
     }
+    // Its files are replaced one by one. Cut short, there is a bit of each version, and it must not
+    // pass for a good one: it is verified again when all of them are there.
+    let was_verified = fetched.program.is_some()
+        && manifest::path(bin_dir).exists()
+        && set_verified(bin_dir, spec.id, false)?;
     let program = fetched.program.iter().flat_map(|program| &program.files);
-    for (from, to) in program.chain(&fetched.extra) {
-        swap_into_place(from, to).with_context(|| format!("could not replace {}", to.display()))?;
+    for (i, (from, to)) in program.chain(&fetched.extra).enumerate() {
+        let replaced = swap_into_place(from, to);
+        if replaced.is_err() && i == 0 && was_verified {
+            // Nothing has changed, so what there was is still good.
+            if let Err(e) = set_verified(bin_dir, spec.id, true) {
+                log::warn!("{} has to be installed again: {e:#}", spec.exe);
+            }
+        }
+        replaced.with_context(|| format!("could not replace {}", to.display()))?;
     }
     if fetched.program.is_none() && fetched.extra.is_none() {
         return Ok(());
