@@ -218,7 +218,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 - Se eliminó el código de migración de versiones anteriores (ajustes, cookies, extensión y protocolo del puente); el protocolo exige ahora `version` y `extension`. Extensión 1.4.3.
 - Documentación revisada: tono profesional y sin notas internas.
-- README y portada de la documentación presentan ymd por lo que resuelve («Pega un enlace y guarda el video…»), con una sección «Qué resuelve este proyecto» y la nueva página [Casos de borde](https://veynd.github.io/ymd/desarrollo/casos-de-borde/): once problemas reales con su síntoma, causa, arreglo y código.
+- README y portada de la documentación presentan ymd por lo que resuelve («Pega un enlace y guarda el video…»), con una sección «Qué resuelve este proyecto» y la nueva página [Casos de borde](https://ymd.galexbh.dev/desarrollo/casos-de-borde/): once problemas reales con su síntoma, causa, arreglo y código.
 
 ## [0.6.0] - 2026-10-11
 
@@ -298,7 +298,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ### Proyecto
 
-- Preparación para publicar «ymd Cookies» en la Chrome Web Store: paquete sin `key` (`pnpm ext:zip:store`, también en cada release), capturas para la ficha (`pnpm ext:shots`), [política de privacidad pública](https://veynd.github.io/ymd/cookies/privacidad-extension/) y ymd preparado para aceptar el ID que asigne la tienda.
+- Preparación para publicar «ymd Cookies» en la Chrome Web Store: paquete sin `key` (`pnpm ext:zip:store`, también en cada release), capturas para la ficha (`pnpm ext:shots`), [política de privacidad pública](https://ymd.galexbh.dev/cookies/privacidad-extension/) y ymd preparado para aceptar el ID que asigne la tienda.
 
 ## [0.3.1] - 2026-10-10
 
@@ -327,7 +327,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - **La extensión «ymd Cookies» funciona en cualquier navegador Chromium**: Brave, Chrome, Edge, Vivaldi, Opera, Opera GX, Arc, Yandex, Whale, Thorium y otros.
 - **Detección del navegador predeterminado**: la tarjeta de la extensión en Ajustes → Cuentas muestra los pasos para tu navegador. Si es Firefox, te ofrece usar sus cookies directamente.
 - **Abrir la página de extensiones**: el botón abre tu navegador y copia la dirección (`brave://extensions`, `opera://extensions`…) para pegarla. Los navegadores no dejan que otro programa abra esa página por sí mismo.
-- **Sitio de documentación** en español e inglés: https://veynd.github.io/ymd/
+- **Sitio de documentación** en español e inglés: https://ymd.galexbh.dev/
 
 ### Correcciones
 
