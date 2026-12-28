@@ -61,7 +61,8 @@
 //! Named `ffmpeg`, it takes the audio out of that file: what comes after its first line, or
 //! nothing at all from a file that says `mute`. Asked for anything else, it writes its argv as a
 //! JSON line, or fails with what the file says after `unsavable`. If the file says `swollen <n>`,
-//! the pieces of more than n seconds are too large for Telegram.
+//! the pieces of more than n seconds are too large for Telegram. If it says `cover damaged`, its
+//! cover has no size and cannot be copied; if it says `cover stuck`, it cannot be taken out.
 //! Named `ymd-separate`, it reads that audio like `ymd-transcribe`: see [`separator`].
 //! Named `ymd-translate`, it shouts the sentences: see [`translator`].
 //! Named `ymd-transcribe`, it reads that audio and does what each line says: `{…}` is said as it
@@ -147,10 +148,14 @@ fn ffprobe(argv: &[String]) -> i32 {
 }
 
 fn about(text: &str) -> serde_json::Value {
-    let cover = serde_json::json!({
+    let mut cover = serde_json::json!({
         "index": 1, "codec_type": "video", "codec_name": "mjpeg",
         "disposition": { "attached_pic": 1 },
     });
+    if text.lines().any(|line| line == "cover damaged") {
+        cover["width"] = 0.into();
+        cover["height"] = 0.into();
+    }
     let sound = serde_json::json!({ "index": 0, "codec_type": "audio", "codec_name": "aac" });
     let mut streams = vec![cover];
     if !text.ends_with("mute") {
@@ -192,6 +197,20 @@ fn ffmpeg_saves(argv: &[String], to: &str) -> i32 {
         say_err(why);
         return 1;
     }
+    let says = |what| {
+        texts
+            .iter()
+            .any(|text| text.lines().any(|line| line == what))
+    };
+    let maps = |what: &[&str]| after_map(argv).any(|stream| what.contains(&stream));
+    if says("cover damaged") && maps(&["1:1", "0:v"]) {
+        say_err("Could not write header (incorrect codec parameters ?): Invalid argument");
+        return 1;
+    }
+    if says("cover stuck") && argv.iter().any(|arg| arg == "image2") {
+        say_err("Error submitting a packet to the muxer: Invalid argument");
+        return 1;
+    }
     let lines = texts.iter().flat_map(|text| text.lines());
     let most = lines
         .filter_map(|line| line.strip_prefix("swollen "))
@@ -208,6 +227,12 @@ fn ffmpeg_saves(argv: &[String], to: &str) -> i32 {
         file.and_then(|f| f.set_len(50_000_001)).expect("swell it");
     }
     0
+}
+
+/// The streams an argv of FFmpeg takes.
+fn after_map(argv: &[String]) -> impl Iterator<Item = &str> {
+    let pairs = argv.windows(2).filter(|pair| pair[0] == "-map");
+    pairs.map(|pair| pair[1].as_str())
 }
 
 /// Besides what the transcriber does, `tracks` leaves both of them, `short` leaves one that is not
@@ -246,7 +271,7 @@ fn separator(me: Option<&Path>, argv: &[String]) -> i32 {
             ("exit", code) => return code.parse().expect("an exit code"),
             ("hang", _) => sleep_forever(),
             // It is for FFmpeg.
-            ("unsavable", _) => {}
+            ("unsavable" | "cover", _) => {}
             _ => say(line),
         }
     }

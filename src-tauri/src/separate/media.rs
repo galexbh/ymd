@@ -41,6 +41,8 @@ pub struct About {
     pub duration: u64,
     pub title: Option<String>,
     pub cover: Option<Cover>,
+    /// It has an image FFmpeg makes nothing of, and any file it copies it to would fail.
+    damaged: bool,
     /// How many files it carries, such as the fonts of its subtitles. The cover is not one.
     attachments: usize,
 }
@@ -74,6 +76,8 @@ struct Stream {
     index: usize,
     codec_type: Option<String>,
     codec_name: Option<String>,
+    width: Option<i64>,
+    height: Option<i64>,
     #[serde(default)]
     disposition: HashMap<String, i64>,
     #[serde(default)]
@@ -96,11 +100,19 @@ impl Stream {
             Some("png") => PNG,
             _ => return None,
         };
-        let attached = self.disposition.get("attached_pic") == Some(&1);
-        attached.then_some(Cover {
+        (self.is_attached() && !self.is_damaged()).then_some(Cover {
             stream: self.index,
             mime,
         })
+    }
+
+    fn is_attached(&self) -> bool {
+        self.disposition.get("attached_pic") == Some(&1)
+    }
+
+    /// FFmpeg gives no size to an image it cannot read.
+    fn is_damaged(&self) -> bool {
+        self.is_attached() && (self.width == Some(0) || self.height == Some(0))
     }
 }
 
@@ -110,7 +122,7 @@ pub async fn look(
     tools: &Tools,
     cancel: impl Future<Output = ()>,
 ) -> Result<About, Stop> {
-    let entries = "format=duration:format_tags:stream=index,codec_type,codec_name\
+    let entries = "format=duration:format_tags:stream=index,codec_type,codec_name,width,height\
                    :stream_disposition=attached_pic:stream_tags";
     let args = [
         "-v",
@@ -143,6 +155,7 @@ pub async fn look(
         // Ogg keeps the tags in the sound.
         title: title_in(&answer.format.tags).or_else(|| title_in(&sound.tags)),
         cover: answer.streams.iter().find_map(Stream::cover),
+        damaged: answer.streams.iter().any(Stream::is_damaged),
         attachments: answer.streams.iter().filter(of("attachment")).count(),
     })
 }
@@ -183,10 +196,19 @@ where
     let to = from.dir.join(format!("{name}.{}", format.ext()));
     let picture = match (format, from.about.cover) {
         // Ogg has no place for an image but the tags, and FFmpeg doesn't put it there.
-        (Format::Opus, Some(cover)) => picture(cover, from, tools, cancel()).await?,
+        (Format::Opus, Some(cover)) => picture(cover, from, tools, cancel()).await,
         // Matroska has it as a file, and FFmpeg would make a second video of it.
-        (Format::Mkv, Some(cover)) => Some(image(cover, from, tools, cancel()).await?),
-        _ => None,
+        (Format::Mkv, Some(cover)) => image(cover, from, tools, cancel()).await.map(Some),
+        _ => Ok(None),
+    };
+    let picture = match picture {
+        Err(Stop::Canceled) => return Err(Stop::Canceled),
+        // It is an extra, and nobody asked for it: the sound goes on without.
+        Err(Stop::Failed(_)) => {
+            log::warn!("separation: going on without the cover, which could not be taken out");
+            None
+        }
+        Ok(picture) => picture,
     };
     let args = match output {
         Output::Karaoke => karaoke(from, format, picture.as_deref(), &to),
@@ -298,8 +320,13 @@ fn track(
 fn karaoke(from: &Sources<'_>, format: Format, cover: Option<&Path>, to: &Path) -> Vec<String> {
     let mut args = list(["-nostdin", "-v", "error", "-i", &path(from.original)]);
     args.extend(samples(from.music));
-    // `V` leaves the cover out.
-    let video = if cover.is_some() { "0:V" } else { "0:v" };
+    // `V` leaves the cover out: one that goes as a file, and one that can't be copied.
+    let apart = format == Format::Mkv && from.about.cover.is_some();
+    let video = if apart || from.about.damaged {
+        "0:V"
+    } else {
+        "0:v"
+    };
     args.extend(list([
         "-map", video, "-map", "1:a:0", "-map", "0:s?", "-map", "0:t?",
     ]));
