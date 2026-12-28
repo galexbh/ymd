@@ -1464,9 +1464,8 @@ async fn a_translator_that_misbehaves_leaves_the_original() {
         assert!(!h.files().contains(&"Video.en.txt".into()), "{script}");
         h
     });
-    let ended = futures_util::future::join_all(runs).await;
     // Trying again only translates.
-    let h = &ended[0];
+    let h = futures_util::future::join_all(runs).await.swap_remove(0);
     let (item, asked) = (h.item("Video.mp4").unwrap(), h.argv("Video").len());
     h.translator_does(&said(0, "Hi, everybody."));
     let job = h.translate(&item, "en").await;
