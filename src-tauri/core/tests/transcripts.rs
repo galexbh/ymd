@@ -963,10 +963,9 @@ async fn when_the_graphics_card_fails_the_processor_does_it() {
 /// Whatever it does, the run ends, says it and takes the program with it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_transcriber_that_misbehaves_is_closed() {
-    let h = harness_with_transcriber();
     let hello = hello();
     let progress = r#"{"type":"progress","done_ms":0}"#;
-    for (n, script) in [
+    let runs = [
         "hang".to_string(),
         format!("{READY}\nhang"),
         // Talking is not getting further.
@@ -980,26 +979,24 @@ async fn a_transcriber_that_misbehaves_is_closed() {
         format!("{hello}\nexit 1"),
         format!("{hello}\nhang"),
     ]
-    .into_iter()
-    .enumerate()
-    {
-        let pid = h.root.join(format!("{n}.pid"));
-        let item = h.save_speech(
-            &format!("{n}.mp4"),
-            &format!("pid {}\n{script}", pid.to_string_lossy()),
-        );
+    .map(|script| async move {
+        let h = harness_with_transcriber();
+        let pid = h.root.join("pid");
+        let script = format!("pid {}\n{script}", pid.to_string_lossy());
+        let item = h.save_speech("a.mp4", &script);
         let ended = h.until(&h.start_here(&item).await, Stage::Error).await;
         assert_eq!(
             ended.error.unwrap().code,
             ErrorCode::TranscribeFailed,
             "{script}"
         );
-        for pid in h.lines(&format!("{n}.pid")) {
+        for pid in h.lines("pid") {
             assert!(!is_running(pid.parse().unwrap()), "{script}");
         }
-    }
-    assert!(h.files().iter().all(|f| f.ends_with(".mp4")));
-    h.tmp_is_empty().await;
+        assert_eq!(h.files(), ["a.mp4"], "{script}");
+        h.tmp_is_empty().await;
+    });
+    futures_util::future::join_all(runs).await;
 }
 
 fn is_running(pid: u32) -> bool {
@@ -1427,14 +1424,13 @@ async fn without_the_translator_the_original_is_saved_and_the_rest_waits() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_translator_that_misbehaves_leaves_the_original() {
-    let h = harness().with_translator(&["es-en"]);
     const READY: &str = r#"{"type":"ready","protocol":1,"from":"es","route":["es-en"]}"#;
     const DONE: &str = r#"{"type":"done"}"#;
     let said = |id: usize, text: &str| {
         let line = json!({ "type": "sentence", "id": id, "text": text });
         format!("{READY}\n{line}\n{DONE}")
     };
-    for (n, script) in [
+    let runs = [
         "nonsense".into(),
         READY.replace(":1,", ":2,"),
         READY.replace("\"es\"", "\"../es\""),
@@ -1450,13 +1446,10 @@ async fn a_translator_that_misbehaves_leaves_the_original() {
         r#"{"type":"error","kind":"missing","from":"es","pairs":["fr-en","../es"]}"#.into(),
         format!(r#"{{"type":"error","kind":"{}"}}"#, "Hi".repeat(9_000)),
     ]
-    .iter()
-    .enumerate()
-    {
-        h.translator_does(script);
-        let name = format!("Video {n}");
-        let link = h.publish(&name, site(&h));
-        let item = h.save(&format!("{name}.mp4"), &link, |_| {});
+    .map(|script| async move {
+        let h = harness().with_translator(&["es-en"]);
+        h.translator_does(&script);
+        let item = h.save("Video.mp4", &h.publish("Video", site(&h)), |_| {});
         let job = h.translate(&item, "en").await;
         let ended = h.until(&job, Stage::Error).await;
         let error = ended.error.unwrap();
@@ -1467,16 +1460,18 @@ async fn a_translator_that_misbehaves_leaves_the_original() {
         );
         assert!(!error.detail.contains("Hola"), "{error:?}");
         assert!(error.detail.len() < 400, "{error:?}");
-        assert_eq!(h.read(&format!("{name}.es.srt")), ORIGINAL, "{script}");
-        assert!(!h.files().contains(&format!("{name}.en.txt")), "{script}");
-    }
+        assert_eq!(h.read("Video.es.srt"), ORIGINAL, "{script}");
+        assert!(!h.files().contains(&"Video.en.txt".into()), "{script}");
+        h
+    });
     // Trying again only translates.
-    let (item, asked) = (h.item("Video 0.mp4").unwrap(), h.argv("Video 0").len());
+    let h = futures_util::future::join_all(runs).await.swap_remove(0);
+    let (item, asked) = (h.item("Video.mp4").unwrap(), h.argv("Video").len());
     h.translator_does(&said(0, "Hi, everybody."));
     let job = h.translate(&item, "en").await;
     h.until(&job, Stage::Done).await;
-    assert_eq!(h.read("Video 0.en.txt"), "Hi, everybody.\n");
-    assert_eq!(h.argv("Video 0").len(), asked);
+    assert_eq!(h.read("Video.en.txt"), "Hi, everybody.\n");
+    assert_eq!(h.argv("Video").len(), asked);
 
     // One sentence that makes no sense is left as it was, and what is in a good one is cleaned.
     let round = "and the world ".repeat(12);
