@@ -436,6 +436,17 @@ fn a_template_without_the_id_gets_it() {
     );
 }
 
+/// Most disks take names of 255 bytes, and a site takes longer ones for a playlist.
+#[test]
+fn the_folder_of_a_playlist_has_a_limit() {
+    let w = windows();
+    let preset = video("best", None, VideoContainer::Any);
+    let args = download_args(&spec(&preset, &w, Some(&[]), false, false, vec![]));
+    let o = args.iter().position(|x| x == "-o").unwrap();
+    let (folder, _) = args[o + 1].split_once('/').unwrap();
+    assert_eq!(folder, "%(playlist,playlist_id|playlist).200B");
+}
+
 #[test]
 fn seconds_arg_trims() {
     assert_eq!(seconds_arg(0.0), "0");

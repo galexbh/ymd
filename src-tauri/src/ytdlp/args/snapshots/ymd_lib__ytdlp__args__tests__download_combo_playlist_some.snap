@@ -1,5 +1,5 @@
 ---
-source: src/ytdlp/args.rs
+source: src/ytdlp/args/tests.rs
 expression: download_args(&s)
 ---
 - "--ignore-config"
@@ -25,7 +25,7 @@ expression: download_args(&s)
 - "-P"
 - "temp:C:\\Users\\user\\AppData\\Roaming\\com.ymd.app\\tmp\\job-1"
 - "-o"
-- "%(playlist,playlist_id|playlist)s/%(playlist_index)s - %(title)s [%(id)s].%(ext)s"
+- "%(playlist,playlist_id|playlist).200B/%(playlist_index)s - %(title)s [%(id)s].%(ext)s"
 - "--windows-filenames"
 - "-N"
 - "4"
