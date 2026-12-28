@@ -1,5 +1,5 @@
 # Builds the documentation site (website/, Astro Starlight) and publishes it to GitHub Pages at
-# https://galexbh.github.io/ymd/. PRs are checked by the `docs` job in ci.yml; this workflow only
+# https://veynd.github.io/ymd/. PRs are checked by the `docs` job in ci.yml; this workflow only
 # deploys what reached main.
 name: Docs
 

@@ -61,7 +61,7 @@ With choirs, a lot of echo or a heavily processed voice, more voice stays in the
 
 ## Where it comes from
 
-The models are by [KUIELab](https://github.com/kuielab/mdx-net-submission) (**Fast**) and by [Kimberley Jensen](https://huggingface.co/KimberleyJSN/melbandroformer) (**Best**), under the MIT license. The program is [ymd-separate](https://github.com/galexbh/ymd-separate), which is open source. ymd carries the size and the SHA-256 checksum of each file, so it only accepts those; new versions arrive with those of ymd.
+The models are by [KUIELab](https://github.com/kuielab/mdx-net-submission) (**Fast**) and by [Kimberley Jensen](https://huggingface.co/KimberleyJSN/melbandroformer) (**Best**), under the MIT license. The program is [ymd-separate](https://github.com/Veynd/ymd-separate), which is open source. ymd carries the size and the SHA-256 checksum of each file, so it only accepts those; new versions arrive with those of ymd.
 
 :::caution
 It is for personal use. The rights to the song, and to its instrumental and its voice on their own, still belong to its authors.

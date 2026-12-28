@@ -4,6 +4,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Cambios
+
+- **ymd y sus add-ons viven ahora en [Veynd](https://github.com/Veynd)**, y la documentación, en https://veynd.github.io/ymd/. Las direcciones anteriores llevan a las nuevas, y las versiones ya instaladas siguen actualizándose.
+
 ## [0.16.0] - 2026-12-27
 
 ### Novedades
@@ -214,7 +218,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 - Se eliminó el código de migración de versiones anteriores (ajustes, cookies, extensión y protocolo del puente); el protocolo exige ahora `version` y `extension`. Extensión 1.4.3.
 - Documentación revisada: tono profesional y sin notas internas.
-- README y portada de la documentación presentan ymd por lo que resuelve («Pega un enlace y guarda el video…»), con una sección «Qué resuelve este proyecto» y la nueva página [Casos de borde](https://galexbh.github.io/ymd/desarrollo/casos-de-borde/): once problemas reales con su síntoma, causa, arreglo y código.
+- README y portada de la documentación presentan ymd por lo que resuelve («Pega un enlace y guarda el video…»), con una sección «Qué resuelve este proyecto» y la nueva página [Casos de borde](https://veynd.github.io/ymd/desarrollo/casos-de-borde/): once problemas reales con su síntoma, causa, arreglo y código.
 
 ## [0.6.0] - 2026-10-11
 
@@ -294,7 +298,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ### Proyecto
 
-- Preparación para publicar «ymd Cookies» en la Chrome Web Store: paquete sin `key` (`pnpm ext:zip:store`, también en cada release), capturas para la ficha (`pnpm ext:shots`), [política de privacidad pública](https://galexbh.github.io/ymd/cookies/privacidad-extension/) y ymd preparado para aceptar el ID que asigne la tienda.
+- Preparación para publicar «ymd Cookies» en la Chrome Web Store: paquete sin `key` (`pnpm ext:zip:store`, también en cada release), capturas para la ficha (`pnpm ext:shots`), [política de privacidad pública](https://veynd.github.io/ymd/cookies/privacidad-extension/) y ymd preparado para aceptar el ID que asigne la tienda.
 
 ## [0.3.1] - 2026-10-10
 
@@ -323,7 +327,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - **La extensión «ymd Cookies» funciona en cualquier navegador Chromium**: Brave, Chrome, Edge, Vivaldi, Opera, Opera GX, Arc, Yandex, Whale, Thorium y otros.
 - **Detección del navegador predeterminado**: la tarjeta de la extensión en Ajustes → Cuentas muestra los pasos para tu navegador. Si es Firefox, te ofrece usar sus cookies directamente.
 - **Abrir la página de extensiones**: el botón abre tu navegador y copia la dirección (`brave://extensions`, `opera://extensions`…) para pegarla. Los navegadores no dejan que otro programa abra esa página por sí mismo.
-- **Sitio de documentación** en español e inglés: https://galexbh.github.io/ymd/
+- **Sitio de documentación** en español e inglés: https://veynd.github.io/ymd/
 
 ### Correcciones
 
@@ -388,24 +392,24 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/galexbh/ymd/compare/v0.16.0...HEAD
-[0.16.0]: https://github.com/galexbh/ymd/releases/tag/v0.16.0
-[0.15.0]: https://github.com/galexbh/ymd/releases/tag/v0.15.0
-[0.14.0]: https://github.com/galexbh/ymd/releases/tag/v0.14.0
-[0.13.0]: https://github.com/galexbh/ymd/releases/tag/v0.13.0
-[0.12.2]: https://github.com/galexbh/ymd/releases/tag/v0.12.2
-[0.12.1]: https://github.com/galexbh/ymd/releases/tag/v0.12.1
-[0.12.0]: https://github.com/galexbh/ymd/releases/tag/v0.12.0
-[0.11.0]: https://github.com/galexbh/ymd/releases/tag/v0.11.0
-[0.10.1]: https://github.com/galexbh/ymd/releases/tag/v0.10.1
-[0.10.0]: https://github.com/galexbh/ymd/releases/tag/v0.10.0
-[0.9.0]: https://github.com/galexbh/ymd/releases/tag/v0.9.0
-[0.8.0]: https://github.com/galexbh/ymd/releases/tag/v0.8.0
-[0.7.0]: https://github.com/galexbh/ymd/releases/tag/v0.7.0
-[0.6.0]: https://github.com/galexbh/ymd/releases/tag/v0.6.0
-[0.5.1]: https://github.com/galexbh/ymd/releases/tag/v0.5.1
-[0.5.0]: https://github.com/galexbh/ymd/releases/tag/v0.5.0
-[0.4.0]: https://github.com/galexbh/ymd/releases/tag/v0.4.0
-[0.3.1]: https://github.com/galexbh/ymd/releases/tag/v0.3.1
-[0.3.0]: https://github.com/galexbh/ymd/releases/tag/v0.3.0
-[0.2.0]: https://github.com/galexbh/ymd/releases/tag/v0.2.0
+[Unreleased]: https://github.com/Veynd/ymd/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/Veynd/ymd/releases/tag/v0.16.0
+[0.15.0]: https://github.com/Veynd/ymd/releases/tag/v0.15.0
+[0.14.0]: https://github.com/Veynd/ymd/releases/tag/v0.14.0
+[0.13.0]: https://github.com/Veynd/ymd/releases/tag/v0.13.0
+[0.12.2]: https://github.com/Veynd/ymd/releases/tag/v0.12.2
+[0.12.1]: https://github.com/Veynd/ymd/releases/tag/v0.12.1
+[0.12.0]: https://github.com/Veynd/ymd/releases/tag/v0.12.0
+[0.11.0]: https://github.com/Veynd/ymd/releases/tag/v0.11.0
+[0.10.1]: https://github.com/Veynd/ymd/releases/tag/v0.10.1
+[0.10.0]: https://github.com/Veynd/ymd/releases/tag/v0.10.0
+[0.9.0]: https://github.com/Veynd/ymd/releases/tag/v0.9.0
+[0.8.0]: https://github.com/Veynd/ymd/releases/tag/v0.8.0
+[0.7.0]: https://github.com/Veynd/ymd/releases/tag/v0.7.0
+[0.6.0]: https://github.com/Veynd/ymd/releases/tag/v0.6.0
+[0.5.1]: https://github.com/Veynd/ymd/releases/tag/v0.5.1
+[0.5.0]: https://github.com/Veynd/ymd/releases/tag/v0.5.0
+[0.4.0]: https://github.com/Veynd/ymd/releases/tag/v0.4.0
+[0.3.1]: https://github.com/Veynd/ymd/releases/tag/v0.3.1
+[0.3.0]: https://github.com/Veynd/ymd/releases/tag/v0.3.0
+[0.2.0]: https://github.com/Veynd/ymd/releases/tag/v0.2.0

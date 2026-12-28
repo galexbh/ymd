@@ -11,6 +11,6 @@ description: Privacy policy of the “ymd Cookies” extension.
 - **What ymd stores:** it writes the cookies to a file in its data folder, encrypted with a key from the system keychain and readable only by your user, and uses it solely to run yt-dlp for you.
 - **How to stop sharing:** remove the site from the list or uninstall the extension. **Delete copy**, in ymd's **Settings → Accounts**, deletes the copy.
 - **Analytics and tracking:** none.
-- **Contact:** open an issue in the [ymd repository](https://github.com/galexbh/ymd/issues) or a private report on GitHub ([Security → Report a vulnerability](https://github.com/galexbh/ymd/security)).
+- **Contact:** open an issue in the [ymd repository](https://github.com/Veynd/ymd/issues) or a private report on GitHub ([Security → Report a vulnerability](https://github.com/Veynd/ymd/security)).
 
 More technical detail in [Cookie bridge protocol](/ymd/en/desarrollo/puente-de-cookies/).

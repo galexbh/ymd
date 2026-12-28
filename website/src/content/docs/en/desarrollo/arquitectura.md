@@ -38,11 +38,11 @@ ymd is a [Tauri 2](https://v2.tauri.app/) app: a Rust backend (`src-tauri/`) and
 - **`addon/`**: what the add-ons share. `program.rs` runs their program with low priority, reads it line by line, with limits, and closes it; `media.rs` measures the length with ffprobe and takes the audio out with ffmpeg; `files.rs` saves the result next to the original without overwriting anything.
 - **`transcribe/`**: captions and text of a file in the catalog, one at a time and outside the download queue.
   - `captions.rs`: picks the track and asks yt-dlp for it, without retries.
-  - `engine.rs`: without captions, runs [ymd-transcribe](https://github.com/galexbh/ymd-transcribe) and reads what it hears. Its `PROTOCOL.md` describes the conversation.
-  - `translate.rs`: the same with [ymd-translate](https://github.com/galexbh/ymd-translate), sentence by sentence. `sentences.rs` joins the captions into sentences and spreads the translation over the same stretch.
+  - `engine.rs`: without captions, runs [ymd-transcribe](https://github.com/Veynd/ymd-transcribe) and reads what it hears. Its `PROTOCOL.md` describes the conversation.
+  - `translate.rs`: the same with [ymd-translate](https://github.com/Veynd/ymd-translate), sentence by sentence. `sentences.rs` joins the captions into sentences and spreads the translation over the same stretch.
   - `cues.rs`: turns `json3`, VTT, SRT or the words that were heard into the two files; `files.rs` names them.
 - **`separate/`**: the voice and the music of a file in the catalog, taking turns with the transcripts.
-  - `engine.rs`: runs [ymd-separate](https://github.com/galexbh/ymd-separate) and checks what it gives back. Its `PROTOCOL.md` describes the conversation.
+  - `engine.rs`: runs [ymd-separate](https://github.com/Veynd/ymd-separate) and checks what it gives back. Its `PROTOCOL.md` describes the conversation.
   - `media.rs`: makes the files with ffmpeg, with the tags and the cover of the original. `names.rs` names them, and that is how it knows what a file has already.
 - **`settings.rs`**: JSON settings, sanitized on read.
 - **`auth/`**: browsers and profiles, cookies, system keychain, the `--netrc-cmd` helper, and the [cookie bridge](/ymd/en/desarrollo/puente-de-cookies/) native host with its browser registration.

@@ -56,7 +56,7 @@ El **Transcriptor** es un add-on de ymd: un programa opcional, con un modelo que
 
 Está pensado para voz: con música o canciones acierta poco.
 
-El modelo es [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf), de NVIDIA, con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es), en el formato que publica handy-computer. El programa es [ymd-transcribe](https://github.com/galexbh/ymd-transcribe), de código abierto. ymd lleva dentro el tamaño y la suma SHA-256 de los dos, así que solo acepta esos archivos; sus versiones nuevas llegan con las de ymd.
+El modelo es [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf), de NVIDIA, con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es), en el formato que publica handy-computer. El programa es [ymd-transcribe](https://github.com/Veynd/ymd-transcribe), de código abierto. ymd lleva dentro el tamaño y la suma SHA-256 de los dos, así que solo acepta esos archivos; sus versiones nuevas llegan con las de ymd.
 
 El Transcriptor no está disponible en los equipos con Windows o Linux y procesador ARM. Ahí solo se usan los subtítulos del sitio.
 
@@ -85,7 +85,7 @@ El **Traductor** es otro add-on. La primera vez, ymd te dice cuánto se descarga
 Traduce frase a frase. Va bien con charlas y tutoriales; falla más con jerga, chistes, nombres propios y canciones.
 :::
 
-Los modelos son los que [Mozilla](https://github.com/mozilla/translations) hizo para Firefox, con licencia [MPL 2.0](https://www.mozilla.org/MPL/2.0/). El programa es [ymd-translate](https://github.com/galexbh/ymd-translate), de código abierto. Como con el Transcriptor, ymd solo acepta los archivos cuyo tamaño y suma SHA-256 lleva dentro, y no está disponible en Windows ni Linux con procesador ARM.
+Los modelos son los que [Mozilla](https://github.com/mozilla/translations) hizo para Firefox, con licencia [MPL 2.0](https://www.mozilla.org/MPL/2.0/). El programa es [ymd-translate](https://github.com/Veynd/ymd-translate), de código abierto. Como con el Transcriptor, ymd solo acepta los archivos cuyo tamaño y suma SHA-256 lleva dentro, y no está disponible en Windows ni Linux con procesador ARM.
 
 ## Privacidad
 

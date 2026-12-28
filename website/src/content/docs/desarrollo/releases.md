@@ -19,6 +19,14 @@ La clave privada no forma parte del repositorio. En CI se proporciona con los se
 
 Para generar un instalador en local (`pnpm tauri build`), exporta antes esas dos variables de entorno; sin ellas, el paso de firma del actualizador falla. `pnpm tauri build --no-bundle` compila sin empaquetar y no las necesita.
 
+## Direcciones anteriores
+
+ymd y sus add-ons estaban en la cuenta `galexbh` y ahora están en `Veynd`. Hasta la 0.16.0, las copias instaladas buscan las actualizaciones y los add-ons en la dirección anterior, y llegan a la nueva porque GitHub redirige.
+
+En `galexbh` no puede volver a haber un repositorio ni un fork llamado `ymd`, `ymd-transcribe`, `ymd-translate` o `ymd-separate`: GitHub borraría la redirección para siempre, y esas copias se quedarían sin actualizaciones ni add-ons.
+
+GitHub no redirige los sitios de GitHub Pages. De eso se encarga [`galexbh.github.io`](https://github.com/galexbh/galexbh.github.io), con una página por cada una de las antiguas.
+
 ## Firma de código
 
 Los instaladores de Windows no llevan firma de código (Authenticode), así que SmartScreen muestra un aviso en la primera instalación. La firma del actualizador es independiente: protege las actualizaciones automáticas.

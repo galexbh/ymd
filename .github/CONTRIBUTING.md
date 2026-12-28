@@ -23,11 +23,11 @@ Antes de abrir un PR: `pnpm check && pnpm test:rust && pnpm lint:rust`.
 
 Está en el sitio de documentación:
 
-- [Contribuir](https://galexbh.github.io/ymd/desarrollo/contribuir/): modo mock, comandos y requisitos para fusionar.
-- [Arquitectura](https://galexbh.github.io/ymd/desarrollo/arquitectura/): módulos y cómo añadir un comando IPC.
-- [Tests y CI](https://galexbh.github.io/ymd/desarrollo/tests-y-ci/): dónde va cada test, el yt-dlp falso y los workflows.
-- [Casos de borde](https://galexbh.github.io/ymd/desarrollo/casos-de-borde/): problemas reales, con su causa y su arreglo.
-- [Releases](https://galexbh.github.io/ymd/desarrollo/releases/): cómo se publica y se firma una versión.
+- [Contribuir](https://veynd.github.io/ymd/desarrollo/contribuir/): modo mock, comandos y requisitos para fusionar.
+- [Arquitectura](https://veynd.github.io/ymd/desarrollo/arquitectura/): módulos y cómo añadir un comando IPC.
+- [Tests y CI](https://veynd.github.io/ymd/desarrollo/tests-y-ci/): dónde va cada test, el yt-dlp falso y los workflows.
+- [Casos de borde](https://veynd.github.io/ymd/desarrollo/casos-de-borde/): problemas reales, con su causa y su arreglo.
+- [Releases](https://veynd.github.io/ymd/desarrollo/releases/): cómo se publica y se firma una versión.
 
 Para cambios visuales, lee también [`docs/PRODUCT.md`](../docs/PRODUCT.md) y
 [`docs/DESIGN.md`](../docs/DESIGN.md).
@@ -61,11 +61,11 @@ pnpm dev:mock        # UI only, with a fake backend
 Before opening a PR: `pnpm check && pnpm test:rust && pnpm lint:rust`.
 
 The full guide is on the documentation site:
-[Contributing](https://galexbh.github.io/ymd/en/desarrollo/contribuir/),
-[Architecture](https://galexbh.github.io/ymd/en/desarrollo/arquitectura/),
-[Tests and CI](https://galexbh.github.io/ymd/en/desarrollo/tests-y-ci/),
-[Edge cases](https://galexbh.github.io/ymd/en/desarrollo/casos-de-borde/) and
-[Releases](https://galexbh.github.io/ymd/en/desarrollo/releases/). For visual changes, also read
+[Contributing](https://veynd.github.io/ymd/en/desarrollo/contribuir/),
+[Architecture](https://veynd.github.io/ymd/en/desarrollo/arquitectura/),
+[Tests and CI](https://veynd.github.io/ymd/en/desarrollo/tests-y-ci/),
+[Edge cases](https://veynd.github.io/ymd/en/desarrollo/casos-de-borde/) and
+[Releases](https://veynd.github.io/ymd/en/desarrollo/releases/). For visual changes, also read
 [`docs/PRODUCT.md`](../docs/PRODUCT.md) and [`docs/DESIGN.md`](../docs/DESIGN.md).
 
 Commit messages are short and imperative. Add an AI co-author trailer to commits written with an

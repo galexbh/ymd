@@ -7,7 +7,7 @@ import starlightLinksValidator from "starlight-links-validator";
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
 export default defineConfig({
-  site: "https://galexbh.github.io",
+  site: "https://veynd.github.io",
   base: "/ymd",
   trailingSlash: "always",
   vite: {
@@ -26,8 +26,8 @@ export default defineConfig({
         replacesTitle: true,
       },
       favicon: "/favicon.svg",
-      social: [{ icon: "github", label: "GitHub", href: "https://github.com/galexbh/ymd" }],
-      editLink: { baseUrl: "https://github.com/galexbh/ymd/edit/main/website/" },
+      social: [{ icon: "github", label: "GitHub", href: "https://github.com/Veynd/ymd" }],
+      editLink: { baseUrl: "https://github.com/Veynd/ymd/edit/main/website/" },
       lastUpdated: true,
       defaultLocale: "root",
       locales: {

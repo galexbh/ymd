@@ -221,7 +221,7 @@ The logs never leave your computer: ymd has no analytics or telemetry and sends 
 
 ### Export diagnostics
 
-To report a problem in [ymd's issues](https://github.com/galexbh/ymd/issues):
+To report a problem in [ymd's issues](https://github.com/Veynd/ymd/issues):
 
 1. Open **Settings → Advanced** and click **Export diagnostics**.
 2. Choose where to save the `ymd-diagnostico-YYYYMMDD-HHMM.zip` file. When it's done, the **Diagnostics saved** notice has **Show in folder**.

@@ -3,7 +3,7 @@ title: Installation
 description: How to install ymd on Windows, macOS and Linux.
 ---
 
-Download the latest version from the repository's [releases page](https://github.com/galexbh/ymd/releases/latest).
+Download the latest version from the repository's [releases page](https://github.com/Veynd/ymd/releases/latest).
 
 | Platform            | File                                    | Notes                                             |
 | ------------------- | --------------------------------------- | ------------------------------------------------- |

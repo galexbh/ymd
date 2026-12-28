@@ -3,7 +3,7 @@
 Pasa a otro idioma los subtítulos y el texto de un archivo. Parte de lo que hace [Transcribir](transcribir.md) y añade una etapa. La traducción sale de dos sitios:
 
 1. **Subtítulos del sitio** hechos por una persona en ese idioma.
-2. **Traductor**, un programa opcional que traduce en el equipo. Vive en su propio repo, [`ymd-translate`](https://github.com/galexbh/ymd-translate), y su `PROTOCOL.md` describe cómo se habla con él.
+2. **Traductor**, un programa opcional que traduce en el equipo. Vive en su propio repo, [`ymd-translate`](https://github.com/Veynd/ymd-translate), y su `PROTOCOL.md` describe cómo se habla con él.
 
 ## Comportamiento
 
