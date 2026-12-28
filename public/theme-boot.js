@@ -1,10 +1,15 @@
 // Runs before first paint: restores the last applied theme from the cache
 // written by src/theme/applyTheme.ts so the window never flashes.
 (function () {
+  var cache = null;
+  try {
+    var raw = localStorage.getItem("ymd.theme.v1");
+    cache = raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    // no storage, or a damaged cache: the system decides
+  }
   try {
     var root = document.documentElement;
-    var raw = localStorage.getItem("ymd.theme.v1");
-    var cache = raw ? JSON.parse(raw) : null;
     var s = (cache && cache.settings) || {};
     var dark =
       s.mode === "dark" ||
