@@ -498,11 +498,18 @@ impl Separations {
         let (exe, model) = self.engine(&task).await?;
         self.advance(&run_id, |job| job.stage = Stage::Audio)?;
         let (path, folder) = (task.media.clone(), task.dir.clone());
+        let (me, item_id) = (Arc::clone(self), task.item.id);
         let stamp = blocking(move || {
+            // It could leave before the run was in the list, for `forget_gone` to find it.
+            if me.env.history().recording(item_id)?.is_none() {
+                return Ok(None);
+            }
             std::fs::create_dir_all(&folder).map_err(CommandError::unknown)?;
-            Stamp::of(&path).map_err(|e| changed(&e.to_string()))
-        })
-        .await?;
+            Stamp::of(&path)
+                .map(Some)
+                .map_err(|e| changed(&e.to_string()))
+        });
+        let stamp = stamp.await?.ok_or(Stop::Canceled)?;
         let tools = self.env.tools().await;
         let gone = || task.gone.clone().wait();
         let about = media::look(&task.media, &tools, gone()).await?;
