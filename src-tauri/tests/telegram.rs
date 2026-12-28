@@ -89,6 +89,8 @@ impl KeyStore for FakeKeys {
 
 struct FakeEnv {
     root: PathBuf,
+    /// Folder of the real FFmpeg, for the test that uses it.
+    ffmpeg: OnceLock<PathBuf>,
     history: History,
     keys: FakeKeys,
     clipboard: Mutex<Option<String>>,
@@ -101,6 +103,7 @@ struct FakeEnv {
 impl TelegramEnv for FakeEnv {
     fn tools(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Tools> + Send + '_>> {
         let bin = self.root.join("bin");
+        let bin = self.ffmpeg.get().cloned().unwrap_or(bin);
         Box::pin(async move {
             Tools {
                 ffmpeg_dir: bin.is_dir().then_some(bin),
@@ -177,6 +180,7 @@ fn harness_with(pace: Pace) -> Harness {
     let env = Arc::new(FakeEnv {
         history: History::open(&root.join("history.sqlite3")).unwrap(),
         root: root.clone(),
+        ffmpeg: OnceLock::new(),
         keys: FakeKeys::default(),
         clipboard: Mutex::default(),
         copied_next: Mutex::default(),
@@ -777,7 +781,10 @@ async fn a_song_arrives_as_a_song() {
         .unwrap();
     assert_eq!(audio.1, "mi canción.mp3");
     assert_eq!(audio.2, std::fs::read(h.song("mi canción.mp3")).unwrap());
-    assert!(asked.files.iter().any(|(name, ..)| name == "thumbnail"));
+    let thumbnail = asked.files.iter().find(|(name, ..)| name == "thumbnail");
+    let argv: Vec<String> = serde_json::from_slice(&thumbnail.unwrap().2).unwrap();
+    // With it, an MP3 loses its cover.
+    assert!(!argv.contains(&"-ss".to_owned()), "{argv:?}");
     // Nothing says where it was.
     let folder = h.root.file_name().unwrap().to_string_lossy().into_owned();
     assert!(
@@ -787,6 +794,57 @@ async fn a_song_arrives_as_a_song() {
     );
     assert!(h.telegram.sends().is_empty());
     h.is_idle().await;
+}
+
+/// Every kind of file with a cover arrives with it. Run with `YMD_TEST_FFMPEG`, the folder it is
+/// in.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs YMD_TEST_FFMPEG"]
+async fn real_ffmpeg_finds_the_cover() {
+    let Some(ffmpeg) = std::env::var_os("YMD_TEST_FFMPEG").map(PathBuf::from) else {
+        return;
+    };
+    let h = harness();
+    h.env.ffmpeg.set(ffmpeg.clone()).unwrap();
+    h.link().await;
+    let run = |args: &[&str]| {
+        let out = std::process::Command::new(ffmpeg.join(exe_name("ffmpeg")))
+            .current_dir(h.root.join("Música"))
+            .args(["-v", "error"])
+            .args(args)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {said}");
+    };
+    let picture = ["-f", "lavfi", "-i", "testsrc=s=640x640:d=20:r=5"];
+    let sound = ["-f", "lavfi", "-i", "sine=duration=20"];
+    run(&[&picture[..], &["-frames:v", "1", "cover.jpg"]].concat());
+    run(&[&picture[..], &sound[..], &["-c:v", "mpeg4", "a.mp4"]].concat());
+    let cover = [
+        &sound[..],
+        &["-i", "cover.jpg", "-map", "0", "-map", "1", "-c:v", "copy"],
+        &["-disposition:v", "attached_pic"],
+    ]
+    .concat();
+    for name in ["a.mp3", "a.m4a", "a.flac"] {
+        run(&[&cover[..], &[name]].concat());
+    }
+    for (name, method) in [
+        ("a.mp3", "sendAudio"),
+        ("a.m4a", "sendAudio"),
+        ("a.flac", "sendDocument"),
+        ("a.mp4", "sendVideo"),
+    ] {
+        let before = h.server.asked_for(method).len();
+        let send = h.send(h.record(&h.song(name))).await;
+        assert_eq!(h.end(&send).await.stage, Stage::Done, "{name}");
+        let asked = h.server.asked_for(method).swap_remove(before);
+        let thumbnail = asked.files.iter().find(|(name, ..)| name == "thumbnail");
+        let jpeg = &thumbnail.unwrap_or_else(|| panic!("{name} has no cover")).2;
+        assert!(jpeg.starts_with(&[0xff, 0xd8]), "{name}");
+        assert!(jpeg.len() < 200_000, "{name}: {}", jpeg.len());
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

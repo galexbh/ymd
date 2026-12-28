@@ -133,19 +133,18 @@ pub async fn picture(
 ) -> Result<Option<Vec<u8>>, Stop> {
     let to = dir.join("cover.jpg");
     let (source, target) = (of(file), of(&to));
-    // The first frames of a video are often black.
+    // The first frames of a video are often black. In an MP3, looking for a time, even the
+    // beginning, goes past the cover, and FFmpeg makes an empty file without a word.
     let from = about.duration.map_or(0.0, |d| (d / 10.0).min(10.0));
-    let (from, stream) = match kind {
-        MediaKind::Video => (format!("{from:.2}"), "0:V:0"),
-        MediaKind::Audio => ("0".to_owned(), "0:v:0"),
+    let from = format!("{from:.2}");
+    let (seek, stream): (&[&str], _) = match kind {
+        MediaKind::Video => (&["-ss", &from], "0:V:0"),
+        MediaKind::Audio => (&[], "0:v:0"),
     };
     let small = "scale=w=320:h=320:force_original_aspect_ratio=decrease";
-    let args = args(&[
-        "-nostdin",
-        "-v",
-        "error",
-        "-ss",
-        &from,
+    let mut all = args(&["-nostdin", "-v", "error"]);
+    all.extend(args(seek));
+    all.extend(args(&[
         "-i",
         &source,
         "-map",
@@ -162,8 +161,8 @@ pub async fn picture(
         "mjpeg",
         "-y",
         &target,
-    ]);
-    match ask("ffmpeg", &args, LIMIT, tools, cancel).await {
+    ]));
+    match ask("ffmpeg", &all, LIMIT, tools, cancel).await {
         Ok(done) if done.status.success() => {}
         Err(Stop::Canceled) => return Err(Stop::Canceled),
         _ => return Ok(None),
