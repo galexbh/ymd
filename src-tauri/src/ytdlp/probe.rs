@@ -1,11 +1,12 @@
 //! `yt-dlp -J` → `ProbeResult`. Owner: B.
 
-use super::{args, errors, run};
+use super::{args, errors};
 use crate::deps::Tools;
 use crate::model::{
     CmdResult, CommandError, ErrorCode, FormatInfo, NetworkSettings, PlaylistEntry, ProbeKind,
     ProbeResult,
 };
+use crate::process::run;
 use serde_json::Value;
 use std::time::Duration;
 

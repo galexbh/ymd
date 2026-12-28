@@ -2,6 +2,8 @@
 //! process group on Unix (so a cancel can take ffmpeg down with yt-dlp), and
 //! killed when dropped.
 
+pub mod run;
+
 use std::ffi::OsStr;
 use tokio::process::{Child, Command};
 
