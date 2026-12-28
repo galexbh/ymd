@@ -369,7 +369,7 @@ export function browsersFixture(braveRunning: boolean, firefoxInstalled = true):
 
 // ───────────── Cookie bridge (extension) ─────────────
 
-/** Fixed ID derived from the manifest `key` (website/src/content/docs/desarrollo/puente-de-cookies.md). */
+/** Fixed ID derived from the manifest `key` (published in the bridge contract). */
 export const EXTENSION_ID = "gicaphbpepkphmeciigjhdpnbcaflfgd";
 
 /** Version of the bundled extension (its manifest.json) in the mock build. */

@@ -39,11 +39,8 @@ describe("brand", () => {
     ["src/assets/brand/isotype-16.svg", 16],
     ["src/assets/brand/logotype.svg", 64],
     ["public/favicon.svg", 16],
-    ["website/public/favicon.svg", 16],
     ["docs/assets/ymd-isotype-light.svg", 64],
     ["docs/assets/ymd-isotype-dark.svg", 64],
-    ["website/src/assets/ymd-logo-light.svg", 64],
-    ["website/src/assets/ymd-logo-dark.svg", 64],
   ] as const)("%s is in step with the geometry", (path, grid) => {
     expect(file(path)).toContain(`d="${MARK[grid]}"`);
   });

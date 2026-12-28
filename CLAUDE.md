@@ -1,11 +1,12 @@
 # CLAUDE.md
 
 ymd is a desktop GUI for yt-dlp: Tauri v2 (Rust, `src-tauri/`), React 19 + TypeScript + Vite
-(`src/`), a Chromium extension that hands over cookies (`extension/`) and a docs site (`website/`).
+(`src/`) and a Chromium extension that hands over cookies (`extension/`). The website and the docs are
+in another repository, `Veynd/ymd-web`, cloned next to this one.
 
 ## Read when the task needs it
 
-Developer docs live in `website/src/content/docs/en/desarrollo/` (Spanish originals one level up,
+Developer docs live in `../ymd-web/src/content/docs/en/desarrollo/` (Spanish originals one level up,
 without `en/`):
 
 - `arquitectura.md`: modules, IPC contract, mock backend.
@@ -15,7 +16,7 @@ without `en/`):
 - `puente-de-cookies.md`: cookie bridge protocol. `releases.md`: publishing and signing.
 
 Also: `docs/PRODUCT.md` (product), `docs/DESIGN.md` (UI), `e2e/README.md` (Playwright conventions),
-`website/diagrams/README.md` (diagrams). Rust modules open with a `//!` header: read it first.
+`../ymd-web/diagrams/README.md` (diagrams). Rust modules open with a `//!` header: read it first.
 
 ## Commands
 
@@ -30,7 +31,6 @@ pnpm e2e                      # Playwright vs dev:mock (pnpm e2e:install once)
 pnpm test:rust                # cargo test --features test-support
 pnpm lint:rust                # cargo fmt --check + clippy -D warnings
 pnpm ext:lint && pnpm ext:test && pnpm ext:build && pnpm ext:e2e
-pnpm docs:build               # site + internal link check
 ```
 
 - No `pnpm` on PATH: use `corepack pnpm …` with `COREPACK_ENABLE_DOWNLOAD_PROMPT=0`. Node 25+ no
@@ -69,10 +69,14 @@ pnpm docs:build               # site + internal link check
    Rust; LF line endings.
 6. **Dependencies**: npm versions are exact (no `^`/`~`). Keep `@tauri-apps/*` npm packages on the
    same major.minor as the Rust crates; tauri-cli refuses to build otherwise.
-7. **Docs**: a user-visible behavior change updates the matching `website/` page in es and en (same
-   file names), using the app's real UI labels (`src/i18n/*.json`).
+7. **Docs**: a user-visible behavior change comes with a second, linked PR in `ymd-web` that updates
+   the matching page in es and en (same file names), using the app's real UI labels
+   (`src/i18n/*.json`). It is merged when the version is published, never before.
 8. **Keep in step**, in the same PR:
    - `release.yml` matrix/env with `warm-release-cache.yml`.
-   - The bridge protocol with `extension/`, `native_host.rs` and both `puente-de-cookies.md` pages;
-     `extension/src/__tests__/manifest.test.ts` reads the key block and the extension ID line.
-   - Code cited by a diagram with its source in `website/diagrams/` and the published HTML.
+   - The bridge protocol with `extension/` and `native_host.rs`.
+
+   In the linked `ymd-web` PR: both `puente-de-cookies.md` pages (their tests read the key block and
+   the extension ID line) and the diagrams that cite the changed code. The site also reads
+   `tokens.css`, the brand and add-on images, `src/i18n`, `deps/*.rs` and `CHANGELOG.md` from the
+   published tag: its `scripts/sync.mjs` fails if they move or change shape.

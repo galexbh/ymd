@@ -48,9 +48,5 @@ src-tauri/bin/
 extension/ymd-cookies-extension.zip
 extension/ymd-cookies-store.zip
 
-# Docs site (website/): Astro's generated types and local review screenshots
-website/.astro/
-website/.screens/
-
-# Archify diagram sources and build evidence (published copies live in website/public/diagramas)
+# Archify build evidence (the diagrams live in the ymd-web repository)
 .archify/

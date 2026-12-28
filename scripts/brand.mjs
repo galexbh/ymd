@@ -101,13 +101,11 @@ write("src/assets/brand/isotype-24.svg", svg("0 0 24 24", 24, 24, mark(24, "curr
 write("src/assets/brand/isotype-16.svg", svg("0 0 16 16", 16, 16, mark(16, "currentColor")));
 write("src/assets/brand/logotype.svg", lockup(`var(--accent, ${VIOLET})`, "currentColor"));
 write("public/favicon.svg", flatTile(16));
-write("website/public/favicon.svg", flatTile(16));
 for (const [scheme, accent] of [
   ["light", VIOLET],
   ["dark", VIOLET_LIGHT],
 ]) {
   write(`docs/assets/ymd-isotype-${scheme}.svg`, svg("0 0 64 64", 64, 64, mark(64, accent)));
-  write(`website/src/assets/ymd-logo-${scheme}.svg`, lockup(accent, INK[scheme]));
 }
 
 // ---- the mark inlined in the extension pages: <path data-mark="16|24|64" … d="…" />

@@ -4,9 +4,8 @@ Extensión para navegadores Chromium (Manifest V3) que entrega a ymd, en este mi
 cookies de los sitios que tú elijas. Así ymd descarga con tu sesión sin leer la base de cookies del
 navegador.
 
-- **Instalarla y usarla**, qué envía y privacidad: [guía de la extensión](https://veynd.github.io/ymd/cookies/extension/).
-- **Contrato con ymd:** [Protocolo del puente de cookies](https://veynd.github.io/ymd/desarrollo/puente-de-cookies/)
-  (fuente: [`puente-de-cookies.md`](../website/src/content/docs/desarrollo/puente-de-cookies.md)).
+- **Instalarla y usarla**, qué envía y privacidad: [guía de la extensión](https://ymd.galexbh.dev/cookies/extension/).
+- **Contrato con ymd:** [Protocolo del puente de cookies](https://ymd.galexbh.dev/desarrollo/puente-de-cookies/).
 - **Ficha de la Chrome Web Store:** [`STORE.md`](STORE.md).
 
 ## Dos paquetes

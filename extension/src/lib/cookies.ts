@@ -1,5 +1,5 @@
 // Collecting the cookies of allowed domains and shaping them for the wire (cookie bridge
-// contract: website/src/content/docs/desarrollo/puente-de-cookies.md).
+// contract: desarrollo/puente-de-cookies.md in ymd-web).
 
 import { type ChromeApi, type ChromeCookie } from "./chrome-api";
 import { cookieDomainAllowed } from "./domains";
