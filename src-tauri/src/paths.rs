@@ -77,6 +77,45 @@ impl AppPaths {
     }
 }
 
+/// The file that starts ymd again once this process is gone, for what outlives it: the manifests
+/// the browsers keep.
+///
+/// An AppImage runs from a folder in `/tmp` that goes away when it closes, and names its own file in
+/// `APPIMAGE` and that folder in `APPDIR`. Whatever it opens inherits both, so they only count when
+/// `exe` is inside that folder: an installed ymd opened from the AppImage of a terminal or a browser
+/// must not hand the cookies to that program.
+pub fn program(exe: PathBuf, appimage: Option<PathBuf>, appdir: Option<PathBuf>) -> PathBuf {
+    match (appimage, appdir) {
+        (Some(file), Some(mount))
+            if file.is_absolute() && file.is_file() && is_inside(&exe, &mount) =>
+        {
+            file
+        }
+        _ => exe,
+    }
+}
+
+/// [`program`] for the ymd that is running. What only has to work while it does, such as the
+/// `--netrc-cmd` helper, takes `current_exe`: it starts faster.
+pub fn current_program() -> std::io::Result<PathBuf> {
+    let var = |name| std::env::var_os(name).map(PathBuf::from);
+    Ok(program(
+        std::env::current_exe()?,
+        var("APPIMAGE"),
+        var("APPDIR"),
+    ))
+}
+
+/// Whether `file` is somewhere under `dir`, with the links of both resolved. An empty or relative
+/// `dir` holds nothing.
+fn is_inside(file: &Path, dir: &Path) -> bool {
+    dir.is_absolute()
+        && match (file.canonicalize(), dir.canonicalize()) {
+            (Ok(file), Ok(dir)) => file.starts_with(dir),
+            _ => false,
+        }
+}
+
 /// `<data dir>/logs`; also used by the helper modes, which have no `AppPaths`.
 pub fn logs_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("logs")
@@ -179,5 +218,75 @@ mod tests {
         assert_eq!(p.bin("yt-dlp"), Path::new("b").join(exe_name("yt-dlp")));
         assert_eq!(p.logs_dir(), Path::new("d").join("logs"));
         assert_eq!(exe_name("x").ends_with(".exe"), cfg!(windows));
+    }
+
+    /// A mounted AppImage: the file, the folder it runs from and the program inside.
+    fn mounted(root: &Path, name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let file = root.join(format!("{name}.AppImage"));
+        let mount = root.join(format!(".mount_{name}"));
+        let exe = mount.join("usr").join("bin").join(name);
+        std::fs::create_dir_all(mount.join("usr").join("bin")).unwrap();
+        std::fs::write(&file, b"").unwrap();
+        std::fs::write(&exe, b"").unwrap();
+        (file, mount, exe)
+    }
+
+    #[test]
+    fn an_appimage_is_started_again_from_its_own_file() {
+        let root = tempfile::tempdir().unwrap();
+        let (file, mount, exe) = mounted(root.path(), "ymd");
+        assert_eq!(program(exe, Some(file.clone()), Some(mount)), file);
+    }
+
+    #[test]
+    fn an_installed_ymd_ignores_the_appimage_that_opened_it() {
+        let root = tempfile::tempdir().unwrap();
+        let (file, mount, _) = mounted(root.path(), "terminal");
+        let exe = root.path().join("ymd");
+        std::fs::write(&exe, b"").unwrap();
+        assert_eq!(program(exe.clone(), Some(file), Some(mount)), exe);
+    }
+
+    #[test]
+    fn a_folder_that_only_begins_like_the_mount_is_another_one() {
+        let root = tempfile::tempdir().unwrap();
+        let (file, _, exe) = mounted(root.path(), "ymd");
+        let similar = root.path().join(".mount_y");
+        std::fs::create_dir(&similar).unwrap();
+        assert_eq!(program(exe.clone(), Some(file), Some(similar)), exe);
+    }
+
+    #[test]
+    fn without_an_appimage_that_exists_ymd_is_the_program() {
+        let root = tempfile::tempdir().unwrap();
+        let (file, mount, exe) = mounted(root.path(), "ymd");
+        let mount = Some(mount);
+        for appimage in [
+            None,
+            Some(PathBuf::new()),
+            Some(PathBuf::from("ymd.AppImage")),
+            Some(root.path().join("moved.AppImage")),
+            // A folder is not a program.
+            Some(root.path().to_path_buf()),
+        ] {
+            assert_eq!(program(exe.clone(), appimage, mount.clone()), exe);
+        }
+        for appdir in [None, Some(PathBuf::new()), Some(root.path().join("gone"))] {
+            assert_eq!(program(exe.clone(), Some(file.clone()), appdir), exe);
+        }
+    }
+
+    /// `current_exe` has no links left in it, and `APPDIR` may: `TMPDIR` can be one.
+    #[cfg(unix)]
+    #[test]
+    fn the_mount_can_be_reached_through_a_link() {
+        let root = tempfile::tempdir().unwrap();
+        let real = root.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let (file, _, exe) = mounted(&real, "ymd");
+        let link = root.path().join("tmp");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let mount = link.join(".mount_ymd");
+        assert_eq!(program(exe, Some(file.clone()), Some(mount)), file);
     }
 }

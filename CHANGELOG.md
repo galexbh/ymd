@@ -13,6 +13,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 - **ymd y sus add-ons viven ahora en [Sakuori](https://github.com/Sakuori)**, y la documentación, en su sitio nuevo, https://ymd.galexbh.dev, con el diseño de la app, una demostración en el navegador y una página por add-on. Las direcciones anteriores de los repositorios llevan a las nuevas, y las versiones ya instaladas siguen actualizándose.
 
+### Correcciones
+
+- **Linux (AppImage)**: con ymd cerrado, la extensión vuelve a entregar las cookies y **Descargar con ymd** lo abre. El navegador guardaba una ruta temporal que desaparecía al cerrar ymd; se corrige sola la próxima vez que lo abras.
+
 ## [0.16.0] - 2026-12-27
 
 ### Novedades

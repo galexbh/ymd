@@ -264,9 +264,10 @@ fn start(app: &mut tauri::App) -> anyhow::Result<()> {
         app.state::<open_url::PendingUrl>().set(url);
     }
 
-    // Cookie bridge: (re)register the native-messaging host so it points at this executable.
+    // Cookie bridge: (re)register the native-messaging host so it points at this ymd, which the
+    // browser starts later, when this one may be closed.
     let bridge_paths = state.core.paths();
-    std::thread::spawn(move || match std::env::current_exe() {
+    std::thread::spawn(move || match paths::current_program() {
         Ok(exe) => {
             let targets = auth::native_registry::register(&bridge_paths.data_dir, &exe);
             let n = targets.iter().filter(|t| t.registered).count();
