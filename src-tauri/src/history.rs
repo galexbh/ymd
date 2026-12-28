@@ -367,6 +367,10 @@ impl History {
 
     /// Search title/url/filepath (case-insensitive), filter by kind, newest first; fills `exists`.
     pub fn query(&self, q: &HistoryQuery) -> anyhow::Result<HistoryPage> {
+        self.page(q, &mut Drives::default())
+    }
+
+    fn page(&self, q: &HistoryQuery, drives: &mut Drives) -> anyhow::Result<HistoryPage> {
         let limit = q.limit.clamp(LIMIT_MIN, LIMIT_MAX) as i64;
         let offset = q.offset as i64;
         let pattern = q
@@ -395,8 +399,9 @@ impl History {
         drop(stmt);
         drop(conn);
         for (it, transcript) in &mut items {
-            it.exists = Path::new(&it.filepath).exists();
-            it.transcript = is_there(transcript);
+            let mut on = |file: &str| drives.connected(Path::new(file));
+            it.exists = on(&it.filepath) && Path::new(&it.filepath).exists();
+            it.transcript = transcript.as_deref().is_some_and(on) && is_there(transcript);
         }
         Ok(HistoryPage {
             items: items.into_iter().map(|(item, _)| item).collect(),
@@ -625,10 +630,16 @@ impl Drives {
         if let Some(known) = self.0.get(drive) {
             return *known;
         }
-        let there = drive.exists();
+        let there = is_on(drive.try_exists());
         self.0.insert(drive.to_path_buf(), there);
         there
     }
+}
+
+/// What a drive answers when asked whether it is there. One that refuses is: in a company, the
+/// root of a shared one is often closed, and only some of its folders can be read.
+fn is_on(answer: std::io::Result<bool>) -> bool {
+    answer.unwrap_or_else(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
 }
 
 /// The folder that is only there while the drive holding `path` is connected: `D:\` or
@@ -744,6 +755,45 @@ mod tests {
         drives.0.values_mut().for_each(|there| *there = false);
         assert!(!drives.connected(&dir.path().join("b.mp4")));
         assert_eq!(drives.0.len(), 1);
+    }
+
+    #[test]
+    fn a_page_asks_each_drive_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = History::open_in_memory().unwrap();
+        for name in ["a", "b", "c"] {
+            let [file, text] = ["mp4", "txt"].map(|ext| dir.path().join(name).with_extension(ext));
+            std::fs::write(&file, "x").unwrap();
+            std::fs::write(&text, "x").unwrap();
+            let row = "INSERT INTO downloads
+                (url, title, filepath, transcript, kind, preset_name, completed_at)
+                VALUES ('', ?1, ?2, ?3, 'video', '', '')";
+            let paths = [&file, &text].map(|path| path.to_str().unwrap());
+            h.conn().execute(row, [name, paths[0], paths[1]]).unwrap();
+        }
+        let all = HistoryQuery {
+            search: None,
+            kind: None,
+            limit: 10,
+            offset: 0,
+        };
+        let mut drives = Drives::default();
+        let page = h.page(&all, &mut drives).unwrap();
+        assert_eq!(page.items.len(), 3);
+        assert!(page.items.iter().all(|i| i.exists && i.transcript));
+        assert_eq!(drives.0.len(), 1);
+
+        // Nobody looks for a file in a drive that is off.
+        drives.0.values_mut().for_each(|there| *there = false);
+        let page = h.page(&all, &mut drives).unwrap();
+        assert!(page.items.iter().all(|i| !i.exists && !i.transcript));
+    }
+
+    #[test]
+    fn a_drive_that_refuses_is_connected() {
+        use std::io::ErrorKind::{NotFound, PermissionDenied, TimedOut};
+        assert!(is_on(Ok(true)) && is_on(Err(PermissionDenied.into())));
+        assert!(!is_on(Ok(false)) && !is_on(Err(NotFound.into())) && !is_on(Err(TimedOut.into())));
     }
 
     #[cfg(windows)]
