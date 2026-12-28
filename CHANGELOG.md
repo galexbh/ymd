@@ -19,6 +19,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - **Catálogo**: un video con un título larguísimo ya aparece. Si una descarga no se puede guardar en él, su fila lo dice. Y con un disco de red apagado, abre sin esperar por cada archivo.
 - **Registro**: **Reintentar** ya no deja una fila en cola cuando esa descarga ya empezó o falló, y una fila quitada no vuelve a aparecer.
 - **Separador**: una carátula dañada ya no hace fallar la separación.
+- **Transcriptor, Separador y Telegram** trabajan en el orden en que pediste cada archivo. Al pedir varios seguidos, uno podía adelantarse.
 - **Dependencias y add-ons**: cancelar mientras se extrae para en el acto; una actualización que se quedó a medias se vuelve a instalar, y no se puede quitar una herramienta que acaba de empezar a usarse.
 - **Al cerrar ymd** no arranca ninguna descarga más ni queda ningún programa abierto en segundo plano.
 - **macOS**: ymd encuentra el Node, Deno, Bun o QuickJS que instalaste con Homebrew.
