@@ -45,6 +45,7 @@ const job = (p: Partial<Job>): Job => ({
   createdAt: "",
   finishedAt: null,
   clip: null,
+  notFiled: false,
   ...p,
 });
 
@@ -91,6 +92,21 @@ describe("jobs store — action errors follow their row", () => {
     await useJobs.getState().clearFinished();
     expect(useJobs.getState().jobs[b.id]).toBeUndefined();
     expect(useJobs.getState().actionErrors).toEqual({});
+    off();
+  });
+});
+
+describe("jobs store — a late answer", () => {
+  it("retry keeps what the events already said", async () => {
+    const be = installMockBackend({ clock: "manual" });
+    const off = await connectJobs();
+    const { id } = await useJobs.getState().enqueue(req);
+    await api.jobCancel(id);
+    await be.manualClock.advanceAsync(0);
+    // The answer is from when it was put in the queue, and it starts right away.
+    await useJobs.getState().retry(id);
+    expect((await api.jobsList())[0].stage).toBe("downloading");
+    expect(useJobs.getState().jobs[id].stage).toBe("downloading");
     off();
   });
 });

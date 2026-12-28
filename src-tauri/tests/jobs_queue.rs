@@ -21,6 +21,9 @@ use process::{is_alive, kill};
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 
+/// Told of each announcement just before it goes out: a job, or `None` for the schedule.
+type Announcing = Arc<dyn Fn(Option<&Job>) + Send + Sync>;
+
 struct FakeEnv {
     settings: Mutex<Settings>,
     tools: Tools,
@@ -42,6 +45,18 @@ struct FakeEnv {
     slow_auth: Mutex<Option<Duration>>,
     /// When the last slow `auth_args` began and ended.
     auth_call: Mutex<Option<(Instant, Instant)>>,
+    announcing: Mutex<Option<Announcing>>,
+    /// Nothing more fits in the catalog.
+    catalog_full: Mutex<bool>,
+}
+
+impl FakeEnv {
+    fn announce(&self, job: Option<&Job>) {
+        let announcing = self.announcing.lock().unwrap().clone();
+        if let Some(told) = announcing {
+            told(job);
+        }
+    }
 }
 
 impl JobEnv for FakeEnv {
@@ -76,6 +91,7 @@ impl JobEnv for FakeEnv {
         self.archive.clone()
     }
     fn emit(&self, job: &Job) {
+        self.announce(Some(job));
         self.events
             .lock()
             .unwrap()
@@ -84,17 +100,21 @@ impl JobEnv for FakeEnv {
     fn is_filed(&self, path: &str) -> bool {
         self.history.has_file(path).unwrap()
     }
-    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) {
+    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) -> anyhow::Result<()> {
+        if *self.catalog_full.lock().unwrap() {
+            anyhow::bail!("database or disk is full");
+        }
         self.saved
             .lock()
             .unwrap()
             .push((job.clone(), preset.id.clone(), file.clone()));
-        self.history.record(job, preset, file).unwrap();
+        self.history.record(job, preset, file)
     }
     fn first_seq(&self) -> u64 {
         self.first_seq
     }
     fn schedule_changed(&self, start_at: Option<&str>) {
+        self.announce(None);
         self.schedules
             .lock()
             .unwrap()
@@ -179,6 +199,8 @@ fn harness_of(concurrency: u32, tools: Tools) -> Harness {
         removed: Mutex::new(vec![]),
         slow_auth: Mutex::new(None),
         auth_call: Mutex::new(None),
+        announcing: Mutex::new(None),
+        catalog_full: Mutex::new(false),
     });
     let jobs = JobManager::new(env.clone());
     Harness {
@@ -333,6 +355,23 @@ async fn success_video_reaches_done_with_file() {
     h.wait_terminal(&second.id).await;
 }
 
+/// yt-dlp writes each of these characters with six, so their line is much longer than the title.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_very_long_title_reaches_the_catalog() {
+    let h = harness(1);
+    // No file can have a name that long.
+    h.env.settings.lock().unwrap().filename_template = "%(id)s.%(ext)s".into();
+    let job = h.start("fake://titled/2000", "mp4-1080").await;
+    let done = h.wait_terminal(&job.id).await;
+    assert_eq!(done.stage, JobStage::Done, "{:?}", done.error);
+    let title = "漢".repeat(2000);
+    assert!(done.title.as_ref() == Some(&title), "the row has its title");
+    let catalog = h.catalog();
+    assert_eq!(catalog.len(), 1);
+    assert!(catalog[0].title == title && catalog[0].exists);
+    assert_eq!(done.filepath.as_ref(), Some(&catalog[0].filepath));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn audio_and_output_dir_override() {
     let h = harness(2);
@@ -418,13 +457,11 @@ async fn a_playlist_that_fails_keeps_the_files_it_saved() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_playlist_canceled_halfway_keeps_the_files_it_saved() {
     let h = harness(1);
-    let mut r = req("fake://playlist/100", "mp3-320");
+    // It stays in the second item until it is killed.
+    let mut r = req("fake://playlist-hang", "mp3-320");
     r.playlist_items = Some(vec![]);
     let job = h.jobs.enqueue(r).await.unwrap();
-    h.wait("the second item", |jobs| {
-        jobs.iter().any(|j| j.playlist_index == Some(2))
-    })
-    .await;
+    h.second_item(&job.id).await;
     h.jobs.cancel(&job.id).await.unwrap();
     assert_eq!(h.wait_terminal(&job.id).await.stage, JobStage::Canceled);
     let titles: Vec<_> = h.catalog().into_iter().map(|i| i.title).collect();
@@ -1138,6 +1175,17 @@ impl Harness {
         self.jobs.enqueue(req(url, preset)).await.unwrap()
     }
 
+    /// `playlist-hang` is in its second item, and ymd knows: what yt-dlp wrote before may still be
+    /// on its way when the process is seen.
+    async fn second_item(&self, id: &JobId) {
+        hang_pids(&self.tmp_of(id)).await;
+        self.wait("the second item", |jobs| {
+            jobs.iter()
+                .any(|j| j.id == *id && j.playlist_index == Some(2))
+        })
+        .await;
+    }
+
     async fn wait_stage(&self, id: &JobId, stage: JobStage) -> Job {
         self.wait(&format!("{stage:?}"), |jobs| {
             jobs.iter().any(|j| j.id == *id && j.stage == stage)
@@ -1369,7 +1417,7 @@ async fn a_resumed_playlist_skips_the_items_it_saved() {
     let mut r = req("fake://playlist-hang", "mp3-320");
     r.playlist_items = Some(vec![4, 6, 9]);
     let job = h.jobs.enqueue(r).await.unwrap();
-    hang_pids(&h.tmp_of(&job.id)).await;
+    h.second_item(&job.id).await;
     h.jobs.pause(&[job.id]);
     let paused = h.wait_stage(&job.id, JobStage::Paused).await;
     assert_eq!(
@@ -1395,6 +1443,35 @@ async fn a_resumed_playlist_skips_the_items_it_saved() {
         !h.root.join("archive.txt").exists(),
         "not the user's archive"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_that_could_not_be_filed_is_told() {
+    let h = harness(1);
+    let full = |full: bool| *h.env.catalog_full.lock().unwrap() = full;
+    // The file is there, so the download did not fail.
+    full(true);
+    let one = h.start("fake://success", "mp4-1080").await;
+    let done = h.wait_terminal(&one.id).await;
+    assert_eq!((done.stage, done.not_filed), (JobStage::Done, true));
+    assert!(Path::new(&done.filepath.unwrap()).is_file());
+    assert!(h.events_of(&one.id).last().unwrap().1.not_filed);
+    assert!(h.catalog().is_empty());
+
+    // In a playlist, resuming it goes through that video again.
+    let mut r = req("fake://playlist-hang", "mp3-320");
+    r.playlist_items = Some(vec![4, 6, 9]);
+    let list = h.jobs.enqueue(r).await.unwrap();
+    h.second_item(&list.id).await;
+    h.jobs.pause(&[list.id]);
+    assert!(h.wait_stage(&list.id, JobStage::Paused).await.not_filed);
+    full(false);
+    h.jobs.unpause(&[list.id]);
+    let done = h.wait_terminal(&list.id).await;
+    let titles: Vec<_> = h.catalog().into_iter().map(|i| i.title).collect();
+    assert_eq!(titles, ["Fake Item 4", "Fake Item 6", "Fake Item 9"]);
+    // They are all there in the end.
+    assert_eq!((done.stage, done.not_filed), (JobStage::Done, false));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1621,6 +1698,135 @@ async fn periodic_tmp_sweep_keeps_active_and_pending_dirs() {
     assert!(h.jobs.leftover_dirs().is_empty());
     h.jobs.cancel(&running.id).await.unwrap();
     h.wait_terminal(&running.id).await;
+}
+
+// ───────────── What the window is told ─────────────
+
+/// Does something in another thread while an announcement is going out, and gives it a moment:
+/// what needs the queue has to wait until the announcement is out.
+fn meanwhile(act: impl FnOnce() + Send + 'static) {
+    let runtime = tokio::runtime::Handle::current();
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _runtime = runtime.enter();
+        act();
+        let _ = done.send(());
+    });
+    let _ = wait.recv_timeout(Duration::from_millis(200));
+}
+
+impl Harness {
+    /// Calls `told` with the queue just before each announcement.
+    fn on_announcing(&self, told: impl Fn(&Arc<JobManager>, Option<&Job>) + Send + Sync + 'static) {
+        let jobs = Arc::downgrade(&self.jobs);
+        *self.env.announcing.lock().unwrap() = Some(Arc::new(move |job| {
+            if let Some(jobs) = jobs.upgrade() {
+                told(&jobs, job);
+            }
+        }));
+    }
+
+    /// The stages a job was announced in, without the repeated ones.
+    fn stages_of(&self, id: &JobId) -> Vec<JobStage> {
+        let mut stages: Vec<_> = self.events_of(id).iter().map(|(_, j)| j.stage).collect();
+        stages.dedup();
+        stages
+    }
+}
+
+/// «Clear finished» right when a download ends, however it ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_removed_row_never_comes_back() {
+    let h = harness(1);
+    let cleared = Arc::new(Mutex::new(Vec::new()));
+    let (env, log) = (Arc::downgrade(&h.env), Arc::clone(&cleared));
+    h.on_announcing(move |jobs, job| {
+        if !job.is_some_and(|j| j.stage.is_terminal()) {
+            return;
+        }
+        let (jobs, env, log) = (Arc::clone(jobs), env.upgrade().unwrap(), Arc::clone(&log));
+        meanwhile(move || {
+            for id in jobs.clear_finished() {
+                let events = env.events.lock().unwrap();
+                let told = events.iter().filter(|(_, j)| j.id == id).count();
+                log.lock().unwrap().push((id, told));
+            }
+        });
+    });
+    let running = h.start("fake://hang", "mp4-1080").await;
+    let waiting = h.start("fake://success", "mp4-1080").await;
+    hang_pids(&h.tmp_of(&running.id)).await;
+    h.jobs.cancel(&waiting.id).await.unwrap();
+    h.jobs.cancel(&running.id).await.unwrap();
+    let done = h.start("fake://success", "mp4-1080").await;
+
+    let ended = [waiting.id, running.id, done.id];
+    h.wait("all announced and cleared", |jobs| {
+        let told = |id: &JobId| h.stages_of(id).last().is_some_and(|s| s.is_terminal());
+        jobs.is_empty() && ended.iter().all(told)
+    })
+    .await;
+    let cleared = cleared.lock().unwrap();
+    assert_eq!(cleared.len(), 3);
+    for (id, told) in cleared.iter() {
+        assert_eq!(h.events_of(id).len(), *told, "announced after its row went");
+    }
+}
+
+/// Something looks for a download to start right when one is added or resumed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_is_announced_as_waiting_before_it_starts() {
+    use JobStage::{Downloading, Paused, Queued};
+    let h = harness(1);
+    h.on_announcing(|jobs, job| {
+        if job.is_some_and(|j| j.stage == Queued) {
+            let jobs = Arc::clone(jobs);
+            meanwhile(move || jobs.set_concurrency(1));
+        }
+    });
+    let job = h.start("fake://hang-once", "mp4-1080").await;
+    hang_pids(&h.tmp_of(&job.id)).await;
+    h.jobs.pause(&[job.id]);
+    h.wait_stage(&job.id, Paused).await;
+    h.jobs.unpause(&[job.id]);
+    assert_eq!(h.wait_terminal(&job.id).await.stage, JobStage::Done);
+    assert_eq!(
+        h.stages_of(&job.id)[..5],
+        [Queued, Downloading, Paused, Queued, Downloading]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pause_undone_at_once_is_announced_first() {
+    use JobStage::{Paused, Queued};
+    let h = harness(1);
+    h.jobs.set_start_at(Some(in_ms(60 * 60 * 1000)));
+    let job = h.start("fake://success", "mp4-1080").await;
+    h.on_announcing(|jobs, job| {
+        if let Some(id) = job.filter(|j| j.stage == Paused).map(|j| j.id) {
+            let jobs = Arc::clone(jobs);
+            meanwhile(move || drop(jobs.unpause(&[id])));
+        }
+    });
+    h.jobs.pause(&[job.id]);
+    h.wait("the last announcement", |_| h.events_of(&job.id).len() == 3)
+        .await;
+    assert_eq!(h.stages_of(&job.id), [Queued, Paused, Queued]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_schedule_cleared_at_once_is_announced_first() {
+    let h = harness(1);
+    let first = std::sync::Once::new();
+    h.on_announcing(move |jobs, _| {
+        let jobs = Arc::clone(jobs);
+        first.call_once(|| meanwhile(move || jobs.set_start_at(None)));
+    });
+    h.jobs.set_start_at(Some(in_ms(60 * 60 * 1000)));
+    let schedules = || h.env.schedules.lock().unwrap().clone();
+    h.wait("both announcements", |_| schedules().len() == 2)
+        .await;
+    assert_eq!((h.jobs.start_at(), &schedules()[1]), (None, &None));
 }
 
 // ───────────── time range (clip) ─────────────

@@ -6,7 +6,7 @@ use super::output::{read_lines, LINES_WAITING};
 use super::tmp::{self, job_dir, remove_dir_retrying};
 use super::{blocking, now, JobEnv, JobManager, Stop, EMIT_INTERVAL, STDERR_TAIL};
 use crate::diagnostics::{elapsed_ms, kind_name, stage_name, wire_name, MSG_JOB, MSG_STAGE};
-use crate::model::{ErrorCode, Job, JobError, JobId, JobStage, MediaKind, Preset};
+use crate::model::{ErrorCode, JobError, JobId, JobStage, MediaKind, Preset};
 use crate::process;
 use crate::ytdlp::progress::{self, Event, SavedFile};
 use crate::ytdlp::{args, errors};
@@ -50,12 +50,9 @@ impl JobManager {
                 .catch_unwind()
                 .await
                 .unwrap_or_else(|panic| Outcome::Failed(panic_error(panic.as_ref())));
-            if matches!(outcome, Outcome::Stopped) {
-                if let Some(job) = self.park(&id) {
-                    guard.settled = true;
-                    self.env.emit(&job);
-                    return;
-                }
+            if matches!(outcome, Outcome::Stopped) && self.park(&id) {
+                guard.settled = true;
+                return;
             }
             // Failed because the whole session is ending: keep `tmp/<id>` and the pending row.
             let keep = self.is_exiting() && matches!(outcome, Outcome::Failed(_));
@@ -101,22 +98,25 @@ impl JobManager {
         self.discard_tmp(id).await;
     }
 
-    /// Turns a job that stopped because the user paused it into a paused one. `None` when it
-    /// was canceled, even if that came after the pause.
-    fn park(&self, id: &JobId) -> Option<Job> {
-        let (job, last_stage, stage_ms, total_ms) = {
+    /// Turns a job that stopped because the user paused it into a paused one. Not one that was
+    /// canceled, even if that came after the pause.
+    fn park(&self, id: &JobId) -> bool {
+        let (last_stage, stage_ms, total_ms) = {
             let mut g = self.lock();
-            let e = g.jobs.get_mut(id)?;
+            let Some(e) = g.jobs.get_mut(id) else {
+                return false;
+            };
             if e.stop != Some(Stop::Pause) {
-                return None;
+                return false;
             }
             let last_stage = e.job.stage;
             let stage_ms = e.stage_since.take().map_or(0, elapsed_ms);
             let total_ms = e.started.map_or(0, elapsed_ms);
             e.pause();
-            (e.job.clone(), last_stage, stage_ms, total_ms)
+            self.env.emit(&e.job);
+            (last_stage, stage_ms, total_ms)
         };
-        let outcome = stage_name(job.stage);
+        let outcome = stage_name(JobStage::Paused);
         tracing::info!(
             stage = stage_name(last_stage),
             duration_ms = stage_ms,
@@ -124,7 +124,7 @@ impl JobManager {
             "{MSG_STAGE}"
         );
         tracing::info!(duration_ms = total_ms, outcome, "{MSG_JOB}");
-        Some(job)
+        true
     }
 
     async fn execute(&self, id: &JobId) -> Outcome {
@@ -255,7 +255,7 @@ impl JobManager {
                     return Outcome::Stopped;
                 }
                 msg = rx.recv() => match msg {
-                    Some((is_stderr, line)) => match progress::parse_line(&line) {
+                    Some((is_stderr, line)) => match read_line(&line) {
                         Some(Event::File(file)) => self.file_saved(id, &preset, marked, file).await,
                         Some(ev) => self.apply(id, ev),
                         None if is_stderr && !line.trim().is_empty() => {
@@ -320,14 +320,14 @@ impl JobManager {
     ) {
         let grace = tokio::time::Instant::now() + process::PIPE_GRACE;
         while let Ok(Some((_, line))) = tokio::time::timeout_at(grace, rx.recv()).await {
-            if let Some(Event::File(file)) = progress::parse_line(&line) {
+            if let Some(Event::File(file)) = read_line(&line) {
                 self.file_saved(id, preset, marked, file).await;
             }
         }
     }
 
-    /// Notes the file on the job, emits it and records it. `marked`: its name carries the id
-    /// only because ymd added it.
+    /// Notes the file on the job, emits it and records it; if the catalog can't store it, the
+    /// job says so. `marked`: its name carries the id only because ymd added it.
     async fn file_saved(
         &self,
         id: &JobId,
@@ -344,27 +344,44 @@ impl JobManager {
             let Some(e) = g.jobs.get_mut(id) else { return };
             e.job.filepath = Some(file.path.clone());
             e.last_emit = Some(Instant::now());
+            self.env.emit(&e.job);
             e.job.clone()
         };
-        self.env.emit(&job);
         let (env, preset) = (Arc::clone(&self.env), Arc::clone(preset));
-        blocking(move || {
-            env.saved(&job, &preset, &file);
+        let (file, filed) = blocking(move || {
+            let filed = env.saved(&job, &preset, &file);
+            if let Err(e) = &filed {
+                tracing::warn!(error = %format!("{e:#}"), "a file could not be stored in the catalog");
+            }
             // Only now: an item noted here is skipped when the playlist is resumed.
-            if job.playlist_count.is_some() {
+            if filed.is_ok() && job.playlist_count.is_some() {
                 let dir = job_dir(&env.tmp_dir(), &job.id);
                 if let Err(e) = tmp::note_saved(&dir, &file) {
                     tracing::warn!(error = %e, "could not note a saved item");
                 }
             }
+            (file, filed.is_ok())
         })
         .await;
+        let video = file.video_id.unwrap_or(file.path);
+        let mut g = self.lock();
+        let Some(e) = g.jobs.get_mut(id) else { return };
+        e.unfiled.retain(|v| *v != video);
+        if !filed {
+            e.unfiled.push(video);
+        }
+        let not_filed = !e.unfiled.is_empty();
+        if e.job.not_filed != not_filed {
+            e.job.not_filed = not_filed;
+            e.last_emit = Some(Instant::now());
+            self.env.emit(&e.job);
+        }
     }
 
     /// Applies one parsed event and emits (throttled unless the change is significant).
     fn apply(&self, id: &JobId, ev: Event) {
         let mut stage_ended: Option<(JobStage, u64)> = None;
-        let emit = {
+        {
             let mut g = self.lock();
             let Some(e) = g.jobs.get_mut(id) else { return };
             if e.stop.is_some() || e.job.stage.is_terminal() {
@@ -422,11 +439,9 @@ impl JobManager {
             let due = e.last_emit.is_none_or(|t| t.elapsed() >= EMIT_INTERVAL);
             if force || due {
                 e.last_emit = Some(Instant::now());
-                Some(e.job.clone())
-            } else {
-                None
+                self.env.emit(&e.job);
             }
-        };
+        }
         if let Some((stage, duration_ms)) = stage_ended {
             tracing::info!(
                 stage = stage_name(stage),
@@ -434,9 +449,6 @@ impl JobManager {
                 outcome = "ok",
                 "{MSG_STAGE}"
             );
-        }
-        if let Some(job) = emit {
-            self.env.emit(&job);
         }
     }
 
@@ -464,6 +476,7 @@ impl JobManager {
                 }
             }
             e.last_emit = Some(Instant::now());
+            self.env.emit(&e.job);
             let snapshot = (e.job.clone(), last_stage, stage_ms, total_ms);
             g.end(id);
             snapshot
@@ -489,12 +502,21 @@ impl JobManager {
             ),
             None => tracing::info!(duration_ms = total_ms, outcome, "{MSG_JOB}"),
         }
-        self.env.emit(&job);
         if !keep_pending {
             self.env.pending_delete(id);
         }
         self.evict();
     }
+}
+
+/// What a line of yt-dlp says. Of ymd's own, only the one of a file always says something: the
+/// others may be about what a site doesn't give.
+pub(super) fn read_line(line: &str) -> Option<Event> {
+    let event = progress::parse_line(line);
+    if event.is_none() && line.starts_with(args::FILE_PREFIX) {
+        tracing::warn!("yt-dlp saved a file, but the line about it can't be read");
+    }
+    event
 }
 
 /// Takes the id ymd added off the name of a file that has just been saved.
@@ -560,13 +582,17 @@ struct RunGuard {
 impl Drop for RunGuard {
     fn drop(&mut self) {
         let mgr = &self.mgr;
+        // Nothing here may panic again (a panic while unwinding aborts the process).
+        let guarded = |f: &dyn Fn()| drop(std::panic::catch_unwind(AssertUnwindSafe(f)));
         let failed = {
             let mut g = mgr.lock();
             g.running = g.running.saturating_sub(1);
-            let job = g.jobs.get_mut(&self.id).and_then(|e| {
-                if self.settled || e.job.stage.is_terminal() {
-                    return None;
-                }
+            let unsettled = g
+                .jobs
+                .get_mut(&self.id)
+                .filter(|e| !self.settled && !e.job.stage.is_terminal());
+            let failed = unsettled.is_some();
+            if let Some(e) = unsettled {
                 e.job.stage = JobStage::Error;
                 e.job.speed = None;
                 e.job.eta = None;
@@ -575,17 +601,13 @@ impl Drop for RunGuard {
                     code: ErrorCode::Unknown,
                     detail: "internal error: the download stopped unexpectedly".into(),
                 });
-                Some(e.job.clone())
-            });
-            if job.is_some() {
+                guarded(&|| mgr.env.emit(&e.job));
                 g.end(&self.id);
             }
-            job
+            failed
         };
-        // Nothing here may panic again (a panic while unwinding aborts the process).
-        let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            if let Some(job) = failed {
-                mgr.env.emit(&job);
+        guarded(&|| {
+            if failed {
                 if !mgr.is_exiting() {
                     mgr.env.pending_delete(&self.id);
                 }
@@ -594,6 +616,6 @@ impl Drop for RunGuard {
             if tokio::runtime::Handle::try_current().is_ok() {
                 mgr.pump();
             }
-        }));
+        });
     }
 }

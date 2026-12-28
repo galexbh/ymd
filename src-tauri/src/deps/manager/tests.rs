@@ -1,6 +1,7 @@
 //! Unit tests of [`super`].
 
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[test]
 fn system_copy_outdated_only_when_older_than_a_real_tag() {
@@ -126,8 +127,8 @@ fn interrupted_install_leftovers_are_cleaned_when_idle() {
     assert!(bin.join("yt-dlp.exe").exists());
 }
 
-#[test]
-fn stale_old_is_cleaned_on_construct() {
+#[tokio::test]
+async fn leftovers_are_cleaned_before_the_first_use() {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -158,13 +159,34 @@ fn stale_old_is_cleaned_on_construct() {
         dir.path().into(),
         Some(bin.to_str().unwrap()),
     );
-    let _m = DepsManager::new(paths, UpdateChannel::Stable);
+    let mgr = DepsManager::new(paths, UpdateChannel::Stable);
+    // ymd makes it on the main thread, which must not wait for the folder.
+    for f in &ours {
+        assert!(bin.join(f).exists(), "{f} was cleaned too soon");
+    }
+    mgr.tools().await;
     for f in &ours {
         assert!(!bin.join(f).exists(), "{f} is a leftover of ymd");
     }
     for f in &theirs {
         assert!(bin.join(f).exists(), "{f} is not ymd's to delete");
     }
+}
+
+/// It goes back to its place if the new one can't take it.
+#[test]
+fn a_copy_that_is_being_replaced_is_not_a_leftover() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir.path().join("yt-dlp.exe.old");
+    std::fs::write(&old, b"v1").unwrap();
+    let exes = ["yt-dlp.exe".to_string()];
+    let slot = install_lock(dir.path(), DepId::Ytdlp);
+    let turn = slot.turn.try_lock().unwrap();
+    clean_old_files(dir.path(), &exes);
+    assert!(old.is_file());
+    drop(turn);
+    clean_old_files(dir.path(), &exes);
+    assert!(!old.exists());
 }
 
 /// An update that failed half-way, and could not be undone, left only the `.old` copy.
@@ -226,4 +248,164 @@ fn suffix() {
         with_suffix(Path::new("a/yt-dlp.exe"), ".part"),
         Path::new("a/yt-dlp.exe.part")
     );
+}
+
+/// Two programs that go together. An update stops at the one that is `missing` among the new ones.
+#[test]
+fn a_half_done_update_is_not_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let mut spec = catalog::spec(DepId::Separator, Platform::current(), "");
+    (spec.model, spec.extra) = (None, None);
+    let names = ["ymd-separate", "ymd-separate-gpu"].map(exe_name);
+    let update = |version: &str, missing: Option<usize>| {
+        let new = tempfile::tempdir().unwrap();
+        let staged = |(i, name): (usize, &String)| {
+            let from = new.path().join(name);
+            if missing != Some(i) {
+                std::fs::write(&from, version).unwrap();
+            }
+            (from, bin.join(name))
+        };
+        let program = Program {
+            release: Release {
+                tag_name: version.into(),
+                published_at: None,
+                assets: Vec::new(),
+            },
+            asset: Asset {
+                name: "program.tar.gz".into(),
+                browser_download_url: String::new(),
+                size: 0,
+                updated_at: None,
+                digest: None,
+            },
+            verified: true,
+            files: names.iter().enumerate().map(staged).collect(),
+        };
+        let fetched = Fetched {
+            program: Some(program),
+            languages: Vec::new(),
+            extra: None,
+        };
+        put(&bin, &spec, fetched)
+    };
+    let there = || {
+        let read = |name| std::fs::read_to_string(bin.join(name)).unwrap();
+        names.each_ref().map(read)
+    };
+    let whole = || is_whole(&bin, &spec, &Manifest::load(&bin));
+
+    update("v1", None).unwrap();
+    assert!(whole());
+    update("v2", Some(1)).unwrap_err();
+    assert_eq!(there(), ["v2", "v1"]);
+    assert!(!whole(), "one of each version");
+    update("v2", None).unwrap();
+    assert_eq!(there(), ["v2", "v2"]);
+    assert!(whole());
+    // Nothing was replaced, so there is nothing to repair.
+    update("v3", Some(0)).unwrap_err();
+    assert_eq!(there(), ["v2", "v2"]);
+    assert!(whole());
+}
+
+/// It is on a thread of its own, with files open in the folder that is about to be removed.
+#[tokio::test]
+async fn canceling_stops_the_extraction() {
+    const SIZE: u64 = 4_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let (archive, dest) = (dir.path().join("a.tar.gz"), dir.path().join("extract"));
+    let gz = std::fs::File::create(&archive).unwrap();
+    let gz = flate2::write::GzEncoder::new(gz, flate2::Compression::none());
+    let mut tar = tar::Builder::new(gz);
+    let mut header = tar::Header::new_gnu();
+    header.set_size(SIZE);
+    let zeros = std::io::Read::take(std::io::repeat(0), SIZE);
+    tar.append_data(&mut header, "tool", zeros).unwrap();
+    tar.into_inner().unwrap().finish().unwrap();
+
+    let (wanted, asked) = watch::channel(true);
+    let (began, ended) = (Arc::new(Notify::new()), Arc::new(AtomicBool::new(false)));
+    let extraction = {
+        let (began, ended, dest) = (Arc::clone(&began), Arc::clone(&ended), dest.clone());
+        blocking(move || {
+            // So slow that it is never at its end when it is canceled.
+            let still_wanted = || {
+                began.notify_one();
+                std::thread::sleep(Duration::from_millis(2));
+                *asked.borrow()
+            };
+            let files = ["tool".to_string()];
+            let done = archive::extract(&archive, ArchiveKind::TarGz, &files, &dest, &still_wanted);
+            ended.store(true, Ordering::Relaxed);
+            done
+        })
+    };
+    let done = unless_canceled(extraction, began.notified(), wanted).await;
+    assert!(done.unwrap_err().is::<Canceled>());
+    assert!(ended.load(Ordering::Relaxed), "it is still going on");
+    let written = std::fs::metadata(dest.join("tool")).map_or(0, |file| file.len());
+    assert!(written < SIZE, "it went on to its end");
+}
+
+/// Something begins to use it while its removal waits for its turn.
+#[tokio::test]
+async fn a_tool_in_use_is_not_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let paths = AppPaths::new(dir.path().into(), dir.path().into(), bin.to_str());
+    let mgr = DepsManager::new(paths, UpdateChannel::Stable);
+    let exe = mgr.paths.bin("yt-dlp");
+    std::fs::write(&exe, b"v1").unwrap();
+    let used = std::cell::Cell::new(false);
+    let free = || {
+        anyhow::ensure!(!used.get(), "in use");
+        Ok(())
+    };
+    let slot = install_lock(&bin, DepId::Ytdlp);
+    let turn = slot.turn.lock().await;
+    let mut removal = Box::pin(mgr.remove_if(DepId::Ytdlp, free));
+    let waiting = tokio::time::timeout(Duration::from_millis(200), &mut removal).await;
+    assert!(waiting.is_err());
+    used.set(true);
+    drop(turn);
+    assert_eq!(removal.await.unwrap_err().to_string(), "in use");
+    assert!(exe.is_file());
+    used.set(false);
+    mgr.remove_if(DepId::Ytdlp, free).await.unwrap();
+    assert!(!exe.exists());
+}
+
+/// Every thread that may wait for a disk is waiting, as for a folder that doesn't answer. If any
+/// other thread looked at the folder, it would miss what arrives meanwhile.
+#[test]
+fn a_slow_folder_does_not_stop_the_rest() {
+    const THREADS: usize = 4;
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let paths = AppPaths::new(dir.path().into(), dir.path().into(), bin.to_str());
+    let mgr = DepsManager::new(paths, UpdateChannel::Stable);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(THREADS)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let slow = Arc::new(std::sync::Barrier::new(THREADS + 1));
+        for _ in 0..THREADS {
+            let slow = Arc::clone(&slow);
+            tokio::task::spawn_blocking(move || slow.wait());
+        }
+        let mut report = Box::pin(mgr.report(false));
+        assert!(futures_util::poll!(&mut report).is_pending());
+        std::fs::write(mgr.paths.bin("aria2c"), b"it arrives now").unwrap();
+        slow.wait();
+        let report = report.await.unwrap();
+        let aria2c = report.deps.iter().find(|dep| dep.id == DepId::Aria2c);
+        assert_eq!(aria2c.unwrap().state, DepState::Installed);
+    });
 }

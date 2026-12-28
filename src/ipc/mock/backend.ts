@@ -465,6 +465,7 @@ export class MockBackend {
   private clipboard: string | null;
   /** the next «Exportar diagnóstico» save dialog is closed without picking a file */
   private saveDialogCancels = false;
+  private catalogFull = false;
   private disposed = false;
 
   constructor(options: MockBackendOptions = {}, emitter: MockEmitter = () => {}) {
@@ -562,6 +563,11 @@ export class MockBackend {
   /** Make the next diagnostics save dialogs cancel (true) or pick a file (false). */
   setSaveDialogCancels(cancel: boolean): void {
     this.saveDialogCancels = cancel;
+  }
+
+  /** Nothing more fits in the catalog: what is downloaded from now on has no entry. */
+  setCatalogFull(full: boolean): void {
+    this.catalogFull = full;
   }
 
   /** Put text on the simulated system clipboard (null = empty, reading fails like the OS). */
@@ -1370,6 +1376,7 @@ export class MockBackend {
       createdAt: resumed?.createdAt ?? now,
       finishedAt: null,
       clip: clip ? { ...clip } : null,
+      notFiled: false,
     };
     const lower = url.toLowerCase();
     const rule = FAILURE_RULES.find((r) => lower.includes(r.match));
@@ -1527,6 +1534,10 @@ export class MockBackend {
     const taken = this.history.some((h) => h.exists && h.filepath === path(""));
     const filepath = path(taken ? ` [${it.id}]` : "");
     j.filepath = filepath;
+    if (this.catalogFull) {
+      j.notFiled = true;
+      return;
+    }
     if (!j.clip) this.videoIds.set(this.nextHistoryId, it.id);
     // one entry per file
     this.history = this.history.filter((h) => h.filepath !== filepath);
@@ -1588,6 +1599,7 @@ export class MockBackend {
       error: null,
       finishedAt: null,
       playlistIndex: sim.job.playlistCount !== null ? 1 : null,
+      notFiled: false,
     } satisfies Partial<Job>);
     this.emitJob(sim);
     const queued = clone(sim.job);

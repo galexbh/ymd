@@ -53,3 +53,21 @@ pub async fn blocking<T: Send + 'static>(
         .await
         .map_err(CommandError::unknown)?
 }
+
+/// Whether `work` waits for a thread where it may block, instead of taking the one it is in.
+#[cfg(test)]
+pub fn waits_for_a_thread(work: impl std::future::Future) -> bool {
+    use futures_util::FutureExt;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    let (free, busy) = std::sync::mpsc::channel::<()>();
+    runtime.block_on(async {
+        // The only one there is.
+        tokio::task::spawn_blocking(move || busy.recv());
+        let waits = work.now_or_never().is_none();
+        drop(free);
+        waits
+    })
+}

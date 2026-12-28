@@ -6,7 +6,8 @@
 //!
 //! [`register`] runs on every launch (idempotent) so the manifest always points at the current
 //! executable, also after an update moves it. Only browsers whose user-data dir exists are
-//! registered. The NSIS uninstall hook (`windows/hooks.nsh`) removes the keys.
+//! registered. The NSIS uninstall hook (`windows/hooks.nsh`) removes the keys. Of an AppImage, the
+//! executable is the `.AppImage` file ([`crate::paths::program`]).
 //!
 //! The installer also registers the Chrome Web Store build as an "external extension" for
 //! Chrome, Brave and Edge ([`STORE_EXTENSION_ENABLED`]): each browser offers it on its next start
@@ -544,6 +545,25 @@ mod tests {
             assert!(status_named("com.ymd.test", &data, os, &env)
                 .iter()
                 .all(|t| !t.registered));
+        }
+    }
+
+    /// What an AppImage of an older ymd left behind.
+    #[test]
+    fn a_path_that_is_gone_is_repaired_on_the_next_start() {
+        let root = tempfile::tempdir().unwrap();
+        let env = fake_env(root.path());
+        let data = root.path().join("data");
+        std::fs::create_dir_all(chromium_dir(Os::Linux, &env, Browser::Chrome).unwrap()).unwrap();
+        let file = unix_manifest_file("com.ymd.test", Browser::Chrome, Os::Linux, &env).unwrap();
+        let gone = Path::new("/tmp/.mount_ymd_0.JMiIme/usr/bin/ymd");
+        let appimage = Path::new("/home/u/ymd.AppImage");
+        for exe in [gone, appimage] {
+            register_named("com.ymd.test", &data, exe, Os::Linux, &env);
+            let want = host_manifest_json_named("com.ymd.test", exe);
+            for manifest in [&file, &manifest_path_named("com.ymd.test", &data)] {
+                assert_eq!(std::fs::read_to_string(manifest).unwrap(), want);
+            }
         }
     }
 

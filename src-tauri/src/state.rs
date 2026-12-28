@@ -181,6 +181,8 @@ impl JobEnv for Core {
     fn archive_file(&self) -> PathBuf {
         self.paths().archive_file()
     }
+    /// Tauri leaves it for the thread of the window and goes on. With its `tracing` feature it
+    /// would wait for that thread, and with the list held that must not happen.
     fn emit(&self, job: &Job) {
         let _ = self.app.emit(EVT_JOB_UPDATE, job);
     }
@@ -196,10 +198,8 @@ impl JobEnv for Core {
     }
     /// Records history only: the UI decides whether a system notification is worth it
     /// (`src/app/jobNotice.ts`: in the background, with «notifyDownloads» on, bursts grouped).
-    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) {
-        if let Err(e) = self.history.record(job, preset, file) {
-            log::warn!("history record failed: {e:#}");
-        }
+    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) -> anyhow::Result<()> {
+        self.history.record(job, preset, file)?;
         // The entry of a file that was downloaded again is a new one.
         if let Some(works) = self.works.get() {
             if let Some(transcripts) = works.transcripts.upgrade() {
@@ -212,6 +212,7 @@ impl JobEnv for Core {
                 telegram.forget_gone();
             }
         }
+        Ok(())
     }
     fn is_filed(&self, path: &str) -> bool {
         self.history.has_file(path).unwrap_or_else(|e| {

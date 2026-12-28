@@ -138,6 +138,7 @@ fn sweep_removes_only_left_over_copies() {
         &job,
     )
     .unwrap();
+    let copy = copy.path().unwrap();
     let keep = [
         tmp.path().join("src.txt"),
         job.join("video.mp4.part"),
@@ -161,20 +162,39 @@ fn ephemeral_copy_is_private_and_independent() {
     let src = dir.path().join("cookies.txt");
     std::fs::write(&src, VALID).unwrap();
     let tmp = dir.path().join("job");
-    let a = ephemeral_copy(&src, &tmp).unwrap();
-    let b = ephemeral_copy(&src, &tmp).unwrap();
+    let copies = [(); 2].map(|()| ephemeral_copy(&src, &tmp).unwrap());
+    let [a, b] = copies.each_ref().map(|copy| copy.path().unwrap());
     assert_ne!(a, b);
     assert_eq!(a.parent().unwrap(), tmp);
-    assert_eq!(std::fs::read_to_string(&a).unwrap(), VALID);
-    std::fs::write(&a, "clobbered").unwrap();
+    assert_eq!(std::fs::read_to_string(a).unwrap(), VALID);
+    std::fs::write(a, "clobbered").unwrap();
     assert_eq!(std::fs::read_to_string(&src).unwrap(), VALID);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&b).unwrap().permissions().mode() & 0o777;
+        let mode = std::fs::metadata(b).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
     }
     assert!(ephemeral_copy(&dir.path().join("missing"), &tmp).is_err());
+}
+
+/// It is the session in plain text: a full disk must not leave half of it.
+#[test]
+fn a_half_written_copy_is_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("cookies.txt");
+    std::fs::write(&src, VALID).unwrap();
+    let tmp = dir.path().join("job");
+    let mut half = None;
+    let copy = copy_with(&src, &tmp, |path, bytes| {
+        write_private_new(path, &bytes[..bytes.len() / 2])?;
+        half = Some(path.to_path_buf());
+        Err(CommandError::unknown("the disk is full"))
+    });
+    assert!(copy.is_err());
+    let half = half.expect("it began to write");
+    assert_eq!(half.parent(), Some(tmp.as_path()));
+    assert!(!half.exists());
 }
 
 #[test]
@@ -355,6 +375,8 @@ fn periodic_sweep_spares_fresh_copies() {
     let running = uuid::Uuid::from_u128(1);
     let in_job = ephemeral_copy(&src, &tmp.path().join(running.to_string())).unwrap();
     let in_done_job = ephemeral_copy(&src, &tmp.path().join("other")).unwrap();
+    let [fresh, in_job, in_done_job] =
+        [&fresh, &in_job, &in_done_job].map(|copy| copy.path().unwrap());
     let tiny = Duration::from_nanos(1);
     std::thread::sleep(Duration::from_millis(20));
     assert_eq!(

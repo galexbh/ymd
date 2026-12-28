@@ -68,6 +68,7 @@ pub fn launch(url: &str) -> std::io::Result<()> {
         // Tests: record what would be launched instead of starting another ymd.
         return std::fs::write(record, format!("{OPEN_URL_FLAG} {url}"));
     }
+    // Right for an AppImage too: the new ymd keeps the folder the host runs from mounted.
     let exe = std::env::current_exe()?;
     let spawn = |flags: u32| {
         let mut cmd = std::process::Command::new(&exe);

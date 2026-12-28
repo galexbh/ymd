@@ -646,6 +646,9 @@ pub struct Job {
     /// The time range being downloaded (display only); `None` = the whole video.
     #[serde(default)]
     pub clip: Option<Clip>,
+    /// At least one of its files is on disk, but the catalog could not store it.
+    #[serde(default)]
+    pub not_filed: bool,
 }
 
 /// A download that was queued or running when ymd closed (table `pending_jobs`). It keeps the

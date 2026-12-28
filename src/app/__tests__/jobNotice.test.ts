@@ -26,6 +26,7 @@ function job(id: string, stage: JobStage, over: Partial<Job> = {}): Job {
     createdAt: "2026-10-01T00:00:00Z",
     finishedAt: null,
     clip: null,
+    notFiled: false,
     ...over,
   };
 }

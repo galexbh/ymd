@@ -1,10 +1,11 @@
 //! A probe that times out takes yt-dlp down before it returns, and one whose yt-dlp leaves a
-//! process behind has its answer all the same. Own test binary: it sets `FAKE_YTDLP_SCRIPT` for
-//! the whole process.
+//! process behind has its answer all the same. The question for the version of a tool takes down
+//! what the tool started, too. Own test binary: it sets `FAKE_YTDLP_SCRIPT` for the whole process.
 #![cfg(feature = "test-support")]
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use ymd_lib::deps::version::{self, Probe, Tool};
 use ymd_lib::deps::Tools;
 use ymd_lib::model::{ErrorCode, NetworkSettings};
 use ymd_lib::ytdlp::probe;
@@ -109,6 +110,39 @@ async fn hanging_probe_is_killed() {
     let deadline = Instant::now() + Duration::from_secs(10);
     while is_alive(pid) {
         assert!(Instant::now() < deadline, "yt-dlp {pid} still running");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    println!("{}", child::DONE);
+}
+
+#[test]
+fn a_version_that_hangs_leaves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (script, pid) = (dir.path().join("hang.txt"), dir.path().join("left"));
+    let pid = pid.to_string_lossy().into_owned();
+    std::fs::write(&script, format!("leave {pid}\nhang\n")).unwrap();
+    let vars = [(SCRIPT, script.as_os_str())];
+    child::run_test_with_env("what_a_hanging_version_started_is_killed", &vars);
+}
+
+#[tokio::test]
+#[ignore = "a_version_that_hangs_leaves_nothing runs it with its environment"]
+async fn what_a_hanging_version_started_is_killed() {
+    let Some(script) = std::env::var_os(SCRIPT).map(PathBuf::from) else {
+        return;
+    };
+    // The fake always answers `--version`.
+    let (exe, args, limit) = (FAKE.as_ref(), ["-h"], Duration::from_millis(1500));
+    let found = version::probe_with_timeout(exe, &args, Tool::Ytdlp, limit).await;
+    assert!(matches!(found, Probe::Failed(_)), "{found:?}");
+    let pid = std::fs::read_to_string(script.with_file_name("left")).unwrap();
+    let pid: u32 = pid.parse().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while is_alive(pid) {
+        if Instant::now() > deadline {
+            kill(pid);
+            panic!("what it started is still running");
+        }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     println!("{}", child::DONE);

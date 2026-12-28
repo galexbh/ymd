@@ -7,7 +7,9 @@
 //!   locked exe on Windows);
 //! - `chmod +x` on Unix, strips `com.apple.quarantine` on macOS;
 //! - never updates yt-dlp while jobs are running (caller checks `JobManager::active_count`);
-//! - an install can be canceled until its files start to be replaced.
+//! - an install can be canceled until its files start to be replaced;
+//! - what an interrupted one left is cleaned before the folder is first used, not when the
+//!   manager is made: that is on the main thread.
 //!
 //! Archives are downloaded and extracted inside a per-install work dir in the bin dir
 //! (`.ymd-work-<dep>-<uuid>`), so the final rename never crosses filesystems. What was
@@ -31,9 +33,9 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tokio::sync::Notify;
+use tokio::sync::{watch, Notify};
 
 pub type ProgressFn = std::sync::Arc<dyn Fn(DepProgress) + Send + Sync>;
 
@@ -101,8 +103,28 @@ fn system_outdated(
             .is_some_and(|v| !version::at_least(v, version::normalize_tag(tag)))
 }
 
-/// Path of `exe` on the system (PATH, plus Homebrew dirs on macOS, which GUI apps launched
-/// from Finder do not get on PATH). Anything inside `bin_dir` is managed, not system.
+/// Where Homebrew puts the programs on macOS: GUI apps launched from Finder do not get it on PATH.
+pub(super) const HOMEBREW: &[&str] = if cfg!(target_os = "macos") {
+    &["/opt/homebrew/bin", "/usr/local/bin"]
+} else {
+    &[]
+};
+
+/// Path of `exe` on the system: on PATH or else in one of the `more` folders. A copy that is
+/// `ours` doesn't count.
+pub(super) fn on_system(
+    exe: &str,
+    more: &[impl AsRef<Path>],
+    ours: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    let more = more.iter().map(|dir| dir.as_ref().join(exe_name(exe)));
+    let listed = which::which(exe).into_iter();
+    listed
+        .chain(more.filter(|file| file.is_file()))
+        .find(|file| !ours(file))
+}
+
+/// Path of `exe` on the system. Anything inside `bin_dir` is managed, not system.
 fn system_path(exe: &str, bin_dir: &Path) -> Option<PathBuf> {
     let inside_bin = |p: &Path| {
         p.parent().is_some_and(|d| {
@@ -110,20 +132,7 @@ fn system_path(exe: &str, bin_dir: &Path) -> Option<PathBuf> {
                 || matches!((d.canonicalize(), bin_dir.canonicalize()), (Ok(a), Ok(b)) if a == b)
         })
     };
-    if let Ok(found) = which::which(exe) {
-        if !inside_bin(&found) {
-            return Some(found);
-        }
-    }
-    if cfg!(target_os = "macos") {
-        for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
-            let p = Path::new(dir).join(exe);
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-    }
-    None
+    on_system(exe, HOMEBREW, inside_bin)
 }
 
 /// The tools as they are now, except for the JS runtime. Managed copies win over system ones.
@@ -241,13 +250,6 @@ fn remove_managed(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Whether any install or remove holds a lock on `bin_dir` right now.
-fn any_install_running(bin_dir: &Path) -> bool {
-    let map = INSTALL_LOCKS.lock().unwrap_or_else(|p| p.into_inner());
-    map.iter()
-        .any(|((dir, _), l)| dir == bin_dir && l.turn.try_lock().is_err())
-}
-
 /// A file an install of ours can leave next to a managed executable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Leftover {
@@ -330,14 +332,18 @@ fn restore_replaced(bin_dir: &Path) {
     }
 }
 
-/// Best-effort removal of what previous swaps left next to `exes` and, when no install is
-/// running, of the downloads and `.ymd-work-*` dirs an interrupted install left behind. Every
-/// other file in the folder belongs to the user and stays.
+/// Best-effort removal of what previous swaps left next to `exes` and of the downloads and
+/// `.ymd-work-*` dirs an interrupted install left behind. Every other file in the folder belongs
+/// to the user and stays. While an install or a remove runs, those files are its own: it does
+/// nothing.
 fn clean_old_files(bin_dir: &Path, exes: &[String]) {
-    let installing = any_install_running(bin_dir);
-    if !installing {
-        restore_replaced(bin_dir);
+    // It takes the turn of every tool, so that none begins until the end.
+    let slots = DepId::ALL.map(|id| install_lock(bin_dir, id));
+    let turns: Result<Vec<_>, _> = slots.iter().map(|slot| slot.turn.try_lock()).collect();
+    if turns.is_err() {
+        return;
     }
+    restore_replaced(bin_dir);
     let Ok(entries) = std::fs::read_dir(bin_dir) else {
         return;
     };
@@ -345,19 +351,20 @@ fn clean_old_files(bin_dir: &Path, exes: &[String]) {
         let name = e.file_name();
         let name = name.to_string_lossy();
         if e.file_type().is_ok_and(|t| t.is_dir()) {
-            if !installing && name.starts_with(".ymd-work-") {
+            if name.starts_with(".ymd-work-") {
                 let _ = std::fs::remove_dir_all(e.path());
             }
             continue;
         }
-        match leftover_of(&name, exes) {
-            Some(Leftover::Partial) if installing => {}
-            Some(_) => {
-                let _ = std::fs::remove_file(e.path());
-            }
-            None => {}
+        if leftover_of(&name, exes).is_some() {
+            let _ = std::fs::remove_file(e.path());
         }
     }
+}
+
+/// Cleans the folder if it was not `cleaned` yet.
+fn clean_once(cleaned: &OnceLock<()>, bin_dir: &Path, channel: UpdateChannel) {
+    cleaned.get_or_init(|| clean_old_files(bin_dir, &managed_file_names(channel)));
 }
 
 /// How long a JS runtime detection is reused: each one starts up to five `--version`
@@ -389,6 +396,24 @@ async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> anyhow::Result<T> {
     tokio::task::spawn_blocking(f).await?
+}
+
+/// Does `work` unless it is `canceled`. What it left on a blocking thread goes on by itself, with
+/// files open in the folder about to be removed: `wanted` tells it to stop, and this waits until
+/// it does.
+async fn unless_canceled<T>(
+    work: impl Future<Output = anyhow::Result<T>>,
+    canceled: impl Future<Output = ()>,
+    wanted: watch::Sender<bool>,
+) -> anyhow::Result<T> {
+    let ended = tokio::select! {
+        biased;
+        () = canceled => Err(Canceled.into()),
+        ended = work => ended,
+    };
+    wanted.send_replace(false);
+    wanted.closed().await;
+    ended
 }
 
 async fn verify_file(file: &Path, sha256: &str) -> anyhow::Result<()> {
@@ -456,6 +481,8 @@ pub struct DepsManager {
     /// JS runtimes found last time (see [`RUNTIME_CACHE_TTL`]). A new `DepsManager` (bin dir
     /// or channel changed) starts empty; install / remove / `invalidate_tools` clear it.
     runtimes: tokio::sync::Mutex<RuntimeCache>,
+    /// Whether the folder was cleaned (see [`Self::clean_first`]).
+    cleaned: Arc<OnceLock<()>>,
     /// Entry used instead of the one of the catalog (see [`Self::with_spec`]).
     replaced: Option<DepSpec>,
     /// The same for the languages of the translator (see [`Self::with_languages`]).
@@ -492,6 +519,72 @@ fn is_whole(bin_dir: &Path, spec: &DepSpec, manifest: &Manifest) -> bool {
             && spec.files().iter().all(there)
 }
 
+/// The copy the system has. A pinned tool has none: ymd only runs the file it knows.
+fn system_copy(bin_dir: &Path, spec: &DepSpec) -> Option<PathBuf> {
+    if spec.id.is_own() {
+        return None;
+    }
+    system_path(spec.exe, bin_dir)
+}
+
+/// What the disk says of a tool.
+struct Found {
+    spec: DepSpec,
+    state: DepState,
+    path: Option<PathBuf>,
+    /// What the manifest says of the managed copy.
+    entry: Option<manifest::Entry>,
+    size: Option<u64>,
+    languages: Vec<String>,
+}
+
+/// Looks for a tool in `bin_dir` and on the system. What the manifest says of it is taken out.
+fn look_for(bin_dir: &Path, spec: DepSpec, manifest: &mut Manifest) -> Found {
+    let managed = bin_dir.join(exe_name(spec.exe));
+    let (state, path) = if managed.is_file() && is_whole(bin_dir, &spec, manifest) {
+        (DepState::Installed, Some(managed))
+    } else if let Some(p) = system_copy(bin_dir, &spec) {
+        (DepState::System, Some(p))
+    } else {
+        (DepState::Missing, None)
+    };
+    let models = translator::models_dir(bin_dir);
+    let languages = if spec.id == DepId::Translator {
+        translator::installed(&models)
+    } else {
+        Vec::new()
+    };
+    let size = spec.pin().map(|archive| {
+        let on_disk = |files: Vec<PathBuf>| files.iter().filter_map(|f| size_of(f)).sum();
+        match (state, &spec.model) {
+            (DepState::Installed, _) => {
+                let extra = spec.extra.iter().map(|extra| extra.name.to_string());
+                let models = languages.iter().flat_map(|pair| {
+                    let folder = models.join(pair);
+                    translator::files(pair)
+                        .into_iter()
+                        .map(move |file| folder.join(file))
+                });
+                let program = spec.files().into_iter().chain(extra);
+                let program = program.map(|file| bin_dir.join(file));
+                on_disk(program.chain(models).collect())
+            }
+            // A good model that is already there stays.
+            (_, Some(model)) if !has_model(bin_dir, model) => archive.bytes + model.bytes,
+            _ => archive.bytes,
+        }
+    });
+    let entry = manifest.deps.remove(manifest::key(spec.id));
+    Found {
+        entry: entry.filter(|_| state == DepState::Installed),
+        spec,
+        state,
+        path,
+        size,
+        languages,
+    }
+}
+
 /// Puts the folder of a language in its place, whole.
 fn put_language(from: &Path, to: &Path) -> std::io::Result<()> {
     if let Some(models) = to.parent() {
@@ -504,14 +597,37 @@ fn put_language(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::rename(from, to)
 }
 
+/// Writes down whether what there is of `id` is `verified`, and returns what was written before.
+fn set_verified(bin_dir: &Path, id: DepId, verified: bool) -> anyhow::Result<bool> {
+    let mut before = false;
+    manifest::update(bin_dir, |m| {
+        if let Some(entry) = m.deps.get_mut(manifest::key(id)) {
+            before = std::mem::replace(&mut entry.verified, verified);
+        }
+    })?;
+    Ok(before)
+}
+
 /// Puts what was fetched for `spec` in its place and writes it down.
 fn put(bin_dir: &Path, spec: &DepSpec, fetched: Fetched) -> anyhow::Result<()> {
     for (from, to) in &fetched.languages {
         put_language(from, to).with_context(|| format!("could not write {}", to.display()))?;
     }
+    // Its files are replaced one by one. Cut short, there is a bit of each version, and it must not
+    // pass for a good one: it is verified again when all of them are there.
+    let was_verified = fetched.program.is_some()
+        && manifest::path(bin_dir).exists()
+        && set_verified(bin_dir, spec.id, false)?;
     let program = fetched.program.iter().flat_map(|program| &program.files);
-    for (from, to) in program.chain(&fetched.extra) {
-        swap_into_place(from, to).with_context(|| format!("could not replace {}", to.display()))?;
+    for (i, (from, to)) in program.chain(&fetched.extra).enumerate() {
+        let replaced = swap_into_place(from, to);
+        if replaced.is_err() && i == 0 && was_verified {
+            // Nothing has changed, so what there was is still good.
+            if let Err(e) = set_verified(bin_dir, spec.id, true) {
+                log::warn!("{} has to be installed again: {e:#}", spec.exe);
+            }
+        }
+        replaced.with_context(|| format!("could not replace {}", to.display()))?;
     }
     if fetched.program.is_none() && fetched.extra.is_none() {
         return Ok(());
@@ -598,7 +714,6 @@ impl DepsManager {
             .read_timeout(Duration::from_secs(60))
             .build()
             .map_err(|e| format!("{:#}", anyhow!(e)));
-        clean_old_files(&paths.bin_dir, &managed_file_names(channel));
         Self {
             paths,
             channel,
@@ -606,6 +721,7 @@ impl DepsManager {
             node_dist,
             http,
             runtimes: tokio::sync::Mutex::new(RuntimeCache::default()),
+            cleaned: Arc::default(),
             replaced: None,
             languages: None,
         }
@@ -634,6 +750,28 @@ impl DepsManager {
         self.http
             .as_ref()
             .map_err(|e| anyhow!("could not set up HTTPS connections: {e}"))
+    }
+
+    /// Cleans the folder before anything else looks at it. Not as soon as there is a manager: ymd
+    /// makes it on the main thread, and the folder can be on a slow drive.
+    async fn clean_first(&self) {
+        if self.cleaned.get().is_some() {
+            return;
+        }
+        let (cleaned, channel) = (Arc::clone(&self.cleaned), self.channel);
+        let bin_dir = self.paths.bin_dir.clone();
+        let cleaning = blocking(move || {
+            clean_once(&cleaned, &bin_dir, channel);
+            Ok(())
+        });
+        if let Err(e) = cleaning.await {
+            log::error!("cleaning the folder of the tools: {e:#}");
+        }
+    }
+
+    /// [`Self::clean_first`] for what may block.
+    fn clean_now(&self) {
+        clean_once(&self.cleaned, &self.paths.bin_dir, self.channel);
     }
 
     /// Forgets the cached JS runtime detection (something on disk or in the settings changed).
@@ -694,10 +832,15 @@ impl DepsManager {
     /// Status of every dependency + JS runtime detection. Does not hit the network
     /// unless `check_latest` is true.
     pub async fn report(&self, check_latest: bool) -> anyhow::Result<DepsReport> {
-        let manifest = Manifest::load(&self.paths.bin_dir);
-        let statuses = futures_util::future::join_all(
-            DepId::ALL.map(|id| self.status(id, &manifest, check_latest)),
-        );
+        self.clean_first().await;
+        let bin_dir = self.paths.bin_dir.clone();
+        let specs = DepId::ALL.map(|id| self.spec(id));
+        let found = blocking(move || {
+            let mut manifest = Manifest::load(&bin_dir);
+            Ok(specs.map(|spec| look_for(&bin_dir, spec, &mut manifest)))
+        });
+        let found = found.await?.map(|found| self.status(found, check_latest));
+        let statuses = futures_util::future::join_all(found);
         // A report always looks again (the user asked), and refreshes the cache for `tools`.
         let detect = async {
             let found = jsruntime::detect(&self.paths.bin_dir).await;
@@ -716,45 +859,16 @@ impl DepsManager {
         })
     }
 
-    async fn status(&self, id: DepId, manifest: &Manifest, check_latest: bool) -> DepStatus {
-        let spec = self.spec(id);
-        let bin_dir = &self.paths.bin_dir;
-        let managed = self.paths.bin(spec.exe);
-        let (state, path) = if managed.is_file() && is_whole(bin_dir, &spec, manifest) {
-            (DepState::Installed, Some(managed))
-        } else if let Some(p) = self.system_copy(&spec) {
-            (DepState::System, Some(p))
-        } else {
-            (DepState::Missing, None)
-        };
-        let models = translator::models_dir(bin_dir);
-        let languages = if id == DepId::Translator {
-            translator::installed(&models)
-        } else {
-            Vec::new()
-        };
-        let size = spec.pin().map(|archive| {
-            let on_disk = |files: Vec<PathBuf>| files.iter().filter_map(|f| size_of(f)).sum();
-            match (state, &spec.model) {
-                (DepState::Installed, _) => {
-                    let extra = spec.extra.iter().map(|extra| extra.name.to_string());
-                    let models = languages.iter().flat_map(|pair| {
-                        let folder = models.join(pair);
-                        translator::files(pair)
-                            .into_iter()
-                            .map(move |file| folder.join(file))
-                    });
-                    let program = spec.files().into_iter().chain(extra);
-                    let program = program.map(|file| bin_dir.join(file));
-                    on_disk(program.chain(models).collect())
-                }
-                // A good model that is already there stays.
-                (_, Some(model)) if !has_model(bin_dir, model) => archive.bytes + model.bytes,
-                _ => archive.bytes,
-            }
-        });
-        let entry = manifest.get(id).filter(|_| state == DepState::Installed);
-
+    async fn status(&self, found: Found, check_latest: bool) -> DepStatus {
+        let Found {
+            spec,
+            state,
+            path,
+            entry,
+            size,
+            languages,
+        } = found;
+        let id = spec.id;
         let (version, mut error) = match &path {
             Some(p) => match version::probe(p, spec.version_args, tool_for(id)).await {
                 Probe::Version(v) => (v, None),
@@ -784,7 +898,7 @@ impl DepsManager {
                             system_outdated(source, &release.tag_name, &version)
                         };
                     } else if state == DepState::Installed {
-                        update_available = match entry {
+                        update_available = match &entry {
                             Some(e) => e.revision != release.revision(source, &asset),
                             // Placed by hand: compare its version with the tag when the tag
                             // is a real version (not a rolling tag like `latest`).
@@ -825,17 +939,10 @@ impl DepsManager {
         }
     }
 
-    /// The copy the system has. A pinned tool has none: ymd only runs the file it knows.
-    fn system_copy(&self, spec: &DepSpec) -> Option<PathBuf> {
-        if spec.id.is_own() {
-            return None;
-        }
-        system_path(spec.exe, &self.paths.bin_dir)
-    }
-
     /// What there is to transcribe with. While it is being installed, replaced or removed there
     /// is nothing. May block (disk).
     pub fn transcriber(&self) -> Transcriber {
+        self.clean_now();
         let spec = self.spec(DepId::Transcriber);
         let (Some(_), Some(model)) = (&spec.source, &spec.model) else {
             return Transcriber::Unavailable;
@@ -853,6 +960,7 @@ impl DepsManager {
     /// What there is to translate with. It is there while a language is being added: each one
     /// arrives whole. May block (disk).
     pub fn translator(&self) -> Translator {
+        self.clean_now();
         let spec = self.spec(DepId::Translator);
         if spec.source.is_none() {
             return Translator::Unavailable;
@@ -871,6 +979,7 @@ impl DepsManager {
     /// What there is to separate with. It is there while its large model is being added, which
     /// arrives whole. May block (disk).
     pub fn separator(&self) -> Separator {
+        self.clean_now();
         let spec = self.spec(DepId::Separator);
         let (Some(_), Some(fast)) = (&spec.source, &spec.model) else {
             return Separator::Unavailable;
@@ -949,6 +1058,7 @@ impl DepsManager {
             let slot = install_lock(&self.paths.bin_dir, id);
             // From here on a cancel counts, even while it waits for its turn.
             let canceled = slot.cancel.notified();
+            self.clean_first().await;
             let _guard = slot.turn.lock().await;
             let result = self
                 .install_locked(id, wanted, &progress, canceled, free)
@@ -1023,11 +1133,9 @@ impl DepsManager {
         let files = spec.files();
         let work = blocking(move || make_work_dir(&bin_dir, id, &files)).await?;
         // Up to here nothing in the folder has changed, so it can be left at any point.
-        let fetched = tokio::select! {
-            biased;
-            () = canceled => Err(Canceled.into()),
-            fetched = self.fetch_all(&spec, source, wanted, &work, progress) => fetched,
-        };
+        let (still_wanted, asked) = watch::channel(true);
+        let fetching = self.fetch_all(&spec, source, wanted, &work, progress, asked);
+        let fetched = unless_canceled(fetching, canceled, still_wanted).await;
         let fetched = fetched.and_then(|fetched| free().map(|()| fetched));
         let bin_dir = self.paths.bin_dir.clone();
         blocking(move || {
@@ -1046,6 +1154,7 @@ impl DepsManager {
         wanted: Wanted<'_>,
         work: &Path,
         progress: &ProgressFn,
+        asked: watch::Receiver<bool>,
     ) -> anyhow::Result<Fetched> {
         let there = !matches!(wanted, Wanted::Tool) && {
             let (bin_dir, exe) = (self.paths.bin_dir.clone(), self.paths.bin(spec.exe));
@@ -1058,7 +1167,7 @@ impl DepsManager {
         let program = if there {
             None
         } else {
-            Some(self.fetch(spec, source, work, progress).await?)
+            Some(self.fetch(spec, source, work, progress, &asked).await?)
         };
         let mut languages = Vec::new();
         if let Wanted::Languages(pairs) = wanted {
@@ -1066,7 +1175,8 @@ impl DepsManager {
             let folder = models.clone();
             let have = blocking(move || Ok(translator::installed(&folder))).await?;
             for pair in pairs.iter().filter(|pair| !have.contains(pair)) {
-                let folder = self.fetch_language(spec.id, pair, work, progress).await?;
+                let fetching = self.fetch_language(spec.id, pair, work, progress, &asked);
+                let folder = fetching.await?;
                 languages.push((folder, models.join(pair)));
             }
         }
@@ -1090,6 +1200,7 @@ impl DepsManager {
         pair: &str,
         work: &Path,
         progress: &ProgressFn,
+        asked: &watch::Receiver<bool>,
     ) -> anyhow::Result<PathBuf> {
         let pin = self.language(pair);
         let pin = pin.ok_or_else(|| anyhow!("there is no model for {pair}"))?;
@@ -1100,8 +1211,10 @@ impl DepsManager {
             .with_context(|| format!("could not get {}", pin.name))?;
         emit(progress, id, DepPhase::Extracting, 0, None, None);
         let (folder, files) = (work.join(pair), translator::files(pair));
+        let asked = asked.clone();
         blocking(move || {
-            archive::extract(&archive, ArchiveKind::TarGz, &files, &folder)?;
+            let still_wanted = || *asked.borrow();
+            archive::extract(&archive, ArchiveKind::TarGz, &files, &folder, &still_wanted)?;
             Ok(folder)
         })
         .await
@@ -1115,6 +1228,7 @@ impl DepsManager {
         source: &Source,
         work: &Path,
         progress: &ProgressFn,
+        asked: &watch::Receiver<bool>,
     ) -> anyhow::Result<Program> {
         let id = spec.id;
         emit(progress, id, DepPhase::Resolving, 0, None, None);
@@ -1136,10 +1250,12 @@ impl DepsManager {
         }
         let wanted: Vec<String> = source.binaries.iter().map(|b| exe_name(b)).collect();
         let dest = work.join("extract");
+        let asked = asked.clone();
         let staged = blocking(move || {
+            let still_wanted = || *asked.borrow();
             let staged = match kind {
                 ArchiveKind::Raw => vec![download],
-                kind => archive::extract(&download, kind, &wanted, &dest)?,
+                kind => archive::extract(&download, kind, &wanted, &dest, &still_wanted)?,
             };
             for file in &staged {
                 prepare_executable(file)?;
@@ -1171,7 +1287,11 @@ impl DepsManager {
         progress: &ProgressFn,
     ) -> anyhow::Result<Option<(PathBuf, PathBuf)>> {
         let place = self.paths.bin_dir.join(&*model.name);
-        if has_model(&self.paths.bin_dir, model) {
+        let there = {
+            let (bin_dir, model) = (self.paths.bin_dir.clone(), model.clone());
+            blocking(move || Ok(has_model(&bin_dir, &model))).await?
+        };
+        if there {
             emit(progress, id, DepPhase::Verifying, 0, None, None);
             if verify_file(&place, &model.sha256).await.is_ok() {
                 return Ok(None);
@@ -1229,8 +1349,20 @@ impl DepsManager {
     }
 
     pub async fn remove(&self, id: DepId) -> anyhow::Result<()> {
+        self.remove_if(id, || Ok(())).await
+    }
+
+    /// Removes `id`, asking `free` right before: something may have begun to use its files while an
+    /// install of it ended. An error from it leaves them as they are.
+    pub async fn remove_if(
+        &self,
+        id: DepId,
+        free: impl Fn() -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        self.clean_first().await;
         let slot = install_lock(&self.paths.bin_dir, id);
         let _guard = slot.turn.lock().await;
+        free()?;
         let (bin_dir, spec) = (self.paths.bin_dir.clone(), self.spec(id));
         let mut files = spec.files();
         files.extend(spec.extra.map(|extra| extra.name.into_owned()));
@@ -1243,6 +1375,7 @@ impl DepsManager {
     /// Paths handed to yt-dlp. Managed copies win over system ones.
     /// The JS runtime comes from a short-lived cache (see [`RUNTIME_CACHE_TTL`]).
     pub async fn tools(&self) -> Tools {
+        self.clean_first().await;
         let paths = self.paths.clone();
         let find = blocking(move || Ok(find_tools(&paths)));
         let (js, found) = tokio::join!(self.js_runtimes(), find);

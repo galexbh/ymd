@@ -110,6 +110,11 @@ export const useJobs = create<JobsState>((set, get) => {
     }
   };
 
+  /** A job as a command answered it. By then the events may have told something newer. */
+  const answered = (job: Job) => {
+    if (!get().jobs[job.id]) get().upsert(job);
+  };
+
   return {
     jobs: {},
     loaded: false,
@@ -155,7 +160,7 @@ export const useJobs = create<JobsState>((set, get) => {
 
     enqueue: async (req) => {
       const job = await api.enqueue(req);
-      if (!get().jobs[job.id]) get().upsert(job);
+      answered(job);
       return job;
     },
 
@@ -167,7 +172,7 @@ export const useJobs = create<JobsState>((set, get) => {
       return act(ids, () => api.jobsPause(ids));
     },
     resume: (ids) => act(ids, () => api.jobsResume(ids)),
-    retry: (id) => act([id], () => api.jobRetry(id).then((j) => get().upsert(j))),
+    retry: (id) => act([id], () => api.jobRetry(id).then(answered)),
     remove: (id) =>
       act([id], async () => {
         await api.jobRemove(id);

@@ -32,6 +32,7 @@ const job = (stage: Job["stage"]): Job => ({
   createdAt: "",
   finishedAt: null,
   clip: null,
+  notFiled: false,
 });
 
 beforeEach(() => {

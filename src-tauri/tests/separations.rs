@@ -125,7 +125,7 @@ impl Harness {
     fn save(&self, name: &str, script: &str) -> i64 {
         let path = self.song(name);
         std::fs::write(&path, format!("100.02 s\n{script}")).unwrap();
-        let kind = if name.ends_with(".mp4") {
+        let kind = if name.ends_with(".mp4") || name.ends_with(".mkv") {
             MediaKind::Video
         } else {
             MediaKind::Audio
@@ -177,6 +177,20 @@ impl Harness {
             quality,
         };
         self.separations.start(req).await.unwrap()
+    }
+
+    /// Others with a graphics card that never answers, and that would wait a minute for it.
+    fn stuck(&self) -> Arc<Separations> {
+        if let Separator::Ready(engine) = &mut *self.env.separator.lock().unwrap() {
+            engine.best = Some("grande.gguf".into());
+        }
+        let script = format!("pid {}\nhang", self.root.join("pid").display());
+        std::fs::write(self.root.join("bin/probe"), script).unwrap();
+        let limits = Limits {
+            ready: Duration::from_secs(60),
+            quiet: Duration::from_secs(60),
+        };
+        Separations::with_limits(self.env.clone(), Arc::clone(&self.turn), limits)
     }
 
     fn events_of(&self, job: &SeparationJob) -> Vec<SeparationJob> {
@@ -726,6 +740,86 @@ async fn a_file_that_leaves_is_not_separated() {
     h.is_idle().await;
 }
 
+/// Asked by the dialog or by a run: neither has the turn yet.
+#[tokio::test]
+async fn quitting_stops_the_question_about_the_card() {
+    let h = harness();
+    let item = h.save("a.mp3", &well());
+    for by_the_dialog in [true, false] {
+        let separations = h.stuck();
+        if by_the_dialog {
+            let asks = Arc::clone(&separations);
+            tokio::spawn(async move { asks.options(item).await });
+        } else {
+            let req = SeparateRequest {
+                item_id: item,
+                outputs: vec![Vocals],
+                quality: Quality::Best,
+            };
+            separations.start(req).await.unwrap();
+        }
+        let pid = h.process().await;
+        assert!(is_running(pid));
+        separations.shutdown().await;
+        assert!(!is_running(pid), "by the dialog: {by_the_dialog}");
+
+        // And nobody asks again.
+        std::fs::remove_file(h.root.join("pid")).unwrap();
+        let options = separations.options(item).await.unwrap();
+        assert_eq!(options.best, BestQuality::Unsupported);
+        assert!(!h.root.join("pid").exists());
+    }
+}
+
+#[tokio::test]
+async fn canceling_stops_the_question_about_the_card() {
+    let h = harness();
+    let item = h.save("a.mp3", &well());
+    let separations = h.stuck();
+    let req = SeparateRequest {
+        item_id: item,
+        outputs: vec![Vocals],
+        quality: Quality::Best,
+    };
+    let job = separations.start(req).await.unwrap();
+    let pid = h.process().await;
+    separations.cancel(&job.run_id);
+    let started = Instant::now();
+    while is_running(pid) {
+        assert!(started.elapsed() < Duration::from_secs(30), "it goes on");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(h.events_of(&job).pop().unwrap().stage, Stage::Canceled);
+}
+
+/// It is an extra: the song is what was asked for.
+#[tokio::test]
+async fn a_cover_that_cannot_be_read_is_left_out() {
+    let h = harness();
+    for (cover, name, output, made) in [
+        ("damaged", "a.mp3", Vocals, "a (voz).mp3"),
+        ("damaged", "b.m4a", Vocals, "b (voz).m4a"),
+        ("damaged", "c.opus", Vocals, "c (voz).opus"),
+        ("damaged", "d.mp4", Karaoke, "d (karaoke).mp4"),
+        ("damaged", "e.mkv", Karaoke, "e (karaoke).mkv"),
+        ("stuck", "f.opus", Vocals, "f (voz).opus"),
+        ("stuck", "g.mkv", Karaoke, "g (karaoke).mkv"),
+    ] {
+        let item = h.save(name, &format!("{}\ncover {cover}", well()));
+        let job = h.start(item, &[output]).await;
+        h.until(&job, Stage::Done).await;
+        let argv = h.made_with(made);
+        let taken = after(&argv, "-map");
+        assert!(
+            !taken.contains(&"1:1") && !taken.contains(&"0:v"),
+            "{taken:?}"
+        );
+        assert_eq!(after(&argv, "-attach"), [""; 0], "{name}");
+        assert!(!argv.iter().any(|arg| arg == "ffmetadata"), "{name}");
+        h.is_idle().await;
+    }
+}
+
 /// A name never becomes an option or another protocol.
 #[tokio::test]
 async fn names_are_only_names() {
@@ -738,6 +832,75 @@ async fn names_are_only_names() {
         let original = h.song(name);
         let expected = format!("file:{}", original.to_string_lossy());
         assert_eq!(after(&argv, "-i")[1], expected);
+    }
+}
+
+/// FFmpeg cannot copy an image it makes nothing of, and says it by giving it no size. Run with
+/// `YMD_TEST_FFMPEG`, the folder it is in.
+#[tokio::test]
+#[ignore = "needs YMD_TEST_FFMPEG"]
+async fn real_ffmpeg_goes_on_without_a_damaged_cover() {
+    let Some(ffmpeg) = std::env::var_os("YMD_TEST_FFMPEG").map(PathBuf::from) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let run = |args: &[&str]| {
+        let mut command = std::process::Command::new(ffmpeg.join(exe_name("ffmpeg")));
+        let command = command.current_dir(root).args(["-v", "error"]).args(args);
+        assert!(command.status().unwrap().success(), "{args:?}");
+    };
+    let sound = ["-f", "lavfi", "-i", "sine=d=2", "-i", "cover.jpg"];
+    let film = ["-f", "lavfi", "-i", "testsrc2=d=2"];
+    run(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=d=0.04",
+        "-frames:v",
+        "1",
+        "cover.jpg",
+    ]);
+    let covered = ["-map", "0:a", "-map", "1:v", "-c:v", "copy"];
+    let attached = ["-disposition:v", "attached_pic"];
+    run(&[&sound, &covered[..], &attached, &["a.mp3"]].concat());
+    run(&[&sound, &covered[..], &attached, &["a.m4a"]].concat());
+    let both = [
+        "-map", "0:a", "-map", "2:v", "-map", "1:v", "-c:v:1", "copy",
+    ];
+    let second = ["-disposition:v:1", "attached_pic"];
+    run(&[&sound, &film[..], &both, &second, &["a.mp4"]].concat());
+    std::fs::write(root.join("pcm"), vec![0; 2 * 176_400]).unwrap();
+
+    let tools = Tools {
+        ffmpeg_dir: Some(ffmpeg.clone()),
+        ..Tools::default()
+    };
+    let never = std::future::pending::<()>;
+    let cover = std::fs::read(root.join("cover.jpg")).unwrap();
+    for (name, output) in [("a.mp3", Vocals), ("a.m4a", Vocals), ("a.mp4", Karaoke)] {
+        let original = root.join(name);
+        let mut bytes = std::fs::read(&original).unwrap();
+        let at = bytes.windows(cover.len()).position(|part| part == cover);
+        let at = at.expect("the cover as it is");
+        bytes[at..at + cover.len()].fill(0);
+        std::fs::write(&original, bytes).unwrap();
+
+        let about = media::look(&original, &tools, never()).await.unwrap();
+        assert_eq!(about.cover, None, "{name}");
+        let pcm = root.join("pcm");
+        let work = tempfile::tempdir_in(root).unwrap();
+        let sources = media::Sources {
+            original: &original,
+            about: &about,
+            voice: &pcm,
+            music: &pcm,
+            dir: work.path(),
+            english: true,
+        };
+        let made = media::make(output, &sources, &tools, never).await.unwrap();
+        let again = media::look(&made, &tools, never()).await.unwrap();
+        assert!((1900..2200).contains(&again.duration), "{name}: {again:?}");
     }
 }
 

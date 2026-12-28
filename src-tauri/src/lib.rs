@@ -188,13 +188,13 @@ fn start(app: &mut tauri::App) -> anyhow::Result<()> {
     let settings = settings::load(&config_dir.join("settings.json"), defaults);
     let paths = AppPaths::new(data_dir, config_dir, settings.bin_dir.as_deref());
     // It can be on a drive that isn't there now. The tools show as missing then, and another
-    // folder can be chosen.
-    if let Err(e) = std::fs::create_dir_all(&paths.bin_dir) {
-        log::warn!(
-            "tools: cannot use the folder {}: {e}",
-            paths.bin_dir.display()
-        );
-    }
+    // folder can be chosen. A network drive takes seconds to say so, and nothing here needs it.
+    let bin_dir = paths.bin_dir.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = std::fs::create_dir_all(&bin_dir) {
+            log::warn!("tools: cannot use the folder {}: {e}", bin_dir.display());
+        }
+    });
     for dir in [
         &paths.data_dir,
         &paths.config_dir,
@@ -264,9 +264,10 @@ fn start(app: &mut tauri::App) -> anyhow::Result<()> {
         app.state::<open_url::PendingUrl>().set(url);
     }
 
-    // Cookie bridge: (re)register the native-messaging host so it points at this executable.
+    // Cookie bridge: (re)register the native-messaging host so it points at this ymd, which the
+    // browser starts later, when this one may be closed.
     let bridge_paths = state.core.paths();
-    std::thread::spawn(move || match std::env::current_exe() {
+    std::thread::spawn(move || match paths::current_program() {
         Ok(exe) => {
             let targets = auth::native_registry::register(&bridge_paths.data_dir, &exe);
             let n = targets.iter().filter(|t| t.registered).count();

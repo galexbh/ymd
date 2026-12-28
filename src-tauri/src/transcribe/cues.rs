@@ -94,6 +94,12 @@ pub fn srt(cues: &[Cue]) -> String {
     out
 }
 
+/// Whether somebody speaks: without a word, [`plain`] is empty.
+pub fn speak(cues: &[Cue]) -> bool {
+    let says = |cue: &Cue| without_sounds(&cue.text).lines().any(|l| !l.is_empty());
+    cues.iter().any(says)
+}
+
 /// The same as text to read, in paragraphs. Empty when nobody speaks.
 pub fn plain(cues: &[Cue]) -> String {
     let mut out = String::new();

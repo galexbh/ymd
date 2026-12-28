@@ -40,9 +40,10 @@ pub const FILE_PRINT: &str =
     "after_move:YMD_FILE|%(.{filepath,id,title,webpage_url,thumbnail,extractor_key})j";
 
 /// Prefix added to the filename template for playlist downloads: one folder per playlist,
-/// items numbered by their playlist position.
+/// items numbered by their playlist position. The folder's name takes at most 200 *bytes*, as the
+/// title below: a site allows longer ones than most disks do.
 pub const PLAYLIST_TEMPLATE_PREFIX: &str =
-    "%(playlist,playlist_id|playlist)s/%(playlist_index)s - ";
+    "%(playlist,playlist_id|playlist).200B/%(playlist_index)s - ";
 /// Default output template. `.180B` truncates the title to 180 *bytes* (yt-dlp's `B`
 /// precision modifier), so multi-byte titles cannot push a file name past the 255-byte
 /// component limit / Windows `MAX_PATH` once the id and extension are appended.

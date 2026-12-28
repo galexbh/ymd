@@ -13,6 +13,18 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 - **ymd y sus add-ons viven ahora en [Sakuori](https://github.com/Sakuori)**, y la documentación, en su sitio nuevo, https://ymd.galexbh.dev, con el diseño de la app, una demostración en el navegador y una página por add-on. Las direcciones anteriores de los repositorios llevan a las nuevas, y las versiones ya instaladas siguen actualizándose.
 
+### Correcciones
+
+- **Linux (AppImage)**: con ymd cerrado, la extensión vuelve a entregar las cookies y **Descargar con ymd** lo abre. El navegador guardaba una ruta temporal que desaparecía al cerrar ymd, y en un equipo compartido otra cuenta podía ocupar ese lugar. Se corrige sola la próxima vez que lo abras.
+- **Catálogo**: un video con un título larguísimo ya aparece. Si una descarga no se puede guardar en él, su fila lo dice. Y con un disco de red apagado, abre sin esperar por cada archivo.
+- **Registro**: **Reintentar** ya no deja una fila en cola cuando esa descarga ya empezó o falló, y una fila quitada no vuelve a aparecer.
+- **Separador**: una carátula dañada ya no hace fallar la separación.
+- **Dependencias y add-ons**: cancelar mientras se extrae para en el acto; una actualización que se quedó a medias se vuelve a instalar, y no se puede quitar una herramienta que acaba de empezar a usarse.
+- **Al cerrar ymd** no arranca ninguna descarga más ni queda ningún programa abierto en segundo plano.
+- **macOS**: ymd encuentra el Node, Deno, Bun o QuickJS que instalaste con Homebrew.
+- **Linux**: una lista con un nombre muy largo ya crea su carpeta.
+- **Cookies**: si el disco se llena, la copia a medio escribir se borra al instante.
+
 ## [0.16.0] - 2026-12-27
 
 ### Novedades

@@ -9,7 +9,8 @@
 //!   writes postprocessor progress to stderr in quiet mode), the last non-marker stderr lines are
 //!   kept for error classification;
 //! - `Job` updates go to the `JobEnv` throttled to ~4/s per job; stage changes, title / file /
-//!   playlist-item changes and terminal states are always sent;
+//!   playlist-item changes and terminal states are always sent. They go out with the list held:
+//!   otherwise a row could be announced after it was removed, or as queued once it runs;
 //! - cancel kills the process tree (`process::kill_tree`) and removes the job's tmp dir (where
 //!   yt-dlp keeps `*.part` / `*.ytdl` files because of `-P temp:`);
 //! - pause kills it too, but keeps the tmp dir, the pending row and the entry with its secrets;
@@ -43,8 +44,7 @@ use crate::model::{
 };
 use crate::ytdlp::progress::SavedFile;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
@@ -65,6 +65,9 @@ pub const STDERR_TAIL: usize = 50;
 pub const MAX_FINISHED_JOBS: usize = 200;
 /// Longest output line kept from yt-dlp / ffmpeg / aria2c; the rest of a longer line is dropped.
 pub const MAX_LINE_BYTES: usize = 8 * 1024;
+/// The same for the lines ymd asks for (`YMD_…`). They carry titles and paths, in which each
+/// character can take twelve bytes, and without the one of its file a download has no entry.
+pub const MAX_OWN_LINE_BYTES: usize = 256 * 1024;
 
 /// Everything a job needs from the outside world; faked in tests.
 pub trait JobEnv: Send + Sync + 'static {
@@ -75,11 +78,13 @@ pub trait JobEnv: Send + Sync + 'static {
     fn auth_args(&self, req: &EnqueueRequest) -> Vec<String>;
     fn tmp_dir(&self) -> PathBuf;
     fn archive_file(&self) -> PathBuf;
-    /// Every state change (throttled for progress).
+    /// Every state change (throttled for progress). This one, `schedule_changed` and `removed`
+    /// are called with the list held: they must not wait for anything nor call the queue.
     fn emit(&self, job: &Job);
     /// A file is in its final place: record it. Once per file, so a playlist that fails or is
-    /// canceled halfway keeps the ones it saved. May block (SQLite).
-    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile);
+    /// canceled halfway keeps the ones it saved. An error means that it has no entry. May block
+    /// (SQLite).
+    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) -> anyhow::Result<()>;
     /// Whether this file is already recorded: one from an earlier download keeps its name. May
     /// block (SQLite).
     fn is_filed(&self, path: &str) -> bool;
@@ -175,6 +180,9 @@ struct Entry {
     finished_tick: u64,
     /// A video password / 2FA code was given and dropped when the job ended.
     secret_dropped: bool,
+    /// Videos with a file but no entry in the catalog (`Job::not_filed`). Resuming a playlist
+    /// tries them again.
+    unfiled: Vec<String>,
 }
 
 impl Entry {
@@ -229,6 +237,8 @@ struct Inner {
     finish_counter: u64,
     /// Job tmp dirs that could not be deleted yet (Windows handles); retried by `sweep_tmp`.
     leftovers: Vec<PathBuf>,
+    /// ymd is quitting: stop starting jobs, keep the tmp dirs and rows of interrupted ones.
+    exiting: bool,
 }
 
 impl Inner {
@@ -276,8 +286,6 @@ pub struct JobManager {
     env: Arc<dyn JobEnv>,
     inner: Mutex<Inner>,
     me: Weak<JobManager>,
-    /// ymd is quitting: stop starting jobs, keep the tmp dirs and rows of interrupted ones.
-    exiting: AtomicBool,
 }
 
 fn now() -> String {
@@ -305,12 +313,11 @@ impl JobManager {
             env,
             inner: Mutex::new(Inner::default()),
             me: me.clone(),
-            exiting: AtomicBool::new(false),
         })
     }
 
     fn is_exiting(&self) -> bool {
-        self.exiting.load(Ordering::SeqCst)
+        self.lock().exiting
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -392,6 +399,7 @@ impl JobManager {
                 created_at,
                 finished_at: None,
                 clip: req.clip,
+                not_filed: false,
             };
             let pending = pending_of(&job, &req);
             g.jobs.insert(
@@ -406,26 +414,26 @@ impl JobManager {
                     stage_since: None,
                     finished_tick: 0,
                     secret_dropped: false,
+                    unfiled: Vec::new(),
                 },
             );
             (job, pending)
         };
         // SQLite I/O outside the jobs lock; the job only becomes startable once its row exists.
         self.env.pending_save(&pending);
-        let stage = {
+        let canceled = {
             let mut g = self.lock();
-            let stage = g.jobs.get(&job.id).map(|e| e.job.stage);
-            if stage == Some(JobStage::Queued) {
-                g.queue.push_back(job.id);
+            let Inner { jobs, queue, .. } = &mut *g;
+            let entry = jobs.get(&job.id);
+            if let Some(e) = entry.filter(|e| e.job.stage == JobStage::Queued) {
+                queue.push_back(job.id);
+                self.env.emit(&e.job);
             }
-            stage
+            // One that was paused meanwhile keeps its row, to be resumed.
+            entry.is_none_or(|e| e.job.stage.is_terminal())
         };
-        match stage {
-            Some(JobStage::Queued) => self.env.emit(&job),
-            // Paused while its row was being written: the row stays, to resume it.
-            Some(JobStage::Paused) => {}
-            // Canceled meanwhile: forget the row again.
-            _ => self.env.pending_delete(&job.id),
+        if canceled {
+            self.env.pending_delete(&job.id);
         }
         job
     }
@@ -433,28 +441,21 @@ impl JobManager {
     /// Pauses these jobs, all at once: a queued one leaves the queue and a running one is told
     /// to stop (it is `Paused` when yt-dlp has gone). Ended and paused ones are left alone.
     pub fn pause(&self, ids: &[JobId]) {
-        let paused = {
-            let mut g = self.lock();
-            let Inner { jobs, queue, .. } = &mut *g;
-            let mut paused = Vec::new();
-            for id in ids {
-                let Some(e) = jobs.get_mut(id) else { continue };
-                if e.job.stage == JobStage::Queued {
-                    e.pause();
-                    paused.push(e.job.clone());
-                } else if e.job.stage.is_running() {
-                    e.request_stop(Stop::Pause);
-                }
+        let mut g = self.lock();
+        let Inner { jobs, queue, .. } = &mut *g;
+        for id in ids {
+            let Some(e) = jobs.get_mut(id) else { continue };
+            if e.job.stage == JobStage::Queued {
+                e.pause();
+                self.env.emit(&e.job);
+            } else if e.job.stage.is_running() {
+                e.request_stop(Stop::Pause);
             }
-            queue.retain(|id| {
-                jobs.get(id)
-                    .is_some_and(|e| e.job.stage == JobStage::Queued)
-            });
-            paused
-        };
-        for job in paused {
-            self.env.emit(&job);
         }
+        queue.retain(|id| {
+            jobs.get(id)
+                .is_some_and(|e| e.job.stage == JobStage::Queued)
+        });
     }
 
     /// Puts the paused jobs among `ids` back at the front of the queue, in number order.
@@ -475,11 +476,11 @@ impl JobManager {
             for job in queued.iter().rev() {
                 queue.push_front(job.id);
             }
+            for job in &queued {
+                self.env.emit(job);
+            }
             queued
         };
-        for job in &queued {
-            self.env.emit(job);
-        }
         self.pump();
         queued
     }
@@ -570,11 +571,11 @@ impl JobManager {
     /// ymd is quitting: start nothing more and pause the running downloads, so their tmp dirs
     /// and pending rows stay to resume them. Waits (bounded) for the processes to go.
     pub async fn shutdown(&self) {
-        if self.exiting.swap(true, Ordering::SeqCst) {
-            return;
-        }
         {
             let mut g = self.lock();
+            if std::mem::replace(&mut g.exiting, true) {
+                return;
+            }
             for e in g.jobs.values_mut() {
                 if e.job.stage.is_running() {
                     e.request_stop(Stop::Pause);
@@ -589,13 +590,10 @@ impl JobManager {
 
     /// Starts queued jobs while there are free slots.
     fn pump(&self) {
-        if self.is_exiting() {
-            return;
-        }
         let mut started = Vec::new();
         {
             let mut g = self.lock();
-            if g.start_at.is_some_and(|t| chrono::Utc::now() < t) {
+            if g.exiting || g.start_at.is_some_and(|t| chrono::Utc::now() < t) {
                 return;
             }
             let limit = g.limit.unwrap_or(1).max(1);
@@ -612,15 +610,15 @@ impl JobManager {
                 entry.last_emit = Some(now);
                 entry.started = Some(now);
                 entry.stage_since = Some(now);
-                started.push(entry.job.clone());
+                self.env.emit(&entry.job);
+                started.push(id);
                 g.running += 1;
             }
         }
-        for job in started {
-            self.env.emit(&job);
+        for id in started {
             match self.me.upgrade() {
                 Some(me) => {
-                    tokio::spawn(me.run(job.id));
+                    tokio::spawn(me.run(id));
                 }
                 None => self.lock().running -= 1,
             }
@@ -629,14 +627,14 @@ impl JobManager {
 
     /// Evicts the oldest finished jobs beyond [`MAX_FINISHED_JOBS`] and tells the UI.
     fn evict(&self) {
-        let evicted = self.lock().evict_finished();
-        for id in &evicted {
-            self.env.removed(id);
+        let mut g = self.lock();
+        for id in g.evict_finished() {
+            self.env.removed(&id);
         }
     }
 
     pub async fn cancel(&self, id: &JobId) -> anyhow::Result<()> {
-        let idle = {
+        let output_dir = {
             let mut g = self.lock();
             let Inner { jobs, queue, .. } = &mut *g;
             let e = jobs
@@ -647,23 +645,20 @@ impl JobManager {
             }
             if e.job.stage.is_running() {
                 e.request_stop(Stop::Cancel);
-                None
-            } else {
-                queue.retain(|q| q != id);
-                e.job.stage = JobStage::Canceled;
-                e.job.finished_at = Some(now());
-                let job = e.job.clone();
-                g.end(id);
-                Some(job)
+                return Ok(());
             }
+            queue.retain(|q| q != id);
+            e.job.stage = JobStage::Canceled;
+            e.job.finished_at = Some(now());
+            self.env.emit(&e.job);
+            let output_dir = PathBuf::from(&e.job.output_dir);
+            g.end(id);
+            output_dir
         };
-        if let Some(job) = idle {
-            // One that was paused, or left unfinished by another session, has partial files.
-            self.discard_files(id, Path::new(&job.output_dir)).await;
-            self.forget(*id).await;
-            self.env.emit(&job);
-            self.evict();
-        }
+        // One that was paused, or left unfinished by another session, has partial files.
+        self.discard_files(id, &output_dir).await;
+        self.forget(*id).await;
+        self.evict();
         Ok(())
     }
 
@@ -785,9 +780,9 @@ impl JobManager {
             let mut g = self.lock();
             g.schedule_gen += 1;
             g.start_at = at;
+            self.env.schedule_changed(at.map(rfc3339).as_deref());
             g.schedule_gen
         };
-        self.env.schedule_changed(at.map(rfc3339).as_deref());
         match at {
             None => self.pump(),
             Some(t) => {
@@ -820,8 +815,8 @@ impl JobManager {
                 return;
             }
             g.start_at = None;
+            self.env.schedule_changed(None);
         }
-        self.env.schedule_changed(None);
         self.pump();
     }
 }

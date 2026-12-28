@@ -38,6 +38,7 @@ use crate::model::{
 };
 use names::Format;
 use std::collections::HashSet;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -126,7 +127,11 @@ pub struct Separations {
     turn: Arc<Semaphore>,
     /// Held while the answer to a `conflict` writes its files, which is out of the queue.
     answer: Semaphore,
+    /// Held while the program is asked about the graphics card, which is out of the queue too.
+    question: Semaphore,
     exiting: AtomicBool,
+    /// The same as `exiting`, for the question of a dialog: it has no run to be stopped with.
+    closing: watch::Sender<bool>,
     /// There is a graphics card for the large model. Only a yes is remembered.
     graphics: AtomicBool,
     limits: Limits,
@@ -154,7 +159,9 @@ impl Separations {
             runs: Mutex::default(),
             turn,
             answer: Semaphore::new(1),
+            question: Semaphore::new(1),
             exiting: AtomicBool::new(false),
+            closing: watch::Sender::new(false),
             graphics: AtomicBool::new(false),
             limits,
         })
@@ -192,10 +199,14 @@ impl Separations {
         })
         .await?;
         let best = match self.env.separator().await {
-            Separator::Ready(engine) if self.has_graphics(&engine).await => match engine.best {
-                Some(_) => BestQuality::Ready,
-                None => BestQuality::Missing,
-            },
+            Separator::Ready(engine)
+                if self.has_graphics(&engine, std::future::pending()).await =>
+            {
+                match engine.best {
+                    Some(_) => BestQuality::Ready,
+                    None => BestQuality::Missing,
+                }
+            }
             _ => BestQuality::Unsupported,
         };
         Ok(SeparationOptions {
@@ -205,9 +216,25 @@ impl Separations {
         })
     }
 
-    async fn has_graphics(&self, engine: &Engine) -> bool {
+    /// Whether there is a graphics card for the large model. `gone` ends when who asks has no use
+    /// for the answer any more; closing ymd ends the question too.
+    async fn has_graphics(&self, engine: &Engine, gone: impl Future<Output = ()>) -> bool {
+        let mut closing = self.closing.subscribe();
+        let stop = async {
+            tokio::select! {
+                () = gone => {}
+                _ = closing.wait_for(|closing| *closing) => {}
+            }
+        };
+        tokio::pin!(stop);
+        let _asking = tokio::select! {
+            // In this order, so that nothing starts once `shutdown` has begun.
+            biased;
+            () = &mut stop => return false,
+            asking = self.question.acquire() => asking,
+        };
         if !self.graphics.load(Ordering::Relaxed) {
-            let found = engine::has_graphics(&engine.exe, self.limits).await;
+            let found = engine::has_graphics(&engine.exe, self.limits, stop).await;
             self.graphics.store(found, Ordering::Relaxed);
         }
         self.graphics.load(Ordering::Relaxed)
@@ -327,7 +354,7 @@ impl Separations {
             Waiting::Files(mut ready) => {
                 ready.agreed = agreed;
                 let result = self.save(run_id, *ready).await;
-                self.finish(run_id, result.map_err(Stop::from));
+                self.finish(run_id, result.map_err(Stop::from)).await;
             }
         }
         Ok(())
@@ -350,6 +377,7 @@ impl Separations {
             let _runs = self.lock();
             self.exiting.store(true, Ordering::SeqCst);
         }
+        self.closing.send_replace(true);
         let idle = async {
             let me = Arc::clone(self);
             let dropped = blocking(move || {
@@ -357,7 +385,11 @@ impl Separations {
                 Ok(())
             });
             let _ = dropped.await;
-            tokio::join!(self.turn.acquire(), self.answer.acquire())
+            tokio::join!(
+                self.turn.acquire(),
+                self.answer.acquire(),
+                self.question.acquire()
+            )
         };
         if tokio::time::timeout(SHUTDOWN_LIMIT, idle).await.is_err() {
             log::warn!("separation: closing without waiting any longer");
@@ -411,8 +443,8 @@ impl Separations {
         let (run_id, dir, gone) = (task.run_id, task.dir.clone(), task.gone.clone());
         let task = match self.look_first(task).await {
             Ok(Ok(task)) => task,
-            Ok(Err(conflict)) => return self.finish(&run_id, Ok(conflict)),
-            Err(e) => return self.finish(&run_id, Err(e.into())),
+            Ok(Err(conflict)) => return self.finish(&run_id, Ok(conflict)).await,
+            Err(e) => return self.finish(&run_id, Err(e.into())).await,
         };
         let turn = tokio::select! {
             turn = self.turn.acquire() => turn,
@@ -428,7 +460,6 @@ impl Separations {
         if !matches!(result, Ok(Saved::Conflict(..))) {
             crate::jobs::remove_dir_retrying(&dir).await;
         }
-        drop(turn);
         let (outcome, code) = match &result {
             Ok(Saved::Done) => ("done", String::new()),
             Ok(Saved::Conflict(..)) => ("conflict", String::new()),
@@ -442,7 +473,9 @@ impl Separations {
             quality = wire_name(&quality),
             "separation finished"
         );
-        self.finish(&run_id, result);
+        self.finish(&run_id, result).await;
+        // Last, so that `shutdown` also waits for what `finish` removes.
+        drop(turn);
     }
 
     /// What can be told before working for minutes: whether there is something to work with, and
@@ -466,7 +499,7 @@ impl Separations {
         let model = || best.then(separator::best_model).map(|model| model.bytes);
         let missing = match self.env.separator().await {
             Separator::Ready(engine) => {
-                if best && !self.has_graphics(&engine).await {
+                if best && !self.has_graphics(&engine, task.gone.clone().wait()).await {
                     let why = "there is no graphics card it can use";
                     return Err(CommandError::new(ErrorCode::SeparateFailed, why));
                 }
@@ -618,10 +651,25 @@ impl Separations {
     }
 
     /// Announces how a run ended. Only a failure or a question keeps it in the list.
-    fn finish(&self, run_id: &JobId, result: Result<Saved, Stop>) {
+    async fn finish(&self, run_id: &JobId, result: Result<Saved, Stop>) {
+        if let Some(waiting) = self.announce(run_id, result) {
+            let removed = blocking(move || {
+                drop(waiting);
+                Ok(())
+            });
+            let _ = removed.await;
+        }
+    }
+
+    /// [`Self::finish`], but for the files of a question nobody will answer, because its run was
+    /// canceled meanwhile: they come back, and letting go of them may block (disk).
+    fn announce(&self, run_id: &JobId, result: Result<Saved, Stop>) -> Option<Waiting> {
         let mut runs = self.lock();
         let Some(at) = runs.iter().position(|r| r.job.run_id == *run_id) else {
-            return;
+            return match result {
+                Ok(Saved::Conflict(_, waiting)) => Some(waiting),
+                _ => None,
+            };
         };
         let run = &mut runs[at];
         run.job.progress = None;
@@ -648,6 +696,7 @@ impl Separations {
         if matches!(run.job.stage, Stage::Done | Stage::Canceled) {
             runs.remove(at);
         }
+        None
     }
 }
 
@@ -667,3 +716,6 @@ fn needed(task: &Task, stamp: &Stamp, duration: u64) -> u64 {
     let made = task.outputs.iter().map(|(which, _)| output(which));
     made.fold(on_the_way.saturating_add(extra), u64::saturating_add)
 }
+
+#[cfg(test)]
+mod tests;

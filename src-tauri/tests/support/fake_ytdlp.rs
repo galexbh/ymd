@@ -18,6 +18,7 @@
 //!   (`fake://<scenario>[/<arg>]`, so tests running in parallel can each pick their own):
 //!   - `success[/<id>]` (default): one item, always with the same title; video (merge) or audio
 //!     (`-x`) depending on argv;
+//!   - `titled/<n>`: the same, with a title of n characters that are not ASCII;
 //!   - `playlist[/<ms>]`: three items (or the `--playlist-items` given), `<ms>` per step;
 //!   - `playlist-fail`: the same, but the second item is unavailable: like yt-dlp, it goes on
 //!     with the rest and exits 1;
@@ -60,7 +61,8 @@
 //! Named `ffmpeg`, it takes the audio out of that file: what comes after its first line, or
 //! nothing at all from a file that says `mute`. Asked for anything else, it writes its argv as a
 //! JSON line, or fails with what the file says after `unsavable`. If the file says `swollen <n>`,
-//! the pieces of more than n seconds are too large for Telegram.
+//! the pieces of more than n seconds are too large for Telegram. If it says `cover damaged`, its
+//! cover has no size and cannot be copied; if it says `cover stuck`, it cannot be taken out.
 //! Named `ymd-separate`, it reads that audio like `ymd-transcribe`: see [`separator`].
 //! Named `ymd-translate`, it shouts the sentences: see [`translator`].
 //! Named `ymd-transcribe`, it reads that audio and does what each line says: `{…}` is said as it
@@ -146,10 +148,14 @@ fn ffprobe(argv: &[String]) -> i32 {
 }
 
 fn about(text: &str) -> serde_json::Value {
-    let cover = serde_json::json!({
+    let mut cover = serde_json::json!({
         "index": 1, "codec_type": "video", "codec_name": "mjpeg",
         "disposition": { "attached_pic": 1 },
     });
+    if text.lines().any(|line| line == "cover damaged") {
+        cover["width"] = 0.into();
+        cover["height"] = 0.into();
+    }
     let sound = serde_json::json!({ "index": 0, "codec_type": "audio", "codec_name": "aac" });
     let mut streams = vec![cover];
     if !text.ends_with("mute") {
@@ -191,6 +197,20 @@ fn ffmpeg_saves(argv: &[String], to: &str) -> i32 {
         say_err(why);
         return 1;
     }
+    let says = |what| {
+        texts
+            .iter()
+            .any(|text| text.lines().any(|line| line == what))
+    };
+    let maps = |what: &[&str]| after_map(argv).any(|stream| what.contains(&stream));
+    if says("cover damaged") && maps(&["1:1", "0:v"]) {
+        say_err("Could not write header (incorrect codec parameters ?): Invalid argument");
+        return 1;
+    }
+    if says("cover stuck") && argv.iter().any(|arg| arg == "image2") {
+        say_err("Error submitting a packet to the muxer: Invalid argument");
+        return 1;
+    }
     let lines = texts.iter().flat_map(|text| text.lines());
     let most = lines
         .filter_map(|line| line.strip_prefix("swollen "))
@@ -209,14 +229,27 @@ fn ffmpeg_saves(argv: &[String], to: &str) -> i32 {
     0
 }
 
+/// The streams an argv of FFmpeg takes.
+fn after_map(argv: &[String]) -> impl Iterator<Item = &str> {
+    let pairs = argv.windows(2).filter(|pair| pair[0] == "-map");
+    pairs.map(|pair| pair[1].as_str())
+}
+
 /// Besides what the transcriber does, `tracks` leaves both of them, `short` leaves one that is not
 /// whole and `wait <path>` waits for that file. A file `probe` next to the program is what it says
-/// of the graphics card.
+/// of the graphics card, or a script with `pid <path>` and `hang`.
 fn separator(me: Option<&Path>, argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "--probe") {
         let script = me.expect("its path").with_file_name("probe");
         let yes = r#"{"type":"probe","protocol":1,"gpu":true}"#;
-        say(&std::fs::read_to_string(script).unwrap_or(yes.into()));
+        let script = std::fs::read_to_string(script).unwrap_or(yes.into());
+        for line in script.lines() {
+            match line.split_once(' ').unwrap_or((line, "")) {
+                ("pid", to) => append(to, &std::process::id().to_string()),
+                ("hang", _) => sleep_forever(),
+                _ => say(line),
+            }
+        }
         return 0;
     }
     let audio = std::fs::read(arg_value(argv, "--audio").expect("--audio")).expect("read it");
@@ -245,7 +278,7 @@ fn separator(me: Option<&Path>, argv: &[String]) -> i32 {
             ("exit", code) => return code.parse().expect("an exit code"),
             ("hang", _) => sleep_forever(),
             // It is for FFmpeg.
-            ("unsavable", _) => {}
+            ("unsavable" | "cover", _) => {}
             _ => say(line),
         }
     }
@@ -656,6 +689,21 @@ fn split_when(v: &str, default: &str) -> (String, String) {
     }
 }
 
+/// JSON as Python writes it: what is not ASCII goes as `\uXXXX`.
+fn python_json(value: serde_json::Value) -> String {
+    let mut out = String::new();
+    for c in value.to_string().chars() {
+        if c.is_ascii() {
+            out.push(c);
+            continue;
+        }
+        for unit in c.encode_utf16(&mut [0; 2]) {
+            out.push_str(&format!("\\u{unit:04x}"));
+        }
+    }
+    out
+}
+
 /// Minimal output-template renderer: `%(a,b|default)s`, `%(x.y)s`, `%(x)j`, `%(n)03d` and
 /// `%(.{a,b})j` (an object with those fields; one that is not known is left out).
 fn render(tmpl: &str, fields: &HashMap<&str, String>) -> String {
@@ -684,7 +732,7 @@ fn render(tmpl: &str, fields: &HashMap<&str, String>) -> String {
                 .split(',')
                 .filter_map(|k| Some((k.to_string(), fields.get(k)?.as_str().into())))
                 .collect();
-            out.push_str(&serde_json::Value::from(object).to_string());
+            out.push_str(&python_json(object.into()));
             rest = &spec_and_more[conv_len..];
             continue;
         }
@@ -695,7 +743,7 @@ fn render(tmpl: &str, fields: &HashMap<&str, String>) -> String {
                 let v = fields.get(n)?;
                 // The progress dict is already JSON; any other field is a string.
                 Some(if json && n != "progress" {
-                    serde_json::Value::from(v.as_str()).to_string()
+                    python_json(v.as_str().into())
                 } else {
                     v.clone()
                 })
@@ -804,7 +852,7 @@ fn scenario(argv: &[String]) -> i32 {
     };
 
     match name.as_str() {
-        "success" | "playlist" | "playlist-fail" | "playlist-hang" | "slow" | "hang"
+        "success" | "titled" | "playlist" | "playlist-fail" | "playlist-hang" | "slow" | "hang"
         | "hang-once" | "orphan" => {}
         "sleep" => {
             let Ok(ms) = arg.parse() else { sleep_forever() };
@@ -879,7 +927,10 @@ fn scenario(argv: &[String]) -> i32 {
             index: 0,
             autonumber: 0,
             count: 0,
-            title: "Fake Video".into(),
+            title: match name.as_str() {
+                "titled" => "漢".repeat(arg.parse().expect("how long the title is")),
+                _ => "Fake Video".into(),
+            },
             id: match name.as_str() {
                 "success" if !arg.is_empty() => arg.clone(),
                 _ => "dQw4w9WgXcQ".into(),

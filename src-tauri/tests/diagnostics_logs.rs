@@ -68,7 +68,9 @@ impl JobEnv for Env {
     fn is_filed(&self, _path: &str) -> bool {
         false
     }
-    fn saved(&self, _job: &Job, _preset: &Preset, _file: &SavedFile) {}
+    fn saved(&self, _job: &Job, _preset: &Preset, _file: &SavedFile) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

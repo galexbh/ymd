@@ -142,19 +142,31 @@ pub(crate) fn write_meta(
     )
 }
 
-/// Copy `src` to a fresh owner-only file inside `dir` and return its path.
+/// Copy `src` to a fresh owner-only file inside `dir`, which goes when the result is dropped.
 ///
 /// yt-dlp rewrites the `--cookies` jar on exit; handing it a per-run copy keeps a stale jar
 /// from clobbering cookies the extension wrote while it ran.
-pub fn ephemeral_copy(src: &Path, dir: &Path) -> CmdResult<PathBuf> {
+pub fn ephemeral_copy(src: &Path, dir: &Path) -> CmdResult<EphemeralJar> {
+    copy_with(src, dir, write_private_new)
+}
+
+fn copy_with(
+    src: &Path,
+    dir: &Path,
+    write: impl FnOnce(&Path, &[u8]) -> CmdResult<()>,
+) -> CmdResult<EphemeralJar> {
     let bytes = std::fs::read(src).map_err(|e| io_err(src, e))?;
     // yt-dlp needs plain Netscape text: this copy is the only place it exists on disk.
     let bytes = super::jar::decode(&bytes, super::jar::key().as_ref())
         .map_err(|e| CommandError::unknown(format!("{e:#}")))?;
     std::fs::create_dir_all(dir).map_err(|e| io_err(dir, e))?;
     let path = dir.join(format!("cookies-{}.txt", uuid::Uuid::new_v4().simple()));
-    write_private_new(&path, &bytes)?;
-    Ok(path)
+    // Before the first byte: one that a full disk leaves halfway goes too.
+    let copy = EphemeralJar(Some(path));
+    if let Some(path) = copy.path() {
+        write(path, &bytes)?;
+    }
+    Ok(copy)
 }
 
 /// Whether `name` is a per-run copy written by [`ephemeral_copy`].
@@ -278,8 +290,10 @@ pub fn ephemeral_args(args: &[String], dir: &Path) -> CmdResult<(Vec<String>, Ep
         return Ok((out, EphemeralJar::default()));
     };
     let copy = ephemeral_copy(Path::new(&src), dir)?;
-    out[i + 1] = copy.to_string_lossy().into_owned();
-    Ok((out, EphemeralJar(Some(copy))))
+    if let Some(path) = copy.path() {
+        out[i + 1] = path.to_string_lossy().into_owned();
+    }
+    Ok((out, copy))
 }
 
 /// Ensure the magic header yt-dlp requires on the first line, and `\n` line ends.

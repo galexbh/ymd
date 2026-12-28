@@ -226,6 +226,11 @@ function JobCardView({ job }: { job: Job }) {
           />
         </div>
       )}
+      {job.notFiled && (
+        <div className={s.detail}>
+          <Notice tone="warning" title={t(`ledger.notFiled.${playlist ? "list" : "file"}`)} />
+        </div>
+      )}
       {actionError && (
         <div className={s.detail}>
           <Notice tone="warning" title={t("ledger.actionFailed")} detail={actionError.detail} />
