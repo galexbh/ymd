@@ -6,7 +6,7 @@ use super::catalog::ArchiveKind;
 use anyhow::{bail, Context};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, BufReader, Read};
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 /// Last path component of an archive entry name (handles `/` and `\`).
@@ -71,20 +71,46 @@ impl<'a> Picker<'a> {
     }
 }
 
+/// An archive that can be read for as long as somebody wants what it has. Here, and not between
+/// files, because going past a large one that is not taken needs time too.
+struct WhileWanted<'a> {
+    archive: File,
+    still_wanted: &'a dyn Fn() -> bool,
+}
+
+impl Read for WhileWanted<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if !(self.still_wanted)() {
+            return Err(io::Error::other("nobody wants it any more"));
+        }
+        self.archive.read(buf)
+    }
+}
+
+impl Seek for WhileWanted<'_> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.archive.seek(to)
+    }
+}
+
 /// Extract the files named in `wanted` (exact file names, e.g. `ffmpeg.exe`) from `archive`
-/// into `dest`. Returns their paths in `wanted` order.
+/// into `dest`. Returns their paths in `wanted` order. It takes a while: once it is not
+/// `still_wanted`, it stops with an error.
 pub fn extract(
     archive: &Path,
     kind: ArchiveKind,
     wanted: &[String],
     dest: &Path,
+    still_wanted: &dyn Fn() -> bool,
 ) -> anyhow::Result<Vec<PathBuf>> {
     std::fs::create_dir_all(dest)?;
     let mut picker = Picker::new(wanted, dest);
-    let open = || -> anyhow::Result<BufReader<File>> {
-        Ok(BufReader::new(
-            File::open(archive).with_context(|| format!("open {}", archive.display()))?,
-        ))
+    let open = || -> anyhow::Result<BufReader<WhileWanted>> {
+        let file = File::open(archive).with_context(|| format!("open {}", archive.display()))?;
+        Ok(BufReader::new(WhileWanted {
+            archive: file,
+            still_wanted,
+        }))
     };
     match kind {
         ArchiveKind::Raw => bail!("raw assets are not archives"),
@@ -131,6 +157,16 @@ fn extract_tar<R: Read>(tar: &mut tar::Archive<R>, picker: &mut Picker) -> anyho
 mod tests {
     use super::*;
     use std::io::Write;
+
+    /// To its end.
+    fn extract(
+        archive: &Path,
+        kind: ArchiveKind,
+        wanted: &[String],
+        dest: &Path,
+    ) -> anyhow::Result<Vec<PathBuf>> {
+        super::extract(archive, kind, wanted, dest, &|| true)
+    }
 
     fn wanted(names: &[&str]) -> Vec<String> {
         names.iter().map(|s| s.to_string()).collect()
@@ -218,6 +254,53 @@ mod tests {
         )
         .unwrap();
         assert_eq!(std::fs::read(&got[0]).unwrap(), b"T1");
+    }
+
+    #[test]
+    fn an_extraction_nobody_wants_stops() {
+        const SIZE: usize = 1_000_000;
+        let dir = tempfile::tempdir().unwrap();
+        // It can't be made smaller, so it takes many reads.
+        let noise = |seed: u32| -> Vec<u8> {
+            let next = |x: &mut u32, _| {
+                *x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                Some((*x >> 24) as u8)
+            };
+            (0..SIZE).scan(seed, next).collect()
+        };
+        let (first, second) = (noise(1), noise(2));
+        let files: &[(&str, &[u8])] = &[("x/bin/first", &first), ("x/bin/second", &second)];
+        let at = |name: &str| dir.path().join(name);
+        make_zip(&at("a.zip"), files);
+        let xz = File::create(at("a.tar.xz")).unwrap();
+        make_tar(xz2::write::XzEncoder::new(xz, 0), files)
+            .finish()
+            .unwrap();
+        let gz = File::create(at("a.tar.gz")).unwrap();
+        make_tar(flate2::write::GzEncoder::new(gz, Default::default()), files)
+            .finish()
+            .unwrap();
+
+        for (archive, kind) in [
+            ("a.zip", ArchiveKind::Zip),
+            ("a.tar.xz", ArchiveKind::TarXz),
+            ("a.tar.gz", ArchiveKind::TarGz),
+        ] {
+            // A tar has to be read past the first one to take the second one.
+            for name in ["first", "second"] {
+                let out = at(&format!("{archive}-{name}"));
+                let asked = std::cell::Cell::new(0);
+                let still_wanted = || {
+                    asked.set(asked.get() + 1);
+                    asked.get() < 20
+                };
+                let names = wanted(&[name]);
+                super::extract(&at(archive), kind, &names, &out, &still_wanted).unwrap_err();
+                let written = std::fs::metadata(out.join(name)).map_or(0, |file| file.len());
+                assert!(written < SIZE as u64, "{archive}: {name} is whole");
+                assert!(asked.get() < 25, "{archive}: it went on with {name}");
+            }
+        }
     }
 
     #[test]

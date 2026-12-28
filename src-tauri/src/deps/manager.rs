@@ -33,7 +33,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::Notify;
+use tokio::sync::{watch, Notify};
 
 pub type ProgressFn = std::sync::Arc<dyn Fn(DepProgress) + Send + Sync>;
 
@@ -396,6 +396,24 @@ async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> anyhow::Result<T> {
     tokio::task::spawn_blocking(f).await?
+}
+
+/// Does `work` unless it is `canceled`. What it left on a blocking thread goes on by itself, with
+/// files open in the folder about to be removed: `wanted` tells it to stop, and this waits until
+/// it does.
+async fn unless_canceled<T>(
+    work: impl Future<Output = anyhow::Result<T>>,
+    canceled: impl Future<Output = ()>,
+    wanted: watch::Sender<bool>,
+) -> anyhow::Result<T> {
+    let ended = tokio::select! {
+        biased;
+        () = canceled => Err(Canceled.into()),
+        ended = work => ended,
+    };
+    wanted.send_replace(false);
+    wanted.closed().await;
+    ended
 }
 
 async fn verify_file(file: &Path, sha256: &str) -> anyhow::Result<()> {
@@ -1053,11 +1071,9 @@ impl DepsManager {
         let files = spec.files();
         let work = blocking(move || make_work_dir(&bin_dir, id, &files)).await?;
         // Up to here nothing in the folder has changed, so it can be left at any point.
-        let fetched = tokio::select! {
-            biased;
-            () = canceled => Err(Canceled.into()),
-            fetched = self.fetch_all(&spec, source, wanted, &work, progress) => fetched,
-        };
+        let (still_wanted, asked) = watch::channel(true);
+        let fetching = self.fetch_all(&spec, source, wanted, &work, progress, asked);
+        let fetched = unless_canceled(fetching, canceled, still_wanted).await;
         let fetched = fetched.and_then(|fetched| free().map(|()| fetched));
         let bin_dir = self.paths.bin_dir.clone();
         blocking(move || {
@@ -1076,6 +1092,7 @@ impl DepsManager {
         wanted: Wanted<'_>,
         work: &Path,
         progress: &ProgressFn,
+        asked: watch::Receiver<bool>,
     ) -> anyhow::Result<Fetched> {
         let there = !matches!(wanted, Wanted::Tool) && {
             let (bin_dir, exe) = (self.paths.bin_dir.clone(), self.paths.bin(spec.exe));
@@ -1088,7 +1105,7 @@ impl DepsManager {
         let program = if there {
             None
         } else {
-            Some(self.fetch(spec, source, work, progress).await?)
+            Some(self.fetch(spec, source, work, progress, &asked).await?)
         };
         let mut languages = Vec::new();
         if let Wanted::Languages(pairs) = wanted {
@@ -1096,7 +1113,8 @@ impl DepsManager {
             let folder = models.clone();
             let have = blocking(move || Ok(translator::installed(&folder))).await?;
             for pair in pairs.iter().filter(|pair| !have.contains(pair)) {
-                let folder = self.fetch_language(spec.id, pair, work, progress).await?;
+                let fetching = self.fetch_language(spec.id, pair, work, progress, &asked);
+                let folder = fetching.await?;
                 languages.push((folder, models.join(pair)));
             }
         }
@@ -1120,6 +1138,7 @@ impl DepsManager {
         pair: &str,
         work: &Path,
         progress: &ProgressFn,
+        asked: &watch::Receiver<bool>,
     ) -> anyhow::Result<PathBuf> {
         let pin = self.language(pair);
         let pin = pin.ok_or_else(|| anyhow!("there is no model for {pair}"))?;
@@ -1130,8 +1149,10 @@ impl DepsManager {
             .with_context(|| format!("could not get {}", pin.name))?;
         emit(progress, id, DepPhase::Extracting, 0, None, None);
         let (folder, files) = (work.join(pair), translator::files(pair));
+        let asked = asked.clone();
         blocking(move || {
-            archive::extract(&archive, ArchiveKind::TarGz, &files, &folder)?;
+            let still_wanted = || *asked.borrow();
+            archive::extract(&archive, ArchiveKind::TarGz, &files, &folder, &still_wanted)?;
             Ok(folder)
         })
         .await
@@ -1145,6 +1166,7 @@ impl DepsManager {
         source: &Source,
         work: &Path,
         progress: &ProgressFn,
+        asked: &watch::Receiver<bool>,
     ) -> anyhow::Result<Program> {
         let id = spec.id;
         emit(progress, id, DepPhase::Resolving, 0, None, None);
@@ -1166,10 +1188,12 @@ impl DepsManager {
         }
         let wanted: Vec<String> = source.binaries.iter().map(|b| exe_name(b)).collect();
         let dest = work.join("extract");
+        let asked = asked.clone();
         let staged = blocking(move || {
+            let still_wanted = || *asked.borrow();
             let staged = match kind {
                 ArchiveKind::Raw => vec![download],
-                kind => archive::extract(&download, kind, &wanted, &dest)?,
+                kind => archive::extract(&download, kind, &wanted, &dest, &still_wanted)?,
             };
             for file in &staged {
                 prepare_executable(file)?;

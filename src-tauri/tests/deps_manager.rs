@@ -971,6 +971,40 @@ async fn an_install_can_be_canceled() {
         .unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_install_canceled_while_it_extracts_leaves_nothing() {
+    const SIZE: usize = 20_000_000;
+    let e = env();
+    let (mut spec, _, model) = transcriber(&e.server, "v0.1.0", "speech.gguf");
+    let exe = exe_name("ymd-transcribe");
+    let archive = tar_gz_bytes(&[(exe.clone(), vec![7; SIZE])]);
+    spec.source.as_mut().unwrap().checksum = Checksum::Pinned(Pin {
+        name: "program.tar.gz".into(),
+        url: e.server.url(PROGRAM).into(),
+        bytes: archive.len() as u64,
+        sha256: sha(&archive).into(),
+    });
+    let mgr = Arc::new(e.mgr.with_spec(spec));
+    serve(&e.server, PROGRAM, &archive);
+    serve(&e.server, MODEL, &model);
+    let cancel: ProgressFn = {
+        let mgr = Arc::clone(&mgr);
+        Arc::new(move |p| {
+            if p.phase == DepPhase::Extracting {
+                mgr.cancel(DepId::Transcriber);
+            }
+        })
+    };
+    let canceled = mgr.install(DepId::Transcriber, cancel).await;
+    assert!(canceled.unwrap_err().is::<Canceled>());
+    assert_eq!(std::fs::read_dir(&e.bin).unwrap().count(), 0);
+    mgr.install(DepId::Transcriber, Events::default().callback())
+        .await
+        .unwrap();
+    let installed = std::fs::metadata(e.bin.join(exe)).unwrap();
+    assert_eq!(installed.len(), SIZE as u64);
+}
+
 /// Outside the tests, where everything is served from this computer, nothing goes without HTTPS.
 #[tokio::test]
 async fn plain_http_is_refused() {

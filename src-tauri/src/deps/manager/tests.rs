@@ -1,6 +1,7 @@
 //! Unit tests of [`super`].
 
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[test]
 fn system_copy_outdated_only_when_older_than_a_real_tag() {
@@ -287,4 +288,43 @@ fn a_half_done_update_is_not_whole() {
     update("v3", Some(0)).unwrap_err();
     assert_eq!(there(), ["v2", "v2"]);
     assert!(whole());
+}
+
+/// It is on a thread of its own, with files open in the folder that is about to be removed.
+#[tokio::test]
+async fn canceling_stops_the_extraction() {
+    const SIZE: u64 = 4_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let (archive, dest) = (dir.path().join("a.tar.gz"), dir.path().join("extract"));
+    let gz = std::fs::File::create(&archive).unwrap();
+    let gz = flate2::write::GzEncoder::new(gz, flate2::Compression::none());
+    let mut tar = tar::Builder::new(gz);
+    let mut header = tar::Header::new_gnu();
+    header.set_size(SIZE);
+    let zeros = std::io::Read::take(std::io::repeat(0), SIZE);
+    tar.append_data(&mut header, "tool", zeros).unwrap();
+    tar.into_inner().unwrap().finish().unwrap();
+
+    let (wanted, asked) = watch::channel(true);
+    let (began, ended) = (Arc::new(Notify::new()), Arc::new(AtomicBool::new(false)));
+    let extraction = {
+        let (began, ended, dest) = (Arc::clone(&began), Arc::clone(&ended), dest.clone());
+        blocking(move || {
+            // So slow that it is never at its end when it is canceled.
+            let still_wanted = || {
+                began.notify_one();
+                std::thread::sleep(Duration::from_millis(2));
+                *asked.borrow()
+            };
+            let files = ["tool".to_string()];
+            let done = archive::extract(&archive, ArchiveKind::TarGz, &files, &dest, &still_wanted);
+            ended.store(true, Ordering::Relaxed);
+            done
+        })
+    };
+    let done = unless_canceled(extraction, began.notified(), wanted).await;
+    assert!(done.unwrap_err().is::<Canceled>());
+    assert!(ended.load(Ordering::Relaxed), "it is still going on");
+    let written = std::fs::metadata(dest.join("tool")).map_or(0, |file| file.len());
+    assert!(written < SIZE, "it went on to its end");
 }
