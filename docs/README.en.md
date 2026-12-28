@@ -7,15 +7,15 @@
 
 <p><strong>Paste a link and keep the video or music on your computer. No terminal, no flags, and your own session when a video needs it.</strong></p>
 
-[![CI](https://github.com/galexbh/ymd/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/galexbh/ymd/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/galexbh/ymd?display_name=tag&sort=semver)](https://github.com/galexbh/ymd/releases/latest)
+[![CI](https://github.com/Veynd/ymd/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Veynd/ymd/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Veynd/ymd?display_name=tag&sort=semver)](https://github.com/Veynd/ymd/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](../LICENSE)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
-[![Documentation](https://img.shields.io/badge/docs-galexbh.github.io%2Fymd-5b3fc4)](https://galexbh.github.io/ymd/en/)
+[![Documentation](https://img.shields.io/badge/docs-veynd.github.io%2Fymd-5b3fc4)](https://veynd.github.io/ymd/en/)
 
-[Download](https://github.com/galexbh/ymd/releases/latest) ·
-[**Documentation**](https://galexbh.github.io/ymd/en/) ·
+[Download](https://github.com/Veynd/ymd/releases/latest) ·
+[**Documentation**](https://veynd.github.io/ymd/en/) ·
 [Changelog](../CHANGELOG.md) ·
 [Contributing](../.github/CONTRIBUTING.md) ·
 [Español](../README.md)
@@ -66,7 +66,7 @@
 
 ## Installation
 
-Download the latest version from [Releases](https://github.com/galexbh/ymd/releases/latest).
+Download the latest version from [Releases](https://github.com/Veynd/ymd/releases/latest).
 
 | Platform            | File                                    | Notes                                      |
 | ------------------- | --------------------------------------- | ------------------------------------------ |
@@ -77,29 +77,29 @@ Download the latest version from [Releases](https://github.com/galexbh/ymd/relea
 > [!NOTE]
 > The Windows installer is not Authenticode-signed yet, so SmartScreen may show a warning the first time. Choose **More info → Run anyway**.
 
-On first launch, the welcome screen installs what ymd needs. From then on ymd keeps its dependencies and itself up to date. Per-OS details in the [installation guide](https://galexbh.github.io/ymd/en/guia/instalacion/).
+On first launch, the welcome screen installs what ymd needs. From then on ymd keeps its dependencies and itself up to date. Per-OS details in the [installation guide](https://veynd.github.io/ymd/en/guia/instalacion/).
 
 ## Dependencies
 
-ymd installs yt-dlp, FFmpeg and Node.js in a per-user folder, verified with SHA-256, and keeps them up to date. Full table, locations and JavaScript runtimes in [Dependencies](https://galexbh.github.io/ymd/en/dependencias/).
+ymd installs yt-dlp, FFmpeg and Node.js in a per-user folder, verified with SHA-256, and keeps them up to date. Full table, locations and JavaScript runtimes in [Dependencies](https://veynd.github.io/ymd/en/dependencias/).
 
 ## Cookies and accounts
 
-For videos that need a session: the ymd Cookies extension for Brave, Chrome and Edge, Firefox cookies or accounts in the system keychain. Options and privacy in [Cookies and accounts](https://galexbh.github.io/ymd/en/cookies/por-que/).
+For videos that need a session: the ymd Cookies extension for Brave, Chrome and Edge, Firefox cookies or accounts in the system keychain. Options and privacy in [Cookies and accounts](https://veynd.github.io/ymd/en/cookies/por-que/).
 
 ## Development
 
 Requirements: Node 24+, stable Rust and, on Linux, the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/). `corepack enable && pnpm install && pnpm tauri dev` runs the app; `pnpm dev:mock` runs the UI only, against a simulated backend.
 
-Guide, architecture, tests and releases in [Development](https://galexbh.github.io/ymd/en/desarrollo/contribuir/) and in [CONTRIBUTING.md](../.github/CONTRIBUTING.md).
+Guide, architecture, tests and releases in [Development](https://veynd.github.io/ymd/en/desarrollo/contribuir/) and in [CONTRIBUTING.md](../.github/CONTRIBUTING.md).
 
-| Path         | Contents                                                                  |
-| ------------ | ------------------------------------------------------------------------- |
-| `src/`       | User interface (React 19, TypeScript)                                     |
-| `src-tauri/` | Backend (Rust, Tauri 2): queue, dependencies, authentication, history     |
-| `extension/` | ymd Cookies extension (Manifest V3)                                       |
-| `website/`   | [Documentation site](https://galexbh.github.io/ymd/en/) (Astro Starlight) |
-| `e2e/`       | End-to-end tests                                                          |
+| Path         | Contents                                                                |
+| ------------ | ----------------------------------------------------------------------- |
+| `src/`       | User interface (React 19, TypeScript)                                   |
+| `src-tauri/` | Backend (Rust, Tauri 2): queue, dependencies, authentication, history   |
+| `extension/` | ymd Cookies extension (Manifest V3)                                     |
+| `website/`   | [Documentation site](https://veynd.github.io/ymd/en/) (Astro Starlight) |
+| `e2e/`       | End-to-end tests                                                        |
 
 ## License
 
@@ -119,7 +119,7 @@ ymd is not affiliated with YouTube or any other site. Respect each site's terms 
 - **Reusing the browser's session safely to download what requires an account.** It is the same pattern as fetching your own data from a portal where you have an account: cookies travel over a local channel, with no network, and are stored encrypted.
 - **Shipping and updating a desktop app on three operating systems with CI.** Every version is built and published from GitHub Actions, and the app updates itself through signed updates.
 
-The concrete problems that had to be solved, with their cause and fix, are in [Edge cases](https://galexbh.github.io/ymd/en/desarrollo/casos-de-borde/).
+The concrete problems that had to be solved, with their cause and fix, are in [Edge cases](https://veynd.github.io/ymd/en/desarrollo/casos-de-borde/).
 
 ## Acknowledgements
 

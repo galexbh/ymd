@@ -56,7 +56,7 @@ The **Transcriber** is a ymd add-on: an optional program, with a model that reco
 
 It is meant for speech: with music or songs it gets little right.
 
-The model is [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf), by NVIDIA, under the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) license, in the format published by handy-computer. The program is [ymd-transcribe](https://github.com/galexbh/ymd-transcribe), which is open source. ymd carries the size and the SHA-256 checksum of both, so it takes only those files; new versions arrive with ymd's.
+The model is [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf), by NVIDIA, under the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) license, in the format published by handy-computer. The program is [ymd-transcribe](https://github.com/Veynd/ymd-transcribe), which is open source. ymd carries the size and the SHA-256 checksum of both, so it takes only those files; new versions arrive with ymd's.
 
 The Transcriber isn't available on Windows or Linux computers with an ARM processor. There, only the site's captions are used.
 
@@ -85,7 +85,7 @@ The **Translator** is another add-on. The first time, ymd tells you how much is 
 It translates sentence by sentence. It does well with talks and tutorials, and worse with slang, jokes, proper names and songs.
 :::
 
-The models are the ones [Mozilla](https://github.com/mozilla/translations) made for Firefox, under the [MPL 2.0](https://www.mozilla.org/MPL/2.0/) license. The program is [ymd-translate](https://github.com/galexbh/ymd-translate), which is open source. As with the Transcriber, ymd only takes the files whose size and SHA-256 checksum it carries, and it isn't available on Windows or Linux with an ARM processor.
+The models are the ones [Mozilla](https://github.com/mozilla/translations) made for Firefox, under the [MPL 2.0](https://www.mozilla.org/MPL/2.0/) license. The program is [ymd-translate](https://github.com/Veynd/ymd-translate), which is open source. As with the Transcriber, ymd only takes the files whose size and SHA-256 checksum it carries, and it isn't available on Windows or Linux with an ARM processor.
 
 ## Privacy
 

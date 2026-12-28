@@ -5,14 +5,14 @@ description: How ymd and yt-dlp are kept up to date.
 
 ## ymd
 
-ymd updates from [GitHub Releases](https://github.com/galexbh/ymd/releases). Every version is signed and verified before it installs.
+ymd updates from [GitHub Releases](https://github.com/Veynd/ymd/releases). Every version is signed and verified before it installs.
 
 - ymd looks for new versions when it opens and every 6 hours while it stays open.
 - When it finds one, the notice **A new version of ymd is available** offers **Install and restart** and **What’s new**. It stays until you close it.
 - If ymd is in the background, you also get a system notification, once per version.
 - **Settings → Advanced → ymd** shows the **Installed version**, a **Check for updates** button and, when a new version is out, what’s new in it.
 
-If the check fails, try again later or download the latest version from the [releases page](https://github.com/galexbh/ymd/releases/latest).
+If the check fails, try again later or download the latest version from the [releases page](https://github.com/Veynd/ymd/releases/latest).
 
 ## yt-dlp
 

@@ -221,7 +221,7 @@ Los registros nunca salen de tu equipo: ymd no tiene analíticas ni telemetría 
 
 ### Exportar diagnóstico
 
-Para reportar un problema en los [issues de ymd](https://github.com/galexbh/ymd/issues):
+Para reportar un problema en los [issues de ymd](https://github.com/Veynd/ymd/issues):
 
 1. Abre **Ajustes → Avanzado** y pulsa **Exportar diagnóstico**.
 2. Elige dónde guardar el archivo `ymd-diagnostico-AAAAMMDD-HHMM.zip`. Al terminar, el aviso **Diagnóstico guardado** trae **Mostrar en la carpeta**.

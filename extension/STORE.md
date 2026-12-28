@@ -19,7 +19,7 @@ youtube.com.
 3. **New item** → upload the zip. Fill in the listing below (es default, en), category
    Productivity.
 4. **Privacy:** single purpose, permission justifications and data usage from this file. Privacy
-   policy URL: <https://galexbh.github.io/ymd/en/cookies/privacidad-extension/>.
+   policy URL: <https://veynd.github.io/ymd/en/cookies/privacidad-extension/>.
 5. **Graphics:** `pnpm ext:shots` writes JPEGs (24-bit, no alpha) to `extension/store/`:
    `screenshot-<es|en>-<light|dark>.jpg` and `screenshot-welcome-<es|en>.jpg` (1280×800; up to 5
    per language in the store), `tile-small.jpg` (440×280) and

@@ -213,7 +213,7 @@ Real failures found while developing ymd, their cause and where the fix lives. E
 - **Symptom:** if something killed `ymd-separate`, its graphics engine went on alone for minutes, with the temporary folder open. A review found it before it was published.
 - **Cause:** **Best** uses a second program, a child of the first, and a child isn't told when its parent dies.
 - **Fix:** the engine listens to a pipe that only the parent keeps open; when it closes, it ends. On cancel, ymd also closes the process tree.
-- **Where:** `engine/leash.cpp` in [ymd-separate](https://github.com/galexbh/ymd-separate) and `run` in `src-tauri/src/addon/program.rs`.
+- **Where:** `engine/leash.cpp` in [ymd-separate](https://github.com/Veynd/ymd-separate) and `run` in `src-tauri/src/addon/program.rs`.
 
 ## The cover was lost in Opus and doubled in MKV
 

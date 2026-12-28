@@ -61,7 +61,7 @@ Con coros, mucho eco o una voz muy procesada queda más voz en el instrumental. 
 
 ## De dónde sale
 
-Los modelos son de [KUIELab](https://github.com/kuielab/mdx-net-submission) (**Rápida**) y de [Kimberley Jensen](https://huggingface.co/KimberleyJSN/melbandroformer) (**Mejor**), con licencia MIT. El programa es [ymd-separate](https://github.com/galexbh/ymd-separate), de código abierto. ymd lleva dentro el tamaño y la suma SHA-256 de cada archivo, así que solo acepta esos; sus versiones nuevas llegan con las de ymd.
+Los modelos son de [KUIELab](https://github.com/kuielab/mdx-net-submission) (**Rápida**) y de [Kimberley Jensen](https://huggingface.co/KimberleyJSN/melbandroformer) (**Mejor**), con licencia MIT. El programa es [ymd-separate](https://github.com/Veynd/ymd-separate), de código abierto. ymd lleva dentro el tamaño y la suma SHA-256 de cada archivo, así que solo acepta esos; sus versiones nuevas llegan con las de ymd.
 
 :::caution
 Es para uso personal. Los derechos de la canción, también los del instrumental y de la voz por separado, siguen siendo de sus autores.

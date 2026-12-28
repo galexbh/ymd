@@ -213,7 +213,7 @@ Fallos reales encontrados durante el desarrollo de ymd, su causa y dónde está 
 - **Síntoma:** si algo terminaba `ymd-separate` a la fuerza, su motor gráfico seguía solo unos minutos, con la carpeta temporal abierta. Lo encontró una revisión, antes de publicarlo.
 - **Causa:** **Mejor** usa un segundo programa, hijo del primero, y al morir el padre un hijo no se entera.
 - **Solución:** el motor escucha una tubería que solo el padre mantiene abierta; cuando se cierra, termina. Al cancelar, ymd cierra además el árbol de procesos.
-- **Dónde está:** `engine/leash.cpp` en [ymd-separate](https://github.com/galexbh/ymd-separate) y `run` en `src-tauri/src/addon/program.rs`.
+- **Dónde está:** `engine/leash.cpp` en [ymd-separate](https://github.com/Veynd/ymd-separate) y `run` en `src-tauri/src/addon/program.rs`.
 
 ## La carátula se perdía en Opus y se duplicaba en MKV
 
