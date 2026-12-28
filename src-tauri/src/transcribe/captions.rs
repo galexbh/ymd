@@ -11,6 +11,7 @@
 //! carry the session's cookies.
 
 use super::cues::{self, Cue};
+use super::sentences;
 use crate::deps::Tools;
 use crate::history::Recording;
 use crate::model::{CmdResult, CommandError, ErrorCode, NetworkSettings, TranscriptSource};
@@ -36,6 +37,8 @@ pub struct Captions {
     pub cues: Vec<Cue>,
     pub source: TranscriptSource,
     pub language: Option<String>,
+    /// Whether they say where sentences end ([`sentences::are_punctuated`]).
+    pub punctuated: bool,
 }
 
 /// What a site has for a video.
@@ -92,7 +95,7 @@ where
     };
     let args = args::info_args(&req.item.url, req.tools, req.network, req.auth_args);
     let answer = ask(ytdlp, req.tools, &args, cancel()).await?;
-    let info = probe::json_of(&answer.stdout)?;
+    let info = crate::addon::blocking(move || probe::json_of(&answer.stdout)).await?;
     same_video(&info, req.item.video_id.as_deref()).map_err(none)?;
     let track = choose(&info, req.spoken);
     // What the person says goes before what the site does.
@@ -155,9 +158,13 @@ where
     let (dir, key, total) = (req.dir.to_path_buf(), track.key.clone(), req.duration);
     let found = crate::addon::blocking(move || {
         let found = read(&dir, &key)?;
-        Ok(found.map(|(ext, body)| (ext, cues::parse(ext, &body, total))))
+        Ok(found.map(|(ext, body)| {
+            let cues = cues::parse(ext, &body, total);
+            let punctuated = cues.as_deref().is_some_and(sentences::are_punctuated);
+            (ext, cues, punctuated)
+        }))
     });
-    let Some((ext, cues)) = found.await? else {
+    let Some((ext, cues, punctuated)) = found.await? else {
         // yt-dlp can fail to download them and still end well: it says why in a warning.
         let failed = probe::failure(&done);
         return Err(match failed.code {
@@ -174,6 +181,7 @@ where
             TranscriptSource::Captions
         },
         language: Some(track.language),
+        punctuated,
     })
 }
 

@@ -147,6 +147,17 @@ impl Text {
     }
 }
 
+/// The files with what `text` says. That of hours of speech takes a while to put together.
+async fn written(
+    text: Arc<Text>,
+    media: &Path,
+    kind: MediaKind,
+    language: Option<String>,
+) -> CmdResult<Vec<Draft>> {
+    let media = media.to_path_buf();
+    blocking(move || Ok(text.drafts(&media, kind, language.as_deref()))).await
+}
+
 /// What a translation ended in.
 #[derive(Default)]
 struct Translation {
@@ -495,9 +506,10 @@ impl Transcripts {
             cues,
             source,
             language,
+            ..
         }) = original
         {
-            if cues::plain(&cues).is_empty() {
+            if !cues::speak(&cues) {
                 return Err(CommandError::new(ErrorCode::NoSpeech, "there are no words").into());
             }
             let mut language = language.or_else(|| task.language.clone());
@@ -508,7 +520,7 @@ impl Transcripts {
             // Of a song only the text is saved.
             let text = Arc::new(match kind {
                 MediaKind::Video => Text::Captions(cues),
-                MediaKind::Audio => Text::Plain(cues::plain(&cues)),
+                MediaKind::Audio => blocking(move || Ok(Text::Plain(cues::plain(&cues)))).await?,
             });
             let made = match &task.translate_to {
                 Some(to) if translated.is_none() => {
@@ -519,15 +531,15 @@ impl Transcripts {
             };
             language = language.or(made.from);
             failed = made.failed;
-            drafts = text.drafts(&task.media, kind, language.as_deref());
+            drafts = written(text, &task.media, kind, language).await?;
             drafts.extend(made.drafts);
         }
         if let Some(cues) = translated {
             if drafts.is_empty() {
                 self.note(&run_id, |job| job.source = Some(TranscriptSource::Captions));
             }
-            let to = task.translate_to.as_deref();
-            drafts.extend(Text::Captions(cues).drafts(&task.media, kind, to));
+            let (text, to) = (Arc::new(Text::Captions(cues)), task.translate_to.clone());
+            drafts.extend(written(text, &task.media, kind, to).await?);
         }
         // The first one is the original, if there is one.
         let text = drafts
@@ -646,7 +658,7 @@ impl Transcripts {
         task.translate_to.is_some()
             && task.translate_to.as_deref() != language
             && captions.source == TranscriptSource::AutoCaptions
-            && !sentences::are_punctuated(&captions.cues)
+            && !captions.punctuated
             && self.hears(language).await
     }
 
@@ -809,7 +821,7 @@ impl Transcripts {
             auth_args: &auth_args,
         };
         let mut found = captions::fetch(&request, || task.gone.clone().wait()).await?;
-        let speaks = |cues: &Vec<Cue>| !cues::plain(cues).is_empty();
+        let speaks = |cues: &Vec<Cue>| cues::speak(cues);
         found.translated = found.translated.filter(speaks);
         found.spoken = found.spoken.and_then(|captions| {
             if speaks(&captions.cues) {
@@ -878,6 +890,8 @@ impl Transcripts {
             cues,
             source: TranscriptSource::Local,
             language,
+            // The transcriber writes it.
+            punctuated: true,
         })
     }
 
@@ -950,5 +964,18 @@ impl Transcripts {
         if matches!(run.job.stage, Stage::Done | Stage::Canceled) {
             runs.remove(at);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The text of hours of speech takes a while, and the downloads go on meanwhile.
+    #[test]
+    fn the_files_are_written_out_where_it_may_block() {
+        let text = Arc::new(Text::Plain("Hola.\n".into()));
+        let work = written(text, Path::new("a.mp3"), MediaKind::Audio, None);
+        assert!(crate::addon::waits_for_a_thread(work));
     }
 }

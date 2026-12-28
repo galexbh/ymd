@@ -269,6 +269,8 @@ fn sounds_are_not_text_but_hidden_words_are() {
     ];
     assert_eq!(plain(&cues), "la la qué [ __ ] frío\n");
     assert_eq!(plain(&cues[..1]), "");
+    // A file with nothing else has nobody who speaks.
+    assert!(speak(&cues) && !speak(&cues[..1]) && !speak(&[]));
 }
 
 #[test]

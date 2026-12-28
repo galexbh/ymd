@@ -354,7 +354,7 @@ impl Separations {
             Waiting::Files(mut ready) => {
                 ready.agreed = agreed;
                 let result = self.save(run_id, *ready).await;
-                self.finish(run_id, result.map_err(Stop::from));
+                self.finish(run_id, result.map_err(Stop::from)).await;
             }
         }
         Ok(())
@@ -443,8 +443,8 @@ impl Separations {
         let (run_id, dir, gone) = (task.run_id, task.dir.clone(), task.gone.clone());
         let task = match self.look_first(task).await {
             Ok(Ok(task)) => task,
-            Ok(Err(conflict)) => return self.finish(&run_id, Ok(conflict)),
-            Err(e) => return self.finish(&run_id, Err(e.into())),
+            Ok(Err(conflict)) => return self.finish(&run_id, Ok(conflict)).await,
+            Err(e) => return self.finish(&run_id, Err(e.into())).await,
         };
         let turn = tokio::select! {
             turn = self.turn.acquire() => turn,
@@ -460,7 +460,6 @@ impl Separations {
         if !matches!(result, Ok(Saved::Conflict(..))) {
             crate::jobs::remove_dir_retrying(&dir).await;
         }
-        drop(turn);
         let (outcome, code) = match &result {
             Ok(Saved::Done) => ("done", String::new()),
             Ok(Saved::Conflict(..)) => ("conflict", String::new()),
@@ -474,7 +473,9 @@ impl Separations {
             quality = wire_name(&quality),
             "separation finished"
         );
-        self.finish(&run_id, result);
+        self.finish(&run_id, result).await;
+        // Last, so that `shutdown` also waits for what `finish` removes.
+        drop(turn);
     }
 
     /// What can be told before working for minutes: whether there is something to work with, and
@@ -650,10 +651,25 @@ impl Separations {
     }
 
     /// Announces how a run ended. Only a failure or a question keeps it in the list.
-    fn finish(&self, run_id: &JobId, result: Result<Saved, Stop>) {
+    async fn finish(&self, run_id: &JobId, result: Result<Saved, Stop>) {
+        if let Some(waiting) = self.announce(run_id, result) {
+            let removed = blocking(move || {
+                drop(waiting);
+                Ok(())
+            });
+            let _ = removed.await;
+        }
+    }
+
+    /// [`Self::finish`], but for the files of a question nobody will answer, because its run was
+    /// canceled meanwhile: they come back, and letting go of them may block (disk).
+    fn announce(&self, run_id: &JobId, result: Result<Saved, Stop>) -> Option<Waiting> {
         let mut runs = self.lock();
         let Some(at) = runs.iter().position(|r| r.job.run_id == *run_id) else {
-            return;
+            return match result {
+                Ok(Saved::Conflict(_, waiting)) => Some(waiting),
+                _ => None,
+            };
         };
         let run = &mut runs[at];
         run.job.progress = None;
@@ -680,6 +696,7 @@ impl Separations {
         if matches!(run.job.stage, Stage::Done | Stage::Canceled) {
             runs.remove(at);
         }
+        None
     }
 }
 
@@ -699,3 +716,6 @@ fn needed(task: &Task, stamp: &Stamp, duration: u64) -> u64 {
     let made = task.outputs.iter().map(|(which, _)| output(which));
     made.fold(on_the_way.saturating_add(extra), u64::saturating_add)
 }
+
+#[cfg(test)]
+mod tests;

@@ -49,8 +49,18 @@ pub async fn probe_with_timeout(
     if !done.status.success() {
         return Err(failure(&done));
     }
-    let json = json_of(&done.stdout)?;
-    parse(&json, url).map_err(|e| CommandError::unknown(format!("{e:#}")))
+    read(done.stdout, url.to_string()).await
+}
+
+/// Reads what `-J` printed, in a thread of its own: of a long playlist it is tens of megabytes.
+async fn read(answer: Vec<u8>, url: String) -> CmdResult<ProbeResult> {
+    let read = move || {
+        let json = json_of(&answer)?;
+        parse(&json, &url).map_err(|e| CommandError::unknown(format!("{e:#}")))
+    };
+    tokio::task::spawn_blocking(read)
+        .await
+        .map_err(CommandError::unknown)?
 }
 
 /// What yt-dlp says went wrong.
@@ -285,6 +295,14 @@ mod tests {
             {"url": "c", "width": 320, "height": 180}
         ]});
         assert_eq!(best_thumbnail(&v).as_deref(), Some("b"));
+    }
+
+    /// That of a long playlist takes a while, and the downloads go on meanwhile.
+    #[test]
+    fn an_answer_is_read_where_it_may_block() {
+        let answer = br#"{"id": "x", "formats": []}"#.to_vec();
+        let work = read(answer, "u".into());
+        assert!(crate::addon::waits_for_a_thread(work));
     }
 
     #[test]
