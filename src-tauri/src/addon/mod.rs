@@ -4,6 +4,7 @@
 pub mod files;
 pub mod media;
 pub mod program;
+pub mod runs;
 
 use crate::model::{CmdResult, CommandError, ErrorCode};
 use std::time::Duration;
