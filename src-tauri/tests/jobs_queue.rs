@@ -461,10 +461,7 @@ async fn a_playlist_canceled_halfway_keeps_the_files_it_saved() {
     let mut r = req("fake://playlist-hang", "mp3-320");
     r.playlist_items = Some(vec![]);
     let job = h.jobs.enqueue(r).await.unwrap();
-    h.wait("the second item", |jobs| {
-        jobs.iter().any(|j| j.playlist_index == Some(2))
-    })
-    .await;
+    h.second_item(&job.id).await;
     h.jobs.cancel(&job.id).await.unwrap();
     assert_eq!(h.wait_terminal(&job.id).await.stage, JobStage::Canceled);
     let titles: Vec<_> = h.catalog().into_iter().map(|i| i.title).collect();
@@ -1178,6 +1175,17 @@ impl Harness {
         self.jobs.enqueue(req(url, preset)).await.unwrap()
     }
 
+    /// `playlist-hang` is in its second item, and ymd knows: what yt-dlp wrote before may still be
+    /// on its way when the process is seen.
+    async fn second_item(&self, id: &JobId) {
+        hang_pids(&self.tmp_of(id)).await;
+        self.wait("the second item", |jobs| {
+            jobs.iter()
+                .any(|j| j.id == *id && j.playlist_index == Some(2))
+        })
+        .await;
+    }
+
     async fn wait_stage(&self, id: &JobId, stage: JobStage) -> Job {
         self.wait(&format!("{stage:?}"), |jobs| {
             jobs.iter().any(|j| j.id == *id && j.stage == stage)
@@ -1409,7 +1417,7 @@ async fn a_resumed_playlist_skips_the_items_it_saved() {
     let mut r = req("fake://playlist-hang", "mp3-320");
     r.playlist_items = Some(vec![4, 6, 9]);
     let job = h.jobs.enqueue(r).await.unwrap();
-    hang_pids(&h.tmp_of(&job.id)).await;
+    h.second_item(&job.id).await;
     h.jobs.pause(&[job.id]);
     let paused = h.wait_stage(&job.id, JobStage::Paused).await;
     assert_eq!(
@@ -1454,7 +1462,7 @@ async fn a_file_that_could_not_be_filed_is_told() {
     let mut r = req("fake://playlist-hang", "mp3-320");
     r.playlist_items = Some(vec![4, 6, 9]);
     let list = h.jobs.enqueue(r).await.unwrap();
-    hang_pids(&h.tmp_of(&list.id)).await;
+    h.second_item(&list.id).await;
     h.jobs.pause(&[list.id]);
     assert!(h.wait_stage(&list.id, JobStage::Paused).await.not_filed);
     full(false);
