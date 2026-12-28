@@ -16,6 +16,7 @@ pub mod link;
 pub mod media;
 mod sends;
 
+use crate::addon::runs::Runs;
 use crate::addon::{blocking, Gone};
 use crate::deps::Tools;
 use crate::history::History;
@@ -28,7 +29,6 @@ use api::{Api, Failure};
 use key::{Key, KeyStore, Print};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{watch, Semaphore};
@@ -168,10 +168,10 @@ pub struct Telegram {
     state: Mutex<State>,
     /// Held while the bot changes.
     changing: tokio::sync::Mutex<()>,
-    runs: Mutex<Vec<sends::Run>>,
+    /// Each one with how far it got.
+    runs: Runs<TelegramSend, Option<sends::Sent>>,
     /// Held by the file on its way: they go one at a time.
     turn: Semaphore,
-    exiting: AtomicBool,
 }
 
 /// What is wrong, for the window.
@@ -214,6 +214,7 @@ impl Telegram {
             session: remembered(env.as_ref()),
             ..State::default()
         };
+        let announce = Arc::clone(&env);
         Arc::new(Self {
             env,
             service: service.to_owned(),
@@ -221,9 +222,8 @@ impl Telegram {
             api: OnceLock::new(),
             state: Mutex::new(state),
             changing: tokio::sync::Mutex::default(),
-            runs: Mutex::default(),
+            runs: Runs::new(move |send| announce.send(send)),
             turn: Semaphore::new(1),
-            exiting: AtomicBool::new(false),
         })
     }
 
@@ -534,7 +534,7 @@ impl Telegram {
             state.trouble = None;
             state.session.take()
         });
-        self.drop_sends(|_| true);
+        self.runs.take_out(|_| true);
         session.is_some_and(|session| session.kept)
     }
 }
