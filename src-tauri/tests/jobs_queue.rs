@@ -435,7 +435,8 @@ async fn a_playlist_that_fails_keeps_the_files_it_saved() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_playlist_canceled_halfway_keeps_the_files_it_saved() {
     let h = harness(1);
-    let mut r = req("fake://playlist/100", "mp3-320");
+    // It stays in the second item until it is killed.
+    let mut r = req("fake://playlist-hang", "mp3-320");
     r.playlist_items = Some(vec![]);
     let job = h.jobs.enqueue(r).await.unwrap();
     h.wait("the second item", |jobs| {
