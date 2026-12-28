@@ -25,6 +25,7 @@ pub mod names;
 
 use crate::addon::files::{self as place, Body, Draft, Failure, Stamp};
 use crate::addon::program::Limits;
+use crate::addon::runs::{self, Job, Runs, Started};
 use crate::addon::{blocking, changed, Gone, Stop, SHUTDOWN_LIMIT};
 use crate::deps::catalog::Platform;
 use crate::deps::separator::{self, Engine, Separator};
@@ -32,8 +33,8 @@ use crate::deps::Tools;
 use crate::diagnostics::{elapsed_ms, wire_name};
 use crate::history::{History, Recording};
 use crate::model::{
-    BestQuality, CmdResult, CommandError, ErrorCode, JobError, JobId, SeparateRequest,
-    SeparationJob, SeparationOptions, SeparationOutput as Output, SeparationQuality as Quality,
+    BestQuality, CmdResult, CommandError, ErrorCode, JobId, SeparateRequest, SeparationJob,
+    SeparationOptions, SeparationOutput as Output, SeparationQuality as Quality,
     SeparationStage as Stage,
 };
 use names::Format;
@@ -41,7 +42,7 @@ use std::collections::HashSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{watch, Semaphore};
 
@@ -64,12 +65,24 @@ pub trait SeparateEnv: Send + Sync + 'static {
     fn emit(&self, job: &SeparationJob);
 }
 
-struct Run {
-    job: SeparationJob,
-    /// Dropped with the run, which is what tells its work to stop.
-    _alive: watch::Sender<()>,
-    /// What to go on with, while it waits in `conflict`.
-    waiting: Option<Waiting>,
+impl Job for SeparationJob {
+    fn run_id(&self) -> JobId {
+        self.run_id
+    }
+    fn item_id(&self) -> i64 {
+        self.item_id
+    }
+    fn end(&mut self, how: Result<(), Stop>) {
+        self.stage = match how {
+            Ok(()) => Stage::Done,
+            Err(Stop::Canceled) => Stage::Canceled,
+            Err(Stop::Failed(e)) => {
+                (self.progress, self.eta) = (None, None);
+                self.error = Some(runs::reason(e, ErrorCode::SeparateFailed));
+                Stage::Error
+            }
+        };
+    }
 }
 
 enum Waiting {
@@ -122,15 +135,15 @@ enum Saved {
 
 pub struct Separations {
     env: Arc<dyn SeparateEnv>,
-    runs: Mutex<Vec<Run>>,
+    /// Each one with what to go on with, while it waits in `conflict`.
+    runs: Runs<SeparationJob, Option<Waiting>>,
     /// Held by the run at work, of this list or of another add-on.
     turn: Arc<Semaphore>,
     /// Held while the answer to a `conflict` writes its files, which is out of the queue.
     answer: Semaphore,
     /// Held while the program is asked about the graphics card, which is out of the queue too.
     question: Semaphore,
-    exiting: AtomicBool,
-    /// The same as `exiting`, for the question of a dialog: it has no run to be stopped with.
+    /// That ymd is closing, for the question of a dialog: it has no run to be stopped with.
     closing: watch::Sender<bool>,
     /// There is a graphics card for the large model. Only a yes is remembered.
     graphics: AtomicBool,
@@ -154,30 +167,26 @@ impl Separations {
         turn: Arc<Semaphore>,
         limits: Limits,
     ) -> Arc<Self> {
+        let announce = Arc::clone(&env);
         Arc::new(Self {
             env,
-            runs: Mutex::default(),
+            runs: Runs::new(move |job| announce.emit(job)),
             turn,
             answer: Semaphore::new(1),
             question: Semaphore::new(1),
-            exiting: AtomicBool::new(false),
             closing: watch::Sender::new(false),
             graphics: AtomicBool::new(false),
             limits,
         })
     }
 
-    fn lock(&self) -> MutexGuard<'_, Vec<Run>> {
-        self.runs.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     pub fn list(&self) -> Vec<SeparationJob> {
-        self.lock().iter().map(|r| r.job.clone()).collect()
+        self.runs.list()
     }
 
     /// Folders in `tmp/` that are in use.
     pub fn ids(&self) -> HashSet<JobId> {
-        self.lock().iter().map(|r| r.job.run_id).collect()
+        self.runs.ids()
     }
 
     async fn recording(self: &Arc<Self>, id: i64) -> CmdResult<Recording> {
@@ -261,24 +270,11 @@ impl Separations {
             conflicts: Vec::new(),
             error: None,
         };
-        let (alive, gone) = watch::channel(());
-        {
-            let mut runs = self.lock();
-            if self.exiting.load(Ordering::SeqCst) {
-                return Err(CommandError::unknown("ymd is closing"));
-            }
-            let mine = |r: &Run| r.job.item_id == item.id;
-            if let Some(run) = runs.iter().find(|r| mine(r) && r.job.stage != Stage::Error) {
-                return Ok(run.job.clone());
-            }
-            runs.retain(|r| !mine(r));
-            runs.push(Run {
-                job: job.clone(),
-                _alive: alive,
-                waiting: None,
-            });
-            self.env.emit(&job);
-        }
+        let gone = match self.runs.start(&job, || true) {
+            Started::New(gone) => gone,
+            Started::Joined(job) => return Ok(job),
+            Started::Closed => return Err(CommandError::unknown("ymd is closing")),
+        };
         let (media, english) = (PathBuf::from(&item.filepath), self.env.english());
         let place = |output| (output, names::place(&media, output, english));
         let task = Task {
@@ -290,7 +286,7 @@ impl Separations {
             english,
             agreed: Vec::new(),
             dir: self.env.tmp_dir().join(job.run_id.to_string()),
-            gone: Gone::new(gone),
+            gone,
         };
         tokio::spawn(Arc::clone(self).run(task));
         Ok(job)
@@ -300,21 +296,20 @@ impl Separations {
     /// they are.
     pub fn needs_separator(&self) -> bool {
         use Stage::{Audio, Queued, Separating};
-        let may = |r: &Run| matches!(r.job.stage, Queued | Audio | Separating);
-        self.lock().iter().any(may)
+        let may = |stage| matches!(stage, Queued | Audio | Separating);
+        self.runs.any(|job| may(job.stage))
     }
 
     /// The quality of a run that could not go on without something to install; nothing if it
     /// doesn't miss anything.
     pub fn missing_for(&self, run_id: &JobId) -> Option<Quality> {
-        let runs = self.lock();
-        let run = runs.iter().find(|r| r.job.run_id == *run_id)?;
-        run.job.missing.map(|_| run.job.quality)
+        self.runs
+            .with(run_id, |job, _| job.missing.map(|_| job.quality))?
     }
 
     /// Stops a run, or forgets one that failed. May block (disk).
     pub fn cancel(&self, run_id: &JobId) {
-        self.drop_runs(|job| job.run_id == *run_id);
+        self.runs.take_out(|job| job.run_id == *run_id);
     }
 
     /// Answers a `conflict`: replace the files that are there, or leave them and forget it.
@@ -322,30 +317,25 @@ impl Separations {
         if !replace {
             let (me, run_id) = (Arc::clone(self), *run_id);
             return blocking(move || {
-                me.drop_runs(|job| job.run_id == run_id && job.stage == Stage::Conflict);
+                me.runs
+                    .take_out(|job| job.run_id == run_id && job.stage == Stage::Conflict);
                 Ok(())
             })
             .await;
         }
         // Before looking for the run, so that `shutdown` either waits for it or takes it away.
         let _writing = self.answer.acquire().await;
-        let (waiting, agreed) = {
-            let mut runs = self.lock();
-            let nothing = || CommandError::unknown("there is nothing to replace");
-            let run = runs
-                .iter_mut()
-                .find(|r| r.job.run_id == *run_id)
-                .ok_or_else(nothing)?;
-            let waiting = run.waiting.take().ok_or_else(nothing)?;
-            run.job.stage = match &waiting {
+        let answered = self.runs.change(run_id, |job, waiting| {
+            let waiting = waiting.take()?;
+            job.stage = match &waiting {
                 Waiting::Work(_) => Stage::Queued,
                 Waiting::Files(_) => Stage::Saving,
             };
             // The yes is for the files it asked about, and no other.
-            let agreed = std::mem::take(&mut run.job.conflicts);
-            self.env.emit(&run.job);
-            (waiting, agreed)
-        };
+            Some((waiting, std::mem::take(&mut job.conflicts)))
+        });
+        let nothing = || CommandError::unknown("there is nothing to replace");
+        let (waiting, agreed) = answered.ok_or_else(nothing)?;
         match waiting {
             Waiting::Work(mut task) => {
                 task.agreed = agreed;
@@ -362,26 +352,18 @@ impl Separations {
 
     /// Stops the runs whose entry is no longer in the catalog. May block (SQLite).
     pub fn forget_gone(&self) {
-        let items: HashSet<i64> = self.lock().iter().map(|r| r.job.item_id).collect();
-        for id in items {
-            if matches!(self.env.history().recording(id), Ok(None)) {
-                self.drop_runs(|job| job.item_id == id);
-            }
-        }
+        let orphans = self.runs.orphans(self.env.history());
+        self.runs.take_out(|job| orphans.contains(&job.item_id));
     }
 
     /// Stops everything and waits, not for long, until nothing is running.
     pub async fn shutdown(self: &Arc<Self>) {
-        {
-            // With the lock, so that none starts in between.
-            let _runs = self.lock();
-            self.exiting.store(true, Ordering::SeqCst);
-        }
+        self.runs.close();
         self.closing.send_replace(true);
         let idle = async {
             let me = Arc::clone(self);
             let dropped = blocking(move || {
-                me.drop_runs(|_| true);
+                me.runs.take_out(|_| true);
                 Ok(())
             });
             let _ = dropped.await;
@@ -394,49 +376,6 @@ impl Separations {
         if tokio::time::timeout(SHUTDOWN_LIMIT, idle).await.is_err() {
             log::warn!("separation: closing without waiting any longer");
         }
-    }
-
-    /// Takes runs out of the list, which stops their work, and announces them as canceled.
-    fn drop_runs(&self, which: impl Fn(&SeparationJob) -> bool) {
-        let mut dropped = Vec::new();
-        {
-            let mut runs = self.lock();
-            let mut i = 0;
-            while i < runs.len() {
-                if which(&runs[i].job) {
-                    let mut run = runs.remove(i);
-                    run.job.stage = Stage::Canceled;
-                    self.env.emit(&run.job);
-                    dropped.push(run);
-                } else {
-                    i += 1;
-                }
-            }
-        }
-        // Without the lock: what was waiting for an answer goes from the disk.
-        drop(dropped);
-    }
-
-    /// Changes a run and announces it. `false` when it is no longer in the list.
-    fn update(&self, run_id: &JobId, change: impl FnOnce(&mut SeparationJob)) -> bool {
-        let mut runs = self.lock();
-        let Some(run) = runs.iter_mut().find(|r| r.job.run_id == *run_id) else {
-            return false;
-        };
-        change(&mut run.job);
-        self.env.emit(&run.job);
-        true
-    }
-
-    /// [`Self::update`] for a run at work: canceled, it goes no further.
-    fn advance(&self, run_id: &JobId, change: impl FnOnce(&mut SeparationJob)) -> Result<(), Stop> {
-        self.update(run_id, change)
-            .then_some(())
-            .ok_or(Stop::Canceled)
-    }
-
-    fn wants(&self, run_id: &JobId) -> bool {
-        self.lock().iter().any(|r| r.job.run_id == *run_id)
     }
 
     async fn run(self: Arc<Self>, task: Task) {
@@ -518,9 +457,7 @@ impl Separations {
                 return Err(CommandError::new(ErrorCode::SeparateFailed, why));
             }
         };
-        if let Some(run) = self.lock().iter_mut().find(|r| r.job.run_id == task.run_id) {
-            run.job.missing = missing;
-        }
+        self.runs.with(&task.run_id, |job, _| job.missing = missing);
         let why = "it is not installed";
         Err(CommandError::new(ErrorCode::SeparatorMissing, why))
     }
@@ -529,7 +466,7 @@ impl Separations {
     async fn work(self: &Arc<Self>, task: Task) -> Result<Saved, Stop> {
         let run_id = task.run_id;
         let (exe, model) = self.engine(&task).await?;
-        self.advance(&run_id, |job| job.stage = Stage::Audio)?;
+        self.runs.advance(&run_id, |job| job.stage = Stage::Audio)?;
         let (path, folder) = (task.media.clone(), task.dir.clone());
         let (me, item_id) = (Arc::clone(self), task.item.id);
         let stamp = blocking(move || {
@@ -561,7 +498,8 @@ impl Separations {
         let samples = &media::AUDIO;
         let total = about.duration;
         crate::addon::media::samples(&task.media, &audio, total, samples, &tools, gone()).await?;
-        self.advance(&run_id, |job| job.stage = Stage::Separating)?;
+        self.runs
+            .advance(&run_id, |job| job.stage = Stage::Separating)?;
         let request = engine::Request {
             exe: &exe,
             model: &model,
@@ -571,7 +509,7 @@ impl Separations {
         };
         let tracks = engine::separate(&request, self.progress(&run_id), gone()).await?;
 
-        self.advance(&run_id, |job| {
+        self.runs.advance(&run_id, |job| {
             job.stage = Stage::Saving;
             job.progress = None;
             job.eta = None;
@@ -613,7 +551,8 @@ impl Separations {
             let now = (Some((done * 100.0).floor()), eta);
             if shown != now {
                 shown = now;
-                self.update(run_id, |job| {
+                // Canceled, this ends in a moment.
+                let _ = self.runs.advance(run_id, |job| {
                     job.progress = now.0.map(|percent| percent / 100.0);
                     job.eta = eta;
                 });
@@ -634,7 +573,7 @@ impl Separations {
             if now.map_err(|e| changed(&e.to_string()))? != ready.stamp {
                 return Err(changed("the file is not the one there was at the start"));
             }
-            let wanted = || me.wants(&run_id);
+            let wanted = || me.runs.any(|job| job.run_id == run_id);
             match place::put(&ready.drafts, &ready.agreed, &run_id.to_string(), &wanted) {
                 Ok(()) => {}
                 Err(Failure::Taken(names)) => {
@@ -652,51 +591,28 @@ impl Separations {
 
     /// Announces how a run ended. Only a failure or a question keeps it in the list.
     async fn finish(&self, run_id: &JobId, result: Result<Saved, Stop>) {
-        if let Some(waiting) = self.announce(run_id, result) {
+        let (names, waiting) = match result {
+            Ok(Saved::Conflict(names, waiting)) => (names, waiting),
+            ended => {
+                self.runs.finish(run_id, ended.map(|_| ()));
+                return;
+            }
+        };
+        let mut waiting = Some(waiting);
+        self.runs.change(run_id, |job, extra| {
+            job.stage = Stage::Conflict;
+            job.conflicts = names;
+            *extra = waiting.take();
+            Some(())
+        });
+        // Canceled meanwhile, nobody will answer. Letting go of its files may block (disk).
+        if waiting.is_some() {
             let removed = blocking(move || {
                 drop(waiting);
                 Ok(())
             });
             let _ = removed.await;
         }
-    }
-
-    /// [`Self::finish`], but for the files of a question nobody will answer, because its run was
-    /// canceled meanwhile: they come back, and letting go of them may block (disk).
-    fn announce(&self, run_id: &JobId, result: Result<Saved, Stop>) -> Option<Waiting> {
-        let mut runs = self.lock();
-        let Some(at) = runs.iter().position(|r| r.job.run_id == *run_id) else {
-            return match result {
-                Ok(Saved::Conflict(_, waiting)) => Some(waiting),
-                _ => None,
-            };
-        };
-        let run = &mut runs[at];
-        run.job.progress = None;
-        run.job.eta = None;
-        match result {
-            Ok(Saved::Done) => run.job.stage = Stage::Done,
-            Ok(Saved::Conflict(names, waiting)) => {
-                run.job.stage = Stage::Conflict;
-                run.job.conflicts = names;
-                run.waiting = Some(waiting);
-            }
-            Err(Stop::Canceled) => run.job.stage = Stage::Canceled,
-            Err(Stop::Failed(CommandError { code, detail })) => {
-                // `Unknown` talks about a download.
-                let code = match code {
-                    ErrorCode::Unknown => ErrorCode::SeparateFailed,
-                    code => code,
-                };
-                run.job.stage = Stage::Error;
-                run.job.error = Some(JobError { code, detail });
-            }
-        }
-        self.env.emit(&run.job);
-        if matches!(run.job.stage, Stage::Done | Stage::Canceled) {
-            runs.remove(at);
-        }
-        None
     }
 }
 
