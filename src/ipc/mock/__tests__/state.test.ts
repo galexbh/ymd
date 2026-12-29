@@ -615,8 +615,18 @@ describe("mock backend — transport & helpers", () => {
     await expect(invoke("does_not_exist")).rejects.toMatchObject({ code: "unknown" });
     expect(await invoke("plugin:dialog|open", { options: { directory: true } })).toMatch(/ymd$/);
     expect(await invoke("plugin:dialog|open", { options: {} })).toMatch(/cookies\.txt$/);
-    expect(await invoke("plugin:opener|open_url", { url: "https://x.y" })).toBeNull();
-    expect(be.calls.map((c) => c.cmd)).toContain("plugin:opener|open_url");
+    expect(await invoke("plugin:opener|reveal_item_in_dir", { paths: ["/a"] })).toBeNull();
+    expect(be.calls.map((c) => c.cmd)).toContain("plugin:opener|reveal_item_in_dir");
+  });
+
+  it("open_link opens web pages, and nothing else", async () => {
+    installMockBackend({ clock: "manual" });
+    for (const url of ["https://galexbh.dev/", "http://example.org/a?b=c"]) {
+      await expect(api.openLink(url)).resolves.toBeNull();
+    }
+    for (const url of ["file:///etc/passwd", "ssh://host", "C:\\Windows\\calc.exe", ""]) {
+      await expect(api.openLink(url)).rejects.toMatchObject({ code: "unknown" });
+    }
   });
 
   it("command latency is applied in simulated time", async () => {

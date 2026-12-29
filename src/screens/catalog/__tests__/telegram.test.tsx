@@ -62,7 +62,7 @@ describe("Enviar a Telegram", () => {
     expect(within(row(song)).queryByRole("status")).toBeNull();
     expect(screen.getByText("Enviado a Telegram")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Abrir el chat" }));
-    const [chat] = calls(be, "plugin:opener|open_url");
+    const [chat] = calls(be, "open_link");
     expect(chat.args!.url).toBe("https://t.me/ymd_k7p3x_bot");
   });
 
@@ -149,7 +149,7 @@ describe("Enviar a Telegram", () => {
     const app = await catalog();
     const said = await fail(app, "telegram_blocked");
     await app.user.click(said.getByRole("button", { name: /^Abrir el chat/ }));
-    expect(calls(app.be, "plugin:opener|open_url")).toHaveLength(1);
+    expect(calls(app.be, "open_link")).toHaveLength(1);
     expect(said.getByRole("button", { name: /^Reintentar/ })).toBeInTheDocument();
   });
 

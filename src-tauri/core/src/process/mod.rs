@@ -1,7 +1,8 @@
 //! Spawning external tools consistently: no console window on Windows, own
-//! process group on Unix (so a cancel can take ffmpeg down with yt-dlp), and
-//! killed when dropped.
+//! process group on Unix (so a cancel can take ffmpeg down with yt-dlp),
+//! without what an AppImage sets for itself, and killed when dropped.
 
+pub mod appimage;
 pub mod run;
 
 use std::ffi::OsStr;
@@ -15,6 +16,7 @@ const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
 /// A `tokio::process::Command` prepared for a background tool.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
     let mut cmd = Command::new(program);
+    appimage::leave_out(cmd.as_std_mut());
     cmd.kill_on_drop(true);
     #[cfg(windows)]
     {
@@ -45,6 +47,25 @@ pub fn spawn_low(cmd: &mut Command) -> std::io::Result<Child> {
     Ok(child)
 }
 
+/// Starts a program that goes on by itself, also after ymd closes: a browser, a video player.
+pub fn launch<A: AsRef<OsStr>>(
+    program: impl AsRef<OsStr>,
+    args: impl IntoIterator<Item = A>,
+) -> std::io::Result<()> {
+    let mut child = command(program)
+        .kill_on_drop(false)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    // Only to reap it when it exits: how it ends says nothing to ymd, so the result is dropped.
+    tokio::spawn(async move {
+        let _ = child.wait().await;
+    });
+    Ok(())
+}
+
 /// How long the output of a process that already exited may stay open: something it started
 /// (FFmpeg, aria2c) can still hold it, and must not keep ymd waiting.
 pub const PIPE_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
@@ -61,6 +82,7 @@ pub fn stdout_within(
     timeout: std::time::Duration,
 ) -> Option<Vec<u8>> {
     use std::io::Read;
+    appimage::leave_out(&mut cmd);
     let mut child = cmd
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())

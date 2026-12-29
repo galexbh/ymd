@@ -96,9 +96,15 @@ pub fn current_program() -> std::io::Result<PathBuf> {
     ))
 }
 
+/// The folder of the AppImage that ymd runs from, which goes away when it closes.
+pub fn mount() -> Option<PathBuf> {
+    let mount = PathBuf::from(std::env::var_os("APPDIR")?);
+    is_inside(&std::env::current_exe().ok()?, &mount).then_some(mount)
+}
+
 /// Whether `file` is somewhere under `dir`, with the links of both resolved. An empty or relative
 /// `dir` holds nothing.
-fn is_inside(file: &Path, dir: &Path) -> bool {
+pub fn is_inside(file: &Path, dir: &Path) -> bool {
     dir.is_absolute()
         && match (file.canonicalize(), dir.canonicalize()) {
             (Ok(file), Ok(dir)) => file.starts_with(dir),
