@@ -331,6 +331,8 @@ export type ErrorCode =
   | "telegram_blocked"
   /** Telegram does not take files this large from a bot */
   | "telegram_too_large"
+  /** Telegram does not accept the `api_id` and the `api_hash`, or they are no longer in the keychain */
+  | "telegram_api"
   /** there is no way to Telegram, or it did not answer */
   | "telegram_unreachable"
   /** something of Telegram failed for a reason without a code of its own */
@@ -577,7 +579,15 @@ export interface TelegramAccount {
   username: string | null;
 }
 
-/** What there is of Telegram. Never the key of the bot. */
+/** The data of the person's own Telegram app, with which the bot can send large files. */
+export type TelegramApi =
+  /** only the bot, which is all it needs for the rest */
+  | "off"
+  | "on"
+  /** Telegram stopped accepting them: until there are others, it is as if there were none */
+  | "refused";
+
+/** What there is of Telegram. Never the key of the bot, nor the data of the app. */
 export interface TelegramStatus {
   stage: TelegramStage;
   /** username of the bot, without the `@` */
@@ -593,7 +603,8 @@ export interface TelegramStatus {
   /** with an account, why ymd takes no requests from the chat now; without a connection it tries
    * again by itself, and with anything else it stopped */
   chatTrouble: ErrorCode | null;
-  /** bytes of the largest file it takes */
+  api: TelegramApi;
+  /** bytes of the largest file it takes: far more with `api` */
   fileLimit: number;
   /** bytes of each part of an audio that is larger */
   partSize: number;

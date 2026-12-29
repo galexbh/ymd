@@ -5,19 +5,25 @@
 //!   the messages of the bot, one request at a time: to find out which account is theirs
 //!   ([`link`]), and then what it asks for ([`chat`]).
 //! - The key of the bot ([`key`]) is in the keychain and in memory. It is never in a file, in a
-//!   log or in what the window gets. Without a keychain it lasts until ymd closes.
+//!   log or in what the window gets. Without a keychain it lasts until ymd closes. The same goes
+//!   for the data of the person's own Telegram app ([`app`]), if they gave them.
 //! - `auth/telegram.json` has what is no secret: the name of the bot, the account it writes to,
 //!   and what that account asked for that is not finished. It is what tells ymd, when it starts,
 //!   that Telegram is on, without asking the keychain.
+//! - Everything goes through the Bot API ([`api`]). Only a file that is too large for it, and only
+//!   with those data, goes straight to Telegram's servers ([`direct`]).
 //! - A file is sent ([`sends`]) because its entry of the catalog was chosen in ymd or asked for in
 //!   the chat, and only to the linked account.
 
 pub mod api;
+mod app;
 mod chat;
+pub mod direct;
 pub mod key;
 pub mod link;
 pub mod media;
 mod news;
+mod parcel;
 mod sends;
 
 use crate::addon::runs::Runs;
@@ -26,11 +32,13 @@ use crate::deps::Tools;
 use crate::history::History;
 use crate::model::{
     CmdResult, CommandError, EnqueueRequest, ErrorCode, Job, JobId, ProbeResult, Settings,
-    TelegramAccount, TelegramSend, TelegramStage, TelegramStatus,
+    TelegramAccount, TelegramApi, TelegramSend, TelegramStage, TelegramStatus,
 };
 use anyhow::Context;
 use api::{Api, Failure};
-use key::{Key, KeyStore, Print};
+use app::App;
+use direct::Login;
+use key::{Key, KeyStore, Print, Secret};
 use news::News;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -120,6 +128,9 @@ struct Notes {
     account: Option<TelegramAccount>,
     #[serde(default)]
     chat: chat::Memory,
+    /// Whether there are data of an app.
+    #[serde(default)]
+    api: TelegramApi,
 }
 
 /// The bot in use.
@@ -127,14 +138,17 @@ struct Session {
     notes: Notes,
     /// Nothing until it is needed, if it was saved in another session.
     key: Option<Arc<Key>>,
-    /// It is in the keychain.
+    /// The same, if `notes.api` says that there are.
+    app: Option<InUse>,
+    /// What is secret is in the keychain.
     kept: bool,
     /// It asks for the messages of the chat.
     listening: bool,
     /// Why it does not get them.
     chat_trouble: Option<ErrorCode>,
-    /// Dropped with it, which stops what is done with the bot.
-    alive: watch::Sender<()>,
+    /// Dropped with it, which stops what is done with the bot. Nothing once ymd is closing, so
+    /// that nothing else begins.
+    alive: Option<watch::Sender<()>>,
 }
 
 impl Session {
@@ -142,10 +156,75 @@ impl Session {
         Self {
             notes,
             key,
+            app: None,
             kept,
             listening: false,
             chat_trouble: None,
+            alive: Some(watch::Sender::new(())),
+        }
+    }
+
+    fn alive(&self) -> Option<watch::Receiver<()>> {
+        self.alive.as_ref().map(watch::Sender::subscribe)
+    }
+}
+
+/// The data of the person's app, from when they are given until they are taken away.
+struct InUse {
+    app: Arc<App>,
+    /// The bot, logged in with them. Nothing until a file needs it.
+    login: Option<Arc<Login>>,
+    /// Dropped with them, which stops what is done with them.
+    alive: watch::Sender<()>,
+}
+
+impl InUse {
+    fn new(app: App, login: Option<Login>) -> Self {
+        Self {
+            app: Arc::new(app),
+            login: login.map(Arc::new),
             alive: watch::Sender::new(()),
+        }
+    }
+
+    fn lease(&self) -> Lease {
+        Lease {
+            app: Arc::clone(&self.app),
+            gone: Gone::new(self.alive.subscribe()),
+        }
+    }
+
+    /// Stops everything that is done with them. What is left is to say it.
+    fn leave(self) -> Option<Farewell> {
+        Some(Farewell {
+            login: self.login?,
+            app: self.app,
+        })
+    }
+}
+
+/// The same, for a file on its way.
+struct Lease {
+    app: Arc<App>,
+    /// They were taken away, or there are others.
+    gone: Gone,
+}
+
+/// A login that nobody needs any more, which Telegram is still to be told of.
+struct Farewell {
+    login: Arc<Login>,
+    app: Arc<App>,
+}
+
+impl Farewell {
+    async fn say(self) {
+        self.login.end(&self.app).await;
+    }
+
+    /// Without anybody waiting for it.
+    fn say_later(goodbye: Option<Self>) {
+        if let Some(goodbye) = goodbye {
+            tokio::spawn(goodbye.say());
         }
     }
 }
@@ -204,7 +283,7 @@ impl Useless {
 
 pub struct Telegram {
     env: Arc<dyn TelegramEnv>,
-    service: String,
+    places: Places,
     pace: Pace,
     /// Made the first time it is needed: loading the certificates takes a moment.
     api: OnceLock<Result<Api, String>>,
@@ -231,6 +310,10 @@ fn error(failure: Failure) -> CommandError {
         Failure::Busy => (ErrorCode::TelegramBusy, "another program uses it".into()),
         Failure::Blocked => (ErrorCode::TelegramBlocked, "it may not write to you".into()),
         Failure::TooLarge => (ErrorCode::TelegramTooLarge, "it is too large".into()),
+        Failure::App => {
+            let why = "it does not accept the api_id and the api_hash";
+            (ErrorCode::TelegramApi, why.into())
+        }
         Failure::Wait(time) => {
             let why = format!("it asks to wait {} s", time.as_secs());
             (ErrorCode::TelegramFailed, why)
@@ -241,24 +324,62 @@ fn error(failure: Failure) -> CommandError {
     CommandError::new(code, format!("Telegram: {why}"))
 }
 
-/// Another service, for tests. A released ymd only knows the real one.
-fn service() -> String {
-    if cfg!(any(debug_assertions, feature = "test-support")) {
-        if let Ok(other) = std::env::var("YMD_TELEGRAM_API") {
-            return other;
+/// Where Telegram is. A released ymd only knows the real one.
+pub struct Places {
+    pub api: String,
+    pub direct: direct::Stage,
+}
+
+impl Places {
+    fn real() -> Self {
+        Self {
+            api: api::SERVICE.to_owned(),
+            direct: None,
         }
     }
-    api::SERVICE.to_owned()
+
+    /// For tests. There is nobody at the other.
+    pub fn only(api: &str) -> Self {
+        Self {
+            api: api.to_owned(),
+            direct: Some(direct::NOWHERE),
+        }
+    }
+
+    /// The ones a build for tests was told. With one of them, nothing goes to the real other.
+    fn told() -> Option<Self> {
+        if !cfg!(any(debug_assertions, feature = "test-support")) {
+            return None;
+        }
+        let mut places = Self::only(&std::env::var("YMD_TELEGRAM_API").ok()?);
+        if let Ok(direct) = std::env::var("YMD_TELEGRAM_DIRECT") {
+            places.direct = Some(direct.parse().unwrap_or(direct::NOWHERE));
+        }
+        Some(places)
+    }
+}
+
+fn no_bot() -> CommandError {
+    CommandError::new(ErrorCode::TelegramKey, "there is no bot")
+}
+
+/// How large a file can be.
+fn limits(api: TelegramApi) -> media::Limits {
+    match api {
+        TelegramApi::On => media::DIRECT,
+        TelegramApi::Off | TelegramApi::Refused => media::BOT,
+    }
 }
 
 impl Telegram {
     /// Reads what was remembered. It does not connect, nor ask the keychain.
     pub fn new(env: Arc<dyn TelegramEnv>) -> Arc<Self> {
-        Self::with_service(env, &service(), Pace::default())
+        let places = Places::told().unwrap_or_else(Places::real);
+        Self::at(env, places, Pace::default())
     }
 
     /// For tests.
-    pub fn with_service(env: Arc<dyn TelegramEnv>, service: &str, pace: Pace) -> Arc<Self> {
+    pub fn at(env: Arc<dyn TelegramEnv>, places: Places, pace: Pace) -> Arc<Self> {
         let state = State {
             session: remembered(env.as_ref()),
             ..State::default()
@@ -268,7 +389,7 @@ impl Telegram {
         let news = Arc::clone(&files);
         Arc::new(Self {
             env,
-            service: service.to_owned(),
+            places,
             pace,
             api: OnceLock::new(),
             state: Mutex::new(state),
@@ -291,13 +412,24 @@ impl Telegram {
     fn api(&self) -> CmdResult<&Api> {
         let api = self
             .api
-            .get_or_init(|| Api::new(&self.service, self.pace.stall));
+            .get_or_init(|| Api::new(&self.places.api, self.pace.stall));
         let failed = |why: &String| CommandError::new(ErrorCode::TelegramFailed, why);
         api.as_ref().map_err(failed)
     }
 
     pub fn status(&self) -> TelegramStatus {
         status(&self.state())
+    }
+
+    /// How large a file can be now.
+    fn limits(&self) -> media::Limits {
+        let state = self.state();
+        limits(
+            state
+                .session
+                .as_ref()
+                .map_or_else(TelegramApi::default, |s| s.notes.api),
+        )
     }
 
     /// Who gets the files, if it is on.
@@ -308,7 +440,7 @@ impl Telegram {
 
     /// Does `work` for as long as the bot in use is.
     fn while_in_use(&self, work: impl Future<Output = ()> + Send + 'static) {
-        let alive = self.state().session.as_ref().map(|s| s.alive.subscribe());
+        let alive = self.state().session.as_ref().and_then(Session::alive);
         let Some(alive) = alive else { return };
         tokio::spawn(async move {
             tokio::select! {
@@ -371,6 +503,7 @@ impl Telegram {
             bot,
             account: None,
             chat: chat::Memory::default(),
+            api: TelegramApi::Off,
         };
         let key = Arc::new(key);
         let (env, saved) = (Arc::clone(&self.env), Arc::clone(&key));
@@ -413,7 +546,7 @@ impl Telegram {
         let env = Arc::clone(&self.env);
         let found = blocking(move || {
             let locked = |e| CommandError::new(ErrorCode::TelegramFailed, format!("{e:#}"));
-            env.keys().get().map_err(locked)
+            env.keys().get(Secret::Bot).map_err(locked)
         });
         let key = found.await?.as_deref().and_then(Key::parse);
         let key = Arc::new(key.ok_or_else(nothing)?);
@@ -422,6 +555,164 @@ impl Telegram {
         let session = state.session.as_mut().ok_or_else(nothing)?;
         // Or be another bot, that has its own.
         Ok(Arc::clone(session.key.get_or_insert(key)))
+    }
+
+    /// Uses the data of the person's app, once Telegram takes them: from then on the bot sends large
+    /// files too.
+    pub async fn set_api(self: &Arc<Self>, id: &str, hash: &str) -> CmdResult<TelegramStatus> {
+        let app = App::parse(id, hash).ok_or_else(|| error(Failure::App))?;
+        let key = self.key().await?;
+        let alive = self.state().session.as_ref().and_then(Session::alive);
+        let gone = Gone::new(alive.ok_or_else(no_bot)?);
+        // It is also the only way to know that they are good. It can take long, so nothing else
+        // waits for it.
+        let login = tokio::select! {
+            login = Login::new(self.places.direct, &app, &key) => login.map_err(error)?,
+            () = gone.wait() => return Err(no_bot()),
+        };
+        let new = InUse::new(app, Some(login));
+        let one = Arc::clone(&self.changing).lock_owned().await;
+        if let Err(e) = self.keep_app(&key, &new.app).await {
+            Farewell::say_later(new.leave());
+            return Err(e);
+        }
+        let old = self.change(|state| {
+            // Turned off by now, whoever did it is waiting to delete what there is.
+            let Some(session) = state.session.as_mut() else {
+                return Some(new);
+            };
+            session.notes.api = TelegramApi::On;
+            session.app.replace(new)
+        });
+        Farewell::say_later(old.and_then(InUse::leave));
+        drop(one);
+        self.write_down().await?;
+        Ok(self.status())
+    }
+
+    /// Deletes them: from now on there is only the bot. When the keychain does not let it, it says
+    /// so and stays as it was.
+    pub async fn forget_api(self: &Arc<Self>) -> CmdResult<TelegramStatus> {
+        let one = Arc::clone(&self.changing).lock_owned().await;
+        self.delete_app().await?;
+        let old = self.change(|state| {
+            let session = state.session.as_mut()?;
+            session.notes.api = TelegramApi::Off;
+            session.app.take()
+        });
+        Farewell::say_later(old.and_then(InUse::leave));
+        drop(one);
+        self.write_down().await?;
+        Ok(self.status())
+    }
+
+    /// For the bot they were tried with, which may not be there any more.
+    async fn keep_app(&self, key: &Arc<Key>, app: &Arc<App>) -> CmdResult<()> {
+        let is_its = |s: &&Session| s.key.as_ref().is_some_and(|its| Arc::ptr_eq(its, key));
+        let kept = self.state().session.as_ref().filter(is_its).map(|s| s.kept);
+        if !kept.ok_or_else(no_bot)? {
+            return Ok(());
+        }
+        let (env, app) = (Arc::clone(&self.env), Arc::clone(app));
+        let locked = |e| CommandError::unknown(format!("{e:#}"));
+        blocking(move || {
+            let keys = env.keys();
+            keys.set(Secret::App, &app.for_keychain()).map_err(locked)
+        })
+        .await
+    }
+
+    async fn delete_app(&self) -> CmdResult<()> {
+        if !self.state().session.as_ref().is_some_and(|s| s.kept) {
+            return Ok(());
+        }
+        let env = Arc::clone(&self.env);
+        let locked = |e| CommandError::unknown(format!("{e:#}"));
+        blocking(move || env.keys().delete(Secret::App).map_err(locked)).await
+    }
+
+    /// The data of the app in use. The first time, from the keychain.
+    async fn app(self: &Arc<Self>) -> CmdResult<Lease> {
+        if let Some(app) = self.state().session.as_ref().and_then(|s| s.app.as_ref()) {
+            return Ok(app.lease());
+        }
+        let env = Arc::clone(&self.env);
+        let found = blocking(move || {
+            let locked = |e| CommandError::new(ErrorCode::TelegramFailed, format!("{e:#}"));
+            env.keys().get(Secret::App).map_err(locked)
+        });
+        let Some(app) = found.await?.as_deref().and_then(App::from_keychain) else {
+            self.refuse(None);
+            return Err(error(Failure::App));
+        };
+        let mut state = self.state();
+        let session = state.session.as_mut();
+        // They may have been taken away meanwhile, or be others.
+        let session = session.filter(|s| s.notes.api == TelegramApi::On);
+        let session = session.ok_or_else(|| error(Failure::App))?;
+        let app = session.app.get_or_insert_with(|| InUse::new(app, None));
+        Ok(app.lease())
+    }
+
+    /// The bot logged in with those data, while they are the ones in use: nobody enters with the ones
+    /// that were taken away.
+    async fn login(&self, app: &Arc<App>, key: &Key) -> Result<Arc<Login>, Failure> {
+        let known = self.with_app(app, |its| its.login.clone());
+        if let Some(login) = known.ok_or(Failure::App)?.filter(|login| login.works()) {
+            return Ok(login);
+        }
+        let login = Arc::new(Login::new(self.places.direct, app, key).await?);
+        let new = Some(Arc::clone(&login));
+        if self.with_app(app, |its| its.login = new).is_some() {
+            return Ok(login);
+        }
+        let app = Arc::clone(app);
+        Farewell::say_later(Some(Farewell { login, app }));
+        Err(Failure::App)
+    }
+
+    /// Nothing if they are not the ones in use.
+    fn with_app<T>(&self, app: &Arc<App>, act: impl FnOnce(&mut InUse) -> T) -> Option<T> {
+        let mut state = self.state();
+        let its = state.session.as_mut()?.app.as_mut()?;
+        Arc::ptr_eq(&its.app, app).then(|| act(its))
+    }
+
+    /// Telegram does not take the data of the app, or they are nowhere: until there are others, the
+    /// bot goes on without them. Only if they are still the ones in use.
+    fn refuse(self: &Arc<Self>, app: Option<&Arc<App>>) {
+        let refused = self.change(|state| {
+            let session = state.session.as_mut()?;
+            let its = session.app.as_ref().map(|its| &its.app);
+            let same = its.map(Arc::as_ptr) == app.map(Arc::as_ptr);
+            if !same || session.notes.api != TelegramApi::On {
+                return None;
+            }
+            session.notes.api = TelegramApi::Refused;
+            session.app = None;
+            Some(())
+        });
+        if refused.is_none() {
+            return;
+        }
+        let me = Arc::clone(self);
+        tokio::spawn(async move {
+            let one = Arc::clone(&me.changing).lock_owned().await;
+            // There may be others by now.
+            let session = |s: &Session| s.notes.api == TelegramApi::Refused;
+            if me.state().session.as_ref().is_some_and(session) {
+                if let Err(e) = me.delete_app().await {
+                    log::warn!("telegram: the data of the app stay: {}", e.detail);
+                }
+            }
+            drop(one);
+            if let Err(e) = me.write_down().await {
+                log::warn!(
+                    "telegram: cannot remember that they are of no use: {}",
+                    e.detail
+                );
+            }
+        });
     }
 
     /// Makes an address that links an account, and waits until it is used. An earlier one stops
@@ -503,10 +794,11 @@ impl Telegram {
                 return None;
             }
             let session = state.session.as_mut()?;
+            let alive = session.alive()?;
             session.notes.account = Some(account);
             state.waiting = None;
             state.trouble = None;
-            Some(session.alive.subscribe())
+            Some(alive)
         });
         let Some(gone) = gone else { return };
         self.attend(key);
@@ -517,7 +809,7 @@ impl Telegram {
                 log::warn!("telegram: cannot remember the account: {}", e.detail);
                 me.change(|state| {
                     // It may be off by now, or be another bot.
-                    let alive = state.session.as_ref().map(|s| s.alive.subscribe());
+                    let alive = state.session.as_ref().and_then(Session::alive);
                     if alive.is_some_and(|alive| alive.same_channel(&gone)) {
                         state.trouble = Some(e.code);
                     }
@@ -591,12 +883,14 @@ impl Telegram {
 
     /// Stops everything. Tells whether there is something saved to forget.
     fn cut(&self) -> bool {
-        let session = self.change(|state| {
+        let mut session = self.change(|state| {
             state.waiting = None;
             state.trouble = None;
             state.session.take()
         });
         self.runs.take_out(|_| true);
+        let app = session.as_mut().and_then(|session| session.app.take());
+        Farewell::say_later(app.and_then(InUse::leave));
         // It was that bot which had to wait.
         *self.quiet.lock().unwrap_or_else(|e| e.into_inner()) = None;
         session.is_some_and(|session| session.kept)
@@ -606,6 +900,8 @@ impl Telegram {
 fn status(state: &State) -> TelegramStatus {
     let session = state.session.as_ref();
     let account = session.and_then(|s| s.notes.account.clone());
+    let api = session.map(|s| s.notes.api).unwrap_or_default();
+    let limits = limits(api);
     TelegramStatus {
         stage: match (session, &account) {
             (None, _) => TelegramStage::Off,
@@ -618,8 +914,9 @@ fn status(state: &State) -> TelegramStatus {
         kept: session.is_none_or(|s| s.kept),
         trouble: state.trouble,
         chat_trouble: session.and_then(|s| s.chat_trouble),
-        file_limit: media::FILE_LIMIT,
-        part_size: media::PART_SIZE,
+        api,
+        file_limit: limits.file,
+        part_size: limits.part,
     }
 }
 
@@ -647,7 +944,7 @@ fn remembered(env: &dyn TelegramEnv) -> Option<Session> {
 /// first: with it, whatever happens next, the key can be deleted from ymd.
 fn remember(env: &dyn TelegramEnv, key: &Key, notes: &Notes) -> anyhow::Result<()> {
     write_notes(env, &json(notes)?)?;
-    env.keys().set(key.secret()).inspect_err(|_| {
+    env.keys().set(Secret::Bot, key.secret()).inspect_err(|_| {
         if let Err(e) = std::fs::remove_file(env.notes()) {
             log::warn!("telegram: what it remembers stays: {}", e.kind());
         }
@@ -663,7 +960,8 @@ fn write_notes(env: &dyn TelegramEnv, json: &[u8]) -> anyhow::Result<()> {
 }
 
 fn forget(env: &dyn TelegramEnv) -> anyhow::Result<()> {
-    env.keys().delete()?;
+    env.keys().delete(Secret::Bot)?;
+    env.keys().delete(Secret::App)?;
     match std::fs::remove_file(env.notes()) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
             Err(e).context("deleting what it remembers")

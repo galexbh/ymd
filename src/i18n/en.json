@@ -183,7 +183,11 @@
     },
     "telegram_too_large": {
       "title": "The file is too large for your bot",
-      "action": "Telegram takes up to 50 MB per file from a bot. You can download it again with a lighter preset, such as MP4 720p."
+      "action": "Telegram takes up to 50 MB per file from a bot, or about 2 GB with the API, which you set up in Add-ons. You can also download it again with a lighter preset, such as MP4 720p."
+    },
+    "telegram_api": {
+      "title": "Telegram doesn’t accept the API details",
+      "action": "Open Telegram in Add-ons and set them up again. Until then, your bot sends files of up to 50 MB."
     },
     "telegram_unreachable": {
       "title": "Couldn’t connect to Telegram",
@@ -689,17 +693,18 @@
     "facts": {
       "download": "None: it comes with ymd",
       "limit": "Limit per file",
+      "limitOff": "{{size}}. With Telegram’s API, about 2 GB",
       "account": "Linked account",
       "bot": "Your bot",
       "format": "Format"
     },
-    "size": "{{size}} MB",
     "unlinked": "You already have your bot, {{bot}}. Press Start in its chat so ymd knows who to send the files to.",
     "on": {
       "about": "Share the link of a video or a song with your bot, and the file arrives in the chat. What you already have goes from the Catalog, with Send to Telegram in the file’s menu.",
       "how": "The PC has to be on, with ymd open or in the background. Otherwise, Telegram keeps your links for up to 24 h and ymd downloads them later.",
       "format": "M4A (AAC) until you change it. Type /format in the chat and choose one from Settings → Presets.",
-      "limit": "{{size}} MB. Larger audio arrives in parts. If you ask for a video that doesn’t fit, the bot offers you another quality.",
+      "limit": "{{size}}. Larger audio arrives in parts. If you ask for a video that doesn’t fit, the bot offers you another quality.",
+      "limitApi": "{{size}}. Audio and video arrive whole.",
       "notKept": {
         "title": "ymd couldn’t save your account",
         "body": "It works until you close ymd. After that you’ll have to link it again."
@@ -728,7 +733,26 @@
         "body": "Try again. If nothing changes, turn Telegram off and turn it on again."
       }
     },
-    "step": "Step {{n}} of 2",
+    "choose": {
+      "title": "How do you want to use it?",
+      "bot": {
+        "name": "With a bot",
+        "hint": "The simplest way",
+        "size": "Songs and videos of up to 50 MB",
+        "asks": "Longer audio arrives in parts",
+        "steps": "Set up in 2 steps"
+      },
+      "api": {
+        "name": "With a bot and the API",
+        "hint": "For videos in good quality",
+        "size": "Files of up to about 2 GB, whole",
+        "asks": "You sign up at my.telegram.org with your phone number",
+        "steps": "Set up in 3 steps"
+      },
+      "note": "Either way the bot is yours, and ymd never signs in to your personal account. You can change it later without creating another bot.",
+      "next": "Continue"
+    },
+    "step": "Step {{n}} of {{of}}",
     "create": {
       "title": "Create your bot",
       "open": "Open <b>BotFather</b>, the Telegram bot that creates bots, and press <b>Create a New Bot</b>.",
@@ -753,10 +777,43 @@
         "again": "With the key copied, ymd tries again by itself."
       }
     },
+    "api": {
+      "name": "Telegram’s API",
+      "offer": "To send files of up to about 2 GB. It’s optional.",
+      "inUse": "In use: files of up to about 2 GB.",
+      "setUp": "Set up",
+      "forget": "Remove the API",
+      "forgetFailed": {
+        "title": "Couldn’t remove the API",
+        "body": "Unlock your system’s keychain and try again."
+      },
+      "refused": {
+        "title": "Telegram rejected the API details",
+        "body": "ymd is back to 50 MB per file, and songs keep arriving. Enter them again or go on with only the bot."
+      },
+      "botOnly": "Go on with only the bot",
+      "title": "Set up the API",
+      "about": "With these details, your bot sends files of up to about 2 GB. You only have to get them once.",
+      "open": "Open <b>my.telegram.org</b>, sign in with your number and choose <b>API development tools</b>.",
+      "fields": "Create the app with these two fields and the platform <b>Desktop</b>. If you have one, use its details.",
+      "paste": "Copy here the two values it gives you.",
+      "mine": "They are yours and are kept in your system’s keychain. Don’t share them: Telegram ties them to your phone number.",
+      "mineNotKept": "They are yours and last until you close ymd, because your system’s keychain isn’t available. Don’t share them: Telegram ties them to your phone number.",
+      "openSite": "Open my.telegram.org",
+      "wrong": {
+        "title": "Telegram doesn’t accept those details",
+        "body": "Copy both again, complete: the api_id is a number and the api_hash has 32 letters and digits."
+      },
+      "unreachable": {
+        "title": "Couldn’t connect to Telegram",
+        "body": "Check your internet connection and try again. On some networks the bot works but the API is blocked."
+      }
+    },
     "linking": {
       "title": "Link your account",
       "saved": {
         "title": "Key saved",
+        "titleBoth": "Key and API saved",
         "body": "In your system’s keychain. ymd never shows again what you keep there."
       },
       "notKept": {
@@ -776,10 +833,10 @@
     },
     "off": {
       "title": "Turn Telegram off?",
-      "body": "ymd deletes the key from this computer, stops connecting to Telegram and cancels anything it is sending. What is already in the Ledger keeps downloading, and your files don’t change.",
+      "body": "ymd deletes your keys from this computer, stops connecting to Telegram and cancels anything it is sending. What is already in the Ledger keeps downloading, and your files don’t change.",
       "bot": "The bot stays in your account. If you no longer want it, delete it in BotFather.",
       "failed": {
-        "title": "Couldn’t delete the key",
+        "title": "Couldn’t delete your keys",
         "body": "Unlock your system’s keychain and try again."
       }
     },
@@ -790,7 +847,8 @@
       "progressNamed": "Progress of sending {{title}}",
       "parts_one": "Arrives in {{count}} part",
       "parts_other": "Arrives in {{count}} parts",
-      "tooLarge": "Over {{size}} MB",
+      "tooLarge": "Over {{size}}",
+      "needsApi": "Over {{size}}: it needs the API",
       "stage": {
         "queued": "Queued to send",
         "preparing": "Preparing to send",

@@ -183,7 +183,11 @@
     },
     "telegram_too_large": {
       "title": "El archivo es muy grande para tu bot",
-      "action": "Telegram admite hasta 50 MB por archivo de un bot. Puedes descargarlo otra vez con un preajuste más ligero, como MP4 720p."
+      "action": "Telegram admite hasta 50 MB por archivo de un bot, o unos 2 GB con la API, que se configura en Add-ons. También puedes descargarlo otra vez con un preajuste más ligero, como MP4 720p."
+    },
+    "telegram_api": {
+      "title": "Telegram no acepta los datos de la API",
+      "action": "Abre Telegram en Add-ons y configúralos otra vez. Mientras tanto, tu bot envía archivos de hasta 50 MB."
     },
     "telegram_unreachable": {
       "title": "No se pudo conectar con Telegram",
@@ -689,17 +693,18 @@
     "facts": {
       "download": "Ninguna: ya viene en ymd",
       "limit": "Límite por archivo",
+      "limitOff": "{{size}}. Con la API de Telegram, unos 2 GB",
       "account": "Cuenta vinculada",
       "bot": "Tu bot",
       "format": "Formato"
     },
-    "size": "{{size}} MB",
     "unlinked": "Ya tienes tu bot, {{bot}}. Falta que pulses Iniciar en su chat para que ymd sepa a quién enviarle los archivos.",
     "on": {
       "about": "Comparte con tu bot el enlace de un video o una canción, y el archivo te llega al chat. Lo que ya tienes lo mandas desde el Catálogo, con Enviar a Telegram en el menú del archivo.",
       "how": "La PC tiene que estar encendida, con ymd abierto o en segundo plano. Si no, Telegram guarda tus enlaces hasta 24 h y ymd los descarga al volver.",
       "format": "M4A (AAC) hasta que lo cambies. Escribe /formato en el chat y elige uno de Ajustes → Preajustes.",
-      "limit": "{{size}} MB. Un audio más grande llega en partes. Si pides un video que no cabe, el bot te ofrece otra calidad.",
+      "limit": "{{size}}. Un audio más grande llega en partes. Si pides un video que no cabe, el bot te ofrece otra calidad.",
+      "limitApi": "{{size}}. Los audios y los videos llegan enteros.",
       "notKept": {
         "title": "ymd no pudo guardar tu cuenta",
         "body": "Funciona hasta que cierres ymd. Después tendrás que vincularla otra vez."
@@ -728,7 +733,26 @@
         "body": "Vuelve a intentarlo. Si sigue igual, desactiva Telegram y actívalo otra vez."
       }
     },
-    "step": "Paso {{n}} de 2",
+    "choose": {
+      "title": "¿Cómo quieres usarlo?",
+      "bot": {
+        "name": "Con bot",
+        "hint": "Lo más sencillo",
+        "size": "Canciones y videos de hasta 50 MB",
+        "asks": "Un audio más largo llega en partes",
+        "steps": "Se configura en 2 pasos"
+      },
+      "api": {
+        "name": "Con bot y API",
+        "hint": "Para videos en buena calidad",
+        "size": "Archivos de hasta unos 2 GB, enteros",
+        "asks": "Pide registrarte en my.telegram.org con tu número",
+        "steps": "Se configura en 3 pasos"
+      },
+      "note": "En los dos casos el bot es tuyo y ymd nunca entra a tu cuenta personal. Puedes cambiarlo después sin crear otro bot.",
+      "next": "Continuar"
+    },
+    "step": "Paso {{n}} de {{of}}",
     "create": {
       "title": "Crea tu bot",
       "open": "Abre <b>BotFather</b>, el bot de Telegram que crea bots, y pulsa <b>Create a New Bot</b>.",
@@ -753,10 +777,43 @@
         "again": "Con la clave copiada, ymd vuelve a intentarlo solo."
       }
     },
+    "api": {
+      "name": "API de Telegram",
+      "offer": "Para enviar archivos de hasta unos 2 GB. Es opcional.",
+      "inUse": "En uso: archivos de hasta unos 2 GB.",
+      "setUp": "Configurar",
+      "forget": "Quitar la API",
+      "forgetFailed": {
+        "title": "No se pudo quitar la API",
+        "body": "Desbloquea el llavero de tu sistema y vuelve a intentarlo."
+      },
+      "refused": {
+        "title": "Telegram rechazó los datos de la API",
+        "body": "ymd vuelve a 50 MB por archivo, y las canciones siguen llegando. Ponlos otra vez o sigue solo con el bot."
+      },
+      "botOnly": "Seguir solo con el bot",
+      "title": "Configura la API",
+      "about": "Con estos datos, tu bot envía archivos de hasta unos 2 GB. Se sacan una sola vez.",
+      "open": "Abre <b>my.telegram.org</b>, entra con tu número y elige <b>API development tools</b>.",
+      "fields": "Crea la app con estos dos campos y la plataforma <b>Desktop</b>. Si ya tienes una, usa sus datos.",
+      "paste": "Copia aquí los dos datos que te da.",
+      "mine": "Son tuyos y se guardan en el llavero de tu sistema. No los compartas: Telegram los asocia con tu número.",
+      "mineNotKept": "Son tuyos y duran hasta que cierres ymd, porque el llavero de tu sistema no está disponible. No los compartas: Telegram los asocia con tu número.",
+      "openSite": "Abrir my.telegram.org",
+      "wrong": {
+        "title": "Telegram no acepta esos datos",
+        "body": "Cópialos otra vez, completos: el api_id es un número y el api_hash tiene 32 letras y números."
+      },
+      "unreachable": {
+        "title": "No se pudo conectar con Telegram",
+        "body": "Revisa tu conexión a internet y vuelve a intentarlo. En algunas redes el bot funciona, pero la API está bloqueada."
+      }
+    },
     "linking": {
       "title": "Vincula tu cuenta",
       "saved": {
         "title": "Clave guardada",
+        "titleBoth": "Clave y API guardadas",
         "body": "En el llavero de tu sistema. ymd no vuelve a mostrar lo que guardas ahí."
       },
       "notKept": {
@@ -776,10 +833,10 @@
     },
     "off": {
       "title": "¿Desactivar Telegram?",
-      "body": "ymd borra la clave de este equipo, deja de conectarse a Telegram y cancela lo que esté enviando. Lo que ya está en el Registro se sigue descargando, y tus archivos no cambian.",
+      "body": "ymd borra tus claves de este equipo, deja de conectarse a Telegram y cancela lo que esté enviando. Lo que ya está en el Registro se sigue descargando, y tus archivos no cambian.",
       "bot": "El bot sigue en tu cuenta. Si ya no lo quieres, bórralo en BotFather.",
       "failed": {
-        "title": "No se pudo borrar la clave",
+        "title": "No se pudieron borrar tus claves",
         "body": "Desbloquea el llavero de tu sistema y vuelve a intentarlo."
       }
     },
@@ -790,7 +847,8 @@
       "progressNamed": "Avance del envío de {{title}}",
       "parts_one": "Llega en {{count}} parte",
       "parts_other": "Llega en {{count}} partes",
-      "tooLarge": "Pesa más de {{size}} MB",
+      "tooLarge": "Pesa más de {{size}}",
+      "needsApi": "Pesa más de {{size}}: hace falta la API",
       "stage": {
         "queued": "En cola para enviar",
         "preparing": "Preparando el envío",

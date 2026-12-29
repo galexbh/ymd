@@ -254,6 +254,7 @@ describe("error fixes", () => {
     expect(fixKind("disk_full")).toBe("folders");
     expect(fixKind("telegram_key")).toBe("addons");
     expect(fixKind("telegram_busy")).toBe("addons");
+    expect(fixKind("telegram_api")).toBe("addons");
     expect(fixKind("telegram_unreachable")).toBe("none");
     expect(fixKind("network")).toBe("none");
   });

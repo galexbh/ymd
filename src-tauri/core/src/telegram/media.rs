@@ -3,7 +3,7 @@
 //! What FFmpeg says of the file only makes it look better in the chat. Without it the file goes
 //! all the same; only cutting it needs FFmpeg.
 
-use super::api::Parcel;
+use super::parcel::{Parcel, What};
 use crate::addon::files::fits;
 use crate::addon::media::{ask, LIMIT};
 use crate::addon::Stop;
@@ -15,10 +15,24 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The largest file Telegram takes from a bot: "50 MB", which it doesn't say how it counts.
-pub const FILE_LIMIT: u64 = 50_000_000;
-/// The parts of an audio last the same, and with a variable rate one can be larger than another.
-pub const PART_SIZE: u64 = 48_000_000;
+/// How much a file can take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    pub file: u64,
+    /// The parts of an audio last the same, and with a variable rate one can be larger than another.
+    pub part: u64,
+}
+
+/// What Telegram takes from a bot: "50 MB", which it doesn't say how it counts.
+pub const BOT: Limits = Limits {
+    file: 50_000_000,
+    part: 48_000_000,
+};
+/// What it takes straight from an app: 4000 parts of 512 KiB, rounded down.
+pub const DIRECT: Limits = Limits {
+    file: 2_000_000_000,
+    part: 1_900_000_000,
+};
 /// How many times it cuts them again, one more each time, when one is still too large.
 const TRIES: u32 = 4;
 /// The largest picture Telegram takes with a file.
@@ -171,10 +185,11 @@ pub async fn picture(
     Ok(made.filter(|jpeg| !jpeg.is_empty() && jpeg.len() < PICTURE_MAX))
 }
 
-/// Cuts an audio in parts that Telegram takes, all of about the same length, in `dir`.
+/// Cuts an audio in parts that fit, all of about the same length, in `dir`.
 pub async fn cut<F: Future<Output = ()>>(
     file: &Path,
     size: u64,
+    limits: Limits,
     duration: Option<f64>,
     dir: &Path,
     tools: &Tools,
@@ -196,7 +211,7 @@ pub async fn cut<F: Future<Output = ()>>(
         return Err(CommandError::new(ErrorCode::DiskFull, why).into());
     }
     let extension = extension(file);
-    let least = parts_of(size);
+    let least = parts_of(size, limits);
     for count in least..least + TRIES {
         let mut parts = Vec::new();
         for n in 0..count {
@@ -215,7 +230,7 @@ pub async fn cut<F: Future<Output = ()>>(
             }
             let made = tokio::fs::metadata(&part).await;
             let made = made.map_err(|e| failed(e.kind().to_string()))?.len();
-            if made > FILE_LIMIT {
+            if made > limits.file {
                 break;
             }
             parts.push(part);
@@ -228,11 +243,11 @@ pub async fn cut<F: Future<Output = ()>>(
 }
 
 /// In how many parts an audio goes.
-pub fn parts_of(size: u64) -> u32 {
-    if size <= FILE_LIMIT {
+fn parts_of(size: u64, limits: Limits) -> u32 {
+    if size <= limits.file {
         return 1;
     }
-    u32::try_from(size.div_ceil(PART_SIZE)).unwrap_or(u32::MAX - TRIES)
+    u32::try_from(size.div_ceil(limits.part)).unwrap_or(u32::MAX - TRIES)
 }
 
 fn part_args(
@@ -264,7 +279,7 @@ fn extension(file: &Path) -> String {
     extension.to_ascii_lowercase()
 }
 
-/// What goes in the request for `file`, the part `part` of the ones there are.
+/// What goes for `file`, the part `part` of the ones there are.
 pub fn parcel<'a>(
     file: &'a Path,
     original: &'a Original<'_>,
@@ -280,33 +295,22 @@ pub fn parcel<'a>(
     let title = about.title.as_deref().unwrap_or(original.title);
     let title = title.chars().take(TITLE_CHARS).collect::<String>() + &which;
     let extension = extension(original.path);
-    let mut said = Vec::new();
-    let (method, field) = match (original.kind, extension.as_str()) {
-        (MediaKind::Audio, "mp3" | "m4a") => {
-            said.push(("title", title));
-            if let Some(artist) = &about.artist {
-                said.push(("performer", artist.chars().take(TITLE_CHARS).collect()));
-            }
-            ("sendAudio", "audio")
-        }
-        (MediaKind::Video, "mp4") => {
-            said.push(("caption", title));
-            said.push(("supports_streaming", "true".into()));
-            if let Some((width, height)) = about.frame {
-                said.push(("width", width.to_string()));
-                said.push(("height", height.to_string()));
-            }
-            ("sendVideo", "video")
-        }
-        // The chat shows its name.
-        _ => ("sendDocument", "document"),
+    let parts = part.map_or(1, |(_, of)| of);
+    let duration = about.duration.map(|whole| whole / parts as f64);
+    let artist = about.artist.as_ref();
+    let what = match (original.kind, extension.as_str()) {
+        (MediaKind::Audio, "mp3" | "m4a") => What::Song {
+            title,
+            performer: artist.map(|who| who.chars().take(TITLE_CHARS).collect()),
+            duration,
+        },
+        (MediaKind::Video, "mp4") => What::Video {
+            caption: title,
+            frame: about.frame,
+            duration,
+        },
+        _ => What::Document,
     };
-    if method != "sendDocument" {
-        if let Some(duration) = about.duration {
-            let parts = part.map_or(1, |(_, of)| of);
-            said.push(("duration", format!("{:.0}", duration / parts as f64)));
-        }
-    }
     let stem = original.path.file_stem().unwrap_or_default();
     let dot = if extension.is_empty() { "" } else { "." };
     let name = format!("{}{which}{dot}{extension}", stem.to_string_lossy());
@@ -314,11 +318,9 @@ pub fn parcel<'a>(
     let name = name.replace(|c: char| c.is_control() || matches!(c, '"' | '\\'), "_");
     Parcel {
         chat,
-        method,
-        field,
         file,
         name,
-        about: said,
+        what,
         picture: original.picture.as_deref(),
     }
 }
@@ -359,11 +361,13 @@ mod tests {
 
     #[test]
     fn parts_fit() {
-        assert_eq!(parts_of(0), 1);
-        assert_eq!(parts_of(FILE_LIMIT), 1);
-        assert_eq!(parts_of(FILE_LIMIT + 1), 2);
-        assert_eq!(parts_of(PART_SIZE * 2), 2);
-        assert_eq!(parts_of(PART_SIZE * 2 + 1), 3);
+        for limits in [BOT, DIRECT] {
+            assert_eq!(parts_of(0, limits), 1);
+            assert_eq!(parts_of(limits.file, limits), 1);
+            assert_eq!(parts_of(limits.file + 1, limits), 2);
+            assert_eq!(parts_of(limits.part * 2, limits), 2);
+            assert_eq!(parts_of(limits.part * 2 + 1, limits), 3);
+        }
     }
 
     #[test]
@@ -402,21 +406,25 @@ mod tests {
         let sent = |name: &str, kind| {
             let original = original(name, kind);
             let parcel = parcel(Path::new("x"), &original, None, 7);
-            (parcel.method, parcel.field, parcel.about)
+            parcel.what
         };
-        let title = ("title", "Del Catálogo".to_owned());
-        let caption = ("caption", "Del Catálogo".to_owned());
-        let duration = ("duration", "100".to_owned());
-        let streaming = ("supports_streaming", "true".to_owned());
         let audio = |name| sent(name, MediaKind::Audio);
-        let as_song = ("sendAudio", "audio", vec![title, duration.clone()]);
+        let as_song = What::Song {
+            title: "Del Catálogo".into(),
+            performer: None,
+            duration: Some(100.0),
+        };
         assert_eq!(audio("a.MP3"), as_song);
         assert_eq!(audio("a.m4a"), as_song);
-        assert_eq!(audio("a.flac"), ("sendDocument", "document", vec![]));
+        assert_eq!(audio("a.flac"), What::Document);
         let video = |name| sent(name, MediaKind::Video);
-        let as_video = ("sendVideo", "video", vec![caption, streaming, duration]);
+        let as_video = What::Video {
+            caption: "Del Catálogo".into(),
+            frame: None,
+            duration: Some(100.0),
+        };
         assert_eq!(video("a.mp4"), as_video);
-        assert_eq!(video("a.mkv"), ("sendDocument", "document", vec![]));
+        assert_eq!(video("a.mkv"), What::Document);
     }
 
     #[test]
@@ -425,8 +433,12 @@ mod tests {
         song.about.title = Some("Mezcla".into());
         let part = parcel(Path::new("x"), &song, Some((1, 4)), 7);
         assert_eq!(part.name, "mi _mezcla_ (parte 2 de 4).mp3");
-        assert_eq!(part.about[0], ("title", "Mezcla (parte 2 de 4)".into()));
-        assert_eq!(part.about[1], ("duration", "25".into()));
+        let expected = What::Song {
+            title: "Mezcla (parte 2 de 4)".into(),
+            performer: None,
+            duration: Some(25.0),
+        };
+        assert_eq!(part.what, expected);
         song.english = true;
         let part = parcel(Path::new("x"), &song, Some((0, 2)), 7);
         assert_eq!(part.name, "mi _mezcla_ (part 1 of 2).mp3");

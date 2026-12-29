@@ -20,6 +20,23 @@ pub async fn telegram_set_key(state: State<'_>, key: String) -> CmdResult<Telegr
     state.telegram.set_key(&key).await
 }
 
+/// Uses the `api_id` and the `api_hash` of the person, once Telegram accepts them. From then on the
+/// bot sends large files too. They are not in the answer.
+#[tauri::command]
+pub async fn telegram_set_api(
+    state: State<'_>,
+    api_id: String,
+    api_hash: String,
+) -> CmdResult<TelegramStatus> {
+    state.telegram.set_api(&api_id, &api_hash).await
+}
+
+/// Deletes them. The bot stays.
+#[tauri::command]
+pub async fn telegram_forget_api(state: State<'_>) -> CmdResult<TelegramStatus> {
+    state.telegram.forget_api().await
+}
+
 /// Waits for the person to press the start button of the bot, at the address it answers with.
 #[tauri::command]
 pub async fn telegram_link(state: State<'_>) -> CmdResult<TelegramStatus> {

@@ -6,7 +6,13 @@ import { ErrorNotice } from "../../ui";
 import { useErrorFixes } from "../shared/errorFixes";
 
 /** Trying again changes nothing. */
-const FINAL: ErrorCode[] = ["telegram_key", "telegram_busy", "telegram_too_large", "file_changed"];
+const FINAL: ErrorCode[] = [
+  "telegram_key",
+  "telegram_busy",
+  "telegram_too_large",
+  "telegram_api",
+  "file_changed",
+];
 
 /** A file that could not be sent: what happened and what to do. */
 export function TelegramNotice({ run, backToRow }: { run: TelegramSend; backToRow: () => void }) {

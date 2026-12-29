@@ -617,6 +617,9 @@ pub enum ErrorCode {
     TelegramBlocked,
     /// Telegram does not take files this large from a bot.
     TelegramTooLarge,
+    /// Telegram does not accept the `api_id` and the `api_hash`, or they are no longer in the
+    /// keychain.
+    TelegramApi,
     /// There is no way to Telegram, or it did not answer.
     TelegramUnreachable,
     /// Something of Telegram failed for a reason without a code of its own.
@@ -971,7 +974,19 @@ pub struct TelegramAccount {
     pub username: Option<String>,
 }
 
-/// What there is of Telegram. Never the key of the bot.
+/// The data of the person's own Telegram app, with which the bot can send large files.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TelegramApi {
+    /// Only the bot, which is all it needs for the rest.
+    #[default]
+    Off,
+    On,
+    /// Telegram stopped accepting them: until there are others, it is as if there were none.
+    Refused,
+}
+
+/// What there is of Telegram. Never the key of the bot, nor the data of the app.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TelegramStatus {
@@ -989,7 +1004,8 @@ pub struct TelegramStatus {
     /// Why it takes no requests from the chat now. Without a connection it tries again by itself;
     /// for any other reason, once it is asked to.
     pub chat_trouble: Option<ErrorCode>,
-    /// Bytes of the largest file it takes.
+    pub api: TelegramApi,
+    /// Bytes of the largest file it takes: far more with `api`.
     pub file_limit: u64,
     /// Bytes of each part of an audio that is larger.
     pub part_size: u64,

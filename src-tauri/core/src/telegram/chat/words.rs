@@ -237,15 +237,19 @@ impl Words {
 
     /// A video that a bot cannot send.
     pub fn too_large(self, size: u64, limit: u64, seq: u64) -> String {
-        let (size, limit) = (Self::megabytes(size), limit / 1_000_000);
+        let limit = match limit / 1_000_000 {
+            gigas @ 1000.. => format!("{}\u{a0}GB", gigas / 1000),
+            megas => format!("{megas}\u{a0}MB"),
+        };
+        let size = Self::megabytes(size);
         let number = self.number(seq);
         match self.english {
             true => format!(
-                "It takes {size}, and a bot can send up to {limit}\u{a0}MB. It stayed on your PC, \
+                "It takes {size}, and a bot can send up to {limit}. It stayed on your PC, \
                  with the {number}."
             ),
             false => format!(
-                "Pesa {size} y un bot puede enviar hasta {limit}\u{a0}MB. Se quedó en tu PC, con \
+                "Pesa {size} y un bot puede enviar hasta {limit}. Se quedó en tu PC, con \
                  el {number}."
             ),
         }
@@ -319,9 +323,11 @@ impl Words {
                 "No se pudo conectar con Telegram",
                 "Couldn’t connect to Telegram",
             ),
-            E::TelegramFailed | E::TelegramKey | E::TelegramBusy | E::TelegramBlocked => {
-                ("Algo falló con Telegram", "Something failed with Telegram")
-            }
+            E::TelegramFailed
+            | E::TelegramKey
+            | E::TelegramBusy
+            | E::TelegramBlocked
+            | E::TelegramApi => ("Algo falló con Telegram", "Something failed with Telegram"),
             // The rest are of other add-ons.
             _ => (
                 "La descarga falló por un motivo inesperado",
@@ -426,6 +432,11 @@ mod tests {
             spanish.too_large(213_400_000, 50_000_000, 27),
             "Pesa 214\u{a0}MB y un bot puede enviar hasta 50\u{a0}MB. Se quedó en tu PC, con el \
              N.º 000027."
+        );
+        assert_eq!(
+            english.too_large(2_100_000_000, 2_000_000_000, 27),
+            "It takes 2100\u{a0}MB, and a bot can send up to 2\u{a0}GB. It stayed on your PC, with \
+             the No. 000027."
         );
         assert_eq!(
             english.smaller(480, 30_100_000),

@@ -72,6 +72,23 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# A large file for Telegram is encrypted whole. Without optimizing, that is most of what its tests
+# take.
+[profile.dev.package.aes]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.grammers-crypto]
+opt-level = 3
+
+[profile.dev.package.grammers-mtproto]
+opt-level = 3
+
+[profile.dev.package.grammers-mtsender]
+opt-level = 3
+
 # Optimized for size: over a quarter off the executable, for a few milliseconds more hashing a
 # download. Fat LTO in a single unit takes off another 7 %, but doubles the build time.
 # Unwinding stays on: the job queue catches panics.

@@ -50,6 +50,7 @@ import {
   type SeparationOptions,
   type SeparationOutput,
   type SeparationQuality,
+  type TelegramApi,
   type TelegramSend,
   type TelegramStage,
   type TelegramStatus,
@@ -144,6 +145,8 @@ export interface MockBackendOptions {
   noGraphics?: boolean;
   /** Where Telegram is at the start. Default "off". */
   telegram?: TelegramStage;
+  /** whether its bot has the API of Telegram. Default "off". */
+  telegramApi?: TelegramApi;
   /** the system has no keychain: the key of the bot is not kept */
   noKeychain?: boolean;
   /** Simulated latencies. Default all 0 (tests); the dev boot uses realistic values. */
@@ -378,10 +381,19 @@ const START_MS = 1500;
 /** What it takes to ask Telegram for the chat again. */
 const LISTEN_MS = 600;
 const LINK_MS = 10 * 60_000;
+/** What it takes to try the data of the API. */
+const API_MS = 1500;
 const BOT_KEY = /^[0-9]{5,20}:[A-Za-z0-9_-]{30,}$/;
 /** Not the key of any bot. */
 export const MOCK_BOT_KEY = "123456789:AAExampleExampleExample-Example_Exa";
 const BOT = "ymd_k7p3x_bot";
+/** Not the data of any app. */
+export const MOCK_API = { id: "1234567", hash: "0123456789abcdef0123456789abcdef" };
+/** What it says of the API, with the limits that come with it. */
+const withApi = (api: TelegramApi) =>
+  api === "on"
+    ? { api, fileLimit: 2_000_000_000, partSize: 1_900_000_000 }
+    : { api, fileLimit: 50_000_000, partSize: 48_000_000 };
 
 /** The models between two languages, like `translator::route`. */
 const route = (from: string, to: string) =>
@@ -446,6 +458,8 @@ export class MockBackend {
   private telegramRefuses: ErrorCode | null = null;
   /** the keychain does not let go of the key */
   private telegramOffFails = false;
+  /** what it says of the next data of the API, or null when it takes them */
+  private telegramApiFails: ErrorCode | null = null;
   /** why the chat can't be listened to again, or null when it can */
   private telegramListenFails: ErrorCode | null = null;
   /** the last key that was of no use */
@@ -495,8 +509,7 @@ export class MockBackend {
       kept: !options.noKeychain,
       trouble: null,
       chatTrouble: null,
-      fileLimit: 50_000_000,
-      partSize: 48_000_000,
+      ...withApi((stage !== "off" && options.telegramApi) || "off"),
     };
     this.braveRunning = options.braveRunning ?? true;
     this.firefoxInstalled = options.firefoxInstalled ?? true;
@@ -729,7 +742,18 @@ export class MockBackend {
     this.telegramRefuses = code;
   }
 
-  /** The keychain is locked, so Telegram can't be turned off. */
+  /** What setting up the API fails with from now on; null = Telegram takes the data. */
+  setTelegramApiFails(code: ErrorCode | null): void {
+    this.telegramApiFails = code;
+  }
+
+  /** Telegram stops taking the data of the API that ymd has. */
+  refuseTelegramApi(): void {
+    if (this.telegram.api !== "on") throw new Error("the API is not in use");
+    this.setTelegram(withApi("refused"));
+  }
+
+  /** The keychain is locked, so Telegram can't be turned off, nor its API removed. */
   setTelegramOffFails(fails: boolean): void {
     this.telegramOffFails = fails;
   }
@@ -908,6 +932,12 @@ export class MockBackend {
         return this.lookForKey();
       case "telegram_set_key":
         return this.useKey(String(a.key ?? "").trim());
+      case "telegram_set_api":
+        return this.useApi(String(a.apiId ?? ""), String(a.apiHash ?? ""));
+      case "telegram_forget_api":
+        if (this.telegramOffFails) throw commandError("unknown", "the keychain is locked");
+        this.setTelegram(withApi("off"));
+        return clone(this.telegram);
       case "telegram_link":
         return this.telegramLink();
       case "telegram_stop_linking":
@@ -2118,6 +2148,20 @@ export class MockBackend {
     return clone(this.telegram);
   }
 
+  private async useApi(id: string, hash: string): Promise<TelegramStatus> {
+    if (this.telegram.stage === "off") throw commandError("telegram_key", "there is no key");
+    const isId = /^[0-9]{1,10}$/.test(id.trim()) && Number(id) > 0 && Number(id) < 2 ** 31;
+    if (!isId || !/^[0-9a-f]{32}$/i.test(hash.trim())) {
+      throw commandError("telegram_api", "they are not the data of an app");
+    }
+    await this.wait(API_MS);
+    if (this.telegramApiFails) {
+      throw commandError(this.telegramApiFails, "Telegram: it did not work");
+    }
+    this.setTelegram(withApi("on"));
+    return clone(this.telegram);
+  }
+
   private telegramLink(): TelegramStatus {
     if (this.telegram.stage === "off") throw commandError("telegram_key", "there is no key");
     this.stopLinking();
@@ -2143,6 +2187,7 @@ export class MockBackend {
       account: null,
       trouble: null,
       chatTrouble: null,
+      ...withApi("off"),
     });
     return clone(this.telegram);
   }

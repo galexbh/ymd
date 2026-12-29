@@ -42,6 +42,7 @@ export function fixKind(code: ErrorCode): FixKind {
       return "updateYtdlp";
     case "telegram_key":
     case "telegram_busy":
+    case "telegram_api":
       return "addons";
     default:
       return "none";

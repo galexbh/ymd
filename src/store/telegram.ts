@@ -15,10 +15,15 @@ export function onTelegramSend(fn: SendListener): () => void {
   return () => listeners.delete(fn);
 }
 
+/** How the person wants to use it. Telegram's API is only for files a bot can't send by itself. */
+export type TelegramWay = "bot" | "api";
+
 interface TelegramState {
   /** null until it is known. The commands that change it announce it: nobody else sets it. */
   status: TelegramStatus | null;
   byItem: Record<number, TelegramSend>;
+  /** What was chosen when turning it on, for whoever leaves it half way and comes back. */
+  way: TelegramWay;
   send: (itemId: number) => Promise<void>;
   /** stops a file, or dismisses one that failed */
   cancel: (runId: string) => Promise<void>;
@@ -29,6 +34,7 @@ interface TelegramState {
 export const useTelegram = create<TelegramState>((set, get) => ({
   status: null,
   byItem: {},
+  way: "bot",
 
   send: async (itemId) => {
     await api.telegramSend(itemId);
@@ -70,8 +76,11 @@ export async function connectTelegram(): Promise<() => void> {
 
 export function resetTelegramStore() {
   listeners.clear();
-  useTelegram.setState({ status: null, byItem: {} });
+  useTelegram.setState({ status: null, byItem: {}, way: "bot" });
 }
+
+/** Bytes of the largest file its bot takes with the API. */
+export const API_LIMIT = 2_000_000_000;
 
 /** The chat with the bot. */
 export const chatAddress = (bot: string) => `https://t.me/${bot}`;

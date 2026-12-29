@@ -26,7 +26,6 @@ use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use words::Words;
@@ -140,7 +139,7 @@ impl Telegram {
     /// Stops all there is under way with the bot, to go on with it the next time ymd opens.
     pub(super) fn hush(&self) {
         if let Some(session) = self.state().session.as_mut() {
-            session.alive = watch::Sender::new(());
+            session.alive = None;
         }
     }
 

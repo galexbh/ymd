@@ -53,6 +53,7 @@ const ERROR_CODES = {
   telegram_busy: true,
   telegram_blocked: true,
   telegram_too_large: true,
+  telegram_api: true,
   telegram_unreachable: true,
   telegram_failed: true,
   unknown: true,

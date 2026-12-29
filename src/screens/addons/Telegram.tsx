@@ -1,7 +1,9 @@
 // The Telegram add-on. Unlike the others there is nothing to install: turning it on is creating a
-// bot (step 1) and pressing its start button (step 2). ymd finds out about both by itself.
+// bot and pressing its start button, and ymd finds out about both by itself. In between, whoever
+// wants large files sets up Telegram's API. It can also be done later, from the card.
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
+  Check,
   CircleAlert,
   CircleDashed,
   ClipboardPaste,
@@ -19,14 +21,17 @@ import fromPhone from "../../assets/addons/telegram-share.webp";
 import { copyText, openExternal, osPlatform } from "../../app/native";
 import { api, toCommandError } from "../../ipc/commands";
 import type { CommandError, ErrorCode, TelegramStatus } from "../../ipc/types";
-import { chatAddress } from "../../store/telegram";
+import { chatAddress, useTelegram, type TelegramWay } from "../../store/telegram";
 import { Button, Dialog, ErrorNotice, Icon, Notice, StatusChip, TextField } from "../../ui";
-import { megabytes } from "../shared/labels";
+import { limitSize } from "../shared/labels";
 import screen from "../shared/screen.module.css";
 import s from "./addons.module.css";
 
 const BOTFATHER = "https://t.me/botfather?startapp";
 const BOT_NAME = "ymd";
+/** Where Telegram gives the data of its API. */
+const API_SITE = "https://my.telegram.org";
+const API_TITLE = "ymd";
 /** How often it looks for the key, and the longest it waits when Telegram does not answer well. */
 const LOOK_MS = 1000;
 const LOOK_MAX_MS = 30_000;
@@ -37,12 +42,18 @@ const FEATURES = [
   { key: "catalog", image: fromCatalog },
 ] as const;
 
-/** A name for the bot that is probably free: they are unique in all of Telegram. */
-function freeName(): string {
+const WAYS: TelegramWay[] = ["bot", "api"];
+const choose = (way: TelegramWay) => useTelegram.setState({ way });
+
+function randomLetters(count: number): string {
   const letters = "abcdefghijkmnpqrstuvwxyz23456789";
-  const random = crypto.getRandomValues(new Uint8Array(6));
-  return `ymd_${Array.from(random, (n) => letters[n % letters.length]).join("")}_bot`;
+  const random = crypto.getRandomValues(new Uint8Array(count));
+  return Array.from(random, (n) => letters[n % letters.length]).join("");
 }
+/** A name for the bot that is probably free: they are unique in all of Telegram. */
+const freeName = () => `ymd_${randomLetters(6)}_bot`;
+/** The same for the app of the API, which only takes letters and digits. */
+const freeShortName = () => `ymd${randomLetters(5)}`;
 
 const open = (address: string) => void openExternal(address).catch(() => {});
 
@@ -90,11 +101,11 @@ export function TelegramDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [setup, setSetup] = useState(false);
+  const [page, setPage] = useState<Page>("about");
+  const way = useTelegram((state) => state.way);
   const [turningOff, setTurningOff] = useState(false);
   const { stage } = status;
-  // The steps follow what there is: a bot, and then an account.
-  const view = stage === "on" || !setup ? "about" : stage === "off" ? "create" : "link";
+  const view = viewOf(page, way, status);
   const about = useId();
   const main = useRef<HTMLButtonElement>(null);
 
@@ -102,13 +113,14 @@ export function TelegramDialog({
   // be used.
   useEffect(() => {
     if (isOpen && !turningOff && document.activeElement === document.body) main.current?.focus();
-  }, [isOpen, turningOff, view, stage, status.link, status.chatTrouble]);
+  }, [isOpen, turningOff, view, stage, status.link, status.chatTrouble, status.api]);
 
   const close = () => {
-    setSetup(false);
+    setPage("about");
     onClose();
   };
-  const shared = { status, main, onCancel: close };
+  const of = way === "api" || status.api === "on" ? 3 : 2;
+  const shared = { status, main, of, onCancel: close };
 
   return (
     <>
@@ -128,7 +140,8 @@ export function TelegramDialog({
                   leadingIcon={PowerOff}
                   onClick={() => {
                     // Once off, it starts from the beginning.
-                    setSetup(false);
+                    setPage("about");
+                    choose("bot");
                     setTurningOff(true);
                   }}
                 >
@@ -152,7 +165,7 @@ export function TelegramDialog({
                   ref={main}
                   data-autofocus
                   variant="primary"
-                  onClick={() => setSetup(true)}
+                  onClick={() => setPage(stage === "off" ? "choose" : "steps")}
                 >
                   {t(stage === "off" ? "telegram.activate" : "telegram.link")}
                 </Button>
@@ -161,8 +174,22 @@ export function TelegramDialog({
           )
         }
       >
-        {view === "about" && <About id={about} status={status} />}
+        {view === "about" && <About id={about} status={status} onSetUpApi={() => setPage("api")} />}
+        {view === "choose" && (
+          <ChooseStep way={way} onNext={() => setPage("steps")} onCancel={close} />
+        )}
         {view === "create" && <CreateStep {...shared} />}
+        {view === "api" &&
+          (stage === "on" ? (
+            // From the card, and back to it.
+            <ApiStep
+              {...shared}
+              onCancel={() => setPage("about")}
+              onDone={() => setPage("about")}
+            />
+          ) : (
+            <ApiStep {...shared} onWithout={() => choose("bot")} />
+          ))}
         {view === "link" && <LinkStep {...shared} />}
       </Dialog>
       <OffDialog open={isOpen && turningOff} onClose={() => setTurningOff(false)} />
@@ -170,11 +197,39 @@ export function TelegramDialog({
   );
 }
 
+/** What was asked for: the card, how to use it, its steps, or the API with everything else on. */
+type Page = "about" | "choose" | "steps" | "api";
+
+/** The steps follow what there is: a bot, the API if it was chosen, and then an account. */
+function viewOf(page: Page, way: TelegramWay, { stage, api: large }: TelegramStatus) {
+  if (page === "choose" && stage === "off") return "choose";
+  if (page === "api" && stage === "on") return "api";
+  if (page === "steps" && stage === "off") return "create";
+  if (page === "steps" && stage === "unlinked") {
+    return way === "api" && large !== "on" ? "api" : "link";
+  }
+  return "about";
+}
+
 /** What it is for, or what it is linked to. */
-function About({ id, status }: { id: string; status: TelegramStatus }) {
+function About({
+  id,
+  status,
+  onSetUpApi,
+}: {
+  id: string;
+  status: TelegramStatus;
+  onSetUpApi: () => void;
+}) {
   const { t } = useTranslation();
   const { stage, account, bot, chatTrouble } = status;
-  const size = megabytes(status.fileLimit);
+  const size = limitSize(status.fileLimit);
+  const limit =
+    stage === "off"
+      ? t("telegram.facts.limitOff", { size })
+      : stage === "unlinked"
+        ? size
+        : t(status.api === "on" ? "telegram.on.limitApi" : "telegram.on.limit", { size });
   return (
     <>
       <div className={s.intro}>
@@ -216,6 +271,7 @@ function About({ id, status }: { id: string; status: TelegramStatus }) {
           {t("telegram.on.notKept.body")}
         </Notice>
       )}
+      {stage === "on" && status.api === "refused" && <ApiRefused onSetUp={onSetUpApi} />}
       <dl className={s.facts}>
         {stage === "off" && (
           <Fact name={t("addons.facts.download")}>{t("telegram.facts.download")}</Fact>
@@ -227,10 +283,12 @@ function About({ id, status }: { id: string; status: TelegramStatus }) {
         )}
         {bot && <Fact name={t("telegram.facts.bot")}>@{bot}</Fact>}
         {stage === "on" && <Fact name={t("telegram.facts.format")}>{t("telegram.on.format")}</Fact>}
-        <Fact name={t("telegram.facts.limit")}>
-          {t(stage === "on" ? "telegram.on.limit" : "telegram.size", { size })}
-        </Fact>
+        <Fact name={t("telegram.facts.limit")}>{limit}</Fact>
       </dl>
+      {/* What can wait goes last: how to ask from the phone has to be in sight. */}
+      {stage === "on" && status.api !== "refused" && (
+        <ApiOption inUse={status.api === "on"} onSetUp={onSetUpApi} />
+      )}
     </>
   );
 }
@@ -241,6 +299,80 @@ const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
     <dd>{children}</dd>
   </div>
 );
+
+/** Does without Telegram's API. */
+function useForgetApi() {
+  const [working, setWorking] = useState(false);
+  const [failure, setFailure] = useState<CommandError | null>(null);
+  const forget = async () => {
+    setWorking(true);
+    setFailure(null);
+    try {
+      await api.telegramForgetApi();
+    } catch (e) {
+      setFailure(toCommandError(e));
+    }
+    setWorking(false);
+  };
+  return { working, failure, forget: () => void forget() };
+}
+
+/** Telegram stopped taking the data of its API: the bot goes on as if it had none. */
+function ApiRefused({ onSetUp }: { onSetUp: () => void }) {
+  const { t } = useTranslation();
+  const { working, failure, forget } = useForgetApi();
+  return (
+    <>
+      <Notice
+        tone="warning"
+        title={t("telegram.api.refused.title")}
+        actions={[
+          { label: t("telegram.api.setUp"), variant: "secondary", onClick: onSetUp },
+          { label: t("telegram.api.botOnly"), loading: working, onClick: forget },
+        ]}
+      >
+        {t("telegram.api.refused.body")}
+      </Notice>
+      {failure && <ForgetFailed detail={failure.detail} />}
+    </>
+  );
+}
+
+/** Telegram's API, to set it up or to do without it. */
+function ApiOption({ inUse, onSetUp }: { inUse: boolean; onSetUp: () => void }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const { working, failure, forget } = useForgetApi();
+  return (
+    <>
+      <section className={s.option} aria-labelledby={id}>
+        <div>
+          <h3 id={id}>{t("telegram.api.name")}</h3>
+          <p>{t(inUse ? "telegram.api.inUse" : "telegram.api.offer")}</p>
+        </div>
+        {inUse ? (
+          <Button key="forget" loading={working} onClick={forget}>
+            {t("telegram.api.forget")}
+          </Button>
+        ) : (
+          <Button key="setUp" onClick={onSetUp}>
+            {t("telegram.api.setUp")}
+          </Button>
+        )}
+      </section>
+      {failure && <ForgetFailed detail={failure.detail} />}
+    </>
+  );
+}
+
+function ForgetFailed({ detail }: { detail: string }) {
+  const { t } = useTranslation();
+  return (
+    <Notice tone="error" title={t("telegram.api.forgetFailed.title")} detail={detail}>
+      {t("telegram.api.forgetFailed.body")}
+    </Notice>
+  );
+}
 
 /** Why ymd takes no links from the chat. Without a connection it tries again by itself, and a key
  * that is of no use needs a new one: only the rest can be asked for again. */
@@ -303,14 +435,16 @@ function NotKept() {
 interface StepProps {
   status: TelegramStatus;
   main: React.RefObject<HTMLButtonElement | null>;
+  /** How many steps there are. */
+  of: number;
   onCancel: () => void;
 }
 
-function StepHead({ n, title }: { n: number; title: string }) {
+function StepHead({ n, of, title }: { n: number; of: number; title: string }) {
   const { t } = useTranslation();
   return (
     <div>
-      <p className={s.count}>{t("telegram.step", { n })}</p>
+      <p className={s.count}>{t("telegram.step", { n, of })}</p>
       <h3 className={s.stepTitle}>{title}</h3>
     </div>
   );
@@ -325,8 +459,82 @@ const Waiting = ({ icon = LoaderCircle, children }: { icon?: LucideIcon; childre
 
 const bold = { b: <b /> };
 
+/** Before anything is created: how far each way goes, and what it asks for. */
+function ChooseStep({
+  way,
+  onNext,
+  onCancel,
+}: {
+  way: TelegramWay;
+  onNext: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const options = useRef<HTMLDivElement>(null);
+  // On the choice and not on its button, so that a screen reader says the question.
+  useEffect(() => options.current?.querySelector<HTMLInputElement>(":checked")?.focus(), []);
+  return (
+    <form
+      className={s.choose}
+      onSubmit={(e) => {
+        e.preventDefault();
+        onNext();
+      }}
+    >
+      <h3 id={`${id}-title`} className={s.stepTitle}>
+        {t("telegram.choose.title")}
+      </h3>
+      <div
+        ref={options}
+        role="radiogroup"
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-note`}
+        className={s.ways}
+      >
+        {WAYS.map((option) => (
+          <label key={option} className={s.way}>
+            <input
+              type="radio"
+              name="telegram-way"
+              value={option}
+              checked={way === option}
+              onChange={() => choose(option)}
+              aria-labelledby={`${id}-${option}`}
+              aria-describedby={`${id}-${option}-facts`}
+            />
+            <span id={`${id}-${option}`} className={s.wayName}>
+              {t(`telegram.choose.${option}.name`)}
+            </span>
+            <span id={`${id}-${option}-facts`} className={s.wayFacts}>
+              <span className={s.small}>{t(`telegram.choose.${option}.hint`)}</span>
+              {(["size", "asks", "steps"] as const).map((fact) => (
+                <span key={fact} className={s.wayFact}>
+                  <Icon icon={Check} size={14} />
+                  <span>{t(`telegram.choose.${option}.${fact}`)}</span>
+                </span>
+              ))}
+            </span>
+          </label>
+        ))}
+      </div>
+      <p id={`${id}-note`} className={s.small}>
+        {t("telegram.choose.note")}
+      </p>
+      <div className={s.stepFoot}>
+        <Button variant="ghost" onClick={onCancel}>
+          {t("common.cancel")}
+        </Button>
+        <Button type="submit" variant="primary">
+          {t("telegram.choose.next")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 /** Step 1: the person creates the bot and copies its key, that ymd takes from the clipboard. */
-function CreateStep({ status, main, onCancel }: StepProps) {
+function CreateStep({ status, main, of, onCancel }: StepProps) {
   const { t } = useTranslation();
   const [name] = useState(freeName);
   const [byHand, setByHand] = useState(false);
@@ -339,7 +547,7 @@ function CreateStep({ status, main, onCancel }: StepProps) {
   const code = failure?.code ?? status.trouble;
   return (
     <>
-      <StepHead n={1} title={t("telegram.create.title")} />
+      <StepHead n={1} of={of} title={t("telegram.create.title")} />
       {code && <KeyTrouble code={code} detail={failure?.detail} again={!byHand && !onFocusOnly} />}
       <ol className={s.steps}>
         <li>
@@ -520,8 +728,142 @@ function KeyForm({ onFailure }: { onFailure: (error: CommandError | null) => voi
   );
 }
 
-/** Step 2: the person presses the start button of the bot, with an address that works once. */
-function LinkStep({ status, main, onCancel }: StepProps) {
+/** Step 2 of 3, or something for later: the person gets the data of Telegram's API and writes them
+ * down here. */
+function ApiStep({
+  status,
+  main,
+  of,
+  onCancel,
+  onDone,
+  onWithout,
+}: StepProps & {
+  /** Telegram took them. While setting up the next step comes by itself. */
+  onDone?: () => void;
+  /** Goes on with only the bot. */
+  onWithout?: () => void;
+}) {
+  const { t } = useTranslation();
+  const [shortName] = useState(freeShortName);
+  const [failure, setFailure] = useState<CommandError | null>(null);
+  const title = t("telegram.api.title");
+  return (
+    <>
+      {onWithout ? (
+        <StepHead n={2} of={of} title={title} />
+      ) : (
+        <h3 className={s.stepTitle}>{title}</h3>
+      )}
+      <p>{t("telegram.api.about")}</p>
+      <ol className={s.steps}>
+        <li>
+          <p>
+            <Trans i18nKey="telegram.api.open" components={bold} />
+          </p>
+        </li>
+        <li>
+          <p>
+            <Trans i18nKey="telegram.api.fields" components={bold} />
+          </p>
+          <CopyValue label="App title" value={API_TITLE} />
+          <CopyValue label="Short name" value={shortName} />
+        </li>
+        <li>
+          <p>{t("telegram.api.paste")}</p>
+          <ApiForm onFailure={setFailure} onDone={onDone} />
+          {failure && <ApiTrouble failure={failure} />}
+        </li>
+      </ol>
+      <p className={s.small}>{t(status.kept ? "telegram.api.mine" : "telegram.api.mineNotKept")}</p>
+      <div className={s.stepFoot}>
+        {onWithout && (
+          <Button variant="ghost" className={s.aside} onClick={onWithout}>
+            {t("telegram.api.botOnly")}
+          </Button>
+        )}
+        <Button variant="ghost" onClick={onCancel}>
+          {t("common.cancel")}
+        </Button>
+        <Button
+          ref={main}
+          variant="primary"
+          leadingIcon={ExternalLink}
+          onClick={() => open(API_SITE)}
+        >
+          {t("telegram.api.openSite")}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** What is typed is in these fields and nowhere else, and goes with them. */
+function ApiForm({
+  onFailure,
+  onDone,
+}: {
+  onFailure: (error: CommandError | null) => void;
+  onDone?: () => void;
+}) {
+  const { t } = useTranslation();
+  const [id, setId] = useState("");
+  const [hash, setHash] = useState("");
+  const [saving, setSaving] = useState(false);
+  const ready = id.trim() !== "" && hash.trim() !== "";
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!ready || saving) return;
+    setSaving(true);
+    onFailure(null);
+    try {
+      await api.telegramSetApi(id, hash);
+      setId("");
+      setHash("");
+      onDone?.();
+    } catch (reason) {
+      onFailure(toCommandError(reason));
+    }
+    setSaving(false);
+  };
+  const plain = { mono: true, autoComplete: "off", spellCheck: false } as const;
+  return (
+    <form className={s.apiForm} onSubmit={(e) => void save(e)}>
+      <TextField
+        {...plain}
+        inputMode="numeric"
+        label="api_id"
+        value={id}
+        onChange={(e) => setId(e.target.value)}
+      />
+      <TextField
+        {...plain}
+        type="password"
+        label="api_hash"
+        value={hash}
+        onChange={(e) => setHash(e.target.value)}
+      />
+      <Button type="submit" loading={saving} disabled={!ready}>
+        {t("telegram.create.save")}
+      </Button>
+    </form>
+  );
+}
+
+function ApiTrouble({ failure: { code, detail } }: { failure: CommandError }) {
+  const { t } = useTranslation();
+  const known =
+    code === "telegram_api" ? "wrong" : code === "telegram_unreachable" ? "unreachable" : null;
+  if (!known) return <ErrorNotice code={code} detail={detail} />;
+  return (
+    <Notice tone="error" title={t(`telegram.api.${known}.title`)}>
+      {t(`telegram.api.${known}.body`)}
+    </Notice>
+  );
+}
+
+/** The last step: the person presses the start button of the bot, with an address that works
+ * once. */
+function LinkStep({ status, main, of, onCancel }: StepProps) {
   const { t } = useTranslation();
   const [asking, setAsking] = useState(true);
   const [failure, setFailure] = useState<CommandError | null>(null);
@@ -551,9 +893,12 @@ function LinkStep({ status, main, onCancel }: StepProps) {
   const code = failure?.code ?? (link ? null : trouble);
   return (
     <>
-      <StepHead n={2} title={t("telegram.linking.title")} />
+      <StepHead n={of} of={of} title={t("telegram.linking.title")} />
       {status.kept ? (
-        <Notice tone="success" title={t("telegram.linking.saved.title")}>
+        <Notice
+          tone="success"
+          title={t(`telegram.linking.saved.${status.api === "on" ? "titleBoth" : "title"}`)}
+        >
           {t("telegram.linking.saved.body")}
         </Notice>
       ) : (

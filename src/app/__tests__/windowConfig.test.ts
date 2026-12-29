@@ -25,6 +25,12 @@ describe("window configuration", () => {
     expect(Object.keys(rest)).toEqual(["$schema"]);
   });
 
+  // WebView2 keeps what is typed in the fields of a form, whatever `autocomplete` says: the api_id of
+  // Telegram, a one-time code or a link ended up in a file of its profile.
+  it("does not let the web view remember what is typed", () => {
+    expect(base[0].generalAutofillEnabled).toBe(false);
+  });
+
   it("allows just the window commands the title bar uses", () => {
     const own = permissions.filter((p) => typeof p === "string" && p.startsWith("core:window:"));
     expect(own).toEqual([
