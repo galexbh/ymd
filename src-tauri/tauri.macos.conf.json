@@ -11,6 +11,7 @@
         "minHeight": 560,
         "center": true,
         "dragDropEnabled": true,
+        "generalAutofillEnabled": false,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": {

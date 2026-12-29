@@ -12,6 +12,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - Si se corta internet a mitad de un archivo grande, el envío sigue por donde iba.
 - Los archivos de más de 50 MB van directo a los servidores de Telegram y no usan el proxy del sistema.
 
+### Correcciones
+
+- **Windows**: el autocompletado del sistema ya no recuerda lo que escribes en ymd, como un enlace, un nombre de usuario o un código de verificación. Antes lo guardaba en tu perfil de ymd, sin que ymd lo usara. Las contraseñas nunca se guardaron ahí.
+
 ## [0.18.1] - 2026-12-29
 
 ### Cambios
