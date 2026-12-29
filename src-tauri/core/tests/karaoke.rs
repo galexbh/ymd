@@ -62,6 +62,7 @@ enum Told {
 
 struct FakeEnv {
     root: PathBuf,
+    ffmpeg: PathBuf,
     settings: Arc<Settings>,
     karaoke: Mutex<Program>,
     separator: Mutex<Separator>,
@@ -78,7 +79,7 @@ impl KaraokeEnv for FakeEnv {
         Box::pin(async {
             Tools {
                 ytdlp: Some(FAKE.into()),
-                ffmpeg_dir: Some(shared()),
+                ffmpeg_dir: Some(self.ffmpeg.clone()),
                 ..Tools::default()
             }
         })
@@ -168,6 +169,18 @@ const HEARD: [(u64, u64, &str); 9] = [
 ];
 
 fn harness() -> Harness {
+    let limits = Limits {
+        ready: Duration::from_secs(3),
+        quiet: Duration::from_secs(1),
+    };
+    let patience = Patience {
+        prepare: limits,
+        sing: limits,
+    };
+    harness_with(shared(), patience)
+}
+
+fn harness_with(ffmpeg: PathBuf, patience: Patience) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
     for name in ["tmp", "Música", "bin", "site"] {
@@ -192,16 +205,9 @@ fn harness() -> Harness {
         })),
         history: History::open(&root.join("history.sqlite3")).unwrap(),
         root: root.clone(),
+        ffmpeg,
         told: Mutex::default(),
     });
-    let limits = Limits {
-        ready: Duration::from_secs(3),
-        quiet: Duration::from_secs(1),
-    };
-    let patience = Patience {
-        prepare: limits,
-        sing: limits,
-    };
     let turn = Arc::new(Semaphore::new(1));
     let h = Harness {
         _dir: dir,
@@ -1307,4 +1313,83 @@ async fn a_damaged_song_is_not_sung() {
     let lines = as_they_are(&h.karaoke.lyrics(item).await.unwrap());
     let saved = h.karaoke.save_lyrics(item, lines).await.unwrap_err();
     assert_eq!(saved.code, ErrorCode::SongDamaged);
+}
+
+/// The whole path with the real programs: a song is prepared with lyrics that somebody pastes, and
+/// sung for some seconds. Without network, and nothing is heard: both volumes are zero. Run with
+/// `YMD_TEST_KARAOKE`, `YMD_TEST_SEPARATOR` and `YMD_TEST_TRANSCRIBER` (the programs),
+/// `YMD_TEST_FAST` and `YMD_TEST_MODEL` (the models of the last two), `YMD_TEST_FFMPEG` (the
+/// folder it is in), `YMD_TEST_MEDIA` (a song) and `YMD_TEST_LYRICS` (a file with its lyrics).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs YMD_TEST_KARAOKE and the programs of the other add-ons"]
+async fn the_real_programs_prepare_and_sing() {
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let (Some(program), Some(ffmpeg), Some(media), Some(lyrics)) = (
+        var("YMD_TEST_KARAOKE"),
+        var("YMD_TEST_FFMPEG"),
+        var("YMD_TEST_MEDIA"),
+        var("YMD_TEST_LYRICS"),
+    ) else {
+        return;
+    };
+    let h = harness_with(ffmpeg, Patience::default());
+    *h.env.karaoke.lock().unwrap() = Program::Ready(program);
+    *h.env.separator.lock().unwrap() = Separator::Ready(separator::Engine {
+        exe: var("YMD_TEST_SEPARATOR").expect("the separator"),
+        fast: var("YMD_TEST_FAST").expect("its model"),
+        best: None,
+    });
+    *h.env.transcriber.lock().unwrap() = Transcriber::Ready(transcriber::Engine {
+        exe: var("YMD_TEST_TRANSCRIBER").expect("the transcriber"),
+        model: var("YMD_TEST_MODEL").expect("its model"),
+    });
+    let name = format!("Canción.{}", media.extension().unwrap().to_string_lossy());
+    let item = h.save(&name);
+    std::fs::copy(&media, h.root.join("Música").join(&name)).unwrap();
+
+    let started = Instant::now();
+    let text = std::fs::read_to_string(lyrics).unwrap();
+    let prep = h.prepare(item, paste(&text)).await;
+    let mut stage = None;
+    let ended = loop {
+        let last = h.told_of(&prep).pop().unwrap();
+        if stage != Some(last.stage) {
+            println!("{:>6.1} s {:?}", started.elapsed().as_secs_f64(), last.stage);
+            stage = Some(last.stage);
+        }
+        if matches!(last.stage, Stage::Done | Stage::Error) {
+            break last;
+        }
+        assert!(started.elapsed() < Duration::from_secs(600), "{last:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(ended.stage, Stage::Done, "{:?}", ended.error);
+    let folder = h.root.join("karaoke").join(&h.folders()[0]);
+    for file in names(&folder) {
+        let bytes = std::fs::metadata(folder.join(&file)).unwrap().len();
+        println!("{bytes:>9} {file}");
+    }
+    let lyrics = h.karaoke.lyrics(item).await.unwrap();
+    println!("{:?}", lyrics.marks);
+    for line in &lyrics.lines {
+        let sure = if line.sure { ' ' } else { '?' };
+        let words: Vec<_> = line.words.iter().map(|w| w.text.as_str()).collect();
+        println!("{:>7} {sure} {}", line.start, words.join(" "));
+    }
+
+    let song = h.karaoke.sing(item, 0.0, 0.0).await.unwrap();
+    h.sings(&song, SingPhase::Paused).await;
+    h.order(&song, SingOrder::Seek { ms: 30_000 });
+    h.order(&song, SingOrder::Play);
+    for _ in 0..5 {
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        h.order(&song, SingOrder::Alive);
+    }
+    let heard = h.sings(&song, SingPhase::Playing).await.ms;
+    assert!((33_000..35_000).contains(&heard), "{heard}");
+    h.order(&song, SingOrder::Pause);
+    h.sings(&song, SingPhase::Paused).await;
+    h.order(&song, SingOrder::Stop);
+    h.is_free().await;
+    h.is_idle().await;
 }
