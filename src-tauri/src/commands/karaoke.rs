@@ -2,8 +2,8 @@ use super::State;
 use crate::shell::in_view;
 use tauri::WebviewWindow;
 use ymd_core::model::{
-    CmdResult, DepsReport, JobId, KaraokeLyrics, KaraokeOptions, KaraokePrep, KaraokePrepRequest,
-    KaraokeSong, LyricLineEdit, SingOrder, SingState,
+    CmdResult, DepsReport, JobId, KaraokeFound, KaraokeLyrics, KaraokeOptions, KaraokePrep,
+    KaraokePrepRequest, KaraokeSong, LyricLineEdit, SingOrder, SingState,
 };
 
 /// The songs that can be sung, from the last one that was prepared.
@@ -16,6 +16,16 @@ pub async fn karaoke_songs(state: State<'_>) -> CmdResult<Vec<KaraokeSong>> {
 #[tauri::command]
 pub async fn karaoke_options(state: State<'_>, item_id: i64) -> CmdResult<KaraokeOptions> {
     state.karaoke.options(item_id).await
+}
+
+/// Looks in LRCLIB for the lyrics of a song, with the words that somebody wrote. Only they go there.
+#[tauri::command]
+pub async fn karaoke_find(
+    state: State<'_>,
+    item_id: i64,
+    words: String,
+) -> CmdResult<Vec<KaraokeFound>> {
+    state.karaoke.find(item_id, &words).await
 }
 
 /// Gets a song ready to be sung. One that is already being prepared answers with the run it has.

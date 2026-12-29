@@ -15,6 +15,7 @@ import type {
   HistoryQuery,
   Job,
   JobId,
+  KaraokeFound,
   KaraokeLyrics,
   KaraokeOptions,
   KaraokePrep,
@@ -133,6 +134,9 @@ export const api = {
   karaokeSongs: () => invoke<KaraokeSong[]>("karaoke_songs"),
   /** what lyrics there are for a catalog entry; it may ask the site, which takes some seconds */
   karaokeOptions: (itemId: number) => invoke<KaraokeOptions>("karaoke_options", { itemId }),
+  /** Asks LRCLIB for the lyrics of a song. Only `words` go there. */
+  karaokeFind: (itemId: number, words: string) =>
+    invoke<KaraokeFound[]>("karaoke_find", { itemId, words }),
   /** gets a song ready; one already being worked on answers with the run it has */
   karaokePrepare: (request: KaraokePrepRequest) =>
     invoke<KaraokePrep>("karaoke_prepare", { request }),

@@ -2,17 +2,19 @@
 //!
 //! - A song is prepared once ([`prepare`]), and it can be sung from then on without the original
 //!   file. It is of its entry of the catalog, and leaves with it.
-//! - Its words come from the captions that a person wrote, from what somebody pastes or from what a
-//!   program hears ([`lyrics`]), and get their times from the song ([`timing`]). Changing them
-//!   doesn't listen to it again.
+//! - Its words come from the captions that a person wrote, from an open database ([`lrclib`]), from
+//!   what somebody pastes or from what a program hears ([`lyrics`]), and get their times from the
+//!   song ([`timing`]). Changing them doesn't listen to it again.
 //! - What sounds and what it is like is in a folder ([`library`]); the words, in the catalog.
 //! - It is sung with a program of ymd's own ([`sing`]).
-//! - Nothing asks a site for anything until somebody wants the options of a song or prepares it.
+//! - Nothing asks a site for anything until somebody wants the options of a song, looks for its
+//!   lyrics or prepares it.
 //! - The logs only get how something ended and its error code: no titles, no paths and not a word of
 //!   the lyrics.
 
 pub mod engine;
 pub mod library;
+pub mod lrclib;
 pub mod lyrics;
 pub mod prepare;
 pub mod sing;
@@ -20,7 +22,7 @@ pub mod timing;
 
 use crate::addon::program::{Failure, Limits};
 use crate::addon::runs::Runs;
-use crate::addon::{blocking, changed, Later, SHUTDOWN_LIMIT};
+use crate::addon::{blocking, changed, media, Later, Stop, SHUTDOWN_LIMIT};
 use crate::deps::karaoke::Karaoke as Program;
 use crate::deps::separator::Separator;
 use crate::deps::transcriber::Transcriber;
@@ -28,12 +30,14 @@ use crate::deps::Tools;
 use crate::history::songs::{Lyrics, Song};
 use crate::history::{History, Recording};
 use crate::model::{
-    CmdResult, CommandError, ErrorCode, JobId, KaraokeLyrics, KaraokeOptions, KaraokePrep,
-    KaraokeSong, LyricLineEdit, LyricsMarks, LyricsSource, Settings, SingOrder, SingState,
+    CmdResult, CommandError, ErrorCode, JobId, KaraokeFound, KaraokeLyrics, KaraokeOptions,
+    KaraokePrep, KaraokeSong, LyricLineEdit, LyricsMarks, LyricsSource, Settings, SingOrder,
+    SingState,
 };
 use sing::Stage;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::{watch, Semaphore};
 
@@ -53,6 +57,10 @@ pub trait KaraokeEnv: Send + Sync + 'static {
     /// Where the folders of the songs are.
     fn songs_dir(&self) -> PathBuf;
     fn history(&self) -> &History;
+    /// Where LRCLIB is.
+    fn lrclib(&self) -> &str {
+        lrclib::LRCLIB
+    }
     fn prep(&self, prep: &KaraokePrep);
     /// There are other songs, or one has other lyrics.
     fn songs_changed(&self);
@@ -163,6 +171,31 @@ impl Karaoke {
             written: site.written,
             draft: hears || site.heard,
             prepared,
+        })
+    }
+
+    /// Looks in LRCLIB for the lyrics of a song, with the `words` that somebody wrote.
+    pub async fn find(self: &Arc<Self>, item_id: i64, words: &str) -> CmdResult<Vec<KaraokeFound>> {
+        let item = self.recording(item_id).await?;
+        let total = self.length(&item, &self.env.tools().await).await?;
+        lrclib::search(self.env.lrclib(), words, total).await
+    }
+
+    /// Until ymd closes.
+    fn closed(&self) -> impl Future<Output = ()> {
+        let mut closed = self.closing.subscribe();
+        async move {
+            // It only fails when Karaoke is gone, which is the same.
+            let _ = closed.wait_for(|closed| *closed).await;
+        }
+    }
+
+    /// How long the file of a song is.
+    async fn length(&self, item: &Recording, tools: &Tools) -> CmdResult<u64> {
+        let length = media::duration(Path::new(&item.filepath), tools, self.closed());
+        length.await.map_err(|stop| match stop {
+            Stop::Failed(e) => e,
+            Stop::Canceled => closing(),
         })
     }
 

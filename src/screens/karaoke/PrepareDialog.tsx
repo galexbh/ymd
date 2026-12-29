@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { MicVocal } from "lucide-react";
+import { MicVocal, Search, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "../../i18n";
 import { api, toCommandError } from "../../ipc/commands";
@@ -8,15 +8,18 @@ import { depById, isPresent, useDeps } from "../../store/deps";
 import { useKaraoke } from "../../store/karaoke";
 import { Button, Dialog, ErrorNotice, formatBytes } from "../../ui";
 import { languageWord } from "../catalog/languages";
+import { FindLyrics } from "./FindLyrics";
 import { LyricsField } from "./LyricsField";
 import { isUsable } from "./lines";
+import { useFinder } from "./useFinder";
 import s from "./karaoke.module.css";
 
 interface Song {
   id: number;
   title: string;
 }
-type From = KaraokeLyricsFrom["kind"];
+/** What a person wrote is on the site of the song or in LRCLIB. */
+type Way = "search" | "pasted" | "draft";
 
 /** Asks where the lyrics come from, and prepares a song of the catalog. */
 export function PrepareDialog({ item, onClose }: { item: Song | null; onClose: () => void }) {
@@ -30,7 +33,10 @@ function Asking({ item, onClose }: { item: Song; onClose: () => void }) {
   const [options, setOptions] = useState<KaraokeOptions | null>(null);
   const [unknown, setUnknown] = useState<CommandError | null>(null);
   const [failed, setFailed] = useState<CommandError | null>(null);
-  const [chosen, setChosen] = useState<From | null>(null);
+  const [chosen, setChosen] = useState<Way | null>(null);
+  // Somebody looks in LRCLIB, whatever the site has.
+  const [elsewhere, setElsewhere] = useState(false);
+  const finder = useFinder(item);
   const [starting, setStarting] = useState(false);
   // What was pasted for it and could not be used comes back, to be corrected.
   const [text, setText] = useState(() => {
@@ -59,17 +65,22 @@ function Asking({ item, onClose }: { item: Song; onClose: () => void }) {
 
   const looking = !options && !unknown;
   const canDraft = hears || !!options?.draft;
-  // The field for the lyrics takes room and moves the rest, so it only opens by itself when there is
-  // nothing else to choose.
-  const onlyPasted = !looking && !options?.written && !canDraft;
-  const kind = chosen ?? (text || onlyPasted ? "pasted" : options?.written ? "written" : null);
-  const ready = kind === "pasted" ? isUsable(text) : kind !== null;
+  const written = options?.written;
+  // What opens by itself would move the rest while somebody reads it.
+  const kind = chosen ?? (text ? "pasted" : written ? "search" : null);
+  const lyrics = ((): KaraokeLyricsFrom | null => {
+    if (kind === "search" && written && !elsewhere) return { kind: "written" };
+    if (kind === "search") {
+      return finder.chosen === null ? null : { kind: "found", id: finder.chosen };
+    }
+    if (kind === "pasted") return isUsable(text) ? { kind, text } : null;
+    return kind && { kind };
+  })();
 
   const start = async () => {
+    if (!lyrics) return;
     setStarting(true);
     setFailed(null);
-    const lyrics: KaraokeLyricsFrom =
-      kind === "pasted" ? { kind, text } : { kind: kind === "written" ? "written" : "draft" };
     try {
       await useKaraoke.getState().prepare({ itemId: item.id, lyrics }, missing);
       onClose();
@@ -79,7 +90,12 @@ function Asking({ item, onClose }: { item: Song; onClose: () => void }) {
     }
   };
 
-  const way = (of: From, hint: ReactNode, disabled = false, children?: ReactNode) => (
+  const choose = (way: Way) => {
+    setChosen(way);
+    // Not to change under who is writing when the site answers.
+    if (way === "search" && looking) setElsewhere(true);
+  };
+  const way = (of: Way, hint: ReactNode, disabled = false, children?: ReactNode) => (
     <div className={s.way} data-disabled={disabled || undefined}>
       <label className={s.wayHead}>
         <input
@@ -88,7 +104,7 @@ function Asking({ item, onClose }: { item: Song; onClose: () => void }) {
           value={of}
           checked={kind === of}
           disabled={disabled}
-          onChange={() => setChosen(of)}
+          onChange={() => choose(of)}
         />
         <span className={s.wayName}>{t(`karaoke.prepare.${of}.name`)}</span>
         <span className={s.wayHint}>{hint}</span>
@@ -113,7 +129,7 @@ function Asking({ item, onClose }: { item: Song; onClose: () => void }) {
             variant="primary"
             leadingIcon={MicVocal}
             loading={starting}
-            disabled={!ready}
+            disabled={!lyrics}
             onClick={() => void start()}
           >
             {t(missing ? "karaoke.prepare.startMissing" : "karaoke.prepare.start")}
@@ -133,17 +149,33 @@ function Asking({ item, onClose }: { item: Song; onClose: () => void }) {
       <fieldset className={s.ways} aria-busy={looking}>
         <legend className={s.waysTitle}>{t("karaoke.prepare.from")}</legend>
         {way(
-          "written",
+          "search",
           <span role="status">
             {looking
               ? t("karaoke.prepare.looking")
-              : options?.written
-                ? t("karaoke.prepare.written.hint", {
-                    language: languageWord(options.written, currentLocale()),
+              : written && !elsewhere
+                ? t("karaoke.prepare.search.site", {
+                    language: languageWord(written, currentLocale()),
                   })
-                : t("karaoke.prepare.written.none")}
+                : t(`karaoke.prepare.search.${written ? "elsewhere" : "hint"}`)}
           </span>,
-          !options?.written,
+          false,
+          kind === "search" && (
+            <>
+              {written && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={s.elsewhere}
+                  leadingIcon={elsewhere ? Undo2 : Search}
+                  onClick={() => setElsewhere(!elsewhere)}
+                >
+                  {t(`karaoke.prepare.search.${elsewhere ? "back" : "other"}`)}
+                </Button>
+              )}
+              {(!written || elsewhere) && <FindLyrics finder={finder} />}
+            </>
+          ),
         )}
         {way(
           "pasted",

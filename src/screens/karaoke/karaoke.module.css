@@ -119,7 +119,8 @@ button.open {
   border-color: var(--accent);
   background: var(--tint);
 }
-.way:has(input:focus-visible) {
+.way:has(.wayHead input:focus-visible),
+.match:has(input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -153,6 +154,84 @@ button.open {
 }
 .way[data-disabled] .wayName {
   color: var(--text-muted);
+}
+/* Its text goes under the one of the way. */
+.elsewhere {
+  justify-self: start;
+  margin: calc(-1 * var(--space-2)) 0 0 1rem;
+}
+.find {
+  display: grid;
+  gap: var(--space-3);
+}
+.findForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-2);
+}
+/* The button goes next to the field, and the label and the hint take the whole width. */
+.findWords {
+  display: contents;
+}
+.findWords > :first-child,
+.findWords > :last-child {
+  grid-column: 1 / -1;
+}
+.findForm > button {
+  grid-area: 2 / 2;
+}
+.findSays {
+  font-size: var(--text-sm);
+}
+.findSays:empty {
+  display: none;
+}
+.matches {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.match {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 2px var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.match:hover {
+  background: var(--well);
+}
+.match:has(input:checked) {
+  background: var(--control);
+}
+.match input {
+  outline: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0.15rem 0 0;
+}
+.matchName {
+  overflow-wrap: anywhere;
+}
+.matchLength,
+.matchLines {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.matchLength {
+  font-variant-numeric: tabular-nums;
+}
+.matchLines {
+  display: grid;
+  grid-column: 2 / -1;
+}
+.matchLines span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .lyricsField {
   width: 100%;

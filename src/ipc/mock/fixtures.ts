@@ -8,6 +8,7 @@ import type {
   DepLevel,
   FormatInfo,
   HistoryItem,
+  KaraokeFound,
   LyricLine,
   LyricsMarks,
   LyricsSource,
@@ -823,6 +824,21 @@ export const PAPER_NIGHT: LyricLine[] = [
   return { ...lyricLine(text, start, start + 3900), sure: i !== 6 };
 });
 export const SONG_MS = 62_000;
+
+/** What LRCLIB has for any song. */
+export const FOUND: KaraokeFound[] = [
+  ["Paraguas", "Martes de Lluvia", 0],
+  ["Paraguas (en vivo)", "Martes de Lluvia", 41_000],
+  ["Paraguas", "Lado B", -8000],
+].map(([title, artist, longer], i) => ({
+  id: 4100 + i,
+  title: String(title),
+  artist: String(artist),
+  ms: SONG_MS + Number(longer),
+  longer: Number(longer),
+  likely: longer === 0,
+  preview: PAPER_NIGHT.slice(i, i + 2).map((line) => line.words.map((w) => w.text).join(" ")),
+}));
 
 export interface SongSeed {
   title: string;

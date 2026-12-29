@@ -975,6 +975,8 @@ pub struct SeparationOptions {
 pub enum LyricsSource {
     /// Captions a person wrote.
     Written,
+    /// Somebody chose them in LRCLIB.
+    Found,
     Pasted,
     /// What a program heard: the site's own recognition or the transcriber.
     Draft,
@@ -1019,12 +1021,35 @@ pub struct KaraokeOptions {
     pub prepared: bool,
 }
 
+/// Lyrics of LRCLIB that can be those of a song. No `Debug`, like [`KaraokeLyricsFrom`].
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KaraokeFound {
+    /// The one it has in LRCLIB.
+    pub id: u64,
+    pub title: String,
+    pub artist: String,
+    /// How long the song they were written for is, and how much longer than the one of the catalog.
+    pub ms: u64,
+    pub longer: i64,
+    /// It has the name that was looked for, and lasts the same.
+    pub likely: bool,
+    /// How they begin.
+    pub preview: Vec<String>,
+}
+
 /// It has no `Debug`, so that no log can have what somebody pasted.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum KaraokeLyricsFrom {
     Written,
-    Pasted { text: String },
+    /// [`KaraokeFound::id`].
+    Found {
+        id: u64,
+    },
+    Pasted {
+        text: String,
+    },
     Draft,
 }
 

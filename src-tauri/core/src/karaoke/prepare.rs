@@ -12,7 +12,7 @@
 //!   only if its entry is still there and its file has not changed since the start.
 
 use super::timing::{self, voice, Heard, Known};
-use super::{closing, engine, library, lyrics, unavailable, Karaoke, LONGEST};
+use super::{closing, engine, library, lrclib, lyrics, unavailable, Karaoke, LONGEST};
 use crate::addon::files::{fits, Stamp};
 use crate::addon::media::{self, Samples};
 use crate::addon::runs::{self, Job, Started, Ticket};
@@ -79,6 +79,8 @@ pub fn needs_transcriber(stage: Stage) -> bool {
 /// Where somebody wants the words from.
 enum From {
     Written,
+    /// Of LRCLIB.
+    Found(u64),
     Pasted(Vec<String>),
     Draft,
 }
@@ -96,6 +98,8 @@ struct Task {
 enum Text {
     /// With when each line is sung, more or less.
     Captions(Vec<(String, u64, u64)>),
+    /// The same, but of a recording that could begin sooner or later than this one.
+    Timed(Vec<(String, u64, u64)>),
     Lines(Vec<String>),
     /// What is heard.
     Draft,
@@ -123,6 +127,7 @@ impl Karaoke {
     pub async fn prepare(self: &Arc<Self>, req: KaraokePrepRequest) -> CmdResult<KaraokePrep> {
         let from = match req.lyrics {
             KaraokeLyricsFrom::Written => From::Written,
+            KaraokeLyricsFrom::Found { id } => From::Found(id),
             KaraokeLyricsFrom::Pasted { text } => {
                 From::Pasted(blocking(move || lyrics::pasted(&text)).await?)
             }
@@ -374,6 +379,7 @@ impl Karaoke {
                     }
                     return Ok(lyrics);
                 }
+                Text::Timed(lines) => return Ok(lyrics::found(&lines, &heard, total, &wanted)),
             };
             let known: Vec<_> = lines.iter().map(|line| Known::Free(line)).collect();
             Ok(lyrics::timed(source, &known, &heard, total, &wanted))
@@ -413,23 +419,11 @@ impl Karaoke {
         if item.clip {
             return Ok(captions::Lyrics::default());
         }
-        let closed = || {
-            let mut closed = self.closing.subscribe();
-            async move {
-                // It only fails when Karaoke is gone, which is the same.
-                let _ = closed.wait_for(|closed| *closed).await;
-            }
-        };
         let tools = self.env.tools().await;
-        let media = Path::new(&item.filepath);
-        let total = match media::duration(media, &tools, closed()).await {
-            Ok(total) => total,
-            Err(Stop::Failed(e)) => return Err(e),
-            Err(Stop::Canceled) => return Err(closing()),
-        };
+        let total = self.length(item, &tools).await?;
         let site = Site::new(self).await?;
         let dir = self.env.tmp_dir();
-        captions::lyrics(&site.ask(item, total, &dir, &tools), closed()).await
+        captions::lyrics(&site.ask(item, total, &dir, &tools), self.closed()).await
     }
 
     /// Finds the words, or who will say them. All it takes is asking the site, so it goes before
@@ -468,6 +462,27 @@ impl Karaoke {
             };
             return Ok((LyricsSource::Written, Text::Captions(lines), ear));
         }
+        // Without anybody who listens, lines with their times are enough if they are of this same
+        // recording.
+        let mut enough = false;
+        let (source, text) = match from {
+            From::Found(id) => {
+                let chosen = tokio::select! {
+                    chosen = lrclib::get(self.env.lrclib(), id) => chosen?,
+                    () = gone() => return Err(Stop::Canceled),
+                };
+                let text = match chosen.words {
+                    lrclib::Words::Timed(lines) => {
+                        enough = chosen.ms.abs_diff(total) <= lrclib::SAME_LENGTH;
+                        Text::Timed(lines)
+                    }
+                    lrclib::Words::Plain(lines) => Text::Lines(lines),
+                };
+                (LyricsSource::Found, text)
+            }
+            From::Pasted(lines) => (LyricsSource::Pasted, Text::Lines(lines)),
+            From::Written | From::Draft => (LyricsSource::Draft, Text::Draft),
+        };
         let missing = transcriber == Transcriber::Missing;
         let ear = match transcriber {
             Transcriber::Ready(engine) => Ear::Transcriber(engine, None),
@@ -485,7 +500,7 @@ impl Karaoke {
                     Err(e) => {
                         // Canceling also makes yt-dlp fail.
                         self.preps.advance(&task.run_id, |_| {})?;
-                        if missing {
+                        if missing && !enough {
                             let program = transcriber::program(Platform::current());
                             let program = program.map_or(0, |(_, pin)| pin.bytes);
                             let bytes = program + transcriber::model().bytes;
@@ -498,14 +513,18 @@ impl Karaoke {
                 }
             }
         };
-        match from {
-            From::Pasted(lines) => Ok((LyricsSource::Pasted, Text::Lines(lines), ear)),
-            From::Draft if matches!(ear, Ear::Nobody) => {
+        let text = match (text, &ear) {
+            (Text::Draft, Ear::Nobody) => {
                 let why = "there is nothing to make a draft with";
-                Err(CommandError::new(ErrorCode::NoLyrics, why).into())
+                return Err(CommandError::new(ErrorCode::NoLyrics, why).into());
             }
-            From::Written | From::Draft => Ok((LyricsSource::Draft, Text::Draft, ear)),
-        }
+            // The times of another recording say nothing of this one.
+            (Text::Timed(lines), Ear::Nobody) if !enough => {
+                Text::Lines(lines.into_iter().map(|(text, ..)| text).collect())
+            }
+            (text, _) => text,
+        };
+        Ok((source, text, ear))
     }
 
     /// Why there are no captions, for who asked for them.

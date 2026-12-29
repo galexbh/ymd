@@ -1,4 +1,5 @@
 use super::*;
+use crate::karaoke::timing::FRAME;
 use pretty_assertions::assert_eq;
 
 fn word(start: u64, end: u64, text: &str) -> LyricWord {
@@ -219,4 +220,98 @@ fn a_song_that_nobody_could_hear_is_marked_by_lines() {
     };
     assert_eq!(marks(ear("hola")), (LyricsMarks::Words, true));
     assert_eq!(marks(ear("mundo")), (LyricsMarks::Lines, false));
+}
+
+#[test]
+fn lines_with_their_times_are_read() {
+    let text = "[ar:Nadie]\n[00:01.50] Hoy la noche\n[00:03.00]suena\n[00:04]\n\n[00:10.5]♪\n\
+                [01:00.123][00:20.00] <00:20.10>Otra <00:20.50>vez\nsin su tiempo\n[ab:cd] no";
+    let lines = synced(text).unwrap().unwrap();
+    let line = |text: &str, start, end| (text.to_owned(), start, end);
+    // The last one of a part ends where the mark without words says, or when it was sung.
+    let expected = [
+        line("Hoy la noche", 1500, 3000),
+        line("suena", 3000, 4000),
+        line("Otra vez", 20_000, 22_400),
+        line("Otra vez", 60_123, 62_523),
+    ];
+    assert_eq!(lines, expected);
+}
+
+#[test]
+fn what_has_no_times_or_makes_no_sense_is_not_timed_lyrics() {
+    for text in [
+        "",
+        "Hoy la noche\nsuena",
+        "[00:01.00]\n[00:02.00] ♪",
+        "[1:-5] a",
+        "[1:inf] a",
+        "[1:NaN] a",
+        "[99999999:01] a",
+        "[00:1e9] a",
+    ] {
+        assert_eq!(synced(text).map_err(|e| e.code), Ok(None), "{text}");
+    }
+    let long = "[00:01.00]la\n".repeat(CHARS_MAX);
+    assert_eq!(
+        synced(&long).map_err(|e| e.code),
+        Err(ErrorCode::LyricsTooLong)
+    );
+    // A line with a thousand times is as long as all of them.
+    let many = format!("{}{}", "[00:01.00]".repeat(1000), "la ".repeat(100));
+    assert_eq!(
+        synced(&many).map_err(|e| e.code),
+        Err(ErrorCode::LyricsTooLong)
+    );
+}
+
+/// The same recording that begins two seconds later here, and one line that nobody heard: it goes
+/// where the others say.
+#[test]
+fn lines_of_a_recording_that_begins_at_another_moment_are_moved() {
+    let says = |n: u64, text: &str| (text.to_owned(), n * 5000, n * 5000 + 2000);
+    let lines = [
+        says(1, "uno dos tres"),
+        says(2, "cuatro cinco seis"),
+        says(3, "siete ocho nueve"),
+        says(4, "diez once doce"),
+        says(5, "trece catorce quince"),
+    ];
+    let sung = |late: &[u64], skip: usize| {
+        let mut heard = Vec::new();
+        let mut voice = vec![0; 2000];
+        for (n, ((text, start, _), late)) in lines.iter().zip(late).enumerate() {
+            for (at, text) in (0..).zip(text.split(' ')) {
+                let start = start + late + at * 600;
+                if n != skip {
+                    heard.push(word(start, start + 500, text));
+                }
+                let steps = (start / FRAME) as usize..((start + 500) / FRAME) as usize;
+                voice[steps].fill(1000);
+            }
+        }
+        let attacks = vec![0; voice.len() + 1];
+        let heard = Heard {
+            ears: vec![heard],
+            voice,
+            attacks,
+        };
+        found(&lines, &heard, 40_000, &|| true).unwrap()
+    };
+    let lyrics = sung(&[2000; 5], 2);
+    assert_eq!(
+        (lyrics.source, lyrics.marks),
+        (LyricsSource::Found, LyricsMarks::Words)
+    );
+    for (line, (text, start, _)) in lyrics.lines.iter().zip(&lines) {
+        let far = line.start.abs_diff(start + 2000);
+        assert!(far <= 200, "{text}: {far} ms");
+    }
+    // Of another recording: each line is where it is heard, whatever they say.
+    let late = [0, 3000, 5000, 8000, 11_000];
+    let lyrics = sung(&late, usize::MAX);
+    for ((line, (text, start, _)), late) in lyrics.lines.iter().zip(&lines).zip(late) {
+        let far = line.start.abs_diff(start + late);
+        assert!(far <= 200, "{text}: {far} ms");
+    }
 }

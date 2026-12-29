@@ -580,7 +580,7 @@ export const LYRICS_MAX = 20_000;
 
 /** Where the lyrics came from: a person who wrote them on the site, the person who uses ymd, or
  * what a program heard. */
-export type LyricsSource = "written" | "pasted" | "draft";
+export type LyricsSource = "written" | "found" | "pasted" | "draft";
 /** Whether each word has its time, or only the whole line. */
 export type LyricsMarks = "words" | "lines";
 
@@ -608,8 +608,26 @@ export interface KaraokeOptions {
   prepared: boolean;
 }
 
+/** Lyrics of LRCLIB that can be those of a song. */
+export interface KaraokeFound {
+  /** the one it has in LRCLIB */
+  id: number;
+  title: string;
+  artist: string;
+  /** how long the song they were written for is; 0 when it does not say */
+  ms: number;
+  /** how much longer than the one of the catalog, in milliseconds */
+  longer: number;
+  /** it has the name that was looked for, and lasts the same */
+  likely: boolean;
+  /** how they begin */
+  preview: string[];
+}
+
 export type KaraokeLyricsFrom =
   | { kind: "written" }
+  /** `KaraokeFound.id` */
+  | { kind: "found"; id: number }
   /** plain text; a blank line separates verses. It goes in no log. */
   | { kind: "pasted"; text: string }
   | { kind: "draft" };

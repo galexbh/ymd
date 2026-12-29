@@ -13,7 +13,7 @@ test("a song of the Catálogo is prepared once and sung", async ({ page, app }) 
   await more.click();
   await page.getByRole("menuitem", { name: "Cantar" }).click();
   const dialog = page.getByRole("dialog", { name: "Preparar la canción" });
-  await expect(dialog.getByRole("radio", { name: /^Usar la letra del sitio/ })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: /^Buscar la letra/ })).toBeChecked();
   await dialog.getByRole("button", { name: "Preparar" }).click();
   await expect(dialog).toBeHidden();
   await expect(row.getByRole("status")).toContainText("Separando la voz");
@@ -24,6 +24,28 @@ test("a song of the Catálogo is prepared once and sung", async ({ page, app }) 
   await expect(page.getByTestId("sing")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Secciones" })).toBeHidden();
   await expect(page.getByTestId("sing-line")).toHaveText(/Esta\s*noche/);
+});
+
+test("lyrics are found with the keyboard and used", async ({ page, app }) => {
+  await app.open({ karaoke: "songs" });
+  await page.getByTestId("nav-catalog").click();
+  await page.getByRole("button", { name: /^Más acciones de Martes de Lluvia/ }).click();
+  await page.getByRole("menuitem", { name: "Cantar" }).click();
+  const dialog = page.getByRole("dialog", { name: "Preparar la canción" });
+  await dialog.getByRole("button", { name: "Buscar otra" }).press("Enter");
+  await expect(dialog.getByRole("button", { name: "Preparar" })).toBeDisabled();
+  await dialog.getByRole("textbox", { name: "Título y artista" }).fill("Paraguas");
+  await page.keyboard.press("Enter");
+  const same = dialog.getByRole("radio", { name: /Dura lo mismo/ });
+  await expect(same).toBeChecked();
+  await same.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(dialog.getByRole("radio", { name: /en vivo/ })).toBeChecked();
+  // The choice of where they come from is another one.
+  await expect(dialog.getByRole("radio", { name: /^Buscar la letra/ })).toBeChecked();
+  await dialog.getByRole("button", { name: "Preparar" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("Lista para cantar")).toBeVisible();
 });
 
 test("singing goes with the keyboard alone", async ({ page, app }) => {

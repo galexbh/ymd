@@ -740,10 +740,25 @@
       "missing": "También hace falta el Separador. Se descargan {{size}}, una sola vez.",
       "start": "Preparar",
       "startMissing": "Descargar y preparar",
-      "written": {
-        "name": "Usar la letra del sitio",
-        "hint": "La escribió una persona, en {{language}}. Podrás cantar en cuanto la canción esté lista.",
-        "none": "No se encontró en el sitio de la canción."
+      "search": {
+        "name": "Buscar la letra",
+        "site": "El sitio la tiene: la escribió una persona, en {{language}}. Podrás cantar en cuanto la canción esté lista.",
+        "hint": "El sitio de la canción no la tiene. Puedes buscarla en LRCLIB, una base de letras abierta.",
+        "elsewhere": "Búscala en LRCLIB, una base de letras abierta.",
+        "other": "Buscar otra",
+        "back": "Usar la del sitio",
+        "words": "Título y artista",
+        "privacy": "A LRCLIB solo le llega lo que escribas aquí, cuando pulses Buscar.",
+        "go": "Buscar",
+        "none": "LRCLIB no la tiene con esas palabras. Prueba solo con el título, o pega la letra.",
+        "results_one": "Se encontró una. Comprueba que sea la de tu canción.",
+        "results_other": "Se encontraron {{count}}. Elige la de tu canción.",
+        "busy": "LRCLIB está ocupado. Espera un momento y busca otra vez.",
+        "failed": "LRCLIB no respondió. Revisa tu conexión y busca otra vez.",
+        "same": "Dura lo mismo",
+        "longer": "Dura {{time}} más",
+        "shorter": "Dura {{time}} menos",
+        "unknown": "No dice cuánto dura"
       },
       "pasted": {
         "name": "Pegar la letra",
@@ -775,7 +790,8 @@
       "about": {
         "draft": "Esto es un borrador: ymd escribió lo que oyó. Corrige lo que no coincida.",
         "pasted": "Es la letra que pegaste. Escucha si cada línea entra a tiempo y corrige lo que no coincida.",
-        "written": "Alguien escribió esta letra en el sitio de la canción. Si algo no coincide, corrígelo."
+        "written": "Alguien escribió esta letra en el sitio de la canción. Si algo no coincide, corrígelo.",
+        "found": "Esta letra es de LRCLIB, donde la escribe la gente. Si algo no coincide, corrígelo."
       },
       "keys": "Lo que cambies se pone a tiempo solo al guardar. Con Enter agregas una línea; las que dejes vacías se quitan.",
       "wholeLines": "En esta canción se marca la línea entera, no cada palabra.",
@@ -1172,7 +1188,7 @@
         },
         "offline": {
           "title": "Todo en tu equipo",
-          "body": "La canción se prepara y suena en tu PC. Al sitio solo se le pide la letra, y solo al preparar."
+          "body": "La canción se prepara y suena en tu PC. La letra se le pide a su sitio y, si la buscas tú, a LRCLIB."
         }
       },
       "needs": "El Separador. Si falta, se descarga con la primera canción."
