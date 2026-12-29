@@ -772,7 +772,7 @@
       "stop": "Stop line {{n}}",
       "unsure": "Hard to hear",
       "about": {
-        "draft": "This song had no lyrics written by a person, so this is a draft. Correct what doesn’t match.",
+        "draft": "This is a draft: ymd wrote what it heard. Correct what doesn’t match.",
         "pasted": "These are the lyrics you pasted. Listen if each line comes in on time, and correct what doesn’t match.",
         "written": "Somebody wrote these lyrics on the site of the song. If something doesn’t match, correct it."
       },

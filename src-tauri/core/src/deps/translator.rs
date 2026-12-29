@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 pub const EXE: &str = "ymd-translate";
 pub const REPO: &str = "Sakuori/ymd-translate";
 /// The release of the program this version of ymd goes with, and the one of the models.
-pub const VERSION: &str = "v0.1.0";
+const VERSION: &str = "v0.1.1";
+/// 0.1.1 only changes something in Windows, and has no package for macOS.
+const MACOS_VERSION: &str = "v0.1.0";
 const MODELS_VERSION: &str = "models-1";
 
 /// Every model translates to or from this language.
@@ -35,20 +37,27 @@ pub struct Engine {
     pub models: PathBuf,
 }
 
+pub fn version(platform: Platform) -> &'static str {
+    match platform.os {
+        Os::Windows | Os::Linux => VERSION,
+        Os::Macos => MACOS_VERSION,
+    }
+}
+
 /// The package of the program for `platform`: the systems ymd itself is published for.
 pub fn program(platform: Platform) -> Option<(ArchiveKind, Pin)> {
     let (target, kind, bytes, sha256) = match (platform.os, platform.arch) {
         (Os::Windows, Arch::X86_64) => (
             "x86_64-pc-windows-msvc.zip",
             ArchiveKind::Zip,
-            315_198,
-            "ea57deaadf0660ac2b24deb3c2b10e2c73526b4ae0f3fd9b5236bbccaaa16a93",
+            369_453,
+            "daf6110ba036afd34af0ef02b35a0936f53fd4f8d218f4f3bd1c7b7a22ebc7be",
         ),
         (Os::Linux, Arch::X86_64) => (
             "x86_64-unknown-linux-gnu.tar.gz",
             ArchiveKind::TarGz,
-            412_367,
-            "b8def5d5ee117652d05e8696248052a0febe1105c49c4330aba4b8970d4b41bb",
+            412_334,
+            "1a44c162c6d8717400330d251b840f312f2d203816bd94ca646756f9bc567d52",
         ),
         (Os::Macos, Arch::Aarch64) => (
             "aarch64-apple-darwin.tar.gz",
@@ -64,9 +73,9 @@ pub fn program(platform: Platform) -> Option<(ArchiveKind, Pin)> {
         ),
         (Os::Windows | Os::Linux, Arch::Aarch64) => return None,
     };
-    let name = format!("{EXE}-{target}");
+    let (name, version) = (format!("{EXE}-{target}"), version(platform));
     let pin = Pin {
-        url: format!("https://github.com/{REPO}/releases/download/{VERSION}/{name}").into(),
+        url: format!("https://github.com/{REPO}/releases/download/{version}/{name}").into(),
         name: name.into(),
         bytes,
         sha256: sha256.into(),

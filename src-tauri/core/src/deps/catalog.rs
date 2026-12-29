@@ -425,7 +425,7 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                 id,
                 transcriber::EXE,
                 transcriber::REPO,
-                transcriber::VERSION,
+                transcriber::version(platform),
                 transcriber::program(platform),
             )
         },
@@ -433,7 +433,7 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
             id,
             translator::EXE,
             translator::REPO,
-            translator::VERSION,
+            translator::version(platform),
             translator::program(platform),
         ),
         DepId::Separator => {
@@ -441,7 +441,7 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                 id,
                 separator::EXE,
                 separator::REPO,
-                separator::VERSION,
+                separator::version(platform),
                 separator::program(platform),
             );
             if let Some(source) = &mut spec.source {

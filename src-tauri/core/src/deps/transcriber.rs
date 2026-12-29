@@ -11,7 +11,9 @@ use std::path::PathBuf;
 pub const EXE: &str = "ymd-transcribe";
 pub const REPO: &str = "Sakuori/ymd-transcribe";
 /// The release this version of ymd goes with.
-pub const VERSION: &str = "v0.1.0";
+const VERSION: &str = "v0.1.1";
+/// 0.1.1 only changes something in Windows, and has no package for macOS.
+const MACOS_VERSION: &str = "v0.1.0";
 
 /// What there is to transcribe with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,20 +31,27 @@ pub struct Engine {
     pub model: PathBuf,
 }
 
+pub fn version(platform: Platform) -> &'static str {
+    match platform.os {
+        Os::Windows | Os::Linux => VERSION,
+        Os::Macos => MACOS_VERSION,
+    }
+}
+
 /// The package of the program for `platform`: the systems ymd itself is published for.
 pub fn program(platform: Platform) -> Option<(ArchiveKind, Pin)> {
     let (target, kind, bytes, sha256) = match (platform.os, platform.arch) {
         (Os::Windows, Arch::X86_64) => (
             "x86_64-pc-windows-msvc.zip",
             ArchiveKind::Zip,
-            2_645_477,
-            "668433b3a0dd4408020b6f491cbcf72e126693a12ca6e72b0213495b620aaa4f",
+            2_754_931,
+            "da9c3a27dfdef0cd3bffa37d40eac7059100e94ad046836983174df6c1ef6dbe",
         ),
         (Os::Linux, Arch::X86_64) => (
             "x86_64-unknown-linux-gnu.tar.gz",
             ArchiveKind::TarGz,
-            2_381_292,
-            "2caa4f3a326c6d38910284a16773d6b930b8beb69f696d700731519a2150659c",
+            2_381_634,
+            "85a34df63409a627b04e1b32455aaf4f5a903e1437a352255ad88a56c05a10aa",
         ),
         (Os::Macos, Arch::Aarch64) => (
             "aarch64-apple-darwin.tar.gz",
@@ -58,9 +67,9 @@ pub fn program(platform: Platform) -> Option<(ArchiveKind, Pin)> {
         ),
         (Os::Windows | Os::Linux, Arch::Aarch64) => return None,
     };
-    let name = format!("{EXE}-{target}");
+    let (name, version) = (format!("{EXE}-{target}"), version(platform));
     let pin = Pin {
-        url: format!("https://github.com/{REPO}/releases/download/{VERSION}/{name}").into(),
+        url: format!("https://github.com/{REPO}/releases/download/{version}/{name}").into(),
         name: name.into(),
         bytes,
         sha256: sha256.into(),
