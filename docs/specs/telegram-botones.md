@@ -43,7 +43,9 @@ Otros formatos de una canción     De un video                    La letra, o el
 
 **Fuera de alcance:** elegir el formato antes de descargar, códecs y contenedores sueltos (para eso están los preajustes), listas enteras, notas de voz a texto, archivos mandados al bot, la calidad **Mejor** y otros idiomas.
 
-**Límite conocido:** si la plantilla de nombres lleva `%(id)s`, dos preajustes propios con la misma calidad y un nombre que solo cambia en los signos (`Carro!` y `Carro?`) comparten archivo, y llega el primero. Lo mismo pasa al cambiar solo el posprocesado de un preajuste propio. Con la plantilla de ymd no ocurre.
+**Límites conocidos:** si desde la ventana se pidió una traducción, el sitio solo tenía los subtítulos traducidos y falta el Transcriptor, lo que el Catálogo guarda es esa traducción. **Letra** y **Subtítulos** envían ese mismo texto.
+
+Si la plantilla de nombres lleva `%(id)s`, dos preajustes propios con la misma calidad y un nombre que solo cambia en los signos (`Carro!` y `Carro?`) comparten archivo, y llega el primero. Lo mismo pasa al cambiar solo el posprocesado de un preajuste propio. Con la plantilla de ymd no ocurre.
 
 ## Seguridad
 
@@ -57,7 +59,7 @@ Otros formatos de una canción     De un video                    La letra, o el
 | S6  | Desde el chat no se instala, borra ni cambia nada. Si falta algo, dice qué instalar en la PC. Si hay un archivo con ese nombre, espera a que la persona conteste en ymd                                                                  | `the_chat_installs_nothing`, `only_what_belongs_to_it_is_sent`                   |
 | S7  | Solo se envía el archivo del Catálogo y lo que ymd hace con él: los nombres que le da en su misma carpeta. Una ruta de otra carpeta apuntada en el Catálogo no sirve                                                                     | `only_what_belongs_to_it_is_sent`                                                |
 | S8  | FFmpeg trabaja en una carpeta temporal propia y lee los subtítulos de un `.srt` con nombre fijo, que ymd escribe con lo que `cues.rs` entendió. Ni el título ni el texto llegan al filtro como órdenes                                   | `nothing_of_the_video_is_in_the_filter`, `a_video_comes_back_with_its_captions`  |
-| S9  | Los registros solo guardan qué se pidió, cómo terminó y su código: sin títulos, letras, enlaces ni rutas                                                                                                                                 | Revisión                                                                         |
+| S9  | Los registros solo guardan qué se pidió, cómo terminó y su código: sin títulos, letras ni enlaces                                                                                                                                        | Revisión                                                                         |
 
 ## Rendimiento
 

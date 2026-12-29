@@ -102,8 +102,8 @@ pub async fn put_in(
         std::fs::write(dir.join(TEXT), cues::srt(&cues)).map_err(CommandError::unknown)
     });
     written.await?;
-    // An old computer takes about what the video lasts.
-    let limit = LIMIT + Duration::from_secs_f64(duration.clamp(0.0, LONGEST) * 3.0);
+    // Even an old computer takes less than what the video lasts, and the others wait for this.
+    let limit = LIMIT + Duration::from_secs_f64(duration.clamp(0.0, LONGEST));
     let share = |made: f64| progress((made / duration).clamp(0.0, 1.0));
     let done = make(&args, work.dir, limit, tools, share, cancel).await?;
     if done.status.success() {

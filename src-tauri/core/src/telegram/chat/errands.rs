@@ -261,18 +261,20 @@ impl Work<'_> {
         how: impl Fn(&T) -> Option<String>,
         stop: impl FnOnce(),
     ) -> Result<Option<T>, Stop> {
-        let mut canceled = false;
-        let gone = async {
-            self.gone.clone().wait().await;
-            canceled = true;
-        };
+        let (waits, left) = watch::channel(());
         let how = |_: &mut Card, now: &T| how(now);
-        let ended = self.chat.tell(self.card, news, known, how, gone).await;
-        if canceled {
-            stop();
-            return Err(Stop::Canceled);
+        let left = Gone::new(left).wait();
+        let told = self.chat.tell(self.card, news, known, how, left);
+        tokio::pin!(told);
+        tokio::select! {
+            ended = &mut told => return Ok(ended),
+            // At once, also while Telegram does not answer.
+            () = self.gone.clone().wait() => stop(),
         }
-        Ok(ended)
+        // Its message can be on its way, and without its number it would stay there.
+        drop(waits);
+        told.await;
+        Err(Stop::Canceled)
     }
 
     // ───────────────────────────── The voice ─────────────────────────────

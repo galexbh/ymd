@@ -2282,6 +2282,29 @@ async fn it_can_be_canceled_from_the_chat() {
     close(app).await;
 }
 
+/// The work stops at once, and not when Telegram takes the message that says how it goes.
+#[tokio::test(flavor = "multi_thread")]
+async fn canceling_does_not_wait_for_telegram() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.install(DepId::Separator);
+    let ready = SEPARATES.lines().next().unwrap();
+    let script = format!("{ready}\n{}", pc.script("wait", "never"));
+    let song = pc.shares(&app, "a.mp3", None, &script).await;
+    // For longer than the test lasts.
+    for _ in 0..40 {
+        pc.server.next("sendMessage", Reply::Freeze(0));
+    }
+    pc.asks_for(&song, "Sin voz").await;
+    let at_work = || !app.separations.list().is_empty();
+    eventually("it works", at_work).await;
+    let id = pc.notes()["chat"]["errands"][0]["id"].clone();
+    let data = format!("cancel:{}", id.as_str().unwrap());
+    assert_eq!(pc.notes_of(FILE, &data).await, Value::Null);
+    eventually("it stops", || !at_work()).await;
+    close(app).await;
+}
+
 /// The window asked for something else of the same file: it has its turn, and it is not stopped from
 /// the chat.
 #[tokio::test(flavor = "multi_thread")]
@@ -2351,7 +2374,8 @@ async fn only_what_belongs_to_it_is_sent() {
     let pc = Pc::new();
     let app = pc.linked().await;
     let song = pc.shares(&app, "a.m4a", Some("es"), "").await;
-    let secret = pc.root.join("secret.txt");
+    // With the name it would have, but in another folder.
+    let secret = pc.root.join("a.es.txt");
     std::fs::write(&secret, "SECRET").unwrap();
     app.core.history.set_transcript(song.item, &secret).unwrap();
     let theirs = song.path.with_extension("es.txt");

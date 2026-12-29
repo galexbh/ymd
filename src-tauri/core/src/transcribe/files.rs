@@ -84,8 +84,11 @@ pub fn written(media: &Path, kind: MediaKind, language: Option<&str>) -> Option<
 }
 
 /// The transcript of `media` whose text is `text`: the original, whatever translations are beside
-/// it. May block (disk).
+/// it. One of another folder says nothing of what is in this one. May block (disk).
 pub fn original(media: &Path, kind: MediaKind, text: &Path) -> Option<Written> {
+    if text.parent() != media.parent() {
+        return None;
+    }
     written(media, kind, language_in(media, text)?.as_deref())
 }
 
