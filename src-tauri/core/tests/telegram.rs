@@ -459,7 +459,11 @@ async fn turning_it_off_leaves_nothing() {
     h.server.next("sendAudio", Reply::Freeze(1000));
     let (first, second) = (h.save("a.mp3", ""), h.save("b.mp3", ""));
     let (first, second) = (h.send(first).await, h.send(second).await);
-    eventually("on its way", || h.last(&first).stage == Stage::Sending).await;
+    // It has left when Telegram has it, a bit after ymd says so.
+    eventually("on its way", || {
+        h.last(&first).stage == Stage::Sending && !h.server.asked_for("sendAudio").is_empty()
+    })
+    .await;
 
     let status = h.telegram.off().await.unwrap();
     assert_eq!(

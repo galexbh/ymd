@@ -1138,8 +1138,8 @@ async fn turning_it_off_cuts_the_chat() {
     pc.ana_says(&page("slow/60"));
     pc.hears("Descargando").await;
     app.telegram.off().await.unwrap();
-    // What had already left.
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // What had already left gets there.
+    eventually("nothing is open", || pc.server.connections() == 0).await;
     let asked = pc.server.asked().len();
     assert_ne!(app.jobs.list()[0].stage, JobStage::Done);
     pc.ana_says(&page("success"));
