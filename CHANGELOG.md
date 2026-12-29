@@ -4,9 +4,15 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-29
+
 ### Novedades
 
-- **Karaoke**: **Buscar la letra** la encuentra aunque el sitio de la canción no la tenga. Pregunta a [LRCLIB](https://lrclib.net), una base de letras abierta, y te enseña las primeras líneas de cada una para que elijas la de tu canción. Solo se envía el título y el artista que ves en el campo, y solo al pulsar **Buscar**.
+- **Karaoke**: **Buscar la letra** la encuentra aunque el sitio de la canción no la tenga. Pregunta a [LRCLIB](https://lrclib.net), una base de letras abierta, y te enseña las primeras líneas de cada una para que elijas la de tu canción. A LRCLIB le llega lo que diga el campo, solo cuando pulsas **Buscar**, y qué letra elegiste.
+
+### Correcciones
+
+- **Telegram**: si ymd se cerraba a mitad de algo pedido con los botones del bot, al volver a abrirlo podía llegar el archivo equivocado, como los subtítulos en vez del video.
 
 ## [0.20.1] - 2026-12-29
 
@@ -494,7 +500,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.20.1...HEAD
+[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/Sakuori/ymd/releases/tag/v0.21.0
 [0.20.1]: https://github.com/Sakuori/ymd/releases/tag/v0.20.1
 [0.20.0]: https://github.com/Sakuori/ymd/releases/tag/v0.20.0
 [0.19.0]: https://github.com/Sakuori/ymd/releases/tag/v0.19.0
