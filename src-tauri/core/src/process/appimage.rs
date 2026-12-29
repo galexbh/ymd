@@ -76,9 +76,10 @@ fn changes(vars: impl Iterator<Item = (OsString, OsString)>, mount: &Path) -> Ch
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::env::{join_paths, JoinPathsError};
 
-    fn list(entries: &[&Path]) -> OsString {
-        std::env::join_paths(entries).unwrap()
+    fn list(entries: &[&Path]) -> Result<OsString, JoinPathsError> {
+        join_paths(entries)
     }
 
     fn changed(name: &str, value: &OsStr, mount: &Path) -> Option<Option<OsString>> {
@@ -92,43 +93,43 @@ mod tests {
     }
 
     #[test]
-    fn what_names_the_mount_goes_and_the_rest_stays() {
-        let root = tempfile::tempdir().unwrap();
+    fn what_names_the_mount_goes_and_the_rest_stays() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
         let mount = root.path().join(".mount_ymd");
         let (lib, mine) = (mount.join("usr").join("lib"), root.path().join("mine"));
+        let lib32 = mount.join("usr").join("lib32");
         let empty = Path::new("");
         for (value, left) in [
-            (list(&[&mount]), None),
-            (list(&[&lib]), None),
+            (list(&[&mount])?, None),
+            (list(&[&lib])?, None),
             // As AppRun leaves a variable that was not there before.
-            (list(&[&lib, &mount.join("usr").join("lib32"), empty]), None),
-            (list(&[&lib, &mine]), Some(list(&[&mine]))),
+            (list(&[&lib, &lib32, empty])?, None),
+            (list(&[&lib, &mine])?, Some(list(&[&mine])?)),
             (
-                list(&[&mine, &lib, empty, root.path()]),
-                Some(list(&[&mine, root.path()])),
+                list(&[&mine, &lib, empty, root.path()])?,
+                Some(list(&[&mine, root.path()])?),
             ),
         ] {
-            assert_eq!(
-                changed("SOME_PATH", &value, &mount),
-                Some(left),
-                "{value:?}"
-            );
+            let now = changed("SOME_PATH", &value, &mount);
+            assert_eq!(now, Some(left), "{value:?}");
         }
+        Ok(())
     }
 
     #[test]
-    fn what_does_not_come_from_the_appimage_is_not_touched() {
-        let root = tempfile::tempdir().unwrap();
+    fn what_does_not_come_from_the_appimage_is_not_touched() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
         let mount = root.path().join(".mount_ymd");
         let similar = root.path().join(".mount_ymd2").join("lib");
         for value in [
             OsString::new(),
             OsString::from("es_HN.UTF-8"),
-            list(&[&similar, Path::new("")]),
-            list(&[root.path()]),
+            list(&[&similar, Path::new("")])?,
+            list(&[root.path()])?,
         ] {
             assert_eq!(changed("SOME_PATH", &value, &mount), None, "{value:?}");
         }
+        Ok(())
     }
 
     #[test]
@@ -141,26 +142,30 @@ mod tests {
     /// AppRun names its folder with the links resolved, and `APPDIR` may not: `TMPDIR` can be one.
     #[cfg(unix)]
     #[test]
-    fn the_mount_goes_by_both_of_its_names() {
-        let root = tempfile::tempdir().unwrap();
-        let real = root.path().canonicalize().unwrap().join("real");
-        std::fs::create_dir(&real).unwrap();
+    fn the_mount_goes_by_both_of_its_names() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let real = root.path().canonicalize()?.join("real");
+        std::fs::create_dir(&real)?;
         let link = root.path().join("tmp");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
+        std::os::unix::fs::symlink(&real, &link)?;
         for named in [&real, &link] {
             assert_eq!(changed("PYTHONHOME", named.as_os_str(), &link), Some(None));
         }
+        Ok(())
     }
 
     /// The whole way, in a process whose environment is the one of an AppImage: it is read once.
     #[cfg(unix)]
     #[tokio::test]
-    async fn the_programs_ymd_starts_do_not_get_it() {
+    async fn the_programs_ymd_starts_do_not_get_it() -> anyhow::Result<()> {
+        use crate::process::{command, stdout_within, QUERY_TIMEOUT};
+        use anyhow::Context;
+
         const INSIDE: &str = "YMD_TEST_INSIDE";
-        let exe = std::env::current_exe().unwrap();
-        let mount = exe.parent().unwrap();
+        let exe = std::env::current_exe()?;
+        let mount = exe.parent().context("the tests are in no folder")?;
         if std::env::var_os(INSIDE).is_none() {
-            let home = tempfile::tempdir().unwrap();
+            let home = tempfile::tempdir()?;
             let test = "process::appimage::tests::the_programs_ymd_starts_do_not_get_it";
             let out = Command::new(&exe)
                 .args(["--exact", test])
@@ -168,24 +173,22 @@ mod tests {
                 .env("APPDIR", mount)
                 .env("APPIMAGE", "/home/ana/ymd.AppImage")
                 .env("PYTHONHOME", mount.join("usr"))
-                .env("LD_LIBRARY_PATH", list(&[mount, Path::new("/opt/mine")]))
+                .env("LD_LIBRARY_PATH", list(&[mount, Path::new("/opt/mine")])?)
                 .env("HOME", home.path())
                 .current_dir(mount)
-                .output()
-                .unwrap();
+                .output()?;
             assert!(out.status.success(), "{out:?}");
             assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
-            return;
+            return Ok(());
         }
         assert!(is_own());
-        let place = super::super::command("pwd").arg("-P").output().await;
-        let place = String::from_utf8(place.unwrap().stdout).unwrap();
-        let home = std::env::home_dir().unwrap().canonicalize().unwrap();
+        let place = String::from_utf8(command("pwd").arg("-P").output().await?.stdout)?;
+        let home = std::env::home_dir().context("no home")?.canonicalize()?;
         assert_eq!(Path::new(place.trim_end()), home);
-        let started = super::super::command("env").output().await.unwrap().stdout;
-        let asked = super::super::stdout_within(Command::new("env"), super::super::QUERY_TIMEOUT);
-        for out in [started, asked.unwrap()] {
-            let out = String::from_utf8(out).unwrap();
+        let started = command("env").output().await?.stdout;
+        let asked = stdout_within(Command::new("env"), QUERY_TIMEOUT).context("no answer")?;
+        for out in [started, asked] {
+            let out = String::from_utf8(out)?;
             let has = |line: &str| out.lines().any(|l| l == line);
             assert!(has("YMD_TEST_INSIDE=1"), "{out}");
             assert!(has("LD_LIBRARY_PATH=/opt/mine"), "{out}");
@@ -193,5 +196,6 @@ mod tests {
                 assert!(!out.lines().any(|l| l.starts_with(gone)), "{gone} {out}");
             }
         }
+        Ok(())
     }
 }

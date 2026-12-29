@@ -163,97 +163,104 @@ mod tests {
     use super::*;
     use crate::auth::native_host::{STORE_EXTENSION_ID, STORE_LISTING_URL};
 
-    /// The extension as the AppImage in `mount` brings it.
-    fn bring(mount: &Path, version: &str, files: &[&str]) -> PathBuf {
-        let folder = mount.join("usr").join("lib").join("ymd").join("extension");
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(folder.join("chunks")).unwrap();
+    /// Where the ymd in `root` has its extension.
+    fn inside(root: &Path) -> PathBuf {
+        root.join("usr").join("lib").join("ymd").join("extension")
+    }
+
+    /// Puts another version of the extension in `root`.
+    fn bring(root: &Path, version: &str, files: &[&str]) -> io::Result<()> {
+        let folder = inside(root);
+        clear(&folder)?;
+        std::fs::create_dir_all(folder.join("chunks"))?;
         for name in files {
-            std::fs::write(folder.join(name), version).unwrap();
+            std::fs::write(folder.join(name), version)?;
         }
         let manifest = format!("{{\"version\":\"{version}\"}}");
-        std::fs::write(folder.join("manifest.json"), manifest).unwrap();
-        folder
+        std::fs::write(folder.join("manifest.json"), manifest)
     }
 
     #[test]
-    fn an_installed_ymd_gives_its_own_folder() {
-        let root = tempfile::tempdir().unwrap();
-        let (data, mount) = (root.path().join("data"), root.path().join("mount"));
-        let bundled = bring(&root.path().join("opt"), "1.5.0", &["popup.js"]);
+    fn an_installed_ymd_gives_its_own_folder() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let at = |name: &str| root.path().join(name);
+        bring(&at("opt"), "1.5.0", &["popup.js"])?;
         // A build without the extension yet leaves an empty folder.
-        let empty = root.path().join("empty");
-        std::fs::create_dir(&empty).unwrap();
-        std::fs::create_dir(&mount).unwrap();
-        for mount in [None, Some(mount.as_path())] {
-            let folders = [empty.clone(), bundled.clone()];
-            assert_eq!(folder(&data, folders, mount), Some(bundled.clone()));
+        std::fs::create_dir(at("empty"))?;
+        std::fs::create_dir(at("mount"))?;
+        for mount in [None, Some(at("mount"))] {
+            let folders = [at("empty"), inside(&at("opt"))];
+            let given = folder(&at("data"), folders, mount.as_deref());
+            assert_eq!(given, Some(inside(&at("opt"))));
         }
-        assert_eq!(folder(&data, [empty], None), None);
-        assert!(!data.exists());
+        assert_eq!(folder(&at("data"), [at("empty")], None), None);
+        assert!(!at("data").exists());
+        Ok(())
     }
 
     #[test]
-    fn the_folder_of_an_appimage_outlives_it() {
-        let root = tempfile::tempdir().unwrap();
+    fn the_folder_of_an_appimage_outlives_it() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
         let (data, mount) = (root.path().join("data"), root.path().join(".mount_ymd"));
-        let bundled = bring(&mount, "1.5.0", &["popup.js", "chunks/a.js"]);
-        let copy = folder(&data, [bundled], Some(&mount)).unwrap();
-        std::fs::remove_dir_all(&mount).unwrap();
-        assert_eq!(copy, data.join("extension"));
-        assert_eq!(
-            native_host::manifest_version(&copy).as_deref(),
-            Some("1.5.0")
-        );
+        bring(&mount, "1.5.0", &["popup.js", "chunks/a.js"])?;
+        let copy = data.join("extension");
+        let given = folder(&data, [inside(&mount)], Some(&mount));
+        assert_eq!(given.as_deref(), Some(copy.as_path()));
+        std::fs::remove_dir_all(&mount)?;
+        let version = native_host::manifest_version(&copy);
+        assert_eq!(version.as_deref(), Some("1.5.0"));
         let chunk = copy.join("chunks").join("a.js");
-        assert_eq!(std::fs::read_to_string(chunk).unwrap(), "1.5.0");
+        assert_eq!(std::fs::read_to_string(chunk)?, "1.5.0");
+        Ok(())
     }
 
     #[test]
-    fn a_new_ymd_brings_its_extension_to_the_same_folder() {
-        let root = tempfile::tempdir().unwrap();
+    fn a_new_ymd_brings_its_extension_to_the_same_folder() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
         let (data, mount) = (root.path().join("data"), root.path().join(".mount_ymd"));
-        let get = |bundled| folder(&data, [bundled], Some(&mount)).unwrap();
-        let copy = get(bring(&mount, "1.5.0", &["popup.js", "chunks/a.js"]));
-        // What an interrupted copy leaves does not get in the way.
-        std::fs::create_dir_all(data.join("extension.new").join("chunks")).unwrap();
-        assert_eq!(
-            get(bring(&mount, "1.6.0", &["popup.js", "chunks/b.js"])),
-            copy
-        );
-        let text = |name: &str| std::fs::read_to_string(copy.join(name)).ok();
-        assert_eq!(text("popup.js").as_deref(), Some("1.6.0"));
-        assert_eq!(text("chunks/b.js").as_deref(), Some("1.6.0"));
-        assert_eq!(text("chunks/a.js"), None);
-        let left: Vec<_> = std::fs::read_dir(&data).unwrap().flatten().collect();
-        assert_eq!(left.len(), 1, "{left:?}");
+        let copy = data.join("extension");
+        for (version, chunk) in [("1.5.0", "chunks/a.js"), ("1.6.0", "chunks/b.js")] {
+            bring(&mount, version, &["popup.js", chunk])?;
+            // What an interrupted copy leaves does not get in the way.
+            std::fs::create_dir_all(data.join("extension.new").join("chunks"))?;
+            let given = folder(&data, [inside(&mount)], Some(&mount));
+            assert_eq!(given.as_deref(), Some(copy.as_path()));
+        }
+        assert_eq!(std::fs::read_to_string(copy.join("popup.js"))?, "1.6.0");
+        assert_eq!(std::fs::read_to_string(copy.join("chunks/b.js"))?, "1.6.0");
+        assert!(!copy.join("chunks/a.js").exists());
+        assert_eq!(std::fs::read_dir(&data)?.count(), 1);
+        Ok(())
     }
 
     #[test]
-    fn a_copy_is_only_made_again_when_something_is_missing() {
-        let root = tempfile::tempdir().unwrap();
+    fn a_copy_is_only_made_again_when_something_is_missing() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
         let (data, mount) = (root.path().join("data"), root.path().join(".mount_ymd"));
-        let bundled = bring(&mount, "1.5.0", &["popup.js"]);
-        let get = || folder(&data, [bundled.clone()], Some(&mount)).unwrap();
-        let copy = get();
+        bring(&mount, "1.5.0", &["popup.js"])?;
+        let copy = data.join("extension");
+        let get = || folder(&data, [inside(&mount)], Some(&mount));
+        assert_eq!(get().as_deref(), Some(copy.as_path()));
         // What the browser adds there.
-        std::fs::write(copy.join("of-the-browser"), "").unwrap();
+        std::fs::write(copy.join("of-the-browser"), "")?;
         get();
         assert!(copy.join("of-the-browser").exists());
-        std::fs::remove_file(copy.join("popup.js")).unwrap();
+        std::fs::remove_file(copy.join("popup.js"))?;
         get();
         assert!(copy.join("popup.js").exists());
+        Ok(())
     }
 
     /// Without room or permission for the copy, the one it brings works until ymd closes.
     #[test]
-    fn without_a_copy_there_is_still_a_folder() {
-        let root = tempfile::tempdir().unwrap();
+    fn without_a_copy_there_is_still_a_folder() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
         let (data, mount) = (root.path().join("data"), root.path().join(".mount_ymd"));
-        std::fs::write(&data, "a file, not a folder").unwrap();
-        let bundled = bring(&mount, "1.5.0", &["popup.js"]);
-        let given = folder(&data, [bundled.clone()], Some(&mount));
-        assert_eq!(given, Some(bundled));
+        std::fs::write(&data, "a file, not a folder")?;
+        bring(&mount, "1.5.0", &["popup.js"])?;
+        let given = folder(&data, [inside(&mount)], Some(&mount));
+        assert_eq!(given, Some(inside(&mount)));
+        Ok(())
     }
 
     #[test]
