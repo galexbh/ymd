@@ -28,6 +28,15 @@ enum Outcome {
     Failed(JobError),
 }
 
+/// How the files of a download are recorded.
+struct Filing {
+    preset: Preset,
+    /// Their names carry the id only because ymd added it.
+    marked: bool,
+    /// The list of what was downloaded once, if it is in use.
+    archive: Option<PathBuf>,
+}
+
 impl JobManager {
     pub(super) async fn run(self: Arc<Self>, id: JobId) {
         let span = {
@@ -164,22 +173,25 @@ impl JobManager {
             }
         }
         let use_aria2c = settings.use_aria2c;
+        // The archive knows the video, and not that this is a smaller copy of it.
+        let archived = settings.use_download_archive && settings::fit_height(&preset.id).is_none();
+        let archive = archived.then(|| self.env.archive_file());
         let resumed = {
             let (dir, output_dir) = (tmp_dir.clone(), output_dir.clone());
             let audio = (preset.kind == MediaKind::Audio).then_some(preset.audio.format);
             let aria2c = use_aria2c && tools.aria2c.is_some() && req.clip.is_none();
-            blocking(move || tmp::prepare(&dir, &output_dir, audio, aria2c)).await
+            let chosen = req.playlist_items.is_some();
+            let saved = archive.clone();
+            let saved = saved.or_else(|| chosen.then(|| tmp::saved_items(&dir)));
+            blocking(move || {
+                tmp::prepare(&dir, &output_dir, audio, aria2c)?;
+                saved.map_or(Ok(None), |saved| tmp::skip_list(&dir, &saved))
+            })
+            .await
         };
-        let saved_items = match resumed {
-            Ok(saved_items) => saved_items,
+        let archive_file = match resumed {
+            Ok(archive_file) => archive_file,
             Err(e) => return Outcome::Failed(io_job_error(&e, &tmp_dir)),
-        };
-        // The archive knows the video, and not that this is a smaller copy of it.
-        let archived = settings.use_download_archive && settings::fit_height(&preset.id).is_none();
-        let archive_file = if archived {
-            Some(self.env.archive_file())
-        } else {
-            saved_items.filter(|_| req.playlist_items.is_some())
         };
         // yt-dlp rewrites the `--cookies` jar on exit: give it a copy inside the job's tmp dir
         // (removed with it) so it never clobbers cookies synced while the job ran.
@@ -243,7 +255,11 @@ impl JobManager {
             read_lines(err, true, tx);
         }
 
-        let preset = Arc::new(preset.into_owned());
+        let filing = Arc::new(Filing {
+            preset: preset.into_owned(),
+            marked,
+            archive,
+        });
         let mut tail: VecDeque<String> = VecDeque::with_capacity(STDERR_TAIL);
         // The output normally ends with yt-dlp. If something it started outlives it and keeps
         // the pipes open, only `PIPE_GRACE` is waited after the exit.
@@ -254,12 +270,12 @@ impl JobManager {
                 biased;
                 _ = stopped.notified() => {
                     process::kill_tree(&mut child).await;
-                    self.save_last_files(id, &preset, marked, &mut rx).await;
+                    self.save_last_files(id, &filing, &mut rx).await;
                     return Outcome::Stopped;
                 }
                 msg = rx.recv() => match msg {
                     Some((is_stderr, line)) => match read_line(&line) {
-                        Some(Event::File(file)) => self.file_saved(id, &preset, marked, file).await,
+                        Some(Event::File(file)) => self.file_saved(id, &filing, file).await,
                         Some(ev) => self.apply(id, ev),
                         None if is_stderr && !line.trim().is_empty() => {
                             if tail.len() == STDERR_TAIL {
@@ -289,7 +305,7 @@ impl JobManager {
                 biased;
                 _ = stopped.notified() => {
                     process::kill_tree(&mut child).await;
-                    self.save_last_files(id, &preset, marked, &mut rx).await;
+                    self.save_last_files(id, &filing, &mut rx).await;
                     return Outcome::Stopped;
                 }
                 status = child.wait() => status,
@@ -312,33 +328,25 @@ impl JobManager {
         }
     }
 
-    /// Records the files yt-dlp had already announced when it was stopped. With the download
-    /// archive on it skips them from then on, so nothing else would put them in the catalog.
+    /// Records the files yt-dlp had already announced when it was stopped.
     async fn save_last_files(
         &self,
         id: &JobId,
-        preset: &Arc<Preset>,
-        marked: bool,
+        filing: &Arc<Filing>,
         rx: &mut mpsc::Receiver<(bool, String)>,
     ) {
         let grace = tokio::time::Instant::now() + process::PIPE_GRACE;
         while let Ok(Some((_, line))) = tokio::time::timeout_at(grace, rx.recv()).await {
             if let Some(Event::File(file)) = read_line(&line) {
-                self.file_saved(id, preset, marked, file).await;
+                self.file_saved(id, filing, file).await;
             }
         }
     }
 
     /// Notes the file on the job, emits it and records it; if the catalog can't store it, the
-    /// job says so. `marked`: its name carries the id only because ymd added it.
-    async fn file_saved(
-        &self,
-        id: &JobId,
-        preset: &Arc<Preset>,
-        marked: bool,
-        mut file: SavedFile,
-    ) {
-        if marked {
+    /// job says so.
+    async fn file_saved(&self, id: &JobId, filing: &Arc<Filing>, mut file: SavedFile) {
+        if filing.marked {
             let env = Arc::clone(&self.env);
             file = blocking(move || settle_name(&*env, file)).await;
         }
@@ -350,18 +358,21 @@ impl JobManager {
             self.env.emit(&e.job);
             e.job.clone()
         };
-        let (env, preset) = (Arc::clone(&self.env), Arc::clone(preset));
+        let (env, filing) = (Arc::clone(&self.env), Arc::clone(filing));
         let (file, filed) = blocking(move || {
-            let filed = env.saved(&job, &preset, &file);
+            let filed = env.saved(&job, &filing.preset, &file);
             if let Err(e) = &filed {
                 tracing::warn!(error = %format!("{e:#}"), "a file could not be stored in the catalog");
             }
-            // Only now: an item noted here is skipped when the playlist is resumed.
-            if filed.is_ok() && job.playlist_count.is_some() {
-                let dir = job_dir(&env.tmp_dir(), &job.id);
+            // Only now: what is noted is skipped from then on.
+            if filed.is_ok() {
+                let of_list = job.playlist_count.is_some();
+                let items = of_list.then(|| tmp::saved_items(&job_dir(&env.tmp_dir(), &job.id)));
                 let (site, id) = (file.site.as_deref(), file.video_id.as_deref());
-                if let Err(e) = tmp::note_saved(&dir, site, id) {
-                    tracing::warn!(error = %e, "could not note a saved item");
+                for list in items.iter().chain(&filing.archive) {
+                    if let Err(e) = tmp::note_saved(list, site, id) {
+                        tracing::warn!(error = %e, "could not note a saved item");
+                    }
                 }
             }
             (file, filed.is_ok())

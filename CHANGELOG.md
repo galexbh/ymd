@@ -4,6 +4,11 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Correcciones
+
+- Si una descarga termina y no se puede guardar en el **Catálogo**, el aviso lo dice. Antes decía «Archivado».
+- Con **Saltar lo ya descargado** activado, un video que no se pudo guardar en el **Catálogo** se vuelve a descargar cuando lo pides otra vez o reanudas la lista. Antes se saltaba siempre.
+
 ## [0.19.0] - 2026-12-29
 
 ### Novedades
