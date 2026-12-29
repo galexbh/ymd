@@ -329,10 +329,15 @@ impl Pc {
     /// Presses a button of the message of a file, and returns the ones it has then.
     async fn opens(&self, message: i64, button: &Value) -> Vec<Vec<Value>> {
         let changes = || self.server.asked_for("editMessageReplyMarkup");
-        let before = changes().len();
+        let heard = || self.server.asked_for("answerCallbackQuery");
+        let before = (changes().len(), heard().len());
         let data = button["callback_data"].as_str().unwrap();
         self.server.person_presses(ANA, message, data);
-        eventually("its buttons change", || changes().len() > before).await;
+        // Two requests, in any order.
+        eventually("its buttons change, and it is heard", || {
+            changes().len() > before.0 && heard().len() > before.1
+        })
+        .await;
         let last = changes().pop().unwrap();
         assert_eq!(last.what["message_id"], message);
         rows(&last.what["reply_markup"])
