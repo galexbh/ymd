@@ -224,6 +224,14 @@ Filed cards with a download arrow. Three drawings (16, 24 and 64 grids) live in 
 ### Motion
 State changes only: 150ms for hover and colour, 200ms for a dialog, 180ms for the check. With reduced motion nothing animates.
 
+### Singing
+The one screen that is not the app's world: the side panel goes away and the song is all there is.
+
+- It has tokens of its own, `--sing-*`. The bar above and the one below are night in both themes, as in a theater; the band between them, where the lyrics go, is paper in the light one and violet in the dark one.
+- The line being sung is the largest text of ymd, and the next one is below, smaller and muted. What has been sung changes colour from left to right, word by word. Where the times of the words are not certain, the whole line does.
+- That colour and the bar above follow the song between two notices of the program: here time is what is shown, and it can be known. It is the exception to progress that is never estimated.
+- With reduced motion, words change whole and nothing slides.
+
 ## Browser extension
 
 The popup and the welcome page import the app's `base.css` and tokens, so a token change reaches them on the next build. The popup is the same world at 360px:
@@ -237,7 +245,7 @@ The popup and the welcome page import the app's `base.css` and tokens, so a toke
 
 - Don't add a second accent, a green "success", or red for anything but failure and irreversible actions.
 - Don't put glass on glass, or on anything that repeats.
-- Don't animate, smooth or estimate progress.
+- Don't animate, smooth or estimate progress. A song being sung is the exception.
 - Don't tell states or selection apart by colour alone.
 - Don't use capitals, tracking or a type size above the headline.
 - Don't add webfonts, icons from another set, emoji, or third-party marks such as YouTube's logo.

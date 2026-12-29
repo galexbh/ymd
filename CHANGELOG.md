@@ -13,7 +13,6 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - **Subtítulos** te devuelve el video con ellos en la imagen, así que se ven en cualquier teléfono. Si el video dura más de 2 horas o no cabe por Telegram, llegan en un archivo `.srt`.
 - Con el Traductor instalado, la letra y el video con subtítulos traen el botón **Traducir**.
 - Si ya lo habías hecho en la PC, el bot solo lo envía. Mientras trabaja te dice cómo va, y lo puedes cancelar desde el chat.
-
 - **Karaoke**: un add-on nuevo para cantar las canciones de tu **Catálogo**. Suena la música sin la voz y la letra se marca al ritmo. Todo se hace en tu PC.
 - **Karaoke**: la letra sale de los subtítulos que escribió una persona. Si no los hay, la pegas tú o empiezas con un borrador, y ymd pone cada palabra en su momento. Puedes corregir una línea sin tocar las demás.
 - **Karaoke**: una canción se prepara una sola vez y se puede cantar aunque borres su archivo. Al esconder o minimizar ymd, se pausa.
