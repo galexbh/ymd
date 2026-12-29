@@ -28,6 +28,9 @@ const CHUNK: u64 = 64 * 1024;
 const CONNECT: Duration = Duration::from_secs(20);
 /// For what is answered at once.
 const SHORT: Duration = Duration::from_secs(30);
+/// Messages it takes at a time. Anybody can write to a bot, and more of the longest ones would not
+/// fit in an answer.
+const UPDATES: u32 = 10;
 /// How often it looks how much has gone.
 const TICK: Duration = Duration::from_millis(250);
 /// Characters of what Telegram says of an error that are kept.
@@ -88,6 +91,8 @@ pub struct Chat {
 
 #[derive(Debug, Deserialize)]
 pub struct Message {
+    #[serde(default, rename = "message_id")]
+    pub id: i64,
     pub from: Option<Person>,
     pub chat: Chat,
     pub text: Option<String>,
@@ -95,11 +100,36 @@ pub struct Message {
     pub forward_origin: Option<IgnoredAny>,
 }
 
-/// Something that happened to the bot. Without a message, ymd has no use for it.
-#[derive(Debug)]
+/// Somebody pressed a button of the bot.
+#[derive(Debug, Deserialize)]
+pub struct Press {
+    /// To tell Telegram that it was heard.
+    pub id: String,
+    pub from: Person,
+    /// The one with the button.
+    pub message: Option<Message>,
+    pub data: Option<String>,
+}
+
+/// Something that happened to the bot. ymd has no use for the ones without any of the two.
+#[derive(Debug, Default)]
 pub struct Update {
     pub id: i64,
     pub message: Option<Message>,
+    pub press: Option<Press>,
+}
+
+/// It goes under a message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Button {
+    pub text: String,
+    /// What Telegram says when it is pressed: 64 bytes at most.
+    pub data: String,
+}
+
+#[derive(Deserialize)]
+struct Written {
+    message_id: i64,
 }
 
 #[derive(Deserialize)]
@@ -179,23 +209,72 @@ impl Api {
         let what = json!({
             "offset": offset,
             "timeout": wait.as_secs(),
-            "allowed_updates": ["message"],
+            "limit": UPDATES,
+            "allowed_updates": ["message", "callback_query"],
         });
         let found: Vec<Value> = self.ask(key, "getUpdates", &what, wait + SHORT).await?;
         // One that makes no sense must not hide the others, nor come again.
         let updates = found.into_iter().filter_map(|mut update| {
             let id = update.get("update_id")?.as_i64()?;
-            let message = update.get_mut("message").map(Value::take);
-            let message = message.and_then(|m| serde_json::from_value(m).ok());
-            Some(Update { id, message })
+            let message = take(&mut update, "message");
+            let press = take(&mut update, "callback_query");
+            Some(Update { id, message, press })
         });
         Ok(updates.collect())
     }
 
-    /// As plain text: nothing in it is read as a format.
-    pub async fn write(&self, key: &Key, chat: i64, text: &str) -> Result<(), Failure> {
-        let what = json!({ "chat_id": chat, "text": text });
-        self.do_it(key, "sendMessage", &what).await
+    /// Writes to a chat, and returns the number of the message. As plain text: nothing in it is
+    /// read as a format, and an address in it brings no picture.
+    pub async fn write(
+        &self,
+        key: &Key,
+        chat: i64,
+        text: &str,
+        buttons: &[Button],
+    ) -> Result<i64, Failure> {
+        let mut what = words(chat, text, buttons);
+        what["link_preview_options"] = json!({ "is_disabled": true });
+        let written: Written = self.ask(key, "sendMessage", &what, SHORT).await?;
+        Ok(written.message_id)
+    }
+
+    /// Changes what a message says, and its buttons.
+    pub async fn rewrite(
+        &self,
+        key: &Key,
+        chat: i64,
+        message: i64,
+        text: &str,
+        buttons: &[Button],
+    ) -> Result<(), Failure> {
+        let mut what = words(chat, text, buttons);
+        what["message_id"] = message.into();
+        what["link_preview_options"] = json!({ "is_disabled": true });
+        self.do_it(key, "editMessageText", &what).await
+    }
+
+    /// Takes the buttons of a message away.
+    pub async fn unbutton(&self, key: &Key, chat: i64, message: i64) -> Result<(), Failure> {
+        let what = json!({ "chat_id": chat, "message_id": message });
+        self.do_it(key, "editMessageReplyMarkup", &what).await
+    }
+
+    pub async fn erase(&self, key: &Key, chat: i64, message: i64) -> Result<(), Failure> {
+        let what = json!({ "chat_id": chat, "message_id": message });
+        self.do_it(key, "deleteMessage", &what).await
+    }
+
+    /// Tells that a button was heard, with a note that shows for a moment.
+    pub async fn heard(&self, key: &Key, press: &str, note: Option<&str>) -> Result<(), Failure> {
+        let what = json!({ "callback_query_id": press, "text": note });
+        self.do_it(key, "answerCallbackQuery", &what).await
+    }
+
+    /// The commands its chat offers, each with what it is for.
+    pub async fn commands(&self, key: &Key, commands: &[(&str, &str)]) -> Result<(), Failure> {
+        let one = |(name, what): &(&str, &str)| json!({ "command": name, "description": what });
+        let what = json!({ "commands": commands.iter().map(one).collect::<Vec<_>>() });
+        self.do_it(key, "setMyCommands", &what).await
     }
 
     /// What its profile and its empty chat say.
@@ -334,6 +413,18 @@ impl Api {
             Err(_) => Err(Failure::Refused(format!("it answered {status}"))),
         }
     }
+}
+
+/// A field of an update, if it is there and makes sense.
+fn take<T: DeserializeOwned>(update: &mut Value, field: &str) -> Option<T> {
+    serde_json::from_value(update.get_mut(field)?.take()).ok()
+}
+
+/// A message, with a button in each row.
+fn words(chat: i64, text: &str, buttons: &[Button]) -> Value {
+    let row = |b: &Button| json!([{ "text": b.text, "callback_data": b.data }]);
+    let rows: Vec<_> = buttons.iter().map(row).collect();
+    json!({ "chat_id": chat, "text": text, "reply_markup": { "inline_keyboard": rows } })
 }
 
 /// What a request was for, or why there is nothing.

@@ -436,6 +436,33 @@ fn a_template_without_the_id_gets_it() {
     );
 }
 
+/// With the name of the video, yt-dlp would say that it is there already.
+#[test]
+fn a_smaller_copy_has_a_name_of_its_own() {
+    let w = windows();
+    let settings = crate::settings::defaults(Path::new("v"), Path::new("a"));
+    let preset = crate::settings::preset(&settings, "fit-480").unwrap();
+    let args = |clip| {
+        let mut s = spec(&preset, &w, None, false, false, vec![]);
+        s.filename_template = "%(title)s.%(ext)s";
+        s.clip = clip;
+        download_args(&s)
+    };
+    let value = |args: &[String], flag: &str| {
+        let at = args.iter().position(|x| x == flag).unwrap();
+        args[at + 1].clone()
+    };
+    let whole = args(None);
+    assert_eq!(value(&whole, "-o"), "%(title)s [%(id)s] (480p).%(ext)s");
+    assert!(value(&whole, "-f").contains("[height<=480]"));
+    let (start, end) = (90.0, 165.0);
+    let part = value(&args(Some(Clip { start, end })), "-o");
+    assert!(
+        part.contains("(480p)") && part.contains("[1.30-2.45]"),
+        "{part}"
+    );
+}
+
 /// Most disks take names of 255 bytes, and a site takes longer ones for a playlist.
 #[test]
 fn the_folder_of_a_playlist_has_a_limit() {
@@ -871,6 +898,15 @@ fn child_env_forces_utf8_and_prepends_helpers() {
     let env = child_env(&tools);
     let path = &env.iter().find(|(k, _)| k == "PATH").unwrap().1;
     assert_eq!(std::env::split_paths(path).next().unwrap(), dir);
+}
+
+#[test]
+fn a_link_that_is_only_a_list_gives_one_video() {
+    assert_eq!(
+        playlist_args(None),
+        ["--no-playlist", "--playlist-items", "1"]
+    );
+    assert!(!playlist_args(Some(&[])).contains(&"--no-playlist".to_owned()));
 }
 
 #[test]

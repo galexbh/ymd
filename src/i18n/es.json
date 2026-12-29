@@ -675,7 +675,8 @@
     "state": {
       "on": "Activado",
       "off": "Desactivado",
-      "unlinked": "Falta vincular tu cuenta"
+      "unlinked": "Falta vincular tu cuenta",
+      "stopped": "No recibe enlaces"
     },
     "activate": "Activar",
     "link": "Vincular",
@@ -683,22 +684,48 @@
     "openChat": "Abrir el chat",
     "online": {
       "title": "Este add-on usa internet",
-      "body": "A diferencia de los otros, los archivos pasan por los servidores de Telegram. Desactivado, ymd no se conecta a Telegram."
+      "body": "A diferencia de los otros, los enlaces y los archivos pasan por los servidores de Telegram. Desactivado, ymd no se conecta a Telegram."
     },
     "facts": {
       "download": "Ninguna: ya viene en ymd",
       "limit": "Límite por archivo",
       "account": "Cuenta vinculada",
-      "bot": "Tu bot"
+      "bot": "Tu bot",
+      "format": "Formato"
     },
     "size": "{{size}} MB",
     "unlinked": "Ya tienes tu bot, {{bot}}. Falta que pulses Iniciar en su chat para que ymd sepa a quién enviarle los archivos.",
     "on": {
-      "about": "Abre el menú de un archivo en el Catálogo y elige Enviar a Telegram. Te llega al chat de tu bot.",
-      "how": "Un audio de más de {{size}} MB llega en partes. Un video tiene que pesar menos.",
+      "about": "Comparte con tu bot el enlace de un video o una canción, y el archivo te llega al chat. Lo que ya tienes lo mandas desde el Catálogo, con Enviar a Telegram en el menú del archivo.",
+      "how": "La PC tiene que estar encendida, con ymd abierto o en segundo plano. Si no, Telegram guarda tus enlaces hasta 24 h y ymd los descarga al volver.",
+      "format": "M4A (AAC) hasta que lo cambies. Escribe /formato en el chat y elige uno de Ajustes → Preajustes.",
+      "limit": "{{size}} MB. Un audio más grande llega en partes. Si pides un video que no cabe, el bot te ofrece otra calidad.",
       "notKept": {
         "title": "ymd no pudo guardar tu cuenta",
         "body": "Funciona hasta que cierres ymd. Después tendrás que vincularla otra vez."
+      }
+    },
+    "chat": {
+      "again": "Volver a conectar",
+      "offline": {
+        "title": "Sin conexión con Telegram",
+        "body": "ymd lo sigue intentando solo. Los enlaces que mandes lo esperan hasta 24 h."
+      },
+      "busy": {
+        "title": "Otro programa está usando tu bot",
+        "body": "Puede ser ymd en otra PC: ciérralo ahí y vuelve a conectar. Si no sabes cuál es, cambia la clave del bot en BotFather."
+      },
+      "key": {
+        "title": "La clave de tu bot ya no funciona",
+        "body": "Pasa cuando la cambias o borras el bot en BotFather. Desactiva Telegram y actívalo otra vez con la clave nueva."
+      },
+      "stopped": {
+        "title": "ymd dejó de recibir tus enlaces",
+        "body": "Vuelve a conectar para seguir pidiendo desde el teléfono."
+      },
+      "failed": {
+        "title": "No se pudo volver a conectar",
+        "body": "Vuelve a intentarlo. Si sigue igual, desactiva Telegram y actívalo otra vez."
       }
     },
     "step": "Paso {{n}} de 2",
@@ -749,7 +776,7 @@
     },
     "off": {
       "title": "¿Desactivar Telegram?",
-      "body": "ymd borra la clave de este equipo, deja de conectarse a Telegram y cancela lo que esté enviando. Tus archivos no cambian.",
+      "body": "ymd borra la clave de este equipo, deja de conectarse a Telegram y cancela lo que esté enviando. Lo que ya está en el Registro se sigue descargando, y tus archivos no cambian.",
       "bot": "El bot sigue en tu cuenta. Si ya no lo quieres, bórralo en BotFather.",
       "failed": {
         "title": "No se pudo borrar la clave",
@@ -921,17 +948,17 @@
       "madeWith": "MDX-Net, de KUIELab, y Mel-Band RoFormer, de Kimberley Jensen (MIT)"
     },
     "telegram": {
-      "tagline": "Manda tu música y tus videos al teléfono.",
-      "about": "Envía a tu teléfono los archivos del Catálogo. Te llegan al chat de un bot de Telegram que es solo tuyo.",
-      "how": "El bot no cuesta nada y se crea una sola vez. Para enviar, la PC tiene que estar encendida y con ymd abierto.",
+      "tagline": "Manda un enlace desde tu teléfono y recibe ahí el archivo.",
+      "about": "Desde tu teléfono, compartes un enlace con un bot de Telegram que es solo tuyo. Tu PC lo descarga y te envía el archivo al chat.",
+      "how": "El bot no cuesta nada y se crea una sola vez. La PC tiene que estar encendida, con ymd abierto o en segundo plano.",
       "features": {
-        "captions": {
+        "phone": {
+          "title": "Desde el teléfono",
+          "body": "En la app donde lo viste, pulsa Compartir, elige Telegram y luego tu bot. El archivo llega al chat para verlo, guardarlo o reenviarlo."
+        },
+        "catalog": {
           "title": "Desde el Catálogo",
           "body": "Enviar a Telegram, en el menú del archivo, lo pone en tu teléfono con su título y su portada."
-        },
-        "offline": {
-          "title": "Y de ahí, a donde quieras",
-          "body": "En el chat puedes oírlo o verlo, guardarlo en el teléfono o reenviarlo."
         }
       }
     }

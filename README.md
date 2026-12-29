@@ -76,14 +76,14 @@ ymd is a free desktop app for Windows, macOS and Linux, built on [yt-dlp](https:
 
 ## Add-ons
 
-Optional features. Install or remove them from the **Add-ons** section. All of them run on your own computer, offline, except Telegram, which sends the files through its servers.
+Optional features. Install or remove them from the **Add-ons** section. All of them run on your own computer, offline, except Telegram: the links and the files go through its servers.
 
-| Add-on                                                          | What it does                                                                                    | Source                                                        |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| [Transcriber](https://ymd.galexbh.dev/en/add-ons/transcriptor/) | Turns what is said in a video or audio file into text and subtitles, in 25 European languages.  | [`ymd-transcribe`](https://github.com/Sakuori/ymd-transcribe) |
-| [Translator](https://ymd.galexbh.dev/en/add-ons/traductor/)     | Translates that text and those subtitles between 37 languages.                                  | [`ymd-translate`](https://github.com/Sakuori/ymd-translate)   |
-| [Separator](https://ymd.galexbh.dev/en/add-ons/separador/)      | Saves the instrumental, only the voice or a karaoke video.                                      | [`ymd-separate`](https://github.com/Sakuori/ymd-separate)     |
-| [Telegram](https://ymd.galexbh.dev/en/add-ons/telegram/)        | Sends the files of the Catalog to your phone, to the chat of a Telegram bot that is only yours. | Part of ymd                                                   |
+| Add-on                                                          | What it does                                                                                                  | Source                                                        |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| [Transcriber](https://ymd.galexbh.dev/en/add-ons/transcriptor/) | Turns what is said in a video or audio file into text and subtitles, in 25 European languages.                | [`ymd-transcribe`](https://github.com/Sakuori/ymd-transcribe) |
+| [Translator](https://ymd.galexbh.dev/en/add-ons/traductor/)     | Translates that text and those subtitles between 37 languages.                                                | [`ymd-translate`](https://github.com/Sakuori/ymd-translate)   |
+| [Separator](https://ymd.galexbh.dev/en/add-ons/separador/)      | Saves the instrumental, only the voice or a karaoke video.                                                    | [`ymd-separate`](https://github.com/Sakuori/ymd-separate)     |
+| [Telegram](https://ymd.galexbh.dev/en/add-ons/telegram/)        | Share a link from your phone and get the file in the chat with your own bot. Also sends files of the Catalog. | Part of ymd                                                   |
 
 ## Installation
 

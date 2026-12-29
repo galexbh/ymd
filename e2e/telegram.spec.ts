@@ -1,6 +1,6 @@
 // The Telegram add-on in a real browser: from nothing to a file on the phone, and what the
 // smallest window shows. The simulated person does what each step asks.
-import { expect, test } from "./fixtures";
+import { expect, test, troubleChat } from "./fixtures";
 
 test("from creating the bot to sending a file", async ({ page, app }) => {
   await app.open();
@@ -45,6 +45,38 @@ test("every step fits in the smallest window", async ({ page, app }) => {
   await dialog.getByRole("button", { name: "Pegar la clave a mano" }).click();
   await expect(dialog.getByLabel("Clave del bot")).toBeFocused();
   await main("Abrir BotFather");
+});
+
+test("once on, it says how to ask from the phone without scrolling", async ({ page, app }) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await app.open({ telegram: "on" });
+  await page.getByTestId("nav-addons").click();
+  await page.getByTestId("addon-telegram").click();
+  const dialog = page.getByRole("dialog", { name: "Telegram" });
+  for (const text of [/^Comparte con tu bot el enlace/, /hasta 24 h/, /\/formato en el chat/]) {
+    await expect(dialog.getByText(text)).toBeInViewport({ ratio: 1 });
+  }
+  await expect(dialog.getByRole("button", { name: "Abrir el chat" })).toBeFocused();
+});
+
+test("a chat that stopped is told on the shelf and connected again", async ({ page, app }) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await app.open({ telegram: "on" });
+  await page.getByTestId("nav-addons").click();
+  const card = page.getByTestId("addon-telegram");
+  await expect(card).toContainText("Activado");
+  await troubleChat(page, "telegram_busy");
+  await expect(card).toContainText("No recibe enlaces");
+
+  await card.click();
+  const dialog = page.getByRole("dialog", { name: "Telegram" });
+  await expect(dialog.getByRole("alert")).toContainText("Otro programa está usando tu bot");
+  const again = dialog.getByRole("button", { name: "Volver a conectar" });
+  await expect(again).toBeInViewport({ ratio: 1 });
+  await again.press("Enter");
+  await expect(dialog.getByRole("alert")).toBeHidden();
+  await expect(dialog.getByRole("button", { name: "Abrir el chat" })).toBeFocused();
+  await expect(card).toContainText("Activado");
 });
 
 test("a large video keeps its action, with the reason", async ({ page, app }) => {

@@ -15,10 +15,10 @@ import { Trans, useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import cover from "../../assets/addons/telegram.webp";
 import fromCatalog from "../../assets/addons/telegram-catalog.webp";
-import onward from "../../assets/addons/telegram-share.webp";
+import fromPhone from "../../assets/addons/telegram-share.webp";
 import { copyText, openExternal, osPlatform } from "../../app/native";
 import { api, toCommandError } from "../../ipc/commands";
-import type { CommandError, TelegramStage, TelegramStatus } from "../../ipc/types";
+import type { CommandError, ErrorCode, TelegramStatus } from "../../ipc/types";
 import { chatAddress } from "../../store/telegram";
 import { Button, Dialog, ErrorNotice, Icon, Notice, StatusChip, TextField } from "../../ui";
 import { megabytes } from "../shared/labels";
@@ -33,8 +33,8 @@ const LOOK_MAX_MS = 30_000;
 const COPIED_MS = 1500;
 
 const FEATURES = [
-  { key: "captions", image: fromCatalog },
-  { key: "offline", image: onward },
+  { key: "phone", image: fromPhone },
+  { key: "catalog", image: fromCatalog },
 ] as const;
 
 /** A name for the bot that is probably free: they are unique in all of Telegram. */
@@ -46,7 +46,11 @@ function freeName(): string {
 
 const open = (address: string) => void openExternal(address).catch(() => {});
 
-function chip(t: TFunction, stage: TelegramStage) {
+function chip(t: TFunction, { stage, chatTrouble }: TelegramStatus) {
+  // A moment without a connection solves itself: only what waits for the person is told.
+  if (stage === "on" && chatTrouble && chatTrouble !== "telegram_unreachable") {
+    return { stage: "error" as const, label: t("telegram.state.stopped") };
+  }
   const label = t(`telegram.state.${stage}`);
   if (stage === "on") return { stage: "done" as const, label };
   return {
@@ -70,7 +74,7 @@ export function TelegramCard({ status, onOpen }: { status: TelegramStatus; onOpe
       <span className={s.cardBody}>
         <span className={s.name}>Telegram</span>
         <span className={s.tagline}>{t("addons.telegram.tagline")}</span>
-        <StatusChip {...chip(t, status.stage)} className={s.state} />
+        <StatusChip {...chip(t, status)} className={s.state} />
       </span>
     </button>
   );
@@ -98,7 +102,7 @@ export function TelegramDialog({
   // be used.
   useEffect(() => {
     if (isOpen && !turningOff && document.activeElement === document.body) main.current?.focus();
-  }, [isOpen, turningOff, view, stage, status.link]);
+  }, [isOpen, turningOff, view, stage, status.link, status.chatTrouble]);
 
   const close = () => {
     setSetup(false);
@@ -169,14 +173,14 @@ export function TelegramDialog({
 /** What it is for, or what it is linked to. */
 function About({ id, status }: { id: string; status: TelegramStatus }) {
   const { t } = useTranslation();
-  const { stage, account, bot } = status;
+  const { stage, account, bot, chatTrouble } = status;
   const size = megabytes(status.fileLimit);
   return (
     <>
       <div className={s.intro}>
         <img className={s.hero} src={cover} alt="" width={1120} height={747} />
         <div className={s.introText}>
-          <StatusChip {...chip(t, stage)} className={s.state} />
+          <StatusChip {...chip(t, status)} className={s.state} />
           <p id={id}>
             {stage === "off"
               ? t("addons.telegram.about")
@@ -185,7 +189,7 @@ function About({ id, status }: { id: string; status: TelegramStatus }) {
                 : t("telegram.unlinked", { bot: `@${bot}` })}
           </p>
           <p className={screen.muted}>
-            {stage === "on" ? t("telegram.on.how", { size }) : t("addons.telegram.how")}
+            {t(stage === "on" ? "telegram.on.how" : "addons.telegram.how")}
           </p>
         </div>
       </div>
@@ -205,6 +209,7 @@ function About({ id, status }: { id: string; status: TelegramStatus }) {
           </ul>
         </>
       )}
+      {stage === "on" && chatTrouble && <ChatTrouble key={chatTrouble} code={chatTrouble} />}
       {stage !== "off" && !status.kept && <NotKept />}
       {stage === "on" && status.trouble && (
         <Notice tone="warning" title={t("telegram.on.notKept.title")}>
@@ -221,7 +226,10 @@ function About({ id, status }: { id: string; status: TelegramStatus }) {
           </Fact>
         )}
         {bot && <Fact name={t("telegram.facts.bot")}>@{bot}</Fact>}
-        <Fact name={t("telegram.facts.limit")}>{t("telegram.size", { size })}</Fact>
+        {stage === "on" && <Fact name={t("telegram.facts.format")}>{t("telegram.on.format")}</Fact>}
+        <Fact name={t("telegram.facts.limit")}>
+          {t(stage === "on" ? "telegram.on.limit" : "telegram.size", { size })}
+        </Fact>
       </dl>
     </>
   );
@@ -233,6 +241,54 @@ const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
     <dd>{children}</dd>
   </div>
 );
+
+/** Why ymd takes no links from the chat. Without a connection it tries again by itself, and a key
+ * that is of no use needs a new one: only the rest can be asked for again. */
+function ChatTrouble({ code }: { code: ErrorCode }) {
+  const { t } = useTranslation();
+  const [working, setWorking] = useState(false);
+  const [failure, setFailure] = useState<CommandError | null>(null);
+  if (code === "telegram_unreachable") {
+    return (
+      <Notice tone="warning" title={t("telegram.chat.offline.title")}>
+        {t("telegram.chat.offline.body")}
+      </Notice>
+    );
+  }
+  const listen = async () => {
+    setWorking(true);
+    setFailure(null);
+    try {
+      await api.telegramListen();
+    } catch (e) {
+      setFailure(toCommandError(e));
+    }
+    setWorking(false);
+  };
+  const why = code === "telegram_key" ? "key" : code === "telegram_busy" ? "busy" : "stopped";
+  const told = failure ? "failed" : why;
+  return (
+    <Notice
+      tone="error"
+      title={t(`telegram.chat.${told}.title`)}
+      detail={failure?.detail}
+      actions={
+        why === "key"
+          ? undefined
+          : [
+              {
+                label: t("telegram.chat.again"),
+                primary: true,
+                loading: working,
+                onClick: () => void listen(),
+              },
+            ]
+      }
+    >
+      {t(`telegram.chat.${told}.body`)}
+    </Notice>
+  );
+}
 
 /** There is no keychain in this system. */
 function NotKept() {

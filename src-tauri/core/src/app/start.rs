@@ -90,6 +90,10 @@ impl App {
             async move { me.auto_update().await }
         });
 
+        // What was asked for in the chat of Telegram while ymd was closed.
+        let me = Arc::clone(self);
+        tokio::spawn(async move { me.telegram.wake().await });
+
         // Temporary files (job dirs a Windows handle kept, crash leftovers, cookie copies): a tray
         // session can last for weeks, so they are swept every 30 minutes too.
         let me = Arc::clone(self);

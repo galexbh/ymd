@@ -4,6 +4,18 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Telegram**: pide descargas desde el teléfono. Comparte el enlace con tu bot y la PC lo descarga y te envía el archivo al chat. Un mensaje dice cómo va, con un botón para cancelar, y desaparece cuando llega el archivo.
+- Con `/formato` eliges en el chat uno de tus **Preajustes**. Mientras no lo cambies, llega en M4A.
+- Si un video pasa de 50 MB, se queda en la PC y el bot te ofrece una calidad que sí cabe.
+- La PC tiene que estar encendida, con ymd abierto o en segundo plano. Si no, Telegram guarda tus enlaces hasta 24 h. Lo que quedó a medias sigue solo al abrir ymd.
+- Solo tu cuenta puede pedir: el bot no le contesta a nadie más. Si ya usabas el add-on, no tienes que volver a vincularlo. Lo que envías desde el **Catálogo** funciona como antes.
+
+### Correcciones
+
+- **Recibir**: con **Playlists completas** desactivado, el enlace de una lista ya no la descarga entera, solo su primer video.
+
 ## [0.17.1] - 2026-12-28
 
 ### Correcciones

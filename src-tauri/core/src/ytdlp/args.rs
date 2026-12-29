@@ -17,7 +17,7 @@ use crate::deps::{jsruntime, Tools};
 use crate::model::{
     AudioFormat, AudioOptions, Clip, IpVersion, MediaKind, NetworkSettings, Preset, VideoContainer,
 };
-use crate::settings::DEFAULT_FILENAME_TEMPLATE;
+use crate::settings::{fit_height, DEFAULT_FILENAME_TEMPLATE};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -60,7 +60,7 @@ pub struct DownloadSpec<'a> {
     pub output_dir: PathBuf,
     pub tmp_dir: PathBuf,
     pub filename_template: &'a str,
-    /// `None` = `--no-playlist`; `Some(empty)` = whole playlist; else `--playlist-items`.
+    /// `None` = one video; `Some(empty)` = whole playlist; else `--playlist-items`.
     pub playlist_items: Option<&'a [u32]>,
     /// `--download-archive <path>` when enabled.
     pub archive_file: Option<PathBuf>,
@@ -129,6 +129,11 @@ pub fn download_args(spec: &DownloadSpec) -> Vec<String> {
     };
     let template = match spec.clip {
         Some(clip) => with_clip_suffix(&template, clip),
+        None => template,
+    };
+    // Next to the video it is a copy of: with the same name, yt-dlp would take that one for it.
+    let template = match fit_height(&spec.preset.id) {
+        Some(height) => before_ext(&template, &format!(" ({height}p)")),
         None => template,
     };
     a.extend([
@@ -445,7 +450,8 @@ fn ranges(items: &[u32]) -> String {
 
 pub fn playlist_args(items: Option<&[u32]>) -> Vec<String> {
     match items {
-        None => vec![s("--no-playlist")],
+        // A link can be only a list, and then the first one has no say: it is limited to one.
+        None => ["--no-playlist", "--playlist-items", "1"].map(s).into(),
         Some([]) => vec![s("--yes-playlist")],
         Some(items) => {
             vec![s("--yes-playlist"), s("--playlist-items"), ranges(items)]

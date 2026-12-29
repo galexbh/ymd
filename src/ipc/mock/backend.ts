@@ -375,6 +375,8 @@ const SEND_STEP_MS = 400;
 /** What the person takes to create the bot and copy its key, and to press its start button. */
 const BOTFATHER_MS = 3000;
 const START_MS = 1500;
+/** What it takes to ask Telegram for the chat again. */
+const LISTEN_MS = 600;
 const LINK_MS = 10 * 60_000;
 const BOT_KEY = /^[0-9]{5,20}:[A-Za-z0-9_-]{30,}$/;
 /** Not the key of any bot. */
@@ -444,6 +446,8 @@ export class MockBackend {
   private telegramRefuses: ErrorCode | null = null;
   /** the keychain does not let go of the key */
   private telegramOffFails = false;
+  /** why the chat can't be listened to again, or null when it can */
+  private telegramListenFails: ErrorCode | null = null;
   /** the last key that was of no use */
   private uselessKey: { key: string; code: ErrorCode } | null = null;
   private linkExpires: TimerId | null = null;
@@ -490,6 +494,7 @@ export class MockBackend {
       link: null,
       kept: !options.noKeychain,
       trouble: null,
+      chatTrouble: null,
       fileLimit: 50_000_000,
       partSize: 48_000_000,
     };
@@ -744,6 +749,17 @@ export class MockBackend {
     this.setTelegram({ trouble: "disk_full" });
   }
 
+  /** With an account: why ymd takes no requests from the chat; null = it takes them. */
+  troubleChat(code: ErrorCode | null): void {
+    if (this.telegram.stage !== "on") throw new Error("there is no account to listen to");
+    this.setTelegram({ chatTrouble: code });
+  }
+
+  /** What listening to the chat again fails with from now on; null = it works. */
+  setTelegramListenFails(code: ErrorCode | null): void {
+    this.telegramListenFails = code;
+  }
+
   /** While ymd waits for the account: the connection goes, or the address expires, or the bot is
    * of no use. */
   troubleLinking(code: ErrorCode | null): void {
@@ -897,6 +913,8 @@ export class MockBackend {
       case "telegram_stop_linking":
         this.stopLinking();
         return null;
+      case "telegram_listen":
+        return this.telegramListen();
       case "telegram_off":
         if (this.telegramOffFails) throw commandError("unknown", "the keychain is locked");
         return this.telegramOff();
@@ -2119,7 +2137,26 @@ export class MockBackend {
   private telegramOff(): TelegramStatus {
     this.stopLinking();
     this.dropSends(() => true);
-    this.setTelegram({ stage: "off", bot: null, account: null, trouble: null });
+    this.setTelegram({
+      stage: "off",
+      bot: null,
+      account: null,
+      trouble: null,
+      chatTrouble: null,
+    });
+    return clone(this.telegram);
+  }
+
+  /** Nothing to do while it listens, or while it tries again by itself. */
+  private async telegramListen(): Promise<TelegramStatus> {
+    const { chatTrouble } = this.telegram;
+    if (chatTrouble && chatTrouble !== "telegram_unreachable") {
+      await this.wait(LISTEN_MS);
+      if (this.telegramListenFails) {
+        throw commandError(this.telegramListenFails, "Telegram: it did not work");
+      }
+      this.setTelegram({ chatTrouble: null });
+    }
     return clone(this.telegram);
   }
 

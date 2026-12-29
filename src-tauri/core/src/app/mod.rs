@@ -39,15 +39,24 @@ pub struct App {
 
 impl App {
     pub fn new(core: Core) -> Arc<Self> {
+        Self::with_telegram(core, |core| Telegram::new(core))
+    }
+
+    /// For tests: the real one uses the keychain of whoever runs them.
+    pub fn with_telegram(
+        core: Core,
+        telegram: impl FnOnce(Arc<Core>) -> Arc<Telegram>,
+    ) -> Arc<Self> {
         let core = Arc::new(core);
         // What the add-ons do is heavy, so it goes one at a time.
         let turn = Arc::new(tokio::sync::Semaphore::new(1));
         let transcripts = Transcripts::new(core.clone(), Arc::clone(&turn));
         let separations = Separations::new(core.clone(), turn);
-        let telegram = Telegram::new(core.clone());
-        core.serves(&transcripts, &separations, &telegram);
+        let telegram = telegram(core.clone());
+        let jobs = JobManager::new(core.clone());
+        core.serves(&jobs, &transcripts, &separations, &telegram);
         Arc::new(Self {
-            jobs: JobManager::new(core.clone()),
+            jobs,
             transcripts,
             separations,
             telegram,
@@ -58,10 +67,11 @@ impl App {
     /// Stops everything, keeping what was downloaded so far to go on with it the next time.
     pub async fn shutdown(&self) {
         tokio::join!(
+            // The first one: what it says of the downloads must not be that they stopped.
+            self.telegram.shutdown(),
             self.jobs.shutdown(),
             self.transcripts.shutdown(),
-            self.separations.shutdown(),
-            self.telegram.shutdown()
+            self.separations.shutdown()
         );
     }
 }

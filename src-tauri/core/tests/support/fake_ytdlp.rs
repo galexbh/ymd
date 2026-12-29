@@ -16,9 +16,12 @@
 //!   Text and paths expand `{arg:-o}` / `{arg:-P}` (value after that flag; `-P` defaults to
 //!   `.`), `{cwd}`, `{pid}` and `{env:NAME}`.
 //! - Otherwise a built-in scenario, from `FAKE_YTDLP_SCENARIO` or else from the URL
-//!   (`fake://<scenario>[/<arg>]`, so tests running in parallel can each pick their own):
+//!   (`fake://<scenario>[/<arg>]`, so tests running in parallel can each pick their own; as
+//!   `https://fake.example/<scenario>[/<arg>][?…]` for who only takes web pages):
 //!   - `success[/<id>]` (default): one item, always with the same title; video (merge) or audio
 //!     (`-x`) depending on argv;
+//!   - `sized/<n>`: the same, with a file of n bytes, unless the argv asks for a height of 480 or
+//!     less;
 //!   - `titled/<n>`: the same, with a title of n characters that are not ASCII;
 //!   - `playlist[/<ms>]`: three items (or the `--playlist-items` given), `<ms>` per step;
 //!   - `playlist-fail`: the same, but the second item is unavailable: like yt-dlp, it goes on
@@ -626,6 +629,7 @@ struct Args {
     merge_format: Option<String>,
     playlist_items: Option<Vec<u32>>,
     archive: Option<PathBuf>,
+    format: Option<String>,
     url: Option<String>,
 }
 
@@ -657,6 +661,7 @@ fn parse_args(argv: &[String]) -> Args {
             "-o" | "--output" => a.output = Some(value()),
             "--print" | "-O" => a.prints.push(split_when(&value(), "video")),
             "--progress-template" => a.progress.push(split_when(&value(), "download")),
+            "-f" | "--format" => a.format = Some(value()),
             "--audio-format" => a.audio_format = Some(value()),
             "--merge-output-format" => a.merge_format = Some(value()),
             "--download-archive" => a.archive = Some(value().into()),
@@ -848,7 +853,12 @@ fn scenario(argv: &[String]) -> i32 {
     let scenario = std::env::var("FAKE_YTDLP_SCENARIO")
         .ok()
         .filter(|s| !s.is_empty())
-        .or_else(|| url.strip_prefix("fake://").map(str::to_string))
+        .or_else(|| {
+            let page = url.split('?').next().unwrap_or_default();
+            let page = page.strip_prefix("https://fake.example/");
+            page.or_else(|| url.strip_prefix("fake://"))
+                .map(str::to_string)
+        })
         .unwrap_or_else(|| "success".to_string());
     let (name, arg) = match scenario.split_once('/') {
         Some((n, a)) => (n.to_string(), a.to_string()),
@@ -862,8 +872,8 @@ fn scenario(argv: &[String]) -> i32 {
     };
 
     match name.as_str() {
-        "success" | "titled" | "playlist" | "playlist-fail" | "playlist-hang" | "slow" | "hang"
-        | "hang-once" | "orphan" => {}
+        "success" | "sized" | "titled" | "playlist" | "playlist-fail" | "playlist-hang"
+        | "slow" | "hang" | "hang-once" | "orphan" => {}
         "sleep" => {
             let Ok(ms) = arg.parse() else { sleep_forever() };
             std::thread::sleep(Duration::from_millis(ms));
@@ -1092,6 +1102,15 @@ fn scenario(argv: &[String]) -> i32 {
         }
         if !path.exists() {
             std::fs::write(&path, format!("fake media for {}\n", item.id)).expect("write output");
+            let small = ["480", "360", "240", "144"].iter().any(|h| {
+                let format = args.format.as_deref().unwrap_or_default();
+                format.contains(&format!("[height<={h}]"))
+            });
+            if name == "sized" && !small {
+                let size = arg.parse().expect("how large the file is");
+                let file = std::fs::File::options().write(true).open(&path);
+                file.and_then(|f| f.set_len(size)).expect("swell it");
+            }
         }
         fields.insert("filepath", path.to_string_lossy().into_owned());
         for (when, t) in &args.prints {

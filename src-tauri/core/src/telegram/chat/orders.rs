@@ -1,0 +1,514 @@
+//! What was asked for in the chat, from the link to the file.
+//!
+//! - An order is a download of the queue, and then a file on its way like the ones of the catalog.
+//!   One message of the bot says how it goes, with a button to cancel it, and goes away when the
+//!   file arrives.
+//! - That message changes every few seconds at most, and never while Telegram asks for some time.
+//! - What is under way is written down. When ymd opens it goes on by itself: whoever asked for it
+//!   may be far from the window.
+//! - A video that is too large stays on the PC, and the bot offers a smaller copy of it. That one
+//!   is another order.
+
+use super::fit;
+use super::words::Words;
+use super::{Action, Chat};
+use crate::addon::blocking;
+use crate::model::{
+    CommandError, EnqueueRequest, ErrorCode, Job, JobId, JobStage, MediaKind, MediaRef,
+    TelegramSend, TelegramSendStage,
+};
+use crate::settings;
+use crate::telegram::api::{Button, Failure};
+use crate::telegram::media;
+use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
+use tokio::time::Instant;
+
+/// How many can be under way.
+const ORDERS_MAX: usize = 50;
+/// How many offers of a smaller copy are kept, in case the person takes one.
+const OFFERS_MAX: usize = 20;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Order {
+    job: JobId,
+    /// Of the download: what the person sees of it.
+    seq: u64,
+    url: String,
+    preset: String,
+    /// The one that says how it goes.
+    message: Option<i64>,
+    step: Step,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Step {
+    Download,
+    /// The entry of the catalog that is being sent.
+    Send(i64),
+    /// The file is in the chat, and the message of the order is not gone yet.
+    Arrived,
+    /// It did not fit, and there is a smaller copy to choose.
+    Offer,
+}
+
+/// How an order ends.
+enum End {
+    /// The file is in the chat.
+    Arrived,
+    Says(String),
+    /// It says it with the button of a smaller copy.
+    Offers(String, Button),
+}
+
+/// The message of an order.
+struct Card {
+    order: JobId,
+    seq: u64,
+    title: Option<String>,
+    message: Option<i64>,
+    shown: String,
+    /// When it changed last.
+    changed: Option<Instant>,
+}
+
+impl Card {
+    fn text(&self, words: Words, state: &str) -> String {
+        words.card(self.title.as_deref(), self.seq, state)
+    }
+}
+
+impl Chat {
+    /// Puts a link in the queue. Not when there are too many already.
+    pub(super) async fn order(&self, url: String, preset: String) -> bool {
+        let telegram = &self.telegram;
+        let under_way = telegram.memory(|chat| {
+            let orders = chat.orders.iter();
+            orders.filter(|order| order.step != Step::Offer).count()
+        });
+        let words = self.words();
+        if under_way.is_none_or(|orders| orders >= ORDERS_MAX) {
+            self.say(words.too_many(ORDERS_MAX), Vec::new());
+            return false;
+        }
+        let request = EnqueueRequest {
+            url: url.clone(),
+            preset_id: preset.clone(),
+            playlist_items: None,
+            output_dir: None,
+            video_password: None,
+            twofactor: None,
+            title: None,
+            thumbnail: None,
+            clip: None,
+        };
+        let job = match telegram.env.download(request).await {
+            Ok(job) => job,
+            Err(e) => {
+                log::warn!("telegram: a link did not get in the queue: {}", e.detail);
+                self.say(words.failed(e.code), Vec::new());
+                return true;
+            }
+        };
+        let order = Order {
+            job: job.id,
+            seq: job.seq,
+            url,
+            preset,
+            message: None,
+            step: Step::Download,
+        };
+        // Whoever attends to the message writes it down.
+        telegram.memory(|chat| chat.orders.push(order.clone()));
+        let me = self.clone();
+        telegram.while_in_use(async move { me.see_to(order).await });
+        true
+    }
+
+    /// Goes on with what another session of ymd left half way.
+    pub(super) fn go_on(&self) {
+        let left = self.telegram.memory(|chat| {
+            let seen_to = std::mem::replace(&mut chat.seen_to, true);
+            let orders = chat.orders.iter().filter(|o| o.step != Step::Offer);
+            let orders = orders.filter(|_| !seen_to);
+            orders.cloned().collect::<Vec<_>>()
+        });
+        for order in left.unwrap_or_default() {
+            let me = self.clone();
+            self.telegram.while_in_use(async move {
+                if order.step == Step::Download {
+                    if let Err(e) = me.telegram.env.resume(order.job).await {
+                        log::warn!("telegram: a download does not go on: {}", e.detail);
+                    }
+                }
+                me.see_to(order).await;
+            });
+        }
+    }
+
+    /// Stops an order. Not one that ended.
+    pub(super) async fn cancel(&self, id: &JobId) -> bool {
+        let telegram = &self.telegram;
+        let step = telegram.memory(|chat| {
+            let order = chat.orders.iter().find(|order| order.job == *id);
+            order.map(|order| order.step)
+        });
+        match step.flatten() {
+            Some(Step::Download) => match telegram.env.cancel(*id).await {
+                Ok(()) => true,
+                Err(e) => {
+                    log::warn!("telegram: a download was not canceled: {}", e.detail);
+                    false
+                }
+            },
+            Some(Step::Send(item)) => {
+                let out = telegram.runs.take_out(|send| send.item_id == item);
+                !out.is_empty()
+            }
+            Some(Step::Arrived | Step::Offer) | None => false,
+        }
+    }
+
+    /// Asks for the smaller copy that was offered in an order.
+    pub(super) async fn order_smaller(&self, id: &JobId, height: u32) -> bool {
+        if !settings::FIT_HEIGHTS.contains(&height) {
+            return false;
+        }
+        let url = self.telegram.memory(|chat| {
+            let mut offers = chat.orders.iter().filter(|o| o.step == Step::Offer);
+            offers.find(|o| o.job == *id).map(|o| o.url.clone())
+        });
+        let Some(url) = url.flatten() else {
+            return false;
+        };
+        let ordered = self.order(url, settings::fit_id(height)).await;
+        if ordered {
+            self.telegram
+                .memory(|chat| chat.orders.retain(|order| order.job != *id));
+        }
+        ordered
+    }
+
+    /// Takes an order to its end.
+    async fn see_to(&self, order: Order) {
+        let mut card = Card {
+            order: order.job,
+            seq: order.seq,
+            title: None,
+            message: order.message,
+            shown: String::new(),
+            changed: None,
+        };
+        let end = match order.step {
+            Step::Arrived => End::Arrived,
+            Step::Send(item) => self.deliver(&order, item, &mut card).await,
+            Step::Download | Step::Offer => match self.download(&order, &mut card).await {
+                Ok(item) => self.deliver(&order, item, &mut card).await,
+                Err(state) => End::Says(card.text(self.words(), &state)),
+            },
+        };
+        if matches!(end, End::Arrived) {
+            // The message can take long to go, and closing ymd meanwhile must not send it twice.
+            self.now_at(&order.job, Step::Arrived).await;
+        }
+        let offers = matches!(end, End::Offers(..));
+        self.close(&card, end).await;
+        self.telegram
+            .note(|chat| {
+                let at = chat.orders.iter().position(|o| o.job == order.job);
+                let ended = at.map(|at| chat.orders.remove(at));
+                if let Some(ended) = ended.filter(|_| offers) {
+                    let step = Step::Offer;
+                    chat.orders.push(Order { step, ..ended });
+                }
+                forget_old_offers(&mut chat.orders);
+            })
+            .await;
+    }
+
+    async fn now_at(&self, id: &JobId, step: Step) {
+        self.telegram
+            .note(|chat| {
+                let mut orders = chat.orders.iter_mut();
+                if let Some(order) = orders.find(|order| order.job == *id) {
+                    order.step = step;
+                }
+            })
+            .await;
+    }
+
+    /// Follows the download, and finds what it saved: its entry in the catalog. Without one, why.
+    async fn download(&self, order: &Order, card: &mut Card) -> Result<i64, String> {
+        let (telegram, words) = (&self.telegram, self.words());
+        let news = telegram.downloads.follow(order.job);
+        let known = || telegram.env.job(&order.job);
+        let how = |card: &mut Card, job: &Job| {
+            card.title.clone_from(&job.title);
+            words.downloading(job)
+        };
+        let ended = self.tell(card, news, known, how).await;
+        let saved = ended.as_ref().is_some_and(|job| job.filepath.is_some());
+        let kind = match &ended {
+            Some(job) if job.stage == JobStage::Canceled => return Err(words.canceled().into()),
+            Some(job) if job.stage == JobStage::Error => {
+                let why = job.error.as_ref().map(|e| e.code);
+                return Err(words.failed(why.unwrap_or(ErrorCode::Unknown)));
+            }
+            Some(job) => Some(job.kind),
+            // It ended, or was discarded, while nobody looked.
+            None => None,
+        };
+        let (me, seq) = (self.clone(), order.seq);
+        let filed = blocking(move || Ok(me.telegram.env.history().saved_by(seq)?)).await;
+        match (filed, kind) {
+            (Ok(Some(item)), _) => Ok(item),
+            (Ok(None), Some(kind)) if !saved => {
+                let earlier = self.downloaded_before(&order.url, kind).await;
+                earlier.ok_or_else(|| words.skipped().into())
+            }
+            (_, Some(_)) => Err(words.unfiled().into()),
+            (_, None) => Err(words.lost().into()),
+        }
+    }
+
+    /// With its archive, yt-dlp skips what it downloaded once: the one there is goes.
+    async fn downloaded_before(&self, url: &str, kind: MediaKind) -> Option<i64> {
+        let probe = self.telegram.env.probe(url).await.ok()?;
+        let (site, id) = (probe.site, probe.id?);
+        let me = self.clone();
+        let owned = blocking(move || {
+            let video = MediaRef { site, id };
+            Ok(me.telegram.env.history().owned(&[video])?)
+        });
+        let mut owned = owned.await.ok()?.into_iter();
+        Some(owned.find(|o| o.item.kind == kind)?.item.id)
+    }
+
+    /// Sends the file and follows it.
+    async fn deliver(&self, order: &Order, item: i64, card: &mut Card) -> End {
+        let (telegram, words) = (&self.telegram, self.words());
+        self.now_at(&order.job, Step::Send(item)).await;
+        let run = JobId::new_v4();
+        let mut news = telegram.files.follow(run);
+        let send = match telegram.dispatch(item, run, true).await {
+            Ok(send) => send,
+            Err(e) => return self.stays(card, e.code),
+        };
+        // Somebody sent it from the catalog before.
+        if send.run_id != run {
+            news = telegram.files.follow(send.run_id);
+        }
+        let known = || telegram.runs.with(&send.run_id, |send, _| send.clone());
+        let how = |card: &mut Card, send: &TelegramSend| {
+            card.title.get_or_insert_with(|| send.title.clone());
+            words.sending(send)
+        };
+        let Some(ended) = self.tell(card, news, known, how).await else {
+            // The one of the catalog, that got there first.
+            return End::Arrived;
+        };
+        match (ended.stage, ended.error) {
+            (TelegramSendStage::Done, _) => End::Arrived,
+            (TelegramSendStage::Error, Some(e)) if e.code == ErrorCode::TelegramTooLarge => {
+                self.offer(order, item, card).await
+            }
+            (TelegramSendStage::Error, Some(e)) => self.stays(card, e.code),
+            _ => End::Says(card.text(words, words.not_sent())),
+        }
+    }
+
+    /// It could not be sent.
+    fn stays(&self, card: &Card, why: ErrorCode) -> End {
+        let words = self.words();
+        let state = match why {
+            ErrorCode::FileChanged => words.failed(why),
+            _ => words.stays(why),
+        };
+        End::Says(card.text(words, &state))
+    }
+
+    /// Looks for a copy of the video that a bot can send.
+    async fn offer(&self, order: &Order, item: i64, card: &Card) -> End {
+        let (telegram, words) = (&self.telegram, self.words());
+        let me = self.clone();
+        let size = blocking(move || {
+            let recording = me.telegram.env.history().recording(item)?;
+            let file = recording.map(|r| std::fs::metadata(r.filepath));
+            file.transpose().map_err(CommandError::unknown)
+        });
+        let Ok(Some(file)) = size.await else {
+            return self.stays(card, ErrorCode::FileChanged);
+        };
+        let settings = telegram.env.settings();
+        let preset = settings::preset(&settings, &order.preset);
+        let below = preset.and_then(|preset| preset.video.max_height);
+        let copy = match telegram.env.probe(&order.url).await {
+            Ok(probe) => fit::best(&probe, below, media::FILE_LIMIT),
+            Err(e) => {
+                log::warn!("telegram: no smaller copy: {}", e.detail);
+                None
+            }
+        };
+        let text = words.too_large(file.len(), media::FILE_LIMIT, order.seq);
+        let text = words.under(card.title.as_deref(), &text);
+        let button = copy.and_then(|copy| {
+            let text = words.smaller(copy.height, copy.size);
+            Action::Smaller(order.job, copy.height).button(text)
+        });
+        match button {
+            Some(button) => End::Offers(text, button),
+            None => End::Says(text),
+        }
+    }
+
+    /// Keeps the message of an order up to date until what it tells of ends, and returns how. `how`
+    /// says it in words, and nothing when it ended. Nothing either if there is no news of it.
+    async fn tell<T: Clone>(
+        &self,
+        card: &mut Card,
+        mut news: watch::Receiver<Option<T>>,
+        known: impl Fn() -> Option<T>,
+        how: impl Fn(&mut Card, &T) -> Option<String>,
+    ) -> Option<T> {
+        loop {
+            // It can have changed before anybody followed it.
+            let told = news.borrow_and_update().clone();
+            let now = told.or_else(&known)?;
+            let Some(state) = how(card, &now) else {
+                return Some(now);
+            };
+            let later = self.show(card, &state).await;
+            tokio::select! {
+                heard = news.changed() => heard.ok()?,
+                () = tokio::time::sleep_until(later.unwrap_or_else(Instant::now)),
+                    if later.is_some() => {}
+            }
+        }
+    }
+
+    /// Says how an order goes. When it is too soon for that, returns the time it has to wait for.
+    async fn show(&self, card: &mut Card, state: &str) -> Option<Instant> {
+        let text = card.text(self.words(), state);
+        if text == card.shown {
+            return None;
+        }
+        let edit = self.telegram.pace.edit;
+        let soon = card.changed.map(|at| at + edit).max(self.quiet_until());
+        if soon.is_some_and(|until| until > Instant::now()) {
+            return soon;
+        }
+        let buttons = Action::Cancel(card.order).button(self.words().cancel().into());
+        let buttons = buttons.as_slice();
+        let Some(message) = card.message else {
+            card.message = self.write(&text, buttons).await;
+            card.changed = Some(Instant::now());
+            card.shown = text;
+            let (order, message) = (card.order, card.message);
+            self.telegram
+                .note(|chat| {
+                    let mut orders = chat.orders.iter_mut();
+                    if let Some(order) = orders.find(|o| o.job == order) {
+                        order.message = message;
+                    }
+                })
+                .await;
+            return None;
+        };
+        let api = self.telegram.api().ok()?;
+        card.changed = Some(Instant::now());
+        match api
+            .rewrite(&self.key, self.id, message, &text, buttons)
+            .await
+        {
+            Err(Failure::Wait(asked)) => {
+                self.be_quiet(asked);
+                self.quiet_until()
+            }
+            // The next one will say more.
+            Err(Failure::Unreachable { .. }) => Some(Instant::now() + edit),
+            // It says that already, or the person deleted it.
+            Ok(()) | Err(_) => {
+                card.shown = text;
+                None
+            }
+        }
+    }
+
+    /// The last thing the message of an order says.
+    async fn close(&self, card: &Card, end: End) {
+        let (key, id) = (&self.key, self.id);
+        let (text, button) = match end {
+            End::Arrived => {
+                let Some(message) = card.message else { return };
+                if self
+                    .insist(|api| api.erase(key, id, message))
+                    .await
+                    .is_some()
+                {
+                    return;
+                }
+                let words = self.words();
+                (card.text(words, words.sent()), None)
+            }
+            End::Says(text) => (text, None),
+            End::Offers(text, button) => (text, Some(button)),
+        };
+        let buttons = button.as_slice();
+        match card.message {
+            Some(message) => {
+                self.insist(|api| api.rewrite(key, id, message, &text, buttons))
+                    .await;
+            }
+            None => {
+                self.write(&text, buttons).await;
+            }
+        }
+    }
+}
+
+fn forget_old_offers(orders: &mut Vec<Order>) {
+    let offers = orders.iter().filter(|o| o.step == Step::Offer).count();
+    let mut old = offers.saturating_sub(OFFERS_MAX);
+    orders.retain(|order| {
+        let goes = order.step == Step::Offer && old > 0;
+        old -= usize::from(goes);
+        !goes
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn order(step: Step) -> Order {
+        Order {
+            job: JobId::new_v4(),
+            seq: 1,
+            url: "https://example.com/a".into(),
+            preset: "m4a".into(),
+            message: Some(7),
+            step,
+        }
+    }
+
+    #[test]
+    fn only_the_last_offers_are_kept() {
+        let mut orders = vec![order(Step::Offer), order(Step::Download)];
+        orders.extend((0..OFFERS_MAX).map(|_| order(Step::Offer)));
+        let jobs: Vec<_> = orders.iter().map(|o| o.job).collect();
+        forget_old_offers(&mut orders);
+        let left: Vec<_> = orders.iter().map(|o| o.job).collect();
+        assert_eq!(left, jobs[1..]);
+    }
+
+    #[test]
+    fn it_is_written_down_and_read_again() {
+        for step in [Step::Download, Step::Send(7), Step::Arrived, Step::Offer] {
+            let order = order(step);
+            let json = serde_json::to_string(&order).unwrap();
+            let again: Order = serde_json::from_str(&json).unwrap();
+            assert_eq!((again.job, again.step), (order.job, step), "{json}");
+        }
+    }
+}

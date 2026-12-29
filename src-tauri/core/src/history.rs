@@ -469,6 +469,18 @@ impl History {
             .optional()?)
     }
 
+    /// What the download with this number saved: the last one, if it was a playlist.
+    pub fn saved_by(&self, seq: u64) -> anyhow::Result<Option<i64>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT id FROM downloads WHERE seq = ?1 ORDER BY id DESC LIMIT 1",
+                [i64::try_from(seq)?],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     /// Whether some recorded download is this file.
     pub fn has_file(&self, filepath: &str) -> anyhow::Result<bool> {
         Ok(self.conn().query_row(
@@ -755,6 +767,21 @@ mod tests {
         drives.0.values_mut().for_each(|there| *there = false);
         assert!(!drives.connected(&dir.path().join("b.mp4")));
         assert_eq!(drives.0.len(), 1);
+    }
+
+    #[test]
+    fn it_finds_what_a_download_saved() {
+        let h = History::open_in_memory().unwrap();
+        for (name, seq) in [("a", 1), ("b", 2), ("c", 2)] {
+            let row = "INSERT INTO downloads
+                (url, title, filepath, kind, preset_name, completed_at, seq)
+                VALUES ('', ?1, ?1, 'video', '', '', ?2)";
+            h.conn().execute(row, (name, seq)).unwrap();
+        }
+        assert_eq!(h.saved_by(1).unwrap(), Some(1));
+        assert_eq!(h.saved_by(2).unwrap(), Some(3));
+        assert_eq!(h.saved_by(3).unwrap(), None);
+        assert!(h.saved_by(u64::MAX).is_err());
     }
 
     #[test]

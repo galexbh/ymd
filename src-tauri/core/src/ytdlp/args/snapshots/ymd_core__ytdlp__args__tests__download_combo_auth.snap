@@ -43,6 +43,8 @@ expression: download_args(&s)
 - "--embed-thumbnail"
 - "--embed-metadata"
 - "--no-playlist"
+- "--playlist-items"
+- "1"
 - "--cookies-from-browser"
 - "brave:Default"
 - "--video-password"

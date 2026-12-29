@@ -258,7 +258,8 @@ export interface Clip {
 export interface EnqueueRequest {
   url: string;
   presetId: string;
-  /** null = single video; [] = whole playlist; else selected 1-based indexes */
+  /** null = only one video, whatever the link is; [] = whole playlist; else selected 1-based
+   * indexes */
   playlistItems: number[] | null;
   outputDir: string | null;
   videoPassword: string | null;
@@ -568,7 +569,7 @@ export type TelegramStage =
   | "unlinked"
   | "on";
 
-/** The Telegram account files are sent to. */
+/** The Telegram account that asks for files, and that they are sent to. */
 export interface TelegramAccount {
   id: number;
   name: string;
@@ -589,6 +590,9 @@ export interface TelegramStatus {
   /** why there is no bot any more, or why the wait for the account goes on; with an account, why
    * it has to be linked again the next time ymd opens */
   trouble: ErrorCode | null;
+  /** with an account, why ymd takes no requests from the chat now; without a connection it tries
+   * again by itself, and with anything else it stopped */
+  chatTrouble: ErrorCode | null;
   /** bytes of the largest file it takes */
   fileLimit: number;
   /** bytes of each part of an audio that is larger */

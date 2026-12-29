@@ -42,6 +42,7 @@ use crate::model::{
     CommandError, EnqueueRequest, ErrorCode, Job, JobId, JobStage, MediaKind, PendingJob, Preset,
     Settings,
 };
+use crate::settings;
 use crate::tmp::sweep_orphan_tmp;
 use crate::ytdlp::progress::SavedFile;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -330,17 +331,13 @@ impl JobManager {
         }
         validate_clip(&req)?;
         let settings = self.env.settings();
-        let preset = settings
-            .presets
-            .iter()
-            .find(|p| p.id == req.preset_id)
-            .ok_or_else(|| {
-                cmd_err(
-                    ErrorCode::Unknown,
-                    format!("unknown preset: {}", req.preset_id),
-                )
-            })?;
-        let output_dir = resolve_output_dir(&req, preset, &settings);
+        let preset = settings::preset(&settings, &req.preset_id).ok_or_else(|| {
+            cmd_err(
+                ErrorCode::Unknown,
+                format!("unknown preset: {}", req.preset_id),
+            )
+        })?;
+        let output_dir = resolve_output_dir(&req, &preset, &settings);
         if output_dir.trim().is_empty() {
             return Err(cmd_err(ErrorCode::PermissionDenied, "no output folder"));
         }
@@ -727,6 +724,11 @@ impl JobManager {
         let mut jobs: Vec<Job> = g.jobs.values().map(|e| e.job.clone()).collect();
         jobs.sort_by_key(|j| j.seq);
         jobs
+    }
+
+    /// A job of this session's list.
+    pub fn job(&self, id: &JobId) -> Option<Job> {
+        Some(self.lock().jobs.get(id)?.job.clone())
     }
 
     /// Path of the file a finished download saved.

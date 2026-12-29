@@ -7,6 +7,7 @@ use super::{blocking, now, JobEnv, JobManager, Stop, EMIT_INTERVAL, STDERR_TAIL}
 use crate::diagnostics::{elapsed_ms, kind_name, stage_name, wire_name, MSG_JOB, MSG_STAGE};
 use crate::model::{ErrorCode, JobError, JobId, JobStage, MediaKind, Preset};
 use crate::process;
+use crate::settings;
 use crate::tmp::{self, job_dir, remove_dir_retrying};
 use crate::ytdlp::progress::{self, Event, SavedFile};
 use crate::ytdlp::{args, errors};
@@ -143,7 +144,7 @@ impl JobManager {
             )
         };
         let settings = self.env.settings();
-        let Some(preset) = settings.presets.iter().find(|p| p.id == req.preset_id) else {
+        let Some(preset) = settings::preset(&settings, &req.preset_id) else {
             return Outcome::Failed(JobError {
                 code: ErrorCode::Unknown,
                 detail: format!("unknown preset: {}", req.preset_id),
@@ -173,7 +174,9 @@ impl JobManager {
             Ok(saved_items) => saved_items,
             Err(e) => return Outcome::Failed(io_job_error(&e, &tmp_dir)),
         };
-        let archive_file = if settings.use_download_archive {
+        // The archive knows the video, and not that this is a smaller copy of it.
+        let archived = settings.use_download_archive && settings::fit_height(&preset.id).is_none();
+        let archive_file = if archived {
             Some(self.env.archive_file())
         } else {
             saved_items.filter(|_| req.playlist_items.is_some())
@@ -196,7 +199,7 @@ impl JobManager {
         let marked = args::marks_id(&settings.filename_template);
         let argv = args::download_args(&args::DownloadSpec {
             url: &req.url,
-            preset,
+            preset: &preset,
             tools: &tools,
             output_dir,
             tmp_dir,
@@ -240,7 +243,7 @@ impl JobManager {
             read_lines(err, true, tx);
         }
 
-        let preset = Arc::new(preset.clone());
+        let preset = Arc::new(preset.into_owned());
         let mut tail: VecDeque<String> = VecDeque::with_capacity(STDERR_TAIL);
         // The output normally ends with yt-dlp. If something it started outlives it and keeps
         // the pipes open, only `PIPE_GRACE` is waited after the exit.

@@ -675,7 +675,8 @@
     "state": {
       "on": "On",
       "off": "Off",
-      "unlinked": "Your account isn’t linked yet"
+      "unlinked": "Your account isn’t linked yet",
+      "stopped": "Not getting links"
     },
     "activate": "Turn on",
     "link": "Link",
@@ -683,22 +684,48 @@
     "openChat": "Open the chat",
     "online": {
       "title": "This add-on uses the internet",
-      "body": "Unlike the others, the files go through Telegram’s servers. While it is off, ymd doesn’t connect to Telegram."
+      "body": "Unlike the others, the links and the files go through Telegram’s servers. While it is off, ymd doesn’t connect to Telegram."
     },
     "facts": {
       "download": "None: it comes with ymd",
       "limit": "Limit per file",
       "account": "Linked account",
-      "bot": "Your bot"
+      "bot": "Your bot",
+      "format": "Format"
     },
     "size": "{{size}} MB",
     "unlinked": "You already have your bot, {{bot}}. Press Start in its chat so ymd knows who to send the files to.",
     "on": {
-      "about": "Open a file’s menu in the Catalog and choose Send to Telegram. It arrives in your bot’s chat.",
-      "how": "Audio over {{size}} MB arrives in parts. A video has to be smaller.",
+      "about": "Share the link of a video or a song with your bot, and the file arrives in the chat. What you already have goes from the Catalog, with Send to Telegram in the file’s menu.",
+      "how": "The PC has to be on, with ymd open or in the background. Otherwise, Telegram keeps your links for up to 24 h and ymd downloads them later.",
+      "format": "M4A (AAC) until you change it. Type /format in the chat and choose one from Settings → Presets.",
+      "limit": "{{size}} MB. Larger audio arrives in parts. If you ask for a video that doesn’t fit, the bot offers you another quality.",
       "notKept": {
         "title": "ymd couldn’t save your account",
         "body": "It works until you close ymd. After that you’ll have to link it again."
+      }
+    },
+    "chat": {
+      "again": "Reconnect",
+      "offline": {
+        "title": "No connection to Telegram",
+        "body": "ymd keeps trying by itself. The links you send wait for it for up to 24 h."
+      },
+      "busy": {
+        "title": "Another program is using your bot",
+        "body": "It may be ymd on another PC: close it there and reconnect. If you don’t know what it is, change the bot’s key in BotFather."
+      },
+      "key": {
+        "title": "Your bot’s key no longer works",
+        "body": "It happens when you change it or delete the bot in BotFather. Turn Telegram off and turn it on again with the new key."
+      },
+      "stopped": {
+        "title": "ymd stopped getting your links",
+        "body": "Reconnect to keep asking from your phone."
+      },
+      "failed": {
+        "title": "Couldn’t reconnect",
+        "body": "Try again. If nothing changes, turn Telegram off and turn it on again."
       }
     },
     "step": "Step {{n}} of 2",
@@ -749,7 +776,7 @@
     },
     "off": {
       "title": "Turn Telegram off?",
-      "body": "ymd deletes the key from this computer, stops connecting to Telegram and cancels anything it is sending. Your files don’t change.",
+      "body": "ymd deletes the key from this computer, stops connecting to Telegram and cancels anything it is sending. What is already in the Ledger keeps downloading, and your files don’t change.",
       "bot": "The bot stays in your account. If you no longer want it, delete it in BotFather.",
       "failed": {
         "title": "Couldn’t delete the key",
@@ -921,17 +948,17 @@
       "madeWith": "MDX-Net, by KUIELab, and Mel-Band RoFormer, by Kimberley Jensen (MIT)"
     },
     "telegram": {
-      "tagline": "Send your music and videos to your phone.",
-      "about": "Sends files from the Catalog to your phone. They arrive in the chat of a Telegram bot that is yours alone.",
-      "how": "The bot is free and you create it only once. To send, the PC has to be on and ymd open.",
+      "tagline": "Send a link from your phone and get the file back there.",
+      "about": "From your phone, you share a link with a Telegram bot that is yours alone. Your PC downloads it and sends the file to the chat.",
+      "how": "The bot is free and you create it only once. The PC has to be on, with ymd open or in the background.",
       "features": {
-        "captions": {
+        "phone": {
+          "title": "From your phone",
+          "body": "In the app where you found it, press Share, choose Telegram and then your bot. The file arrives in the chat, to play, save or forward."
+        },
+        "catalog": {
           "title": "From the Catalog",
           "body": "Send to Telegram, in the file’s menu, puts it on your phone with its title and cover."
-        },
-        "offline": {
-          "title": "And from there, anywhere",
-          "body": "In the chat you can play it, save it on the phone or forward it."
         }
       }
     }

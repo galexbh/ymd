@@ -130,6 +130,8 @@ export const api = {
   telegramLink: () => invoke<TelegramStatus>("telegram_link"),
   /** stops waiting for it; the bot stays */
   telegramStopLinking: () => invoke<void>("telegram_stop_linking"),
+  /** takes requests from the chat again, after it stopped */
+  telegramListen: () => invoke<TelegramStatus>("telegram_listen"),
   /** deletes the key, and stops everything that uses it */
   telegramOff: () => invoke<TelegramStatus>("telegram_off"),
   /** sends a catalog entry to the linked account; one on its way answers with the run it has */
