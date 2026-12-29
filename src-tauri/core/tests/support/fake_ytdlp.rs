@@ -256,7 +256,7 @@ fn separator(me: Option<&Path>, argv: &[String]) -> i32 {
         let script = std::fs::read_to_string(script).unwrap_or(yes.into());
         for line in script.lines() {
             match line.split_once(' ').unwrap_or((line, "")) {
-                ("pid", to) => append(to, &std::process::id().to_string()),
+                ("pid", to) => note_pid(to),
                 ("hang", _) => sleep_forever(),
                 _ => say(line),
             }
@@ -285,7 +285,7 @@ fn separator(me: Option<&Path>, argv: &[String]) -> i32 {
                 }
             }
             ("argv", to) => append(to, &serde_json::to_string(argv).expect("argv")),
-            ("pid", to) => append(to, &std::process::id().to_string()),
+            ("pid", to) => note_pid(to),
             ("exit", code) => return code.parse().expect("an exit code"),
             ("hang", _) => sleep_forever(),
             // It is for FFmpeg.
@@ -308,7 +308,7 @@ fn transcriber(argv: &[String]) -> i32 {
         };
         match line.split_once(' ').unwrap_or((line, "")) {
             ("argv", to) => append(to, &serde_json::to_string(argv).expect("argv")),
-            ("pid", to) => append(to, &std::process::id().to_string()),
+            ("pid", to) => note_pid(to),
             ("exit", code) => return code.parse().expect("an exit code"),
             ("hang", _) => sleep_forever(),
             ("endless", _) => loop {
@@ -370,13 +370,24 @@ fn translator(argv: &[String]) -> i32 {
                 }
                 say(r#"{"type":"done"}"#);
             }
-            ("pid", to) => append(to, &std::process::id().to_string()),
+            ("pid", to) => note_pid(to),
             ("exit", code) => return code.parse().expect("an exit code"),
             ("hang", _) => sleep_forever(),
             _ => say(line),
         }
     }
     0
+}
+
+/// Adds its pid to `to`, and holds `<to>.<pid>` for as long as it runs: once it is gone, Windows
+/// soon gives the number to another program.
+fn note_pid(to: &str) {
+    let pid = std::process::id().to_string();
+    let held = std::fs::File::create(format!("{to}.{pid}")).expect("create the file to hold");
+    held.lock().expect("hold it");
+    // Closed, it would no longer be held.
+    std::mem::forget(held);
+    append(to, &pid);
 }
 
 fn append(to: &str, line: &str) {
