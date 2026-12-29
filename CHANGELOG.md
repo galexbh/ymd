@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-29
+
 ### Novedades
 
 - **Telegram**: cada archivo llega al chat con botones para pedirlo en otro formato. **Video** enseña las calidades que tiene de verdad, con lo que pesa cada una, y **Música**, tus preajustes de audio.
@@ -13,7 +15,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - **Subtítulos** te devuelve el video con ellos en la imagen, así que se ven en cualquier teléfono. Si el video dura más de 2 horas o no cabe por Telegram, llegan en un archivo `.srt`.
 - Con el Traductor instalado, la letra y el video con subtítulos traen el botón **Traducir**.
 - Si ya lo habías hecho en la PC, el bot solo lo envía. Mientras trabaja te dice cómo va, y lo puedes cancelar desde el chat.
-- **Karaoke**: un add-on nuevo para cantar las canciones de tu **Catálogo**. Suena la música sin la voz y la letra se marca al ritmo. Todo se hace en tu PC.
+- **Karaoke**: un add-on nuevo para cantar las canciones de tu **Catálogo**. Suena la música sin la voz y la letra se marca al ritmo. Todo se hace en tu PC. Está para Windows y Linux.
 - **Karaoke**: la letra sale de los subtítulos que escribió una persona. Si no los hay, la pegas tú o empiezas con un borrador, y ymd pone cada palabra en su momento. Puedes corregir una línea sin tocar las demás.
 - **Karaoke**: una canción se prepara una sola vez y se puede cantar aunque borres su archivo. Al esconder o minimizar ymd, se pausa.
 
@@ -24,6 +26,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - **Telegram**: con **Saltar lo ya descargado** activado, un video que ya tenías en otro formato llega en el que pediste.
 - Si una descarga termina y no se puede guardar en el **Catálogo**, el aviso lo dice. Antes decía «Archivado».
 - Con **Saltar lo ya descargado** activado, un video que no se pudo guardar en el **Catálogo** se vuelve a descargar cuando lo pides otra vez o reanudas la lista. Antes se saltaba siempre.
+- **Transcriptor**, **Traductor** y **Separador** 0.1.1: en Windows ya funcionan aunque la PC no tenga Visual C++. Antes no abrían, por falta de `VCRUNTIME140.dll`. **Actualizar** sale en **Add-ons**.
 - **Transcriptor**: el modelo Parakeet Ultra es de Moondream, hecho a partir de uno de NVIDIA. ymd decía que era de NVIDIA.
 
 ## [0.19.0] - 2026-12-29
@@ -475,7 +478,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/Sakuori/ymd/releases/tag/v0.20.0
 [0.19.0]: https://github.com/Sakuori/ymd/releases/tag/v0.19.0
 [0.18.1]: https://github.com/Sakuori/ymd/releases/tag/v0.18.1
 [0.18.0]: https://github.com/Sakuori/ymd/releases/tag/v0.18.0

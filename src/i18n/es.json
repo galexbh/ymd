@@ -772,7 +772,7 @@
       "stop": "Detener la línea {{n}}",
       "unsure": "Se oye poco claro",
       "about": {
-        "draft": "Esta canción no traía una letra escrita por una persona, así que esto es un borrador. Corrige lo que no coincida.",
+        "draft": "Esto es un borrador: ymd escribió lo que oyó. Corrige lo que no coincida.",
         "pasted": "Es la letra que pegaste. Escucha si cada línea entra a tiempo y corrige lo que no coincida.",
         "written": "Alguien escribió esta letra en el sitio de la canción. Si algo no coincide, corrígelo."
       },

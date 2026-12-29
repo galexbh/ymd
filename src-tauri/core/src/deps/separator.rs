@@ -12,7 +12,9 @@ pub const EXE: &str = "ymd-separate";
 pub const GPU_EXE: &str = "ymd-separate-gpu";
 pub const REPO: &str = "Sakuori/ymd-separate";
 /// The release of the programs this version of ymd goes with, and the one of the models.
-pub const VERSION: &str = "v0.1.0";
+const VERSION: &str = "v0.1.1";
+/// 0.1.1 only changes something in Windows, and has no package for macOS.
+const MACOS_VERSION: &str = "v0.1.0";
 const MODELS_VERSION: &str = "models-1";
 
 /// What there is to separate with.
@@ -33,20 +35,27 @@ pub struct Engine {
     pub best: Option<PathBuf>,
 }
 
+pub fn version(platform: Platform) -> &'static str {
+    match platform.os {
+        Os::Windows | Os::Linux => VERSION,
+        Os::Macos => MACOS_VERSION,
+    }
+}
+
 /// The package of the programs for `platform`: the systems ymd itself is published for.
 pub fn program(platform: Platform) -> Option<(ArchiveKind, Pin)> {
     let (target, kind, bytes, sha256) = match (platform.os, platform.arch) {
         (Os::Windows, Arch::X86_64) => (
             "x86_64-pc-windows-msvc.zip",
             ArchiveKind::Zip,
-            24_142_158,
-            "a037f886c9c381f99fd8d73add61997045d38d342644b0d52e836446a4afcf26",
+            24_213_184,
+            "950827d05b9bf0bc2e92fad4504c89f0d8710967e7f38d89b7deb2497bfc222a",
         ),
         (Os::Linux, Arch::X86_64) => (
             "x86_64-unknown-linux-gnu.tar.gz",
             ArchiveKind::TarGz,
-            26_214_298,
-            "5c4f9aa2523778564fb30fabc3ddc554674839c8fe01743b0e9957121adf11cc",
+            26_211_770,
+            "2061ca5eeb2fad8fbfcc872a88cc6877dcdf3a73a7a9da7d20b3cbc581e41621",
         ),
         (Os::Macos, Arch::Aarch64) => (
             "aarch64-apple-darwin.tar.gz",
@@ -62,9 +71,9 @@ pub fn program(platform: Platform) -> Option<(ArchiveKind, Pin)> {
         ),
         (Os::Windows | Os::Linux, Arch::Aarch64) => return None,
     };
-    let name = format!("{EXE}-{target}");
+    let (name, version) = (format!("{EXE}-{target}"), version(platform));
     let pin = Pin {
-        url: format!("https://github.com/{REPO}/releases/download/{VERSION}/{name}").into(),
+        url: format!("https://github.com/{REPO}/releases/download/{version}/{name}").into(),
         name: name.into(),
         bytes,
         sha256: sha256.into(),

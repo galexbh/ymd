@@ -36,7 +36,7 @@ describe("Revisar la letra", () => {
     expect(row(1)).toHaveTextContent("0:04");
     expect(row(7)).toHaveTextContent("Se oye poco claro");
     expect(screen.getByRole("status")).toHaveTextContent("1 línea por revisar de 12");
-    expect(screen.getByText(/esto es un borrador/)).toBeInTheDocument();
+    expect(screen.getByText(/Esto es un borrador/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Volver a Karaoke" }));
     expect(screen.getByRole("heading", { name: "Karaoke" })).toHaveFocus();
   });
