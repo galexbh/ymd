@@ -23,6 +23,10 @@ use ymd_core::separate::{file_of, media, SeparateEnv, Separations};
 use ymd_core::ytdlp::progress::SavedFile;
 use Output::{Instrumental, Karaoke, Vocals};
 
+#[path = "support/running.rs"]
+mod running;
+use running::is_running;
+
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 
 struct FakeEnv {
@@ -240,14 +244,13 @@ impl Harness {
         assert_eq!(names(&self.root.join("tmp")), [""; 0]);
     }
 
-    async fn process(&self) -> u32 {
-        loop {
-            let pid = std::fs::read_to_string(self.root.join("pid")).unwrap_or_default();
-            if let Ok(pid) = pid.trim().parse() {
-                return pid;
-            }
+    /// Where the separator notes its pid, once it has.
+    async fn process(&self) -> PathBuf {
+        let file = self.root.join("pid");
+        while !std::fs::read_to_string(&file).is_ok_and(|pid| pid.ends_with('\n')) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        file
     }
 }
 
@@ -258,23 +261,6 @@ fn names(dir: &Path) -> Vec<String> {
         .collect();
     names.sort();
     names
-}
-
-fn is_running(pid: u32) -> bool {
-    let (program, args) = if cfg!(windows) {
-        (
-            "tasklist",
-            vec!["/NH".into(), "/FI".into(), format!("PID eq {pid}")],
-        )
-    } else {
-        (
-            "ps",
-            vec!["-o".into(), "pid=".into(), "-p".into(), pid.to_string()],
-        )
-    };
-    let out = std::process::Command::new(program).args(args).output();
-    let out = String::from_utf8_lossy(&out.unwrap().stdout).into_owned();
-    out.split_whitespace().any(|word| word == pid.to_string())
 }
 
 /// What goes after `option` in an argv.
@@ -645,13 +631,13 @@ async fn canceling_closes_the_separator_and_leaves_nothing() {
     let second = h.start(next, &[Instrumental]).await;
     h.until(&job, Stage::Separating).await;
     let pid = h.process().await;
-    assert!(is_running(pid) && h.separations.needs_separator());
+    assert!(is_running(&pid) && h.separations.needs_separator());
     let started = Instant::now();
     h.separations.cancel(&job.run_id);
     h.until(&job, Stage::Canceled).await;
     h.until(&second, Stage::Done).await;
     assert!(started.elapsed() < Duration::from_secs(4));
-    assert!(!is_running(pid));
+    assert!(!is_running(&pid));
     assert_eq!(h.names(), ["a.mp3", "b (instrumental).mp3", "b.mp3"]);
     h.is_idle().await;
 }
@@ -714,7 +700,7 @@ async fn quitting_stops_everything() {
     h.until(&asking, Stage::Conflict).await;
     let pid = h.process().await;
     h.separations.shutdown().await;
-    assert!(!is_running(pid));
+    assert!(!is_running(&pid));
     for job in [&working, &queued, &asking] {
         h.until(job, Stage::Canceled).await;
     }
@@ -760,9 +746,9 @@ async fn quitting_stops_the_question_about_the_card() {
             separations.start(req).await.unwrap();
         }
         let pid = h.process().await;
-        assert!(is_running(pid));
+        assert!(is_running(&pid));
         separations.shutdown().await;
-        assert!(!is_running(pid), "by the dialog: {by_the_dialog}");
+        assert!(!is_running(&pid), "by the dialog: {by_the_dialog}");
 
         // And nobody asks again.
         std::fs::remove_file(h.root.join("pid")).unwrap();
@@ -786,7 +772,7 @@ async fn canceling_stops_the_question_about_the_card() {
     let pid = h.process().await;
     separations.cancel(&job.run_id);
     let started = Instant::now();
-    while is_running(pid) {
+    while is_running(&pid) {
         assert!(started.elapsed() < Duration::from_secs(30), "it goes on");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }

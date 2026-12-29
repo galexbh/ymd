@@ -22,6 +22,10 @@ use ymd_core::model::{
 use ymd_core::transcribe::{TranscriptEnv, Transcripts};
 use ymd_core::ytdlp::progress::SavedFile;
 
+#[path = "support/running.rs"]
+mod running;
+use running::is_running;
+
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 
 /// Folder with the fake under the names of the other programs, one for every test. It is in the
@@ -990,30 +994,11 @@ async fn a_transcriber_that_misbehaves_is_closed() {
             ErrorCode::TranscribeFailed,
             "{script}"
         );
-        for pid in h.lines("pid") {
-            assert!(!is_running(pid.parse().unwrap()), "{script}");
-        }
+        assert!(!is_running(&pid), "{script}");
         assert_eq!(h.files(), ["a.mp4"], "{script}");
         h.tmp_is_empty().await;
     });
     futures_util::future::join_all(runs).await;
-}
-
-fn is_running(pid: u32) -> bool {
-    let (program, args) = if cfg!(windows) {
-        (
-            "tasklist",
-            vec!["/NH".into(), "/FI".into(), format!("PID eq {pid}")],
-        )
-    } else {
-        (
-            "ps",
-            vec!["-o".into(), "pid=".into(), "-p".into(), pid.to_string()],
-        )
-    };
-    let out = std::process::Command::new(program).args(args).output();
-    let out = String::from_utf8_lossy(&out.unwrap().stdout).into_owned();
-    out.split_whitespace().any(|word| word == pid.to_string())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1053,7 +1038,7 @@ async fn canceling_closes_the_transcriber() {
     h.until(&job, Stage::Canceled).await;
     h.until(&next, Stage::Done).await;
     assert!(canceled.elapsed() < Duration::from_secs(4) + Duration::from_secs(2));
-    assert!(!is_running(h.lines("pid")[0].parse().unwrap()));
+    assert!(!is_running(&pid));
     assert!(!h.transcripts.needs_transcriber());
     assert_eq!(h.files(), ["a.mp4", "b.mp4", "b.srt", "b.txt"]);
     h.tmp_is_empty().await;
@@ -1085,7 +1070,7 @@ async fn quitting_closes_the_transcriber() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     h.transcripts.shutdown().await;
-    assert!(!is_running(h.lines("pid")[0].parse().unwrap()));
+    assert!(!is_running(&pid));
     assert_eq!(h.events_of(&job).pop().unwrap().stage, Stage::Canceled);
     h.tmp_is_empty().await;
 }
@@ -1516,7 +1501,7 @@ async fn canceling_closes_the_translator_and_leaves_nothing() {
     h.transcripts.cancel(&job.run_id);
     h.tmp_is_empty().await;
     assert!(canceled.elapsed() < Duration::from_secs(4));
-    assert!(!is_running(h.lines("pid")[0].parse().unwrap()));
+    assert!(!is_running(&pid));
     assert_eq!(h.files(), ["Uno.mp4"]);
     assert!(!h.transcripts.needs_translator());
 }
