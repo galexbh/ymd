@@ -43,6 +43,7 @@ export function fixKind(code: ErrorCode): FixKind {
     case "telegram_key":
     case "telegram_busy":
     case "telegram_api":
+    case "karaoke_missing":
       return "addons";
     default:
       return "none";

@@ -1,5 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { ArrowLeft } from "lucide-react";
 import { useNav } from "../../store/nav";
+import { IconButton } from "../../ui";
 import s from "./screen.module.css";
 
 /** Top strip of every screen: it stays in place while the content scrolls and moves the window. */
@@ -13,6 +15,8 @@ export function TitleStrip({ children }: { children?: ReactNode }) {
 
 export interface ScreenHeaderProps {
   title: ReactNode;
+  /** the way out of a screen that opened over another */
+  back?: { label: string; onClick: () => void };
   /** short live note beside the title, e.g. the save state */
   status?: ReactNode;
   description?: ReactNode;
@@ -20,7 +24,7 @@ export interface ScreenHeaderProps {
 }
 
 /** Page heading; receives focus after in-app navigation so screen readers land on it. */
-export function ScreenHeader({ title, status, description, actions }: ScreenHeaderProps) {
+export function ScreenHeader({ title, back, status, description, actions }: ScreenHeaderProps) {
   const ref = useRef<HTMLHeadingElement>(null);
   const seq = useNav((n) => n.seq);
   useEffect(() => {
@@ -31,6 +35,15 @@ export function ScreenHeader({ title, status, description, actions }: ScreenHead
   return (
     <>
       <TitleStrip>
+        {back && (
+          <IconButton
+            className={s.back}
+            icon={ArrowLeft}
+            aria-label={back.label}
+            title={back.label}
+            onClick={back.onClick}
+          />
+        )}
         <h1 ref={ref} tabIndex={-1} className={s.title}>
           {title}
         </h1>

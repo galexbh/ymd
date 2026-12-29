@@ -15,6 +15,10 @@
     --rail-w: 4.125rem;
   }
 }
+/* a song on stage: no rail */
+.shell[data-singing] {
+  grid-template-columns: minmax(0, 1fr);
+}
 
 .skip {
   position: fixed;
@@ -85,6 +89,14 @@
   background: transparent;
   color: var(--text);
   transition: background-color var(--dur-fast) var(--ease-standard);
+}
+/* over the night of the song, in both themes */
+.shell[data-singing] .windowControls button:not(:hover) {
+  color: var(--sing-ink);
+}
+.shell[data-singing] .windowControls button:not(.windowClose):hover {
+  background: var(--sing-control-hover);
+  color: var(--sing-ink);
 }
 .windowControls button:hover {
   background: var(--control-hover);

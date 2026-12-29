@@ -5,6 +5,7 @@ import {
   Inbox,
   Keyboard,
   Library,
+  MicVocal,
   Package,
   ScrollText,
   Settings2,
@@ -13,11 +14,11 @@ import {
 import { useTranslation } from "react-i18next";
 import { Isotype, Logotype } from "../assets/brand/Logo";
 import { Dialog, Figure, Icon, Kbd, ToastRegion } from "../ui";
-import { addonsNeedAttention, depsNeedAttention, useDeps } from "../store/deps";
+import { addonsNeedAttention, depsNeedAttention, hasKaraoke, useDeps } from "../store/deps";
 import { jobTotals, useJobs } from "../store/jobs";
-import { ROUTES, useNav, type Route } from "../store/nav";
+import { sections, useNav, type Route } from "../store/nav";
 import { openExternal, osPlatform } from "./native";
-import { SHORTCUTS, useShortcutHelp } from "./shortcuts";
+import { SHORTCUTS, keysOf, useShortcutHelp } from "./shortcuts";
 import { WindowControls } from "./WindowControls";
 import s from "./shell.module.css";
 
@@ -28,10 +29,13 @@ const ICONS: Record<Route, LucideIcon> = {
   receive: Inbox,
   queue: ScrollText,
   catalog: Library,
+  karaoke: MicVocal,
   deps: Package,
   addons: Blocks,
   settings: Settings2,
 };
+
+const useSections = () => sections(useDeps((st) => hasKaraoke(st.report)));
 
 function RailFooter() {
   const { t } = useTranslation();
@@ -59,6 +63,7 @@ function RailFooter() {
 
 function Rail() {
   const { t } = useTranslation();
+  const shown = useSections();
   const route = useNav((n) => n.route);
   const navigate = useNav((n) => n.navigate);
   const pending = useJobs((st) => {
@@ -75,7 +80,7 @@ function Rail() {
         <Isotype size={24} className={s.isotype} title="ymd" />
       </div>
       <ul className={s.items}>
-        {ROUTES.map((r, i) => {
+        {shown.map((r, i) => {
           const badge: ReactNode =
             r === "queue" && pending > 0 ? (
               <Figure
@@ -115,13 +120,14 @@ function ShortcutHelp() {
   const { t } = useTranslation();
   const open = useShortcutHelp((st) => st.open);
   const set = useShortcutHelp((st) => st.set);
+  const sectionCount = useSections().length;
   return (
     <Dialog open={open} onClose={() => set(false)} title={t("shortcuts.title")}>
       <dl className={s.shortcuts}>
         {SHORTCUTS.map((k) => (
           <div key={k.id}>
             <dt>
-              {k.keys.map((key, i) => (
+              {keysOf(k, sectionCount).map((key, i) => (
                 <span key={key}>
                   {i > 0 && " "}
                   <Kbd>{key}</Kbd>
@@ -136,8 +142,16 @@ function ShortcutHelp() {
   );
 }
 
+/** Somebody is singing: the song takes the whole window. */
+const useSinging = () => {
+  const open = useNav((n) => n.route === "karaoke" && n.karaoke.kind === "sing");
+  const present = useDeps((st) => hasKaraoke(st.report));
+  return open && present;
+};
+
 export function Shell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
+  const singing = useSinging();
   const main = useRef<HTMLElement>(null);
   // the title strip gets a soft edge once content is under it; an attribute, not state, so
   // scrolling never re-renders the screen
@@ -146,7 +160,7 @@ export function Shell({ children }: { children: ReactNode }) {
     if (el) el.toggleAttribute("data-scrolled", el.scrollTop > 2);
   }, []);
   return (
-    <div className={s.shell} data-os={osPlatform()}>
+    <div className={s.shell} data-os={osPlatform()} data-singing={singing || undefined}>
       <a
         href="#main"
         className={s.skip}
@@ -157,7 +171,7 @@ export function Shell({ children }: { children: ReactNode }) {
       >
         {t("rail.skip")}
       </a>
-      <Rail />
+      {!singing && <Rail />}
       <main id="main" ref={main} className={s.main} tabIndex={-1} onScroll={onScroll}>
         {children}
       </main>

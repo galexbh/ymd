@@ -46,6 +46,10 @@
 [data-scrolled] .strip::after {
   opacity: 1;
 }
+/* its icon lines up with the content */
+.strip .back {
+  margin-inline: calc(-1 * var(--space-3)) calc(-1 * var(--space-3));
+}
 .title {
   min-width: 0;
   overflow: hidden;
