@@ -1354,7 +1354,11 @@ async fn the_real_programs_prepare_and_sing() {
     let ended = loop {
         let last = h.told_of(&prep).pop().unwrap();
         if stage != Some(last.stage) {
-            println!("{:>6.1} s {:?}", started.elapsed().as_secs_f64(), last.stage);
+            println!(
+                "{:>6.1} s {:?}",
+                started.elapsed().as_secs_f64(),
+                last.stage
+            );
             stage = Some(last.stage);
         }
         if matches!(last.stage, Stage::Done | Stage::Error) {
