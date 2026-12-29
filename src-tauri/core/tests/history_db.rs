@@ -834,6 +834,42 @@ fn owned_finds_whole_videos_whose_file_is_there() {
     assert_eq!(number(&h), Some(2));
 }
 
+#[test]
+fn it_finds_the_same_video_in_another_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    let h = History::open_in_memory().unwrap();
+    let add = |n: u64, id: &str, name: &str, preset_id: &str, clip: Option<Clip>| {
+        std::fs::write(at(name), b"x").unwrap();
+        let mut j = job(n, None, None, MediaKind::Audio);
+        j.clip = clip;
+        let mut made_with = preset();
+        made_with.id = preset_id.into();
+        h.record(&j, &made_with, &saved(&at(name), id)).unwrap();
+        h.saved_by(n).unwrap().unwrap()
+    };
+    let clip = Some(Clip {
+        start: 1.0,
+        end: 2.0,
+    });
+    let one = add(1, "aaaaaaaaaaa", "a.m4a", "m4a", None);
+    let other = add(2, "aaaaaaaaaaa", "a.mp3", "other-mp3", None);
+    add(3, "bbbbbbbbbbb", "b.mp3", "mp3", None);
+    add(4, "aaaaaaaaaaa", "part.opus", "opus", clip);
+    let made = |presets| h.made_as(one, presets).unwrap();
+    assert_eq!(made(["other-mp3", "mp3"]), Some((other, 2)));
+    assert_eq!(made(["other-m4a", "m4a"]), Some((one, 1)));
+    // Only a section of it, or nothing.
+    assert_eq!(made(["other-opus", "opus"]), None);
+    assert_eq!(made(["fit-480", "fit-480"]), None);
+    assert_eq!(h.made_as(99, ["m4a", "m4a"]).unwrap(), None);
+
+    let newer = add(5, "aaaaaaaaaaa", "newer.mp3", "mp3", None);
+    assert_eq!(made(["other-mp3", "mp3"]), Some((newer, 5)));
+    std::fs::remove_file(at("newer.mp3")).unwrap();
+    assert_eq!(made(["other-mp3", "mp3"]), Some((other, 2)));
+}
+
 /// Entries of ymd 0.11 and earlier: no video id, and numbers that follow the row ids.
 #[test]
 fn migrates_a_v4_database_and_recognizes_its_videos() {

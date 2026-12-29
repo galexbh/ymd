@@ -8,8 +8,8 @@
 //!   log or in what the window gets. Without a keychain it lasts until ymd closes. The same goes
 //!   for the data of the person's own Telegram app ([`app`]), if they gave them.
 //! - `auth/telegram.json` has what is no secret: the name of the bot, the account it writes to,
-//!   and what that account asked for that is not finished. It is what tells ymd, when it starts,
-//!   that Telegram is on, without asking the keychain.
+//!   what that account asked for that is not finished, and which files have buttons in the chat. It
+//!   is what tells ymd, when it starts, that Telegram is on, without asking the keychain.
 //! - Everything goes through the Bot API ([`api`]). Only a file that is too large for it, and only
 //!   with those data, goes straight to Telegram's servers ([`direct`]).
 //! - A file is sent ([`sends`]) because its entry of the catalog was chosen in ymd or asked for in
@@ -50,6 +50,9 @@ use tokio::sync::{watch, Semaphore};
 
 /// The bot gets the icon of ymd.
 const PICTURE: &[u8] = include_bytes!("bot.jpg");
+
+/// How many sites are asked at once for the qualities of a video.
+const ASKS_MAX: usize = 2;
 
 /// What takes its time.
 pub type Later<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -298,6 +301,8 @@ pub struct Telegram {
     downloads: News<Job>,
     /// And their files, once they are on their way.
     files: Arc<News<TelegramSend>>,
+    /// Held while a site is asked for the qualities of a video of the chat.
+    asks: Semaphore,
     /// Until when Telegram asked not to write.
     quiet: Mutex<Option<tokio::time::Instant>>,
 }
@@ -401,6 +406,7 @@ impl Telegram {
             turn: Arc::new(Semaphore::new(1)),
             downloads: News::default(),
             files,
+            asks: Semaphore::new(ASKS_MAX),
             quiet: Mutex::default(),
         })
     }

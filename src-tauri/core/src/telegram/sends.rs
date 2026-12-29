@@ -72,6 +72,8 @@ struct Task {
     /// Nobody is looking at the window to ask for it again: without a connection it waits for as
     /// long as it takes.
     patient: bool,
+    /// The preset that always gives the same, if the file was asked for with a button.
+    usual: Option<String>,
     gone: Gone,
 }
 
@@ -113,7 +115,7 @@ impl Telegram {
 
     /// Queues a file of the catalog, or returns the run it already has.
     pub async fn send(self: &Arc<Self>, item_id: i64) -> CmdResult<TelegramSend> {
-        self.dispatch(item_id, JobId::new_v4(), false).await
+        self.dispatch(item_id, JobId::new_v4(), false, None).await
     }
 
     /// The same, for a run whose number is known before it begins, to follow it from there.
@@ -122,6 +124,7 @@ impl Telegram {
         item_id: i64,
         run_id: JobId,
         patient: bool,
+        usual: Option<String>,
     ) -> CmdResult<TelegramSend> {
         let me = Arc::clone(self);
         let item = blocking(move || Ok(me.env.history().recording(item_id)?))
@@ -151,6 +154,7 @@ impl Telegram {
             item,
             dir: self.env.tmp_dir().join(send.run_id.to_string()),
             patient,
+            usual,
             gone,
         };
         tokio::spawn(Arc::clone(self).run(Arc::new(task), ticket));
@@ -313,7 +317,10 @@ impl Telegram {
         })?;
         for (n, file) in files.into_iter().enumerate().skip(already) {
             let part = (count > 1).then_some((n, count));
-            let parcel = media::parcel(file, original, part, chat);
+            let mut parcel = media::parcel(file, original, part, chat);
+            if n + 1 == count {
+                parcel.buttons = self.buttons_of(&task.item, task.usual.as_deref()).await;
+            }
             // Each part weighs about the same.
             let done = move |share: f64| (n as f64 + share) / count as f64;
             tokio::select! {

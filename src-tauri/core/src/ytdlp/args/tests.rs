@@ -454,19 +454,44 @@ fn a_smaller_copy_has_a_name_of_its_own() {
     };
     let whole = args(None);
     assert_eq!(value(&whole, "-o"), "%(title)s [%(id)s] (480p).%(ext)s");
-    let any = "bv*[height<=480]+ba/b[height<=480]";
-    let sized = |by: &str| {
-        let video = format!("[height<=480][{by}>0]");
-        format!("bv*{video}+ba[audio_channels<=?2][{by}>0]/b{video}")
+    // First as tall as it says it is, and with its size, whether it is exact or not.
+    let sized = |what: &str| format!("{what}[filesize>0]/{what}[filesize_approx>0]");
+    let sound = sized("ba[audio_channels<=?2]");
+    let of = |tall: &str| {
+        let (video, whole) = (sized(&format!("bv*{tall}")), sized(&format!("b{tall}")));
+        format!("({video})+({sound})/{whole}")
     };
-    let (exact, about) = (sized("filesize"), sized("filesize_approx"));
-    assert_eq!(value(&whole, "-f"), format!("{exact}/{about}/{any}"));
+    let (as_tall, lower) = (of("[height<=480][height>360]"), of("[height<=480]"));
+    let any = "bv*[height<=480]+ba/b[height<=480]";
+    assert_eq!(value(&whole, "-f"), format!("{as_tall}/{lower}/{any}"));
     let (start, end) = (90.0, 165.0);
     let part = value(&args(Some(Clip { start, end })), "-o");
     assert!(
         part.contains("(480p)") && part.contains("[1.30-2.45]"),
         "{part}"
     );
+}
+
+/// Of two MP3 of the same song, the second one would be the first.
+#[test]
+fn each_format_has_a_name_of_its_own() {
+    let w = windows();
+    let settings = crate::settings::defaults(Path::new("v"), Path::new("a"));
+    let argv = |id: &str| {
+        let preset = crate::settings::preset(&settings, id).unwrap();
+        let mut s = spec(&preset, &w, None, false, false, vec![]);
+        s.filename_template = "%(title)s.%(ext)s";
+        download_args(&s)
+    };
+    let (usual, other) = (argv("mp3-320"), argv("other-mp3-320"));
+    let name = "%(title)s [%(id)s] (MP3 320k).%(ext)s";
+    assert!(other.iter().any(|arg| arg == name), "{other:?}");
+    // It is the same otherwise.
+    let rest = |argv: Vec<String>| -> Vec<String> {
+        let is_name = |arg: &String| arg.starts_with("%(title)s [");
+        argv.into_iter().filter(|arg| !is_name(arg)).collect()
+    };
+    assert_eq!(rest(usual), rest(other));
 }
 
 /// Most disks take names of 255 bytes, and a site takes longer ones for a playlist.

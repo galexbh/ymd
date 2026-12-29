@@ -121,7 +121,7 @@ test("once on, it says how to ask from the phone without scrolling", async ({ pa
   await page.getByTestId("nav-addons").click();
   await page.getByTestId("addon-telegram").click();
   const dialog = page.getByRole("dialog", { name: "Telegram" });
-  for (const text of [/^Comparte con tu bot el enlace/, /hasta 24 h/, /\/formato en el chat/]) {
+  for (const text of [/^Comparte con tu bot el enlace/, /hasta 24 h/, /toca Pedir siempre así/]) {
     await expect(dialog.getByText(text)).toBeInViewport({ ratio: 1 });
   }
   await expect(dialog.getByRole("button", { name: "Abrir el chat" })).toBeFocused();

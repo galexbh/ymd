@@ -3,13 +3,14 @@
 //! - Only the linked account is heard, in its own chat with the bot. Anybody else gets no answer,
 //!   and nothing is done with what they write.
 //! - A link passes the same check as one of the browser ([`valid_open_url`]) and gets in the queue
-//!   like any other download ([`orders`]). The chat takes no folder, password nor option: only a
-//!   preset, chosen with its button.
+//!   like any other download ([`orders`]). The chat takes no folder, password nor option: only
+//!   another format, chosen with the buttons of a file ([`menu`]).
 //! - Which message is next is written down together with what came of the ones before it, so that
 //!   neither a cut nor closing ymd loses one or attends to it twice.
 //! - Attending to a message does not wait for Telegram: the answers go on their own.
 
 mod fit;
+mod menu;
 mod orders;
 mod words;
 
@@ -17,10 +18,10 @@ use super::api::{Api, Button, Chat as Place, Failure, Message, Person, Press, Up
 use super::key::Key;
 use super::link::{BUSY_MAX, LONG_POLL};
 use super::{error, Telegram};
-use crate::model::{
-    CmdResult, CommandError, ErrorCode, Job, JobId, Preset, Settings, TelegramStatus,
-};
+use crate::model::{CmdResult, CommandError, ErrorCode, Job, JobId, Settings, TelegramStatus};
 use crate::open_url::valid_open_url;
+use crate::settings;
+use menu::Act;
 use orders::Order;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -32,8 +33,8 @@ use words::Words;
 
 /// The preset until one is chosen: what a phone plays, and Telegram takes for music.
 const USUAL_PRESET: &str = "m4a";
-/// Goes up when what the profile and the menu of the bot say changes.
-const CLOTHES: u32 = 2;
+/// Goes up when what the profile of the bot says changes.
+const CLOTHES: u32 = 3;
 /// The most bytes a button gives back.
 const DATA_MAX: usize = 64;
 
@@ -44,12 +45,17 @@ pub struct Memory {
     /// The first message that was not attended to.
     next: i64,
     preset: Option<String>,
-    /// The texts and the commands the bot has, to change them only when there are others.
+    /// The texts the bot has, to change them only when there are others.
     dressed: Option<String>,
     orders: Vec<Order>,
+    files: menu::Files,
     /// Somebody sees to the orders already.
     #[serde(skip)]
     seen_to: bool,
+    #[serde(skip)]
+    qualities: menu::Qualities,
+    #[serde(skip)]
+    changes: menu::Changes,
 }
 
 /// What a button of the bot is for. Telegram gives it back as it was, but the program of the
@@ -57,8 +63,8 @@ pub struct Memory {
 #[derive(Debug, PartialEq)]
 enum Action<'a> {
     Cancel(JobId),
-    /// The id of a preset.
-    Format(&'a str),
+    /// Of a file that is in the chat: its number, and what to do with it.
+    File(u64, Act<'a>),
     /// The smaller copy of a video: the order it was offered in, and its height.
     Smaller(JobId, u32),
 }
@@ -68,7 +74,10 @@ impl<'a> Action<'a> {
         let (what, which) = data.split_once(':')?;
         match what {
             "cancel" => Some(Self::Cancel(JobId::try_parse(which).ok()?)),
-            "format" => Some(Self::Format(which)),
+            "file" => {
+                let (number, act) = which.split_once(':')?;
+                Some(Self::File(number.parse().ok()?, Act::parse(act)?))
+            }
             "smaller" => {
                 let (order, height) = which.split_once(':')?;
                 let order = JobId::try_parse(order).ok()?;
@@ -82,7 +91,7 @@ impl<'a> Action<'a> {
     fn button(&self, text: String) -> Option<Button> {
         let data = match self {
             Self::Cancel(order) => format!("cancel:{order}"),
-            Self::Format(preset) => format!("format:{preset}"),
+            Self::File(number, act) => format!("file:{number}:{}", act.text()),
             Self::Smaller(order, height) => format!("smaller:{order}:{height}"),
         };
         (data.len() <= DATA_MAX).then_some(Button { text, data })
@@ -146,6 +155,14 @@ impl Telegram {
     pub(super) fn words(&self) -> Words {
         let english = self.env.english();
         Words { english }
+    }
+
+    /// The preset of what is asked for. The person may have deleted the one they chose.
+    fn usual_preset(&self, settings: &Settings) -> String {
+        let chosen = self.memory(|chat| chat.preset.clone()).flatten();
+        let there_is = |id: &String| settings::preset(settings, id).is_some();
+        let usual = || USUAL_PRESET.to_owned();
+        chosen.filter(there_is).unwrap_or_else(usual)
     }
 
     /// What the chat remembers, to look at it or to change it. Nothing if the bot is off.
@@ -301,10 +318,6 @@ impl Chat {
             }
             return true;
         };
-        if asks_for_format(&text) {
-            self.offer_formats();
-            return true;
-        }
         let links = links_in(&text);
         if links.is_empty() {
             let answer = match text.contains("://") {
@@ -315,7 +328,7 @@ impl Chat {
         }
         // ymd could have closed half way through this message, that comes again then.
         let queued = self.asked_in(message.id);
-        let preset = self.preset(&self.telegram.env.settings());
+        let preset = self.telegram.usual_preset(&self.telegram.env.settings());
         for link in links.into_iter().filter(|link| !queued.contains(link)) {
             if !self.order(link, preset.clone(), Some(message.id)).await {
                 break;
@@ -329,69 +342,28 @@ impl Chat {
         let Some(message) = message.filter(|m| self.is_mine(&press.from, &m.chat)) else {
             return false;
         };
-        let done = match press.data.as_deref().and_then(Action::parse) {
-            Some(Action::Cancel(order)) => self.cancel(&order).await,
-            Some(Action::Format(id)) => self.choose(id, message.id),
+        let over = |done: bool| (!done).then(|| self.words().over().to_owned());
+        let note = match press.data.as_deref().and_then(Action::parse) {
+            Some(Action::Cancel(order)) => over(self.cancel(&order).await),
+            Some(Action::File(number, act)) => self.act(message.id, number, act).await,
             Some(Action::Smaller(order, height)) => {
                 let copied = self.order_smaller(&order, height).await;
                 if copied {
-                    self.take_buttons(message.id);
+                    self.put_buttons(message.id, Vec::new());
                 }
-                copied
+                over(copied)
             }
-            None => false,
+            None => over(false),
         };
         let me = self.clone();
         self.telegram.while_in_use(async move {
-            let note = (!done).then(|| me.words().over());
             let Ok(api) = me.telegram.api() else { return };
             // It only stops the button from turning: later on it is of no use.
-            if let Err(failure) = api.heard(&me.key, &press.id, note).await {
+            if let Err(failure) = api.heard(&me.key, &press.id, note.as_deref()).await {
                 log::warn!("telegram: a button: {}", error(failure).detail);
             }
         });
         true
-    }
-
-    /// The preset of what is asked for. The person may have deleted the one they chose.
-    fn preset(&self, settings: &Settings) -> String {
-        let chosen = self.telegram.memory(|chat| chat.preset.clone()).flatten();
-        let there_is = |id: &String| settings.presets.iter().any(|p| p.id == *id);
-        let usual = || USUAL_PRESET.to_owned();
-        chosen.filter(there_is).unwrap_or_else(usual)
-    }
-
-    fn offer_formats(&self) {
-        let (words, settings) = (self.words(), self.telegram.env.settings());
-        let button = |p: &Preset| Action::Format(&p.id).button(words.preset(p).to_owned());
-        let buttons = settings.presets.iter().filter_map(button).collect();
-        let now = self.preset(&settings);
-        let now = settings.presets.iter().find(|p| p.id == now);
-        let now = now.map_or(USUAL_PRESET, |p| words.preset(p));
-        self.say(words.which_format(now), buttons);
-    }
-
-    fn choose(&self, id: &str, message: i64) -> bool {
-        let (words, settings) = (self.words(), self.telegram.env.settings());
-        let Some(preset) = settings.presets.iter().find(|p| p.id == id) else {
-            return false;
-        };
-        // Written down with the number of this message.
-        self.telegram
-            .memory(|chat| chat.preset = Some(id.to_owned()));
-        let (me, text) = (self.clone(), words.format_chosen(words.preset(preset)));
-        self.telegram.while_in_use(async move {
-            me.insist(|api| api.rewrite(&me.key, me.id, message, &text, &[]))
-                .await;
-        });
-        true
-    }
-
-    fn take_buttons(&self, message: i64) {
-        let me = self.clone();
-        self.telegram.while_in_use(async move {
-            me.insist(|api| api.unbutton(&me.key, me.id, message)).await;
-        });
     }
 
     /// Writes to the person, without waiting for it.
@@ -448,7 +420,7 @@ impl Chat {
         *quiet.unwrap_or_else(|e| e.into_inner()) = Instant::now().checked_add(time);
     }
 
-    /// Gives the bot its texts and its commands, once.
+    /// Gives the bot its texts, once. Everything is done with buttons: it has no commands.
     async fn dress(&self) {
         let words = self.words();
         let language = if words.english { "en" } else { "es" };
@@ -458,8 +430,7 @@ impl Chat {
             return;
         }
         let (short, long) = words.about();
-        let commands = [words.command()];
-        let dressed = self.insist(|api| api.commands(&self.key, &commands)).await;
+        let dressed = self.insist(|api| api.no_commands(&self.key)).await;
         let described = self
             .insist(|api| api.describe(&self.key, short, long))
             .await;
@@ -469,13 +440,6 @@ impl Chat {
                 .await;
         }
     }
-}
-
-/// `/formato` or `/format`. In a group it would come with the name of the bot.
-fn asks_for_format(text: &str) -> bool {
-    let command = text.trim().strip_prefix('/').unwrap_or_default();
-    let mut names = words::FORMAT.iter();
-    names.any(|name| command.eq_ignore_ascii_case(name))
 }
 
 /// The links ymd takes, each one once. What a phone shares can have the title next to it.
@@ -531,14 +495,21 @@ mod tests {
         let order = JobId::new_v4();
         for action in [
             Action::Cancel(order),
-            Action::Format("custom-7"),
+            Action::File(1_798_540_000_123, Act::As("custom-7")),
+            Action::File(7, Act::As("fit-480")),
+            Action::File(7, Act::Home),
+            Action::File(7, Act::Video),
+            Action::File(7, Act::Music),
+            Action::File(7, Act::Here),
+            Action::File(7, Act::Always),
             Action::Smaller(order, 480),
         ] {
             let button = action.button("x".into()).unwrap();
             assert_eq!(Action::parse(&button.data), Some(action));
         }
         let long = "x".repeat(DATA_MAX);
-        assert_eq!(Action::Format(&long).button("x".into()), None);
+        let long = Action::File(7, Act::As(&long));
+        assert_eq!(long.button("x".into()), None);
         for made_up in [
             "",
             "cancel",
@@ -546,18 +517,14 @@ mod tests {
             "smaller:7",
             "remove:7",
             "smaller::",
+            "format:m4a",
+            "file:7",
+            "file:-7:home",
+            "file:7:as",
+            "file:7:remove",
+            "file::home",
         ] {
             assert_eq!(Action::parse(made_up), None, "{made_up}");
-        }
-    }
-
-    #[test]
-    fn it_knows_its_command() {
-        for text in ["/formato", " /format ", "/FORMATO"] {
-            assert!(asks_for_format(text), "{text}");
-        }
-        for text in ["formato", "/start", "/formatos", "/formato mp3", ""] {
-            assert!(!asks_for_format(text), "{text}");
         }
     }
 

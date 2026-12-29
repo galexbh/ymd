@@ -1974,6 +1974,122 @@ async fn two_videos_with_the_same_title_are_both_kept() {
     }
 }
 
+/// The formats that the bot of Telegram asks for, with the real yt-dlp: of the same video, each one
+/// is a file of its own, though there are others and the archive has it. Run like the next one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs YMD_TEST_YTDLP"]
+async fn real_ytdlp_makes_a_file_of_each_format() {
+    let Some(ytdlp) = std::env::var_os("YMD_TEST_YTDLP").map(PathBuf::from) else {
+        return;
+    };
+    let bin = ytdlp.parent().unwrap().to_path_buf();
+    let tools = Tools {
+        ytdlp: Some(ytdlp),
+        ffmpeg_dir: Some(bin.clone()),
+        ..Tools::default()
+    };
+    let h = harness_of(1, tools);
+    {
+        let mut settings = h.env.settings.lock().unwrap();
+        settings.filename_template = String::new();
+        settings.use_download_archive = true;
+        let mut own = ymd_core::settings::builtin_presets().remove(3);
+        (own.id, own.name, own.builtin) = ("custom-1".into(), "Ligera".into(), false);
+        own.audio.quality = "96K".into();
+        settings.presets = ymd_core::settings::builtin_presets();
+        settings.presets.push(own);
+    }
+    let server = httpmock::MockServer::start_async().await;
+    // A list of qualities, as the sites have them: with their height.
+    let mut list = String::from("#EXTM3U\n");
+    for (height, rate) in [(144, 200_000), (240, 400_000)] {
+        let media = h.root.join(format!("{height}.ts"));
+        let made = std::process::Command::new(bin.join("ffmpeg"))
+            .args(["-v", "error", "-f", "lavfi", "-i"])
+            .arg(format!("testsrc=size={}x{height}:duration=2", height * 2))
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=duration=2",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .args(["-c:v", "libx264", "-c:a", "aac", "-shortest"])
+            .arg(&media)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let media = std::fs::read(media).unwrap();
+        server.mock(|when, then| {
+            when.path(format!("/{height}.ts"));
+            then.header("content-type", "video/mp2t").body(media);
+        });
+        let part =
+            format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\n/{height}.ts\n#EXT-X-ENDLIST\n");
+        server.mock(|when, then| {
+            when.path(format!("/{height}.m3u8"));
+            then.header("content-type", "application/vnd.apple.mpegurl")
+                .body(part);
+        });
+        let size = format!("{}x{height}", height * 2);
+        list += &format!(
+            "#EXT-X-STREAM-INF:BANDWIDTH={rate},RESOLUTION={size},CODECS=\"avc1.64001e,mp4a.40.2\"\n\
+             /{height}.m3u8\n"
+        );
+    }
+    server.mock(|when, then| {
+        when.path("/song.m3u8");
+        then.header("content-type", "application/vnd.apple.mpegurl")
+            .body(list);
+    });
+    let url = server.url("/song.m3u8");
+    let probed = |file: &str, what: &str| {
+        let probe = std::process::Command::new(bin.join("ffprobe"))
+            .args(["-v", "error", "-show_entries", what, "-of", "csv=p=0"])
+            .arg(file)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&probe.stdout).trim().to_owned()
+    };
+    let mut names = vec![];
+    for (preset, height, rate) in [
+        ("m4a", None, None),
+        ("other-mp3-320", None, Some(320)),
+        ("other-custom-1", None, Some(96)),
+        ("fit-240", Some(240), None),
+        ("fit-144", Some(144), None),
+    ] {
+        let id = h.jobs.enqueue(req(&url, preset)).await.unwrap().id;
+        let job = h.wait_terminal(&id).await;
+        assert_eq!(job.stage, JobStage::Done, "{job:#?}");
+        let file = job.filepath.expect(preset);
+        let name = Path::new(&file).file_name().unwrap();
+        names.push(name.to_string_lossy().into_owned());
+        if let Some(height) = height {
+            let tall = probed(&file, "stream=height");
+            assert!(tall.contains(&height.to_string()), "{file}: {tall}");
+        }
+        if let Some(rate) = rate {
+            let bits: f64 = probed(&file, "format=bit_rate").parse().unwrap();
+            let rate = f64::from(rate) * 1000.0;
+            assert!((bits / rate - 1.0).abs() < 0.25, "{file}: {bits}");
+        }
+    }
+    println!("{names:#?}");
+    let ends = [
+        ".m4a",
+        " (MP3 320k).mp3",
+        " (Ligera, MP3 96k).mp3",
+        " (240p).mp4",
+        " (144p).mp4",
+    ];
+    for (name, end) in names.iter().zip(ends) {
+        assert!(name.ends_with(end), "{names:?}");
+    }
+    assert_eq!(h.catalog().len(), ends.len());
+}
+
 /// The same with the real yt-dlp, which is the one that takes the second for downloaded. Run with:
 /// `YMD_TEST_YTDLP=/path/to/yt-dlp cargo test -p ymd-core --features test-support --test jobs_queue -- --ignored`
 /// ffmpeg and ffprobe must be next to it. The videos and their pages are made here.

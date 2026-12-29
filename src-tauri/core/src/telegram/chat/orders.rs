@@ -54,6 +54,14 @@ enum Step {
     Offer,
 }
 
+/// What came of a download.
+enum Got {
+    /// Its entry in the catalog.
+    Filed(i64),
+    /// Nothing: yt-dlp skipped it, and there is no file of it in that format. This preset gets it.
+    Skipped(String),
+}
+
 /// How an order ends.
 enum End {
     /// The file is in the chat.
@@ -90,30 +98,33 @@ impl Chat {
         links.unwrap_or_default()
     }
 
-    /// Puts a link in the queue. Not when there are too many already.
-    pub(super) async fn order(&self, url: String, preset: String, asked: Option<i64>) -> bool {
-        let telegram = &self.telegram;
-        let under_way = telegram.memory(|chat| {
+    /// Whether that link is on its way already in that format.
+    pub(super) fn is_at(&self, url: &str, preset: &str) -> bool {
+        let same = |o: &Order| o.url == url && o.preset == preset && o.step != Step::Offer;
+        let is_at = self.telegram.memory(|chat| chat.orders.iter().any(same));
+        is_at.unwrap_or_default()
+    }
+
+    /// Whether one more can be under way. Says it when it can't.
+    fn has_room(&self) -> bool {
+        let under_way = self.telegram.memory(|chat| {
             let orders = chat.orders.iter();
             orders.filter(|order| order.step != Step::Offer).count()
         });
-        let words = self.words();
-        if under_way.is_none_or(|orders| orders >= ORDERS_MAX) {
-            self.say(words.too_many(ORDERS_MAX), Vec::new());
+        let room = under_way.is_some_and(|orders| orders < ORDERS_MAX);
+        if !room {
+            self.say(self.words().too_many(ORDERS_MAX), Vec::new());
+        }
+        room
+    }
+
+    /// Puts a link in the queue. Not when there are too many already.
+    pub(super) async fn order(&self, url: String, preset: String, asked: Option<i64>) -> bool {
+        if !self.has_room() {
             return false;
         }
-        let request = EnqueueRequest {
-            url: url.clone(),
-            preset_id: preset.clone(),
-            playlist_items: None,
-            output_dir: None,
-            video_password: None,
-            twofactor: None,
-            title: None,
-            thumbnail: None,
-            clip: None,
-        };
-        let job = match telegram.env.download(request).await {
+        let (telegram, words) = (&self.telegram, self.words());
+        let job = match telegram.env.download(request(&url, &preset)).await {
             Ok(job) => job,
             Err(e) => {
                 log::warn!("telegram: a link did not get in the queue: {}", e.detail);
@@ -130,10 +141,33 @@ impl Chat {
             message: None,
             step: Step::Download,
         };
+        self.begin(order).await;
+        true
+    }
+
+    /// Sends the file of that link the catalog has already in that format.
+    pub(super) async fn order_made(&self, url: String, preset: String, item: i64, seq: u64) {
+        if !self.has_room() {
+            return;
+        }
+        self.begin(Order {
+            // Of no download.
+            job: JobId::new_v4(),
+            seq,
+            url,
+            preset,
+            asked: None,
+            message: None,
+            step: Step::Send(item),
+        })
+        .await;
+    }
+
+    async fn begin(&self, order: Order) {
+        let telegram = &self.telegram;
         telegram.note(|chat| chat.orders.push(order.clone())).await;
         let me = self.clone();
         telegram.while_in_use(async move { me.see_to(order).await });
-        true
     }
 
     /// Goes on with what another session of ymd left half way.
@@ -203,7 +237,7 @@ impl Chat {
     }
 
     /// Takes an order to its end.
-    async fn see_to(&self, order: Order) {
+    async fn see_to(&self, mut order: Order) {
         let mut card = Card {
             order: order.job,
             seq: order.seq,
@@ -212,13 +246,25 @@ impl Chat {
             shown: String::new(),
             changed: None,
         };
-        let end = match order.step {
-            Step::Arrived => End::Arrived,
-            Step::Send(item) => self.deliver(&order, item, &mut card).await,
-            Step::Download | Step::Offer => match self.download(&order, &mut card).await {
-                Ok(item) => self.deliver(&order, item, &mut card).await,
-                Err(state) => End::Says(card.text(self.words(), &state)),
-            },
+        let end = loop {
+            let got = match order.step {
+                Step::Arrived => break End::Arrived,
+                Step::Send(item) => Ok(Got::Filed(item)),
+                Step::Download | Step::Offer => self.download(&order, &mut card).await,
+            };
+            let state = match got {
+                Ok(Got::Filed(item)) => break self.deliver(&order, item, &mut card).await,
+                Ok(Got::Skipped(preset)) => match self.order_anew(&order, preset).await {
+                    Ok(anew) => {
+                        (card.order, card.seq) = (anew.job, anew.seq);
+                        order = anew;
+                        continue;
+                    }
+                    Err(state) => state,
+                },
+                Err(state) => state,
+            };
+            break End::Says(card.text(self.words(), &state));
         };
         if matches!(end, End::Arrived) {
             // The message can take long to go, and closing ymd meanwhile must not send it twice.
@@ -239,6 +285,30 @@ impl Chat {
             .await;
     }
 
+    /// Puts a skipped order in the queue with a preset that is not skipped. It takes the place of the
+    /// other, also in its message.
+    async fn order_anew(&self, order: &Order, preset: String) -> Result<Order, String> {
+        let job = self
+            .telegram
+            .env
+            .download(request(&order.url, &preset))
+            .await;
+        let job = job.map_err(|e| self.words().failed(e.code))?;
+        let anew = |order: &Order| Order {
+            job: job.id,
+            seq: job.seq,
+            preset: preset.clone(),
+            ..order.clone()
+        };
+        let noted = self.telegram.note(|chat| {
+            let mut orders = chat.orders.iter_mut();
+            let order = orders.find(|o| o.job == order.job)?;
+            *order = anew(order);
+            Some(order.clone())
+        });
+        Ok(noted.await.flatten().unwrap_or_else(|| anew(order)))
+    }
+
     async fn now_at(&self, id: &JobId, step: Step) {
         self.telegram
             .note(|chat| {
@@ -250,8 +320,8 @@ impl Chat {
             .await;
     }
 
-    /// Follows the download, and finds what it saved: its entry in the catalog. Without one, why.
-    async fn download(&self, order: &Order, card: &mut Card) -> Result<i64, String> {
+    /// Follows the download, and finds what it saved. If there is nothing to send, says why.
+    async fn download(&self, order: &Order, card: &mut Card) -> Result<Got, String> {
         let (telegram, words) = (&self.telegram, self.words());
         let news = telegram.downloads.follow(order.job);
         let known = || telegram.env.job(&order.job);
@@ -274,12 +344,12 @@ impl Chat {
         let (me, seq) = (self.clone(), order.seq);
         let filed = blocking(move || Ok(me.telegram.env.history().saved_by(seq)?)).await;
         match (filed, kind) {
-            (Ok(Some(item)), _) => Ok(item),
+            (Ok(Some(item)), _) => Ok(Got::Filed(item)),
             (Ok(None), Some(_)) if !saved && !telegram.env.settings().use_download_archive => {
                 Err(words.nothing().into())
             }
             (Ok(None), Some(kind)) if !saved => {
-                let earlier = self.downloaded_before(&order.url, kind).await;
+                let earlier = self.downloaded_before(order, kind).await;
                 earlier.ok_or_else(|| words.skipped().into())
             }
             (_, Some(_)) => Err(words.unfiled().into()),
@@ -287,17 +357,30 @@ impl Chat {
         }
     }
 
-    /// With its archive, yt-dlp skips what it downloaded once: the one there is goes.
-    async fn downloaded_before(&self, url: &str, kind: MediaKind) -> Option<i64> {
-        let probe = self.telegram.env.probe(url).await.ok()?;
+    /// With its archive, yt-dlp skips what it downloaded once: the one there is goes. If it is in
+    /// another format, it has to be downloaded in this one.
+    async fn downloaded_before(&self, order: &Order, kind: MediaKind) -> Option<Got> {
+        let probe = self.telegram.env.probe(&order.url).await.ok()?;
         let (site, id) = (probe.site, probe.id?);
+        let settings = self.telegram.env.settings();
+        let preset = order.preset.clone();
+        let anew = settings::anew_id(&settings, &preset);
         let me = self.clone();
-        let owned = blocking(move || {
-            let video = MediaRef { site, id };
-            Ok(me.telegram.env.history().owned(&[video])?)
+        let found = blocking(move || {
+            let history = me.telegram.env.history();
+            let owned = history.owned(&[MediaRef { site, id }])?;
+            let Some(any) = owned.first() else {
+                return Ok(None);
+            };
+            let other = anew.as_deref().unwrap_or(&preset);
+            if let Some((same, _)) = history.made_as(any.item.id, [&preset, other])? {
+                return Ok(Some(Got::Filed(same)));
+            }
+            let last = owned.iter().find(|o| o.item.kind == kind);
+            let last = last.map(|o| Got::Filed(o.item.id));
+            Ok(anew.map(Got::Skipped).or(last))
         });
-        let mut owned = owned.await.ok()?.into_iter();
-        Some(owned.find(|o| o.item.kind == kind)?.item.id)
+        found.await.ok().flatten()
     }
 
     /// Sends the file and follows it.
@@ -306,7 +389,8 @@ impl Chat {
         self.now_at(&order.job, Step::Send(item)).await;
         let run = JobId::new_v4();
         let mut news = telegram.files.follow(run);
-        let send = match telegram.dispatch(item, run, true).await {
+        let usual = settings::usual_id(&telegram.env.settings(), &order.preset);
+        let send = match telegram.dispatch(item, run, true, usual).await {
             Ok(send) => send,
             Err(e) => return self.stays(card, e.code),
         };
@@ -360,10 +444,14 @@ impl Chat {
         };
         let settings = telegram.env.settings();
         let preset = settings::preset(&settings, &order.preset);
-        let below = preset.and_then(|preset| preset.video.max_height);
+        let most = preset.and_then(|preset| preset.video.max_height);
         let limit = telegram.limits().file;
         let copy = match telegram.env.probe(&order.url).await {
-            Ok(probe) => fit::best(&probe, below, limit),
+            // This one is as tall as its preset lets it, or as there is.
+            Ok(probe) => {
+                let below = most.into_iter().chain(probe.max_height).min();
+                fit::best(&probe, below, limit)
+            }
             Err(e) => {
                 log::warn!("telegram: no smaller copy: {}", e.detail);
                 None
@@ -371,9 +459,9 @@ impl Chat {
         };
         let text = words.too_large(file.len(), limit, order.seq);
         let text = words.under(card.title.as_deref(), &text);
-        let button = copy.and_then(|copy| {
-            let text = words.smaller(copy.height, copy.size);
-            Action::Smaller(order.job, copy.height).button(text)
+        let button = copy.and_then(|(height, size)| {
+            let text = words.smaller(height, size);
+            Action::Smaller(order.job, height).button(text)
         });
         match button {
             Some(button) => End::Offers(text, button),
@@ -483,6 +571,20 @@ impl Chat {
                 self.write(&text, buttons).await;
             }
         }
+    }
+}
+
+fn request(url: &str, preset: &str) -> EnqueueRequest {
+    EnqueueRequest {
+        url: url.into(),
+        preset_id: preset.into(),
+        playlist_items: None,
+        output_dir: None,
+        video_password: None,
+        twofactor: None,
+        title: None,
+        thumbnail: None,
+        clip: None,
     }
 }
 

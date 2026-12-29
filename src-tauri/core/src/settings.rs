@@ -162,30 +162,130 @@ pub fn builtin_presets() -> Vec<Preset> {
     ]
 }
 
-/// Heights of the smaller copies of a video, the best one first: what the chat of Telegram offers
-/// when a video is too large for it. They are not in the settings.
-pub const FIT_HEIGHTS: [u32; 5] = [720, 480, 360, 240, 144];
+/// Heights of the copies of a video, the best one first: what the chat of Telegram offers when a
+/// video is too large for it, or when it is asked for in another quality. They are not in the
+/// settings.
+pub const FIT_HEIGHTS: [u32; 8] = [2160, 1440, 1080, 720, 480, 360, 240, 144];
 const FIT: &str = "fit-";
+/// Before the id of a preset of sound: the same, for whoever has the video in another format.
+const OTHER: &str = "other-";
+/// Bytes of the name of a preset that are in the name of a file.
+const MARK_BYTES: usize = 40;
 
-/// The id of the preset for a smaller copy.
+/// The id of the preset for a copy of a video.
 pub fn fit_id(height: u32) -> String {
     format!("{FIT}{height}")
 }
 
-/// The height, if `id` is the one of a smaller copy.
+/// The height, if `id` is the one of a copy of a video.
 pub fn fit_height(id: &str) -> Option<u32> {
     let height = id.strip_prefix(FIT)?.parse().ok()?;
     FIT_HEIGHTS.contains(&height).then_some(height)
 }
 
-/// The preset `id`: one of the person's, or the one of a smaller copy.
+/// The preset `id`: one of the person's, or the one of another format ([`other_id`]).
 pub fn preset<'a>(settings: &'a Settings, id: &str) -> Option<Cow<'a, Preset>> {
-    if let Some(preset) = settings.presets.iter().find(|p| p.id == id) {
+    let named = |id: &str| settings.presets.iter().find(|p| p.id == id);
+    if let Some(preset) = named(id) {
         return Some(Cow::Borrowed(preset));
+    }
+    if let Some(own) = id.strip_prefix(OTHER) {
+        let preset = named(own).filter(|p| p.kind == MediaKind::Audio)?;
+        let id = id.to_owned();
+        return Some(Cow::Owned(Preset {
+            id,
+            ..preset.clone()
+        }));
     }
     let height = fit_height(id)?;
     let name = format!("MP4 {height}p");
     Some(Cow::Owned(video_preset(id, &name, Some(height))))
+}
+
+/// The id to ask for a video in another format: its file is a new one, whatever there is of it.
+/// Takes the id of a copy, or the one of a preset of sound.
+pub fn other_id(settings: &Settings, id: &str) -> Option<String> {
+    if fit_height(id).is_some() {
+        return Some(id.to_owned());
+    }
+    let other = format!("{OTHER}{id}");
+    preset(settings, &other).map(|_| other)
+}
+
+/// The preset to always get what `id` asked for as another format. Nothing if it did not.
+pub fn usual_id(settings: &Settings, id: &str) -> Option<String> {
+    if let Some(own) = id.strip_prefix(OTHER) {
+        return Some(own.to_owned());
+    }
+    let height = fit_height(id)?;
+    let same = |p: &&Preset| p.builtin && p.video.max_height == Some(height);
+    let own = settings.presets.iter().find(same);
+    Some(own.map_or(id, |p| &p.id).to_owned())
+}
+
+/// The id to get what `id` asks for when yt-dlp skips the video because it downloaded it once.
+/// Nothing if that one was not skipped, or if it is a video that is not one of the copies.
+pub fn anew_id(settings: &Settings, id: &str) -> Option<String> {
+    if usual_id(settings, id).is_some() {
+        return None;
+    }
+    let preset = preset(settings, id)?;
+    match preset.kind {
+        MediaKind::Audio => other_id(settings, id),
+        MediaKind::Video => {
+            let height = preset.video.max_height.filter(|_| preset.builtin)?;
+            FIT_HEIGHTS.contains(&height).then(|| fit_id(height))
+        }
+    }
+}
+
+/// The presets that make the same file as this one of another format. Not for one of the person's,
+/// which may have been another when it made one.
+pub fn same_as(settings: &Settings, id: &str) -> Option<[String; 2]> {
+    let usual = usual_id(settings, id)?;
+    let builtin = preset(settings, &usual).is_some_and(|p| p.builtin);
+    builtin.then(|| [id.to_owned(), usual])
+}
+
+/// What the name of a file says of its format, for yt-dlp not to take another one for it. Only when
+/// it was asked for as another format.
+pub fn mark(preset: &Preset) -> Option<String> {
+    if let Some(height) = fit_height(&preset.id) {
+        return Some(format!("{height}p"));
+    }
+    preset.id.strip_prefix(OTHER)?;
+    let format = match preset.audio.format {
+        AudioFormat::Best => "original",
+        AudioFormat::Mp3 => "MP3",
+        AudioFormat::M4a => "M4A",
+        AudioFormat::Opus => "Opus",
+        AudioFormat::Flac => "FLAC",
+    };
+    let mark = match preset.audio.quality.as_str() {
+        _ if preset.audio.format == AudioFormat::Best => format.to_owned(),
+        // The best one there is.
+        "" | "0" => format.to_owned(),
+        quality => match quality.strip_suffix('K') {
+            Some(rate) => format!("{format} {rate}k"),
+            None => format!("{format} V{quality}"),
+        },
+    };
+    if preset.builtin {
+        return Some(mark);
+    }
+    // Two of the person's can only differ in the rest. The name is free text, and here it is part
+    // of a template of yt-dlp.
+    let mut bytes = 0;
+    let fits = |c: &char| {
+        bytes += c.len_utf8();
+        bytes <= MARK_BYTES
+    };
+    let plain = |c: &char| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '+');
+    let name: String = preset.name.chars().filter(plain).take_while(fits).collect();
+    Some(match name.trim() {
+        "" => mark,
+        name => format!("{name}, {mark}"),
+    })
 }
 
 pub fn load(file: &Path, defaults: Settings) -> Settings {
@@ -571,11 +671,104 @@ mod tests {
             ("MP4 480p", Some(480))
         );
         assert_eq!(preset(&settings, "best").unwrap().id, "best");
-        for id in ["fit-", "fit-481", "fit--480", "fit-480p", "480", "none"] {
+        for id in [
+            "fit-",
+            "fit-481",
+            "fit--480",
+            "fit-480p",
+            "480",
+            "none",
+            "other-",
+            "other-none",
+            "other-best",
+            "other-fit-480",
+            "other-other-m4a",
+        ] {
             assert!(preset(&settings, id).is_none(), "{id}");
         }
         // Nobody chooses it: it is not in the list.
         assert!(settings.presets.iter().all(|p| fit_height(&p.id).is_none()));
+    }
+
+    /// Of the same video there can be several files, and each one says what it is.
+    #[test]
+    fn another_format_has_a_mark() {
+        let mut settings = defaults(Path::new("v"), Path::new("a"));
+        let own = |id: &str, name: &str, format, quality| Preset {
+            builtin: false,
+            ..audio_preset(id, name, format, quality)
+        };
+        settings.presets.extend([
+            own("custom-1", "Para el carro", AudioFormat::Mp3, "128K"),
+            own("custom-2", "../%(id)s: \"mío\"", AudioFormat::Mp3, "5"),
+            own("custom-3", "%", AudioFormat::Flac, "0"),
+            own("custom-4", &"á".repeat(200), AudioFormat::Best, "320K"),
+        ]);
+        let long = format!("{}, original", "á".repeat(MARK_BYTES / 2));
+        for (id, expected) in [
+            ("fit-2160", "2160p"),
+            ("mp3-320", "MP3 320k"),
+            ("m4a", "M4A"),
+            ("audio-original", "original"),
+            ("custom-1", "Para el carro, MP3 128k"),
+            ("custom-2", "ids mío, MP3 V5"),
+            ("custom-3", "FLAC"),
+            ("custom-4", &long),
+        ] {
+            let other = other_id(&settings, id).unwrap();
+            let marked = mark(&preset(&settings, &other).unwrap());
+            assert_eq!(marked.as_deref(), Some(expected), "{id}");
+        }
+        // The usual download has the name of the video alone.
+        assert!(settings.presets.iter().all(|p| mark(p).is_none()));
+        for id in ["best", "mp4-1080", "fit-1", "none", ""] {
+            assert_eq!(other_id(&settings, id), None, "{id}");
+        }
+    }
+
+    #[test]
+    fn another_format_can_be_the_usual_one() {
+        let settings = defaults(Path::new("v"), Path::new("a"));
+        for (id, expected) in [
+            ("other-m4a", Some("m4a")),
+            ("fit-1080", Some("mp4-1080")),
+            ("fit-480", Some("fit-480")),
+            ("m4a", None),
+            ("mp4-1080", None),
+        ] {
+            assert_eq!(usual_id(&settings, id).as_deref(), expected, "{id}");
+        }
+    }
+
+    #[test]
+    fn what_was_skipped_can_be_downloaded_anew() {
+        let settings = defaults(Path::new("v"), Path::new("a"));
+        let anew = |id| anew_id(&settings, id);
+        assert_eq!(anew("mp3-320").as_deref(), Some("other-mp3-320"));
+        assert_eq!(anew("mp4-1080").as_deref(), Some("fit-1080"));
+        // Any quality is good for it, and the last two are never skipped.
+        for id in ["best", "gone", "other-mp3-320", "fit-480"] {
+            assert_eq!(anew(id), None, "{id}");
+        }
+    }
+
+    #[test]
+    fn the_same_format_is_not_made_twice() {
+        let mut settings = defaults(Path::new("v"), Path::new("a"));
+        settings.presets.push(Preset {
+            builtin: false,
+            ..audio_preset("custom-1", "Una", AudioFormat::Mp3, "128K")
+        });
+        for (id, expected) in [
+            ("other-m4a", Some(["other-m4a", "m4a"])),
+            ("fit-1080", Some(["fit-1080", "mp4-1080"])),
+            ("fit-480", Some(["fit-480", "fit-480"])),
+            ("other-custom-1", None),
+            ("m4a", None),
+        ] {
+            let expected = expected.map(|ids| ids.map(str::to_owned));
+            assert_eq!(same_as(&settings, id), expected, "{id}");
+        }
     }
 
     #[test]

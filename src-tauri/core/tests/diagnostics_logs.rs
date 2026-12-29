@@ -109,13 +109,15 @@ async fn downloads_log_stages_and_outcomes_without_secrets() {
             .await
             .unwrap();
     }
+    let logged = || String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
-    while jobs.list().iter().any(|j| !j.stage.is_terminal()) {
+    // A download ends a moment before its last line is written.
+    while logged().matches("job finished").count() < jobs.list().len() {
         assert!(Instant::now() < deadline, "jobs did not finish");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
-    let out = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
+    let out = logged();
     assert!(!out.contains(PASSWORD), "{out}");
     assert!(!out.contains("fake://"), "URLs are never logged:\n{out}");
     for private in [
