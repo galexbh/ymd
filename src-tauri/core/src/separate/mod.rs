@@ -187,6 +187,16 @@ impl Separations {
         self.runs.list()
     }
 
+    /// A run of the list.
+    pub fn job(&self, run_id: &JobId) -> Option<SeparationJob> {
+        self.runs.with(run_id, |job, _| job.clone())
+    }
+
+    /// Whether there is something to separate with.
+    pub async fn is_ready(&self) -> bool {
+        matches!(self.env.separator().await, Separator::Ready(_))
+    }
+
     /// Folders in `tmp/` that are in use.
     pub fn ids(&self) -> HashSet<JobId> {
         self.runs.ids()

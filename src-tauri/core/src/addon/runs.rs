@@ -1,7 +1,8 @@
 //! The list of runs of an add-on.
 //!
-//! - A file has one run at most. Asking for it again gives the one it has, unless that one failed:
-//!   then the new one takes its place.
+//! - A file has one run at most, unless the add-on makes different things of it ([`Job::same`]).
+//!   Asking for it again gives the one it has, unless that one failed: then the new one takes its
+//!   place.
 //! - They work in the order they were asked for: a run gets in the list and in the queue for its
 //!   turn at once ([`Ticket`]).
 //! - Leaving the list is what stops the work: the run holds the only sender of a channel the work
@@ -26,6 +27,10 @@ pub trait Job: Clone {
     fn run_id(&self) -> JobId;
     fn item_id(&self) -> i64;
     fn end(&mut self, how: Result<(), Stop>);
+    /// Whether asking for `other` is asking for this one again.
+    fn same(&self, other: &Self) -> bool {
+        self.item_id() == other.item_id()
+    }
 }
 
 /// Why a run failed. `unknown` is for what has no code of its own: `Unknown` talks about a
@@ -114,14 +119,14 @@ impl<J: Job, X: Default> Runs<J, X> {
         self.lock().runs.iter().any(|run| which(&run.job))
     }
 
-    /// Puts a run in the list, with what was kept with the one of the same file that failed.
+    /// Puts a run in the list, with what was kept with the same one, if it failed.
     /// `ticket` is asked for with the list held, and without one the run does not get in.
     pub fn start(&self, job: &J, ticket: impl FnOnce() -> Option<Ticket>) -> Started<J> {
         let mut list = self.lock();
         let Some(ticket) = (!list.closed).then(ticket).flatten() else {
             return Started::Closed;
         };
-        let mine = |run: &Run<J, X>| run.job.item_id() == job.item_id();
+        let mine = |run: &Run<J, X>| run.job.same(job);
         if let Some(run) = list.runs.iter().find(|run| mine(run) && !run.failed) {
             return Started::Joined(run.job.clone());
         }
@@ -441,6 +446,32 @@ mod tests {
         .await;
         assert_eq!(order.into_inner().unwrap(), [1, 2, 4]);
         assert_eq!(turn.available_permits(), 1);
+    }
+
+    /// Of a file there can be more than one, if what they make of it is not the same.
+    #[test]
+    fn a_file_can_have_two_runs() {
+        #[derive(Clone)]
+        struct Part(Work, &'static str);
+        impl Job for Part {
+            fn run_id(&self) -> JobId {
+                self.0.run_id
+            }
+            fn item_id(&self) -> i64 {
+                self.0.item_id
+            }
+            fn end(&mut self, how: Result<(), Stop>) {
+                self.0.end(how);
+            }
+            fn same(&self, other: &Self) -> bool {
+                self.item_id() == other.item_id() && self.1 == other.1
+            }
+        }
+        let runs = Runs::<Part, ()>::new(|_| {});
+        let is_new = |part| matches!(runs.start(&Part(work(1), part), free), Started::New(..));
+        assert!(is_new("voice") && is_new("text"));
+        assert!(!is_new("voice") && !is_new("text"));
+        assert_eq!(runs.list().len(), 2);
     }
 
     #[test]

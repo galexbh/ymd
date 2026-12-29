@@ -32,7 +32,8 @@ pub fn drafts(
     drafts
 }
 
-fn named(media: &Path, language: Option<&str>, ext: &str) -> PathBuf {
+/// `video.mp4` → `video.es.srt`.
+pub fn named(media: &Path, language: Option<&str>, ext: &str) -> PathBuf {
     let mut name = media.file_stem().unwrap_or_default().to_os_string();
     if let Some(language) = language {
         name.push(format!(".{language}"));
@@ -62,6 +63,41 @@ fn wrote(media: &Path, kind: MediaKind, language: Option<&str>) -> bool {
     there("txt") && (kind == MediaKind::Audio || there("srt"))
 }
 
+/// A text ymd wrote next to a video or a song.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Written {
+    pub language: Option<String>,
+    /// The one with all it has: the `.srt` of a video, or the `.txt` of a song.
+    pub file: PathBuf,
+}
+
+/// The text of `media` in `language`, if ymd wrote it and it is still there. May block (disk).
+pub fn written(media: &Path, kind: MediaKind, language: Option<&str>) -> Option<Written> {
+    let main = match kind {
+        MediaKind::Video => "srt",
+        MediaKind::Audio => "txt",
+    };
+    wrote(media, kind, language).then(|| Written {
+        language: language.map(str::to_owned),
+        file: named(media, language, main),
+    })
+}
+
+/// The transcript of `media` whose text is `text`: the original, whatever translations are beside
+/// it. May block (disk).
+pub fn original(media: &Path, kind: MediaKind, text: &Path) -> Option<Written> {
+    written(media, kind, language_in(media, text)?.as_deref())
+}
+
+/// What a text says. One that is not of ymd any more can be of any size: it reads the start.
+pub fn read(file: &Path) -> io::Result<String> {
+    let mut body = Vec::new();
+    File::open(file)?
+        .take(CAPTION_MAX_BYTES)
+        .read_to_end(&mut body)?;
+    Ok(String::from_utf8_lossy(&body).into_owned())
+}
+
 /// A transcript that is already there, to translate it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Kept {
@@ -79,8 +115,8 @@ pub enum Earlier {
     Nothing,
 }
 
-/// Reads the transcript of `media` whose text is `text`: the original, whatever translations are
-/// beside it. `spoken` is the language the person says it is in; in another one it is no good.
+/// Reads the [`original`]. `spoken` is the language the person says it is in; in another one it is
+/// no good.
 pub fn earlier(
     media: &Path,
     kind: MediaKind,
@@ -88,27 +124,17 @@ pub fn earlier(
     spoken: Option<&str>,
     to: &str,
 ) -> io::Result<Earlier> {
-    let Some(language) = language_in(media, text) else {
+    let other = |code: &str| spoken.is_some_and(|spoken| spoken != code);
+    let text = original(media, kind, text);
+    let Some(text) = text.filter(|text| !text.language.as_deref().is_some_and(other)) else {
         return Ok(Earlier::Nothing);
     };
-    let other = |code: &str| spoken.is_some_and(|spoken| spoken != code);
-    if language.as_deref().is_some_and(other) || !wrote(media, kind, language.as_deref()) {
-        return Ok(Earlier::Nothing);
-    }
-    if language.as_deref() == Some(to) {
+    if text.language.as_deref() == Some(to) {
         return Ok(Earlier::Same);
     }
-    let main = match kind {
-        MediaKind::Video => "srt",
-        MediaKind::Audio => "txt",
-    };
-    let mut body = Vec::new();
-    File::open(named(media, language.as_deref(), main))?
-        .take(CAPTION_MAX_BYTES)
-        .read_to_end(&mut body)?;
     Ok(Earlier::Kept(Kept {
-        language,
-        body: String::from_utf8_lossy(&body).into_owned(),
+        body: read(&text.file)?,
+        language: text.language,
     }))
 }
 
