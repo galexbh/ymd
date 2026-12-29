@@ -17,7 +17,7 @@ use crate::deps::{jsruntime, Tools};
 use crate::model::{
     AudioFormat, AudioOptions, Clip, IpVersion, MediaKind, NetworkSettings, Preset, VideoContainer,
 };
-use crate::settings::{fit_height, mark, DEFAULT_FILENAME_TEMPLATE};
+use crate::settings::{fit_height, mark, DEFAULT_FILENAME_TEMPLATE, FIT_HEIGHTS};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -267,17 +267,25 @@ pub fn aria2c_args(limit_rate_mbps: Option<u32>) -> String {
 /// What a copy of a video is made of: something that says its size, as what was offered
 /// (`telegram::chat::fit`), because the rest can take several times more. In stereo: surround sound
 /// takes as much as the video.
+///
+/// A site can say the exact size of a quality and the approximate one of a taller one, or of its
+/// sound. So it looks first among the ones as tall as what was asked for, whatever they say.
 fn fit_format(height: u32) -> String {
-    let sized = ["filesize", "filesize_approx"].map(|size| {
-        format!(
-            "bv*[height<={height}][{size}>0]+ba[audio_channels<=?2][{size}>0]\
-             /b[height<={height}][{size}>0]"
-        )
-    });
-    format!(
-        "{}/bv*[height<={height}]+ba/b[height<={height}]",
-        sized.join("/")
-    )
+    let sized = |what: &str| {
+        let [exact, about] =
+            ["filesize", "filesize_approx"].map(|size| format!("{what}[{size}>0]"));
+        format!("{exact}/{about}")
+    };
+    let up_to = format!("[height<={height}]");
+    let lower = FIT_HEIGHTS.into_iter().find(|lower| *lower < height);
+    let as_tall = lower.map(|lower| format!("{up_to}[height>{lower}]"));
+    let sound = sized("ba[audio_channels<=?2]");
+    let mut formats = String::new();
+    for tall in as_tall.iter().chain([&up_to]) {
+        let (video, whole) = (sized(&format!("bv*{tall}")), sized(&format!("b{tall}")));
+        formats += &format!("({video})+({sound})/{whole}/");
+    }
+    format!("{formats}bv*{up_to}+ba/b{up_to}")
 }
 
 /// `-f` / `-S` / merge or audio extraction for a preset.

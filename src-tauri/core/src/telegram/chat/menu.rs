@@ -132,6 +132,27 @@ pub struct Qualities {
     waiting: HashMap<i64, u64>,
 }
 
+/// The buttons that some messages are about to have. Each message is changed by one task, which puts
+/// the last ones that were asked for: an old change that takes long never comes after a new one.
+#[derive(Debug, Default)]
+pub struct Changes(HashMap<i64, Option<Rows>>);
+
+impl Changes {
+    /// Whether a task has to be started for that message.
+    fn ask(&mut self, message: i64, rows: Rows) -> bool {
+        self.0.insert(message, Some(rows)).is_none()
+    }
+
+    /// What the task has to put now. Nothing if it is done.
+    fn next(&mut self, message: i64) -> Option<Rows> {
+        let rows = self.0.get_mut(&message)?.take();
+        if rows.is_none() {
+            self.0.remove(&message);
+        }
+        rows
+    }
+}
+
 /// What there is to do to know the qualities of a file.
 enum Known {
     Said(Vec<Fit>),
@@ -218,6 +239,22 @@ impl Telegram {
 }
 
 impl Chat {
+    /// Changes the buttons of a message, without waiting for it.
+    pub(super) fn put_buttons(&self, message: i64, rows: Rows) {
+        let starts = self.telegram.memory(|chat| chat.changes.ask(message, rows));
+        if starts != Some(true) {
+            return;
+        }
+        let me = self.clone();
+        self.telegram.while_in_use(async move {
+            let next = || me.telegram.memory(|chat| chat.changes.next(message));
+            while let Some(rows) = next().flatten() {
+                me.insist(|api| api.rebutton(&me.key, me.id, message, &rows))
+                    .await;
+            }
+        });
+    }
+
     /// Does what a button of a file says. Returns what there is to tell about it, if anything.
     pub(super) async fn act(&self, message: i64, number: u64, act: Act<'_>) -> Option<String> {
         let (telegram, words) = (&self.telegram, self.words());
@@ -251,9 +288,10 @@ impl Chat {
     /// The formats of sound: the presets of the person.
     fn music(&self, number: u64, item: &Recording) -> Rows {
         let (words, settings) = (self.words(), self.telegram.env.settings());
+        // One of the person's may have been another when it made the file.
         let has = |preset: &Preset| {
             let other = settings::other_id(&settings, &preset.id);
-            let id = item.preset_id.as_deref();
+            let id = item.preset_id.as_deref().filter(|_| preset.builtin);
             id.is_some_and(|id| id == preset.id || other.as_deref() == Some(id))
         };
         let songs = settings.presets.iter();
@@ -409,7 +447,8 @@ fn height_of(item: &Recording, settings: &Settings, said: &[Fit]) -> Option<u32>
         return None;
     }
     let preset = settings::preset(settings, item.preset_id.as_deref()?)?;
-    if preset.video.container != VideoContainer::Mp4 {
+    let own = !preset.builtin && settings::fit_height(&preset.id).is_none();
+    if own || preset.video.container != VideoContainer::Mp4 {
         return None;
     }
     let most = preset.video.max_height.unwrap_or(u32::MAX);
@@ -462,6 +501,24 @@ mod tests {
         assert!(json.len() < 18_000, "{}", json.len());
         let again: Files = serde_json::from_str(&json).unwrap();
         assert_eq!(again.0, files.0);
+    }
+
+    #[test]
+    fn the_last_buttons_are_the_ones_that_stay() {
+        let mut changes = Changes::default();
+        let rows = |text: &str| {
+            let (text, data) = (text.to_owned(), String::new());
+            vec![vec![Button { text, data }]]
+        };
+        assert!(changes.ask(1, rows("Video")));
+        assert_eq!(changes.next(1), Some(rows("Video")));
+        // While Telegram takes that one, there are two more.
+        assert!(!changes.ask(1, rows("Volver")));
+        assert!(!changes.ask(1, rows("Música")));
+        assert!(changes.ask(2, rows("Video")));
+        assert_eq!(changes.next(1), Some(rows("Música")));
+        assert_eq!(changes.next(1), None);
+        assert!(changes.ask(1, rows("Volver")));
     }
 
     #[test]

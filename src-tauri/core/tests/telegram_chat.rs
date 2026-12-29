@@ -961,6 +961,37 @@ async fn another_format_is_another_file() {
     close(app).await;
 }
 
+/// The archive knows the video, but there is no file of it in the format that is asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_skipped_video_comes_in_the_format_that_was_asked_for() {
+    let pc = Pc::new();
+    let archive = |s: &mut Settings| s.use_download_archive = true;
+    let app = pc.linked_with(archive).await;
+    let link = page("success/YE7VzlLtp-4");
+    pc.ana_says(&link);
+    pc.gets(1).await;
+    pc.has_no_orders().await;
+    close(app).await;
+    pc.rewrite_notes(|notes| notes["chat"]["preset"] = "mp3-320".into());
+    let app = pc.open(archive).await;
+    pc.ana_says(&link);
+    let arrived = pc.gets(2).await;
+    assert_eq!(arrived.last().unwrap().1, "Fake Video (MP3 320k).mp3");
+    pc.has_no_orders().await;
+    // It is the usual format: there is nothing to change.
+    assert_eq!(texts(&pc.under(1)), [["Video", "Música"]]);
+    let skips = |argv: &Vec<String>| argv.iter().any(|arg| arg == "--download-archive");
+    let skips: Vec<_> = pc.downloads().iter().map(skips).collect();
+    assert_eq!(skips, [false, true, false]);
+    // Once it is there, it goes as it is.
+    pc.ana_says(&link);
+    let arrived = pc.gets(3).await;
+    assert_eq!(arrived.last().unwrap().1, "Fake Video (MP3 320k).mp3");
+    pc.has_no_orders().await;
+    assert_eq!(catalog(&app).len(), 2);
+    close(app).await;
+}
+
 /// What the PC has already in that format only has to be sent.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_same_format_is_not_downloaded_twice() {

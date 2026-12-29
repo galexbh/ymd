@@ -54,6 +54,14 @@ enum Step {
     Offer,
 }
 
+/// What came of a download.
+enum Got {
+    /// Its entry in the catalog.
+    Filed(i64),
+    /// Nothing: yt-dlp skipped it, and there is no file of it in that format. This preset gets it.
+    Skipped(String),
+}
+
 /// How an order ends.
 enum End {
     /// The file is in the chat.
@@ -116,18 +124,7 @@ impl Chat {
             return false;
         }
         let (telegram, words) = (&self.telegram, self.words());
-        let request = EnqueueRequest {
-            url: url.clone(),
-            preset_id: preset.clone(),
-            playlist_items: None,
-            output_dir: None,
-            video_password: None,
-            twofactor: None,
-            title: None,
-            thumbnail: None,
-            clip: None,
-        };
-        let job = match telegram.env.download(request).await {
+        let job = match telegram.env.download(request(&url, &preset)).await {
             Ok(job) => job,
             Err(e) => {
                 log::warn!("telegram: a link did not get in the queue: {}", e.detail);
@@ -240,7 +237,7 @@ impl Chat {
     }
 
     /// Takes an order to its end.
-    async fn see_to(&self, order: Order) {
+    async fn see_to(&self, mut order: Order) {
         let mut card = Card {
             order: order.job,
             seq: order.seq,
@@ -249,13 +246,25 @@ impl Chat {
             shown: String::new(),
             changed: None,
         };
-        let end = match order.step {
-            Step::Arrived => End::Arrived,
-            Step::Send(item) => self.deliver(&order, item, &mut card).await,
-            Step::Download | Step::Offer => match self.download(&order, &mut card).await {
-                Ok(item) => self.deliver(&order, item, &mut card).await,
-                Err(state) => End::Says(card.text(self.words(), &state)),
-            },
+        let end = loop {
+            let got = match order.step {
+                Step::Arrived => break End::Arrived,
+                Step::Send(item) => Ok(Got::Filed(item)),
+                Step::Download | Step::Offer => self.download(&order, &mut card).await,
+            };
+            let state = match got {
+                Ok(Got::Filed(item)) => break self.deliver(&order, item, &mut card).await,
+                Ok(Got::Skipped(preset)) => match self.order_anew(&order, preset).await {
+                    Ok(anew) => {
+                        (card.order, card.seq) = (anew.job, anew.seq);
+                        order = anew;
+                        continue;
+                    }
+                    Err(state) => state,
+                },
+                Err(state) => state,
+            };
+            break End::Says(card.text(self.words(), &state));
         };
         if matches!(end, End::Arrived) {
             // The message can take long to go, and closing ymd meanwhile must not send it twice.
@@ -276,6 +285,30 @@ impl Chat {
             .await;
     }
 
+    /// Puts a skipped order in the queue with a preset that is not skipped. It takes the place of the
+    /// other, also in its message.
+    async fn order_anew(&self, order: &Order, preset: String) -> Result<Order, String> {
+        let job = self
+            .telegram
+            .env
+            .download(request(&order.url, &preset))
+            .await;
+        let job = job.map_err(|e| self.words().failed(e.code))?;
+        let anew = |order: &Order| Order {
+            job: job.id,
+            seq: job.seq,
+            preset: preset.clone(),
+            ..order.clone()
+        };
+        let noted = self.telegram.note(|chat| {
+            let mut orders = chat.orders.iter_mut();
+            let order = orders.find(|o| o.job == order.job)?;
+            *order = anew(order);
+            Some(order.clone())
+        });
+        Ok(noted.await.flatten().unwrap_or_else(|| anew(order)))
+    }
+
     async fn now_at(&self, id: &JobId, step: Step) {
         self.telegram
             .note(|chat| {
@@ -287,8 +320,8 @@ impl Chat {
             .await;
     }
 
-    /// Follows the download, and finds what it saved: its entry in the catalog. Without one, why.
-    async fn download(&self, order: &Order, card: &mut Card) -> Result<i64, String> {
+    /// Follows the download, and finds what it saved. If there is nothing to send, says why.
+    async fn download(&self, order: &Order, card: &mut Card) -> Result<Got, String> {
         let (telegram, words) = (&self.telegram, self.words());
         let news = telegram.downloads.follow(order.job);
         let known = || telegram.env.job(&order.job);
@@ -311,7 +344,7 @@ impl Chat {
         let (me, seq) = (self.clone(), order.seq);
         let filed = blocking(move || Ok(me.telegram.env.history().saved_by(seq)?)).await;
         match (filed, kind) {
-            (Ok(Some(item)), _) => Ok(item),
+            (Ok(Some(item)), _) => Ok(Got::Filed(item)),
             (Ok(None), Some(_)) if !saved && !telegram.env.settings().use_download_archive => {
                 Err(words.nothing().into())
             }
@@ -324,23 +357,28 @@ impl Chat {
         }
     }
 
-    /// With its archive, yt-dlp skips what it downloaded once: the one there is goes. If there are
-    /// several, the one in the format that was asked for.
-    async fn downloaded_before(&self, order: &Order, kind: MediaKind) -> Option<i64> {
+    /// With its archive, yt-dlp skips what it downloaded once: the one there is goes. If it is in
+    /// another format, it has to be downloaded in this one.
+    async fn downloaded_before(&self, order: &Order, kind: MediaKind) -> Option<Got> {
         let probe = self.telegram.env.probe(&order.url).await.ok()?;
         let (site, id) = (probe.site, probe.id?);
         let settings = self.telegram.env.settings();
         let preset = order.preset.clone();
-        let other = settings::other_id(&settings, &preset).unwrap_or_default();
+        let anew = settings::anew_id(&settings, &preset);
         let me = self.clone();
         let found = blocking(move || {
             let history = me.telegram.env.history();
             let owned = history.owned(&[MediaRef { site, id }])?;
-            let Some(last) = owned.into_iter().find(|o| o.item.kind == kind) else {
+            let Some(any) = owned.first() else {
                 return Ok(None);
             };
-            let same = history.made_as(last.item.id, [&preset, &other])?;
-            Ok(Some(same.map_or(last.item.id, |(same, _)| same)))
+            let other = anew.as_deref().unwrap_or(&preset);
+            if let Some((same, _)) = history.made_as(any.item.id, [&preset, other])? {
+                return Ok(Some(Got::Filed(same)));
+            }
+            let last = owned.iter().find(|o| o.item.kind == kind);
+            let last = last.map(|o| Got::Filed(o.item.id));
+            Ok(anew.map(Got::Skipped).or(last))
         });
         found.await.ok().flatten()
     }
@@ -533,6 +571,20 @@ impl Chat {
                 self.write(&text, buttons).await;
             }
         }
+    }
+}
+
+fn request(url: &str, preset: &str) -> EnqueueRequest {
+    EnqueueRequest {
+        url: url.into(),
+        preset_id: preset.into(),
+        playlist_items: None,
+        output_dir: None,
+        video_password: None,
+        twofactor: None,
+        title: None,
+        thumbnail: None,
+        clip: None,
     }
 }
 

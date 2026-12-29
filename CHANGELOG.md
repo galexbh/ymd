@@ -13,6 +13,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 ### Correcciones
 
 - **Telegram**: si un video en 4K no cabe por Telegram, el bot ya puede ofrecerte uno en 1440p o 1080p. Antes lo más alto era 720p.
+- **Telegram**: la copia más ligera que ofrece el bot ya llega en la calidad que dice el botón. En algunos sitios podía llegar una menor.
+- **Telegram**: con **Saltar lo ya descargado** activado, un video que ya tenías en otro formato llega en el que pediste.
 
 - Si una descarga termina y no se puede guardar en el **Catálogo**, el aviso lo dice. Antes decía «Archivado».
 - Con **Saltar lo ya descargado** activado, un video que no se pudo guardar en el **Catálogo** se vuelve a descargar cuando lo pides otra vez o reanudas la lista. Antes se saltaba siempre.

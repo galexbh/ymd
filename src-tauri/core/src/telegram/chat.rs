@@ -54,6 +54,8 @@ pub struct Memory {
     seen_to: bool,
     #[serde(skip)]
     qualities: menu::Qualities,
+    #[serde(skip)]
+    changes: menu::Changes,
 }
 
 /// What a button of the bot is for. Telegram gives it back as it was, but the program of the
@@ -362,15 +364,6 @@ impl Chat {
             }
         });
         true
-    }
-
-    /// Changes the buttons of a message, without waiting for it.
-    fn put_buttons(&self, message: i64, rows: Vec<Vec<Button>>) {
-        let me = self.clone();
-        self.telegram.while_in_use(async move {
-            me.insist(|api| api.rebutton(&me.key, me.id, message, &rows))
-                .await;
-        });
     }
 
     /// Writes to the person, without waiting for it.

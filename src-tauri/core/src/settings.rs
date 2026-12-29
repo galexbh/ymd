@@ -223,6 +223,22 @@ pub fn usual_id(settings: &Settings, id: &str) -> Option<String> {
     Some(own.map_or(id, |p| &p.id).to_owned())
 }
 
+/// The id to get what `id` asks for when yt-dlp skips the video because it downloaded it once.
+/// Nothing if that one was not skipped, or if it is a video that is not one of the copies.
+pub fn anew_id(settings: &Settings, id: &str) -> Option<String> {
+    if usual_id(settings, id).is_some() {
+        return None;
+    }
+    let preset = preset(settings, id)?;
+    match preset.kind {
+        MediaKind::Audio => other_id(settings, id),
+        MediaKind::Video => {
+            let height = preset.video.max_height.filter(|_| preset.builtin)?;
+            FIT_HEIGHTS.contains(&height).then(|| fit_id(height))
+        }
+    }
+}
+
 /// The presets that make the same file as this one of another format. Not for one of the person's,
 /// which may have been another when it made one.
 pub fn same_as(settings: &Settings, id: &str) -> Option<[String; 2]> {
@@ -721,6 +737,18 @@ mod tests {
             ("mp4-1080", None),
         ] {
             assert_eq!(usual_id(&settings, id).as_deref(), expected, "{id}");
+        }
+    }
+
+    #[test]
+    fn what_was_skipped_can_be_downloaded_anew() {
+        let settings = defaults(Path::new("v"), Path::new("a"));
+        let anew = |id| anew_id(&settings, id);
+        assert_eq!(anew("mp3-320").as_deref(), Some("other-mp3-320"));
+        assert_eq!(anew("mp4-1080").as_deref(), Some("fit-1080"));
+        // Any quality is good for it, and the last two are never skipped.
+        for id in ["best", "gone", "other-mp3-320", "fit-480"] {
+            assert_eq!(anew(id), None, "{id}");
         }
     }
 
