@@ -6453,7 +6453,7 @@ checksum = "cfe53a6657fd280eaa890a3bc59152892ffa3e30101319d168b781ed6529b049"
 
 [[package]]
 name = "ymd"
-version = "0.18.1"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -6479,7 +6479,7 @@ dependencies = [
 
 [[package]]
 name = "ymd-core"
-version = "0.18.1"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",

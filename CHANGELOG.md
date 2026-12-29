@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-29
+
 ### Novedades
 
 - **Telegram**: tu bot puede enviar archivos de hasta unos 2 GB, enteros. Hasta ahora el tope era de 50 MB. Los videos en MP4 se ven en el chat, y los de MKV y WebM llegan como archivo.
@@ -451,7 +453,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/Sakuori/ymd/releases/tag/v0.19.0
 [0.18.1]: https://github.com/Sakuori/ymd/releases/tag/v0.18.1
 [0.18.0]: https://github.com/Sakuori/ymd/releases/tag/v0.18.0
 [0.17.1]: https://github.com/Sakuori/ymd/releases/tag/v0.17.1
