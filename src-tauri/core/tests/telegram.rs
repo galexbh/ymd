@@ -227,6 +227,22 @@ fn harness_with(pace: Pace) -> Harness {
     }
 }
 
+/// What listens to the chat has the catalog open, and with it the folder would stay.
+impl Drop for Harness {
+    fn drop(&mut self) {
+        let closed = async {
+            self.telegram.shutdown().await;
+            while Arc::strong_count(&self.telegram) > 1 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        let closed = tokio::time::timeout(Duration::from_secs(5), closed);
+        let ended =
+            tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(closed));
+        assert!(ended.is_ok() || std::thread::panicking(), "it does not end");
+    }
+}
+
 async fn eventually(what: &str, mut is_so: impl FnMut() -> bool) {
     let started = Instant::now();
     while !is_so() {

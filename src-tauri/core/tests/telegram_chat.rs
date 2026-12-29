@@ -334,8 +334,12 @@ async fn link(pc: &Pc, app: &App) {
     .await;
 }
 
+/// Closes ymd, whole: with the catalog open, Windows would not delete the folder.
 async fn close(app: Arc<App>) {
     app.shutdown().await;
+    let core = Arc::downgrade(&app.core);
+    drop(app);
+    eventually("nothing is left open", || core.strong_count() == 0).await;
 }
 
 // ───────────────────────────── A link ─────────────────────────────
@@ -1023,9 +1027,9 @@ async fn what_is_lost_is_told() {
     pc.ana_says(&page("hang"));
     pc.hears("Fake Video").await;
     let id = app.jobs.list()[0].id;
-    close(Arc::clone(&app)).await;
+    app.shutdown().await;
     app.core.history.pending_delete(&id).unwrap();
-    drop(app);
+    close(app).await;
     let app = pc.open(|_| {}).await;
     pc.hears("Se quedó a medias").await;
     pc.has_no_orders().await;
