@@ -17,12 +17,18 @@ export interface RunNotice {
 
 export const onCatalog = () => useNav.getState().route === "catalog";
 
-/** `open` is what can be done with a finished one. */
-export function tellRun(notice: RunNotice, stage: string, open: NoticeAction[]) {
-  if (stage === "done" || !onCatalog()) {
+/** `open` is what can be done with a finished one. What is pending is told where its row is on
+ * show: the Catálogo and, for a song, Karaoke. */
+export function tellRun(
+  notice: RunNotice,
+  stage: string,
+  open: NoticeAction[],
+  route: "catalog" | "karaoke" = "catalog",
+) {
+  if (stage === "done" || !(onCatalog() || useNav.getState().route === route)) {
     const look = {
-      label: i18n.t("toast.openCatalog"),
-      onClick: () => useNav.getState().navigate("catalog"),
+      label: i18n.t(route === "karaoke" ? "addons.karaoke.use" : "toast.openCatalog"),
+      onClick: () => useNav.getState().navigate(route),
     };
     useToasts.getState().push({
       ...notice,

@@ -1,0 +1,103 @@
+use super::State;
+use crate::shell::in_view;
+use tauri::WebviewWindow;
+use ymd_core::model::{
+    CmdResult, DepsReport, JobId, KaraokeLyrics, KaraokeOptions, KaraokePrep, KaraokePrepRequest,
+    KaraokeSong, LyricLineEdit, SingOrder, SingState,
+};
+
+/// The songs that can be sung, from the last one that was prepared.
+#[tauri::command]
+pub async fn karaoke_songs(state: State<'_>) -> CmdResult<Vec<KaraokeSong>> {
+    state.karaoke.songs().await
+}
+
+/// What there is to choose from before preparing a song. It may ask the site.
+#[tauri::command]
+pub async fn karaoke_options(state: State<'_>, item_id: i64) -> CmdResult<KaraokeOptions> {
+    state.karaoke.options(item_id).await
+}
+
+/// Gets a song ready to be sung. One that is already being prepared answers with the run it has.
+#[tauri::command]
+pub async fn karaoke_prepare(
+    state: State<'_>,
+    request: KaraokePrepRequest,
+) -> CmdResult<KaraokePrep> {
+    state.karaoke.prepare(request).await
+}
+
+/// Stops a run, or forgets one that failed.
+#[tauri::command]
+pub async fn karaoke_cancel(state: State<'_>, run_id: JobId) -> CmdResult<()> {
+    state.karaoke.cancel(&run_id);
+    Ok(())
+}
+
+/// The runs under way or failed.
+#[tauri::command]
+pub async fn karaoke_preps(state: State<'_>) -> CmdResult<Vec<KaraokePrep>> {
+    Ok(state.karaoke.preps())
+}
+
+/// Installs what a run could not go on without.
+#[tauri::command]
+pub async fn karaoke_install(state: State<'_>, run_id: JobId) -> CmdResult<DepsReport> {
+    state.install_karaoke_for(&run_id).await
+}
+
+#[tauri::command]
+pub async fn karaoke_lyrics(state: State<'_>, item_id: i64) -> CmdResult<KaraokeLyrics> {
+    state.karaoke.lyrics(item_id).await
+}
+
+/// Saves the lyrics as somebody corrected them, and puts in time the lines that changed.
+#[tauri::command]
+pub async fn karaoke_save_lyrics(
+    state: State<'_>,
+    item_id: i64,
+    lines: Vec<LyricLineEdit>,
+) -> CmdResult<KaraokeLyrics> {
+    state.karaoke.save_lyrics(item_id, lines).await
+}
+
+/// Changes all the lyrics of a song for others.
+#[tauri::command]
+pub async fn karaoke_paste_lyrics(
+    state: State<'_>,
+    item_id: i64,
+    text: String,
+) -> CmdResult<KaraokeLyrics> {
+    state.karaoke.paste_lyrics(item_id, text).await
+}
+
+/// Takes a song out of Karaoke. Its file stays where it is.
+#[tauri::command]
+pub async fn karaoke_remove(state: State<'_>, item_id: i64) -> CmdResult<()> {
+    state.karaoke.remove(item_id).await
+}
+
+/// Opens a song, in pause. The one that was open is closed.
+#[tauri::command]
+pub async fn karaoke_sing(
+    state: State<'_>,
+    item_id: i64,
+    music: f64,
+    voice: f64,
+) -> CmdResult<SingState> {
+    state.karaoke.sing(item_id, music, voice).await
+}
+
+/// Gives an order to the song that is being sung. It is not `async`, so that they come one after
+/// another and in the thread of the window, which can say there whether somebody sees it.
+#[tauri::command]
+pub fn karaoke_order(
+    window: WebviewWindow,
+    state: State<'_>,
+    run_id: JobId,
+    order: SingOrder,
+) -> CmdResult<bool> {
+    let seen = in_view(window.is_visible(), window.is_minimized());
+    state.karaoke.in_view(seen);
+    state.karaoke.order(&run_id, order)
+}

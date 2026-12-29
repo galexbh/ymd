@@ -15,6 +15,12 @@ import type {
   HistoryQuery,
   Job,
   JobId,
+  KaraokeLyrics,
+  KaraokeOptions,
+  KaraokePrep,
+  KaraokePrepRequest,
+  KaraokeSong,
+  LyricLineEdit,
   MediaRef,
   OpenTarget,
   OwnedItem,
@@ -24,6 +30,8 @@ import type {
   SeparationJob,
   SeparationOptions,
   Settings,
+  SingOrder,
+  SingState,
   TelegramSend,
   TelegramStatus,
   SiteCredential,
@@ -119,6 +127,36 @@ export const api = {
   separationCancel: (runId: string) => invoke<void>("separation_cancel", { runId }),
   /** the runs under way, waiting for an answer or failed */
   separationsList: () => invoke<SeparationJob[]>("separations_list"),
+
+  // karaoke
+  /** what is ready to be sung, the newest first */
+  karaokeSongs: () => invoke<KaraokeSong[]>("karaoke_songs"),
+  /** what lyrics there are for a catalog entry; it may ask the site, which takes some seconds */
+  karaokeOptions: (itemId: number) => invoke<KaraokeOptions>("karaoke_options", { itemId }),
+  /** gets a song ready; one already being worked on answers with the run it has */
+  karaokePrepare: (request: KaraokePrepRequest) =>
+    invoke<KaraokePrep>("karaoke_prepare", { request }),
+  /** stops a run, or forgets one that failed */
+  karaokeCancel: (runId: string) => invoke<void>("karaoke_cancel", { runId }),
+  /** the runs under way or failed */
+  karaokePreps: () => invoke<KaraokePrep[]>("karaoke_preps"),
+  /** what a run could not go on without; canceled like any other install */
+  karaokeInstall: (runId: string) => invoke<DepsReport>("karaoke_install", { runId }),
+  karaokeLyrics: (itemId: number) => invoke<KaraokeLyrics>("karaoke_lyrics", { itemId }),
+  /** saves them as reviewed, and times again the lines that changed */
+  karaokeSaveLyrics: (itemId: number, lines: LyricLineEdit[]) =>
+    invoke<KaraokeLyrics>("karaoke_save_lyrics", { itemId, lines }),
+  /** puts others in their place, all of them */
+  karaokePasteLyrics: (itemId: number, text: string) =>
+    invoke<KaraokeLyrics>("karaoke_paste_lyrics", { itemId, text }),
+  /** deletes what was prepared, never the song */
+  karaokeRemove: (itemId: number) => invoke<void>("karaoke_remove", { itemId }),
+  /** opens a song, in pause, and closes the one that was open; both volumes go from 0 to 1 */
+  karaokeSing: (itemId: number, music: number, voice: number) =>
+    invoke<SingState>("karaoke_sing", { itemId, music, voice }),
+  /** Whether the song gets it: not when it is over, nor to go on while nobody sees the window. */
+  karaokeOrder: (runId: string, order: SingOrder) =>
+    invoke<boolean>("karaoke_order", { runId, order }),
 
   // telegram
   /** whether there is a bot, and whose files it takes */

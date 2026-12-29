@@ -9,7 +9,8 @@ export type DepId =
   | "atomicparsley"
   | "transcriber"
   | "translator"
-  | "separator";
+  | "separator"
+  | "karaoke";
 export type DepLevel = "required" | "recommended" | "optional";
 export type DepState = "installed" | "system" | "missing" | "installing" | "error";
 
@@ -24,8 +25,7 @@ export interface DepStatus {
   verified: boolean;
   canInstall: boolean;
   manualHint: string | null;
-  /** bytes it takes on disk, or to download while it is missing; only for the transcriber and
-   * the translator */
+  /** bytes it takes on disk, or to download while it is missing; only for the add-ons */
   size: number | null;
   /** models the translator has, such as "en-es"; empty for every other tool */
   languages: string[];
@@ -323,6 +323,17 @@ export type ErrorCode =
   | "separate_failed"
   /** the file has no sound */
   | "no_audio"
+  /** the karaoke, or something of it, is not installed: `KaraokePrep.missing` says how much it
+   * takes */
+  | "karaoke_missing"
+  | "karaoke_failed"
+  /** there was nothing to sing in the lyrics that were asked for */
+  | "no_lyrics"
+  /** pasted lyrics over `LYRICS_MAX` */
+  | "lyrics_too_long"
+  /** what was prepared can't be read: the song has to be prepared again */
+  | "song_damaged"
+  | "song_too_long"
   /** Telegram does not accept the key of the bot, or it is no longer in the keychain */
   | "telegram_key"
   /** another program gets the messages of the bot */
@@ -563,6 +574,136 @@ export interface SeparationOptions {
   bestSize: number;
 }
 
+// ───────────── Karaoke ─────────────
+/** Characters that pasted lyrics can have. */
+export const LYRICS_MAX = 20_000;
+
+/** Where the lyrics came from: a person who wrote them on the site, the person who uses ymd, or
+ * what a program heard. */
+export type LyricsSource = "written" | "pasted" | "draft";
+/** Whether each word has its time, or only the whole line. */
+export type LyricsMarks = "words" | "lines";
+
+/** A song that is ready to be sung. */
+export interface KaraokeSong {
+  itemId: number;
+  title: string;
+  thumbnail: string | null;
+  ms: number;
+  source: LyricsSource;
+  marks: LyricsMarks;
+  /** somebody looked at its lyrics */
+  reviewed: boolean;
+  /** its file left the disk: it can be sung, and not prepared again */
+  missing: boolean;
+}
+
+/** What there is to choose from before preparing a song. */
+export interface KaraokeOptions {
+  /** the language of the captions somebody wrote, if the site has them */
+  written: string | null;
+  /** there is a way to make a draft */
+  draft: boolean;
+  /** it is in Karaoke already */
+  prepared: boolean;
+}
+
+export type KaraokeLyricsFrom =
+  | { kind: "written" }
+  /** plain text; a blank line separates verses. It goes in no log. */
+  | { kind: "pasted"; text: string }
+  | { kind: "draft" };
+
+export interface KaraokePrepRequest {
+  itemId: number;
+  lyrics: KaraokeLyricsFrom;
+}
+
+export type KaraokePrepStage =
+  | "queued"
+  | "lyrics"
+  | "audio"
+  | "separating"
+  | "melody"
+  | "timing"
+  | "done"
+  | "error"
+  | "canceled";
+
+/** One preparation. Payload of `EVT_KARAOKE_PREP`. */
+export interface KaraokePrep {
+  /** new on every attempt */
+  runId: string;
+  itemId: number;
+  title: string;
+  stage: KaraokePrepStage;
+  /** from 0 to 1, of its stage */
+  progress: number | null;
+  /** seconds left of its stage, once there is a way to tell */
+  eta: number | null;
+  /** bytes to download when an add-on is missing, whichever it is: `karaokeInstall` gets them */
+  missing: number | null;
+  error: JobError | null;
+}
+
+/** Times are in milliseconds of the song. */
+export interface LyricWord {
+  text: string;
+  start: number;
+  end: number;
+}
+
+export interface LyricLine {
+  start: number;
+  end: number;
+  words: LyricWord[];
+  /** false: its times are a guess, so somebody should look at it */
+  sure: boolean;
+}
+
+export interface KaraokeLyrics {
+  itemId: number;
+  source: LyricsSource;
+  marks: LyricsMarks;
+  reviewed: boolean;
+  lines: LyricLine[];
+}
+
+/** A line as it was left in the review. */
+export interface LyricLineEdit {
+  text: string;
+  /** null: ymd finds its time */
+  start: number | null;
+}
+
+export type SingPhase = "loading" | "paused" | "playing" | "ended" | "error";
+
+/** How the song that is being sung goes. Payload of `EVT_KARAOKE_SING`. */
+export interface SingState {
+  /** new every time a song is opened */
+  runId: string;
+  itemId: number;
+  phase: SingPhase;
+  /** what was heard at `at` (milliseconds since 1970): between two events the window goes on by
+   * itself */
+  ms: number;
+  at: number;
+  /** why it stopped: it was asked, there is no way to the speakers, or nobody was there. With
+   * `ended`, `silence` says that it was closed after a long pause, and null that the song is over. */
+  why: "asked" | "output" | "silence" | null;
+  error: JobError | null;
+}
+
+export type SingOrder =
+  | { do: "play" }
+  | { do: "pause" }
+  | { do: "seek"; ms: number }
+  /** both from 0 to 1 */
+  | { do: "volume"; music: number; voice: number }
+  /** the screen is still in view: without an order for two seconds, the song stops */
+  | { do: "alive" }
+  | { do: "stop" };
+
 // ───────────── Telegram ─────────────
 export type TelegramStage =
   /** ymd does not connect to Telegram */
@@ -719,6 +860,10 @@ export const EVT_JOB_REMOVED = "job://removed";
 export const EVT_QUEUE_SCHEDULE = "queue://schedule";
 export const EVT_TRANSCRIPT_UPDATE = "transcript://update";
 export const EVT_SEPARATION_UPDATE = "separation://update";
+export const EVT_KARAOKE_PREP = "karaoke://prep";
+/** No payload: the songs changed, and are read again. */
+export const EVT_KARAOKE_SONGS = "karaoke://songs";
+export const EVT_KARAOKE_SING = "karaoke://sing";
 export const EVT_TELEGRAM_STATUS = "telegram://status";
 export const EVT_TELEGRAM_SEND = "telegram://send";
 export const EVT_DEPS_PROGRESS = "deps://progress";

@@ -6,6 +6,7 @@ use crate::ytdlp::progress::SavedFile;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
+use std::time::Duration;
 
 /// Without programs: nothing gets to run.
 struct Nothing {

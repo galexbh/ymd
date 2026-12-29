@@ -110,9 +110,22 @@ describe("Add-ons", () => {
     await expect(api.depsRemove("transcriber")).rejects.toMatchObject({ code: "unknown" });
     await tick(500);
     expect(screen.getByTestId("addon-remove-transcriber")).toBeDisabled();
-    expect(screen.getByText(/mientras haya transcripciones en curso/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/mientras haya transcripciones o canciones de Karaoke en curso/),
+    ).toBeInTheDocument();
     await tick(6000);
     expect(screen.getByTestId("addon-remove-transcriber")).toBeEnabled();
+  });
+
+  it("none that a song needs can be changed while it is prepared", async () => {
+    const { be, user, tick } = await renderApp({ scenario: "complete", route: "addons" });
+    await open(user);
+    expect(screen.getByTestId("addon-remove-transcriber")).toBeEnabled();
+    const item = be.snapshot().history.find((h) => h.exists)!;
+    await api.karaokePrepare({ itemId: item.id, lyrics: { kind: "draft" } });
+    await tick(0);
+    expect(screen.getByTestId("addon-remove-transcriber")).toBeDisabled();
+    await expect(api.depsRemove("transcriber")).rejects.toMatchObject({ code: "unknown" });
   });
 
   it("says that there is none for this system", async () => {
@@ -192,7 +205,9 @@ describe("Add-ons", () => {
     await api.separationStart({ itemId: item.id, outputs: ["vocals"], quality: "fast" });
     await tick(100);
     expect(screen.getByTestId("addon-remove-separator")).toBeDisabled();
-    expect(screen.getByText(/mientras haya separaciones en curso/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/mientras haya separaciones o canciones de Karaoke/),
+    ).toBeInTheDocument();
     await expect(api.depsRemove("separator")).rejects.toMatchObject({ code: "unknown" });
     await tick(6000);
 
@@ -202,5 +217,30 @@ describe("Add-ons", () => {
     await user.click(within(sure).getByRole("button", { name: "Quitar" }));
     await tick(0);
     expect(within(screen.getByTestId("addon-separator")).getByText("Sin instalar")).toBeVisible();
+  });
+
+  it("Karaoke says what it needs, and once installed leads to its section", async () => {
+    const { user, tick } = await renderApp({ route: "addons" });
+    expect(screen.queryByTestId("nav-karaoke")).toBeNull();
+    await user.click(screen.getByTestId("addon-karaoke"));
+    const about = screen.getByRole("dialog", { name: "Karaoke" });
+    expect(about).toHaveAccessibleDescription(/separa la voz de la música/);
+    expect(within(about).getByText(/Es para uso personal/)).toBeInTheDocument();
+    expect(within(about).getByText("También necesita")).toBeInTheDocument();
+    // It has no model of its own to give credit for.
+    expect(within(about).queryByText("Modelo")).toBeNull();
+    await user.click(screen.getByTestId("addon-install-karaoke"));
+    await tick(10_000);
+    expect(screen.getByTestId("nav-karaoke")).toBeInTheDocument();
+    await user.click(within(about).getByRole("button", { name: "Abrir Karaoke" }));
+    expect(useNav.getState().route).toBe("karaoke");
+  });
+
+  it("Karaoke can't be removed while somebody sings", async () => {
+    const { be, tick } = await renderApp({ route: "addons", karaoke: "songs" });
+    const { itemId } = be.snapshot().karaoke.songs[1];
+    await act(() => api.karaokeSing(itemId, 1, 0).then(() => {}));
+    await tick(400);
+    await expect(api.depsRemove("karaoke")).rejects.toMatchObject({ code: "unknown" });
   });
 });

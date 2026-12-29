@@ -18,6 +18,7 @@
 use super::catalog::{self, ArchiveKind, Checksum, DepSpec, Host, Pin, Platform, Source};
 use super::download::{self, Size};
 use super::github::{self, Asset, Release};
+use super::karaoke::Karaoke;
 use super::manifest::{self, Manifest};
 use super::separator::{self, Separator};
 use super::transcriber::{Engine, Transcriber};
@@ -81,6 +82,7 @@ fn tool_for(id: DepId) -> Tool {
         DepId::Transcriber => Tool::Transcriber,
         DepId::Translator => Tool::Translator,
         DepId::Separator => Tool::Separator,
+        DepId::Karaoke => Tool::Karaoke,
     }
 }
 
@@ -995,6 +997,21 @@ impl DepsManager {
             fast: bin_dir.join(&*fast.name),
             best: best.map(|best| bin_dir.join(&*best.name)),
         })
+    }
+
+    /// What there is to sing with. May block (disk).
+    pub fn karaoke(&self) -> Karaoke {
+        self.clean_now();
+        let spec = self.spec(DepId::Karaoke);
+        if spec.source.is_none() {
+            return Karaoke::Unavailable;
+        }
+        let bin_dir = &self.paths.bin_dir;
+        let exe = self.paths.bin(spec.exe);
+        if !exe.is_file() || !is_whole(bin_dir, &spec, &Manifest::load(bin_dir)) {
+            return Karaoke::Missing;
+        }
+        Karaoke::Ready(exe)
     }
 
     /// Stops the install of `id` that is under way, if there is one and it isn't yet replacing

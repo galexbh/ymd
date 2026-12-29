@@ -28,7 +28,7 @@ pub mod names;
 use crate::addon::files::{self as place, Body, Draft, Failure, Stamp};
 use crate::addon::program::Limits;
 use crate::addon::runs::{self, Job, Runs, Started, Ticket};
-use crate::addon::{blocking, changed, Gone, Stop, SHUTDOWN_LIMIT};
+use crate::addon::{blocking, changed, Gone, Meter, Stop, SHUTDOWN_LIMIT};
 use crate::deps::catalog::Platform;
 use crate::deps::separator::{self, Engine, Separator};
 use crate::deps::Tools;
@@ -45,14 +45,11 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tokio::sync::{watch, Semaphore};
 
 /// What the large model leaves on the way, besides the tracks.
 const BEST_EXTRA: u64 = 200 * 1024 * 1024;
-
-/// Before this much work, how fast it goes says little.
-const ETA_AFTER: Duration = Duration::from_secs(2);
 
 /// Everything a separation needs from the outside world; faked in tests.
 pub trait SeparateEnv: Send + Sync + 'static {
@@ -568,19 +565,12 @@ impl Separations {
 
     /// Tells how much is done and how long is left, not more than needed.
     fn progress<'a>(&'a self, run_id: &'a JobId) -> impl FnMut(f64) + 'a {
-        let mut began = None;
-        let mut shown = (None, None);
+        let mut meter = Meter::default();
         move |done: f64| {
-            let took = began.get_or_insert_with(Instant::now).elapsed();
-            let eta = (done > 0.0 && took >= ETA_AFTER)
-                .then(|| (took.as_secs_f64() * (1.0 - done) / done).ceil() as u64);
-            let now = (Some((done * 100.0).floor()), eta);
-            if shown != now {
-                shown = now;
+            if let Some((progress, eta)) = meter.at(done) {
                 // Canceled, this ends in a moment.
                 let _ = self.runs.advance(run_id, |job| {
-                    job.progress = now.0.map(|percent| percent / 100.0);
-                    job.eta = eta;
+                    (job.progress, job.eta) = (Some(progress), eta);
                 });
             }
         }

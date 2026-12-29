@@ -1,8 +1,20 @@
 // In-app routing: a tiny store mirrored to the location hash (#receive, #settings/accounts).
 import { create } from "zustand";
 
-export const ROUTES = ["receive", "queue", "catalog", "deps", "addons", "settings"] as const;
+export const ROUTES = [
+  "receive",
+  "queue",
+  "catalog",
+  "karaoke",
+  "deps",
+  "addons",
+  "settings",
+] as const;
 export type Route = (typeof ROUTES)[number];
+
+/** The sections that show: Karaoke, only with its add-on. */
+export const sections = (karaoke: boolean): Route[] =>
+  ROUTES.filter((route) => karaoke || route !== "karaoke");
 
 export const SETTINGS_SECTIONS = [
   "downloads",
@@ -15,12 +27,18 @@ export const SETTINGS_SECTIONS = [
 ] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
+/** Where in Karaoke: the songs, the lyrics of one, or singing it. */
+export type KaraokeView = { kind: "songs" } | { kind: "lyrics" | "sing"; itemId: number };
+const SONGS: KaraokeView = { kind: "songs" };
+
 interface NavState {
   route: Route;
   section: SettingsSection;
+  karaoke: KaraokeView;
   /** bumps on every navigation so screens can move focus to their heading */
   seq: number;
   navigate: (route: Route, section?: SettingsSection) => void;
+  openSong: (kind: "lyrics" | "sing", itemId: number) => void;
 }
 
 export function parseHash(hash: string): { route: Route; section: SettingsSection } {
@@ -43,9 +61,15 @@ const initial =
 
 export const useNav = create<NavState>((set, get) => ({
   ...initial,
+  karaoke: SONGS,
   seq: 0,
+  openSong: (kind, itemId) => {
+    get().navigate("karaoke");
+    set({ karaoke: { kind, itemId } });
+  },
   navigate: (route, section) => {
-    const next = { route, section: section ?? get().section };
+    // A section always opens at its start.
+    const next = { route, section: section ?? get().section, karaoke: SONGS };
     set({ ...next, seq: get().seq + 1 });
     if (typeof window !== "undefined") {
       const h = toHash(next.route, next.section);
@@ -61,5 +85,5 @@ export const useNav = create<NavState>((set, get) => ({
 }));
 
 export function resetNav() {
-  useNav.setState({ route: "receive", section: "downloads", seq: 0 });
+  useNav.setState({ route: "receive", section: "downloads", karaoke: SONGS, seq: 0 });
 }

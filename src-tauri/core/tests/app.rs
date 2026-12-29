@@ -10,9 +10,14 @@ use std::time::{Duration, Instant};
 use ymd_core::app::catalog::Shown;
 use ymd_core::app::{App, Event, Folders, Shell};
 use ymd_core::auth::keychain::SecretStore;
+use ymd_core::deps::catalog::Platform;
+use ymd_core::deps::manifest::{Entry, Manifest};
+use ymd_core::deps::{karaoke, separator};
+use ymd_core::history::songs::{Lyrics, Song};
 use ymd_core::history::{History, PENDING_MAX_AGE_DAYS};
 use ymd_core::model::{
-    CookieSource, DepId, DepState, EnqueueRequest, Job, JobId, JobStage, Language, OpenTarget,
+    CookieSource, DepId, DepState, EnqueueRequest, Job, JobId, JobStage, KaraokeLyricsFrom,
+    KaraokePrepRequest, KaraokeStage, Language, LyricLine, LyricsMarks, LyricsSource, OpenTarget,
     PendingJob, SeparateRequest, SeparationOutput, SeparationQuality, SeparationStage, Settings,
     SiteCredential, TranscribeRequest, TranscriptStage,
 };
@@ -511,6 +516,7 @@ async fn it_installs_only_for_a_run_that_waits_for_it() {
     for refused in [
         app.install_translator_for(&nobody).await,
         app.install_separator_for(&nobody).await,
+        app.install_karaoke_for(&nobody).await,
     ] {
         let why = refused.expect_err("nobody waits for it").detail;
         assert!(why.contains("is not waiting for"), "{why}");
@@ -546,6 +552,122 @@ async fn what_is_made_from_an_entry_goes_with_it() {
             (&json!(run_id), &json!("canceled"))
         );
     }
+}
+
+fn song_in(folder: JobId) -> Song {
+    Song {
+        folder,
+        ms: 1000,
+        lyrics: Lyrics {
+            source: LyricsSource::Pasted,
+            marks: LyricsMarks::Lines,
+            reviewed: true,
+            lines: vec![LyricLine {
+                start: 0,
+                end: 900,
+                words: vec![],
+                sure: true,
+            }],
+        },
+    }
+}
+
+/// F11, with what is left of a song that nothing had time to delete.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_song_of_karaoke_goes_with_its_entry() {
+    let home = Home::new();
+    let folder = |song: &Song| home.root.join("data/karaoke").join(song.folder.to_string());
+    let song = || {
+        let song = song_in(JobId::new_v4());
+        std::fs::create_dir_all(folder(&song)).unwrap();
+        song
+    };
+    let (kept, left) = (song(), song());
+    let (app, shell) = home.open();
+    // Nobody had put them in the catalog.
+    assert!(!folder(&kept).exists() && !folder(&left).exists());
+    for song in [&kept, &left] {
+        std::fs::create_dir_all(folder(song)).unwrap();
+    }
+    let item_id = file_in(&app, &home, "a.mp3");
+    assert!(app.core.history.save_song(item_id, &kept).unwrap());
+    app.sweep_temporaries();
+    assert!(folder(&kept).exists() && !folder(&left).exists());
+    assert_eq!(app.karaoke.songs().await.unwrap()[0].item_id, item_id);
+
+    app.forget(move |h| h.delete(item_id)).await.unwrap();
+    assert!(!folder(&kept).exists());
+    assert!(app.karaoke.songs().await.unwrap().is_empty());
+    assert_eq!(shell.payloads("karaoke://songs").len(), 1);
+}
+
+/// The files of the add-on go; what was prepared with it stays for when it is installed again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn removing_karaoke_leaves_the_songs() {
+    let (home, id) = (Home::new(), JobId::new_v4());
+    let program = home.root.join("bin").join(exe_name("ymd-karaoke"));
+    std::fs::write(&program, "program").unwrap();
+    let folder = home.root.join("data/karaoke").join(id.to_string());
+    let lyrics = {
+        let (app, _) = home.open();
+        let item_id = file_in(&app, &home, "a.mp3");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("voice.opus"), "sound").unwrap();
+        let song = song_in(id);
+        assert!(app.core.history.save_song(item_id, &song).unwrap());
+        let entry = Entry {
+            tag: "v0.1.0".into(),
+            revision: "v0.1.0".into(),
+            asset: "program.tar.gz".into(),
+            verified: true,
+            installed_at: "2026-12-29T10:00:00Z".into(),
+            files: vec![exe_name("ymd-karaoke")],
+        };
+        let manifest = Manifest {
+            deps: [("karaoke".into(), entry)].into(),
+            ..Manifest::default()
+        };
+        manifest.save(&home.root.join("bin")).unwrap();
+        app.remove_tool(DepId::Karaoke).await.unwrap();
+        assert!(!program.exists());
+        app.sweep_temporaries();
+        assert_eq!(app.karaoke.songs().await.unwrap().len(), 1);
+        app.karaoke.lyrics(item_id).await.unwrap()
+    };
+    let (app, _) = home.open();
+    let songs = app.karaoke.songs().await.unwrap();
+    assert_eq!(app.karaoke.lyrics(songs[0].item_id).await.unwrap(), lyrics);
+    assert!(folder.join("voice.opus").is_file());
+}
+
+/// It says what is to be downloaded, all together, or that there is none for this system.
+#[tokio::test]
+async fn a_song_is_not_prepared_without_the_program() {
+    let home = Home::new();
+    let (app, shell) = home.open();
+    let request = KaraokePrepRequest {
+        item_id: file_in(&app, &home, "a.mp3"),
+        lyrics: KaraokeLyricsFrom::Pasted {
+            text: "Una letra".into(),
+        },
+    };
+    let run_id = app.karaoke.prepare(request).await.unwrap().run_id;
+    wait_for("the song", || {
+        app.karaoke.preps()[0].stage == KaraokeStage::Error
+    })
+    .await;
+    let last = shell.payloads("karaoke://prep").pop().unwrap();
+    let system = Platform::current();
+    let Some((_, program)) = karaoke::program(system) else {
+        assert_eq!(last["error"]["code"], json!("karaoke_failed"));
+        assert_eq!(last["missing"], json!(null));
+        // There is nothing to install for it.
+        assert!(app.install_karaoke_for(&run_id).await.is_err());
+        return;
+    };
+    let voices = separator::program(system).unwrap().1.bytes + separator::fast_model().bytes;
+    assert_eq!(last["error"]["code"], json!("karaoke_missing"));
+    assert_eq!(last["missing"], json!(program.bytes + voices));
 }
 
 /// Its entry is another one, and what was asked of the old one is not about this file.

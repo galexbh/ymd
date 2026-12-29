@@ -1,0 +1,262 @@
+// Singing in the running app. The player, the screen and the fake program share the clock: the
+// real one, that the tests move by hand.
+import { act, fireEvent, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { calls, renderApp } from "../../../app/__tests__/harness";
+import { api } from "../../../ipc/commands";
+import type { SingOrder } from "../../../ipc/types";
+import { useKaraoke } from "../../../store/karaoke";
+import { useNav } from "../../../store/nav";
+
+let hidden = false;
+const hide = (on: boolean) => {
+  hidden = on;
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  hidden = false;
+});
+
+const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms).then(() => {}));
+const stage = () => screen.getByTestId("sing");
+const phase = () => stage().dataset.phase;
+const line = () => screen.getByTestId("sing-line");
+const key = (name: string) => fireEvent.keyDown(document.activeElement!, { key: name });
+
+async function open(title = "Taller Kirie - Noche de papel") {
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  const { be } = await renderApp({ clock: "real", karaoke: "songs", route: "karaoke" });
+  const song = await screen.findByRole("button", { name: new RegExp(`^${title}`) });
+  vi.useFakeTimers();
+  fireEvent.click(song);
+  const orders = () => calls(be, "karaoke_order").map((c) => c.args!.order as SingOrder);
+  return { be, orders, did: () => orders().map((order) => order.do) };
+}
+
+/** Until the song plays: it opens, «3, 2, 1», and the order. */
+async function start(title?: string) {
+  const app = await open(title);
+  await wait(300 + 3 * 600 + 50);
+  expect(phase()).toBe("playing");
+  return app;
+}
+
+describe("Cantar", () => {
+  it("takes the whole window, counts and starts by itself", async () => {
+    const { did } = await open();
+    await wait(0);
+    expect(phase()).toBe("opening");
+    expect(screen.queryByRole("navigation", { name: "Secciones" })).toBeNull();
+    expect(stage()).toHaveFocus();
+    expect(stage()).toHaveAccessibleName("Cantar Taller Kirie - Noche de papel");
+    await wait(300);
+    expect(phase()).toBe("counting");
+    for (const n of ["3", "2", "1"]) {
+      expect(screen.getByText(n)).toBeInTheDocument();
+      await wait(600);
+    }
+    expect(phase()).toBe("playing");
+    expect(did()).toEqual(["play"]);
+  });
+
+  it("shows the line that goes and the next one, and paints the words", async () => {
+    await start();
+    expect(line()).toHaveTextContent("Estanocheelpapelsedespierta");
+    expect(screen.getByTestId("sing-next")).toHaveTextContent("y la luna nos viene a escuchar");
+    expect(screen.getByText(/^Entra en 5 s$/)).toBeInTheDocument();
+    await wait(5000);
+    expect(screen.queryByText(/^Entra en/)).toBeNull();
+    const words = [...line().children] as HTMLElement[];
+    const painted = words.map((word) => Number(word.style.getPropertyValue("--done")));
+    expect(painted[0]).toBeGreaterThan(0);
+    expect(painted[words.length - 1]).toBe(0);
+    await wait(4400);
+    expect(screen.getByTestId("sing-next")).toHaveTextContent("doblo un miedo");
+    expect(screen.getByText(/^0:09 de 1:02$/)).toBeInTheDocument();
+  });
+
+  it("marks the whole line where the words have no times", async () => {
+    await start("Lado B - Cinta azul");
+    await wait(4700);
+    const words = [...line().children] as HTMLElement[];
+    expect(words.map((word) => word.style.getPropertyValue("--done"))).toEqual(
+      words.map(() => "1.000"),
+    );
+  });
+
+  it("Space stops it and goes on after counting, and what was sung stays", async () => {
+    const { did } = await start();
+    await wait(6000);
+    key(" ");
+    await wait(50);
+    expect(phase()).toBe("paused");
+    const resume = screen.getByRole("button", { name: "Seguir" });
+    expect(resume).toHaveFocus();
+    const at = screen.getByText(/ de 1:02$/).textContent;
+    await wait(5000);
+    expect(screen.getByText(/ de 1:02$/)).toHaveTextContent(at!);
+
+    fireEvent.click(resume);
+    expect(phase()).toBe("counting");
+    expect(stage()).toHaveFocus();
+    // Changing one's mind while it counts.
+    key(" ");
+    await wait(2000);
+    expect(phase()).toBe("paused");
+    fireEvent.click(screen.getByRole("button", { name: "Seguir" }));
+    await wait(1900);
+    expect(phase()).toBe("playing");
+    expect(did().filter((what) => what === "play")).toHaveLength(2);
+  });
+
+  it("goes back to the start when asked", async () => {
+    const { orders } = await start();
+    await wait(6000);
+    fireEvent.click(screen.getByTestId("sing-pause"));
+    await wait(50);
+    fireEvent.click(screen.getByRole("button", { name: "Empezar de nuevo" }));
+    await wait(1900);
+    expect(phase()).toBe("playing");
+    expect(orders()).toContainEqual({ do: "seek", ms: 0 });
+    expect(screen.getByText("0:00 de 1:02")).toBeInTheDocument();
+  });
+
+  it("Escape leaves, and closes the program", async () => {
+    const { be, did } = await start();
+    key("Escape");
+    await wait(0);
+    expect(screen.queryByTestId("sing")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Karaoke" })).toHaveFocus();
+    expect(did().slice(-1)).toEqual(["stop"]);
+    expect(be.snapshot().karaoke.sing).toBeNull();
+    // Without a screen, nobody says a word.
+    const before = did().length;
+    await wait(5000);
+    expect(did()).toHaveLength(before);
+  });
+
+  it("leaves nothing open when it is closed before the program answers", async () => {
+    const { be, did } = await open();
+    act(() => useNav.getState().navigate("catalog"));
+    await wait(1000);
+    expect(did().every((what) => what === "stop")).toBe(true);
+    expect(be.snapshot().karaoke.sing).toBeNull();
+  });
+
+  it("says that somebody is there only while it plays in view", async () => {
+    const { did } = await start();
+    const alive = () => did().filter((what) => what === "alive").length;
+    await wait(4000);
+    expect(alive()).toBe(5);
+    expect(phase()).toBe("playing");
+    hide(true);
+    await wait(50);
+    expect(did().slice(-1)).toEqual(["pause"]);
+    await wait(5000);
+    expect(alive()).toBe(5);
+    hide(false);
+    await wait(50);
+    // It waits for whoever comes back.
+    expect(phase()).toBe("paused");
+  });
+
+  it("waits in pause when the window was hidden and the page did not know", async () => {
+    await open();
+    await wait(300 + 2 * 600);
+    vi.spyOn(api, "karaokeOrder").mockResolvedValueOnce(false);
+    await wait(600 + 50);
+    expect(phase()).toBe("paused");
+    fireEvent.click(screen.getByRole("button", { name: /^Seguir/ }));
+    await wait(3 * 600 + 50);
+    expect(phase()).toBe("playing");
+  });
+
+  it("a song that leaves the list gives the window back", async () => {
+    await start();
+    act(() => useKaraoke.setState({ songs: [] }));
+    expect(screen.queryByTestId("sing")).toBeNull();
+    expect(screen.getByRole("navigation", { name: "Secciones" })).toBeInTheDocument();
+  });
+
+  it("a long pause closes the program, and it goes on where it was", async () => {
+    const { be, orders } = await start();
+    await wait(6000);
+    key(" ");
+    await wait(31_000);
+    expect(be.snapshot().karaoke.sing!.phase).toBe("ended");
+    expect(phase()).toBe("paused");
+    fireEvent.click(screen.getByRole("button", { name: "Seguir" }));
+    await wait(2300);
+    expect(phase()).toBe("playing");
+    expect(calls(be, "karaoke_sing")).toHaveLength(2);
+    const seek = orders().find((order) => order.do === "seek") as { ms: number };
+    expect(seek.ms).toBeGreaterThan(5800);
+    expect(screen.getByText(/^0:06 de/)).toBeInTheDocument();
+  });
+
+  it("without speakers it says so, and stops counting", async () => {
+    const { be } = await start();
+    await wait(1000);
+    act(() => be.karaoke.interrupt("output"));
+    expect(phase()).toBe("paused");
+    expect(screen.getByText(/^No hay salida de sonido/)).toBeInTheDocument();
+  });
+
+  it("a program that breaks can be opened again", async () => {
+    const { be } = await start();
+    act(() => be.karaoke.interrupt("error"));
+    expect(phase()).toBe("failed");
+    expect(screen.getByText("Karaoke se detuvo por un error")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    await wait(2300);
+    expect(phase()).toBe("playing");
+  });
+
+  it("a song that is damaged only leads back", async () => {
+    vi.spyOn(api, "karaokeLyrics").mockRejectedValue({ code: "song_damaged", detail: "no file" });
+    await open();
+    await wait(400);
+    expect(phase()).toBe("failed");
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Volver a Karaoke" }));
+    expect(screen.queryByTestId("sing")).toBeNull();
+  });
+
+  it("at the end it can be sung again", async () => {
+    const { be } = await start();
+    await wait(62_500);
+    expect(phase()).toBe("over");
+    expect(screen.getByRole("button", { name: "Otra canción" })).toHaveFocus();
+    const opened = calls(be, "karaoke_sing").length;
+    fireEvent.click(screen.getByRole("button", { name: "Otra vez" }));
+    await wait(2300);
+    expect(phase()).toBe("playing");
+    expect(calls(be, "karaoke_sing")).toHaveLength(opened + 1);
+    expect(screen.getByText("0:00 de 1:02")).toBeInTheDocument();
+  });
+
+  it("the volumes are remembered, and dragging does not flood the program", async () => {
+    const { be, orders } = await start();
+    const voice = screen.getByRole("slider", { name: "Voz original" });
+    expect(voice).toHaveValue("20");
+    for (const value of ["25", "30", "35", "40"]) fireEvent.change(voice, { target: { value } });
+    await wait(200);
+    expect(orders().filter((order) => order.do === "volume")).toEqual([
+      { do: "volume", music: 0.8, voice: 0.25 },
+      { do: "volume", music: 0.8, voice: 0.4 },
+    ]);
+    key("Escape");
+    await wait(0);
+    fireEvent.click(screen.getByRole("button", { name: /^Taller Kirie/ }));
+    await wait(400);
+    expect(calls(be, "karaoke_sing").slice(-1)[0].args).toMatchObject({ music: 0.8, voice: 0.4 });
+  });
+
+  it("the lyrics can be read whole by a screen reader", async () => {
+    await start();
+    expect(screen.getByRole("heading", { name: "Letra" })).toBeInTheDocument();
+    expect(screen.getByText("hasta que el sol nos venga a apagar")).toBeInTheDocument();
+  });
+});

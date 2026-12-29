@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { ExternalLink, MicVocal } from "lucide-react";
+import { ExternalLink, Split } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { openItem } from "../../app/native";
 import { currentLocale } from "../../i18n";
@@ -88,7 +88,7 @@ function Asking({ item, onClose }: { item: HistoryItem; onClose: () => void }) {
           </Button>
           <Button
             variant="primary"
-            leadingIcon={MicVocal}
+            leadingIcon={Split}
             loading={starting}
             // Whether it has to be downloaded is said before the click, not after.
             disabled={chosen.length === 0 || (quality === "best" && !options)}

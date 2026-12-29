@@ -14,12 +14,14 @@ import type {
 
 export type DepBusy = "install" | "remove";
 
-/** Add-ons with models of their own for each run. */
-type RunAddon = "translator" | "separator";
+/** Add-ons that know what a run of theirs still needs. */
+type RunAddon = "translator" | "separator" | "karaoke";
 interface WaitingRun {
   runId: string;
   /** the languages of a translation */
   pairs?: string[];
+  /** the add-ons it can't do without, when they are more than the one that asks */
+  needs?: DepId[];
 }
 
 interface DepsState {
@@ -49,35 +51,63 @@ interface DepsState {
 
 /** Installs started from the window. */
 const installs = new Map<DepId, Promise<boolean>>();
-/** The runs whose models are being installed, and of what add-on. */
-const installingFor = new Map<string, RunAddon>();
+/** The runs that something is being installed for, and what. */
+const installingFor = new Map<string, DepId[]>();
+
+const INSTALL_FOR: Record<RunAddon, (runId: string) => Promise<DepsReport>> = {
+  translator: api.translatorInstall,
+  separator: api.separatorInstall,
+  karaoke: api.karaokeInstall,
+};
+
+/** Without some of its tools. */
+function without<T>(of: Partial<Record<DepId, T>>, ids: DepId[]): Partial<Record<DepId, T>> {
+  const rest = { ...of };
+  for (const id of ids) delete rest[id];
+  return rest;
+}
 
 /** Follows an install to its end, which says whether what was asked for is there. */
-function track(id: DepId, start: () => Promise<DepsReport>, models?: string[]): Promise<boolean> {
+function track(
+  ids: DepId[],
+  start: () => Promise<DepsReport>,
+  models?: string[],
+): Promise<boolean> {
   const { setState: set, getState: get } = useDeps;
+  const phase = (id: DepId) => get().progress[id]?.phase;
   const install = async () => {
-    const { [id]: _e, ...errors } = get().errors;
-    // Nor how the one before it ended.
-    const { [id]: _p, ...progress } = get().progress;
-    set({ busy: { ...get().busy, [id]: "install" }, errors, progress });
+    const busy = Object.fromEntries(ids.map((id) => [id, "install" as const]));
+    set({
+      busy: { ...get().busy, ...busy },
+      errors: without(get().errors, ids),
+      // Nor how the one before it ended.
+      progress: without(get().progress, ids),
+    });
     try {
       const report = await start();
       set({ report });
       // Stopped from its card, it is no error, and the report doesn't tell about a missing model.
-      if (get().progress[id]?.phase === "canceled") return false;
-      return isReady(depById(report, id), models);
+      if (ids.some((id) => phase(id) === "canceled")) return false;
+      return ids.every((id) => isReady(depById(report, id), models));
     } catch (e) {
-      set({ errors: { ...get().errors, [id]: toCommandError(e) } });
+      const failed = ids.find((id) => phase(id) === "error") ?? ids[0];
+      set({ errors: { ...get().errors, [failed]: toCommandError(e) } });
       return false;
     } finally {
-      installs.delete(id);
-      const { [id]: _b, ...busy } = get().busy;
-      set({ busy });
+      ids.forEach((id) => installs.delete(id));
+      set({ busy: without(get().busy, ids) });
     }
   };
   const running = install();
-  installs.set(id, running);
+  ids.forEach((id) => installs.set(id, running));
   return running;
+}
+
+/** What gets installed for a run. With all of its add-ons there, it is a model of the first. */
+function lacking(needs: DepId[]): DepId[] {
+  const { report } = useDeps.getState();
+  const absent = needs.filter((need) => !isPresent(depById(report, need)));
+  return absent.length > 0 ? absent : needs.slice(0, 1);
 }
 
 export const useDeps = create<DepsState>((set, get) => ({
@@ -103,20 +133,22 @@ export const useDeps = create<DepsState>((set, get) => ({
     }
   },
 
-  install: (id) => installs.get(id) ?? track(id, () => api.depsInstall(id)),
+  install: (id) => installs.get(id) ?? track([id], () => api.depsInstall(id)),
 
-  installForRun: async (id, { runId, pairs }, wanted) => {
+  installForRun: async (id, { runId, pairs, needs = [id] }, wanted) => {
     // One started from its card brings no models, and another run needs others.
-    while (installs.has(id)) await installs.get(id);
+    const busy = () => lacking(needs).find((need) => installs.has(need));
+    for (let need = busy(); need; need = busy()) await installs.get(need);
     if (!wanted()) return false;
-    installingFor.set(runId, id);
-    const start = id === "translator" ? api.translatorInstall : api.separatorInstall;
-    return track(id, () => start(runId), pairs).finally(() => installingFor.delete(runId));
+    const ids = lacking(needs);
+    installingFor.set(runId, ids);
+    return track(ids, () => INSTALL_FOR[id](runId), pairs).finally(() =>
+      installingFor.delete(runId),
+    );
   },
 
   cancelForRun: async (runId) => {
-    const id = installingFor.get(runId);
-    if (id) await api.depsCancel(id);
+    await Promise.all((installingFor.get(runId) ?? []).map((id) => api.depsCancel(id)));
   },
 
   cancel: (id) => api.depsCancel(id),
@@ -199,12 +231,18 @@ export const isInstalling = (p: DepProgress | undefined): p is DepProgress & { p
   !!p && p.phase !== "done" && p.phase !== "canceled" && p.phase !== "error";
 
 /** Tools that are a feature of their own: they live in Add-ons, not in Dependencias. */
-export type AddonId = "transcriber" | "translator" | "separator";
-export const isAddon = (id: DepId): id is AddonId =>
-  id === "transcriber" || id === "translator" || id === "separator";
+const ADDONS = ["transcriber", "translator", "separator", "karaoke"] as const;
+export type AddonId = (typeof ADDONS)[number];
+export const isAddon = (id: DepId): id is AddonId => (ADDONS as readonly DepId[]).includes(id);
 
 export const isPresent = (d: Pick<DepStatus, "state"> | undefined) =>
   !!d && (d.state === "installed" || d.state === "system");
+
+/** Whether Karaoke has its section: also while it is being updated. */
+export const hasKaraoke = (r: DepsReport | null): boolean => {
+  const karaoke = depById(r, "karaoke");
+  return isPresent(karaoke) || (karaoke?.state === "installing" && karaoke.version !== null);
+};
 
 /** Whether an add-on is there, with those models if it is the translator. */
 export const isReady = (d: DepStatus | undefined, models: string[] = []) =>

@@ -2,6 +2,7 @@
 
 use pretty_assertions::assert_eq;
 use std::path::Path;
+use ymd_core::history::songs::{Lyrics, Song};
 use ymd_core::history::{History, Newer, SCHEMA_VERSION};
 use ymd_core::model::*;
 use ymd_core::settings::builtin_presets;
@@ -979,6 +980,149 @@ fn the_text_of_a_download_counts_only_while_it_is_there() {
     // The old entry is gone, so its text has nowhere to go.
     h.set_transcript(first.id, &text).unwrap();
     assert!(!entry().transcript);
+}
+
+fn song() -> Song {
+    let word = LyricWord {
+        text: "«Ñandú»".into(),
+        start: 1000,
+        end: 1500,
+    };
+    Song {
+        folder: JobId::new_v4(),
+        ms: 241_300,
+        lyrics: Lyrics {
+            source: LyricsSource::Pasted,
+            marks: LyricsMarks::Lines,
+            reviewed: false,
+            lines: vec![LyricLine {
+                start: 1000,
+                end: 1500,
+                words: vec![word],
+                sure: false,
+            }],
+        },
+    }
+}
+
+/// F11: whoever deletes the entry, its song goes too.
+#[test]
+fn a_song_is_of_its_entry_and_leaves_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = History::open_in_memory().unwrap();
+    let add = |n: u64, id: &str| {
+        let path = dir.path().join(format!("{id}.mp3"));
+        std::fs::write(&path, b"x").unwrap();
+        let file = saved(&path, id);
+        let job = job(n, None, None, MediaKind::Audio);
+        h.record(&job, &preset(), &file).unwrap();
+        h.query(&q(None, None, 1, 0)).unwrap().items[0].id
+    };
+    let ids =
+        [(1, "aaaaaaaaaaa"), (2, "bbbbbbbbbbb"), (3, "ccccccccccc")].map(|(n, id)| add(n, id));
+    let songs = [song(), song(), song()];
+    for (id, song) in ids.iter().zip(&songs) {
+        assert!(h.save_song(*id, song).unwrap());
+        assert_eq!(h.song(*id).unwrap().as_ref(), Some(song));
+    }
+    let listed = h.songs().unwrap();
+    assert_eq!(listed[0].title, "Title ccccccccccc");
+    assert_eq!(
+        (listed[0].item_id, listed[0].ms, listed[0].missing),
+        (ids[2], 241_300, false)
+    );
+    assert_eq!(h.song_folders().unwrap().len(), 3);
+    // There is no entry for this one.
+    assert!(!h.save_song(99, &song()).unwrap());
+
+    h.delete(ids[0]).unwrap();
+    assert!(!h.has_song(ids[0]).unwrap());
+    std::fs::remove_file(dir.path().join("bbbbbbbbbbb.mp3")).unwrap();
+    assert!(h.songs().unwrap()[1].missing);
+    h.clear_missing().unwrap();
+    assert_eq!(
+        h.song_folders().unwrap(),
+        [(songs[2].folder, ids[2])].into()
+    );
+    h.remove_song(ids[2]).unwrap();
+    assert_eq!(h.query(&q(None, None, 10, 0)).unwrap().total, 1);
+    assert!(h.save_song(ids[2], &songs[2]).unwrap());
+    h.clear().unwrap();
+    assert!(h.songs().unwrap().is_empty() && h.song_folders().unwrap().is_empty());
+}
+
+#[test]
+fn a_song_prepared_again_is_another_one_with_other_lyrics() {
+    let h = seeded();
+    let id = h.query(&q(None, None, 1, 0)).unwrap().items[0].id;
+    let (first, second) = (song(), song());
+    assert!(h.save_song(id, &first).unwrap() && h.save_song(id, &second).unwrap());
+    let corrected = Lyrics {
+        reviewed: true,
+        source: LyricsSource::Draft,
+        ..song().lyrics
+    };
+    // What was corrected was of the other one.
+    assert!(!h.save_lyrics(id, &first.folder, &corrected).unwrap());
+    assert_eq!(h.song(id).unwrap().unwrap(), second);
+    assert!(h.save_lyrics(id, &second.folder, &corrected).unwrap());
+    let now = h.song(id).unwrap().unwrap();
+    assert_eq!((now.folder, now.lyrics), (second.folder, corrected));
+}
+
+/// Downloading a song again does not take it out of Karaoke; another one in its place does.
+#[test]
+fn a_song_stays_when_its_file_is_downloaded_again() {
+    let h = History::open_in_memory().unwrap();
+    let path = Path::new("/m/a.mp3");
+    let newest = || h.query(&q(None, None, 1, 0)).unwrap().items[0].id;
+    let download = |id: &str, clip: Option<Clip>| {
+        let mut job = job(1, None, None, MediaKind::Audio);
+        job.clip = clip;
+        h.record(&job, &preset(), &saved(path, id)).unwrap();
+        newest()
+    };
+    let first = download("aaaaaaaaaaa", None);
+    let song = song();
+    h.save_song(first, &song).unwrap();
+    let again = download("aaaaaaaaaaa", None);
+    assert_ne!(again, first);
+    assert_eq!(h.song(again).unwrap(), Some(song));
+    assert_eq!(h.songs().unwrap().len(), 1);
+
+    let part = Clip {
+        start: 1.0,
+        end: 9.0,
+    };
+    let section = download("aaaaaaaaaaa", Some(part));
+    assert!(!h.has_song(section).unwrap() && h.songs().unwrap().is_empty());
+}
+
+/// A catalog of ymd 0.19 and earlier has everything but the songs.
+#[test]
+fn migrates_a_v6_database_and_keeps_its_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.sqlite3");
+    let h = History::open(&path).unwrap();
+    record(
+        &h,
+        &job(1, Some("Una"), Some("/m/a.mp3"), MediaKind::Audio),
+        &preset(),
+    )
+    .unwrap();
+    drop(h);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let back =
+        "DROP TRIGGER songs_leave_with_their_entry; DROP TABLE songs; PRAGMA user_version = 6;";
+    conn.execute_batch(back).unwrap();
+    drop(conn);
+
+    let h = History::open(&path).unwrap();
+    assert_eq!(h.schema_version().unwrap(), SCHEMA_VERSION);
+    let item = h.query(&q(None, None, 1, 0)).unwrap().items.remove(0);
+    assert_eq!(item.title, "Una");
+    assert!(h.songs().unwrap().is_empty());
+    assert!(h.save_song(item.id, &song()).unwrap());
 }
 
 #[test]

@@ -11,6 +11,7 @@
 // remembered, like real clipboard contents.
 // `?theme=light|dark` and `?lang=es|en` start with those settings instead of the system's; the demo
 // of the website uses them. Read from the URL only.
+// `?karaoke=songs` starts with the add-on installed and some songs that are ready.
 // `?telegram=off|unlinked|on` picks where Telegram is (default `off`), and `?api=on|refused`
 // whether its bot has the API.
 // The live backend is available in devtools as `window.__YMD_MOCK__`.
@@ -85,6 +86,7 @@ export function bootMock(): MockBackend {
     firefoxInstalled: readParam("firefox") !== "missing",
     delays: { command: 40, probe: 900, auth: 700 },
     clipboard: url.get("clipboard"),
+    karaoke: readParam("karaoke") === "songs" ? "songs" : "empty",
     telegram: TELEGRAM.find((stage) => stage === readParam("telegram")),
     telegramApi: API.find((api) => api === readParam("api")),
     settings: { language, theme: { ...DEFAULT_THEME, mode } },

@@ -2,10 +2,11 @@
 //! tests. Nothing else in ymd knows that there is a window.
 
 use crate::model::{
-    DepProgress, DepsReport, Job, JobId, QueueSchedule, SeparationJob, TelegramSend,
-    TelegramStatus, TranscriptJob, EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS, EVT_HIDDEN_TO_TRAY,
-    EVT_JOB_REMOVED, EVT_JOB_UPDATE, EVT_OPEN_URL, EVT_QUEUE_SCHEDULE, EVT_SEPARATION_UPDATE,
-    EVT_TELEGRAM_SEND, EVT_TELEGRAM_STATUS, EVT_TRANSCRIPT_UPDATE,
+    DepProgress, DepsReport, Job, JobId, KaraokePrep, QueueSchedule, SeparationJob, SingState,
+    TelegramSend, TelegramStatus, TranscriptJob, EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS,
+    EVT_HIDDEN_TO_TRAY, EVT_JOB_REMOVED, EVT_JOB_UPDATE, EVT_KARAOKE_PREP, EVT_KARAOKE_SING,
+    EVT_KARAOKE_SONGS, EVT_OPEN_URL, EVT_QUEUE_SCHEDULE, EVT_SEPARATION_UPDATE, EVT_TELEGRAM_SEND,
+    EVT_TELEGRAM_STATUS, EVT_TRANSCRIPT_UPDATE,
 };
 use serde::Serialize;
 
@@ -30,6 +31,9 @@ pub enum Event<'a> {
     QueueSchedule(&'a QueueSchedule),
     Transcript(&'a TranscriptJob),
     Separation(&'a SeparationJob),
+    KaraokePrep(&'a KaraokePrep),
+    KaraokeSongs,
+    KaraokeSing(&'a SingState),
     TelegramStatus(&'a TelegramStatus),
     TelegramSend(&'a TelegramSend),
     DepProgress(&'a DepProgress),
@@ -46,6 +50,9 @@ impl Event<'_> {
             Self::QueueSchedule(_) => EVT_QUEUE_SCHEDULE,
             Self::Transcript(_) => EVT_TRANSCRIPT_UPDATE,
             Self::Separation(_) => EVT_SEPARATION_UPDATE,
+            Self::KaraokePrep(_) => EVT_KARAOKE_PREP,
+            Self::KaraokeSongs => EVT_KARAOKE_SONGS,
+            Self::KaraokeSing(_) => EVT_KARAOKE_SING,
             Self::TelegramStatus(_) => EVT_TELEGRAM_STATUS,
             Self::TelegramSend(_) => EVT_TELEGRAM_SEND,
             Self::DepProgress(_) => EVT_DEPS_PROGRESS,
@@ -74,6 +81,8 @@ mod tests {
             json!(id.to_string())
         );
         // What Tauri sends for `()`.
-        assert_eq!(to_value(Event::OpenUrl).unwrap(), to_value(()).unwrap());
+        for event in [Event::OpenUrl, Event::KaraokeSongs] {
+            assert_eq!(to_value(event).unwrap(), to_value(()).unwrap());
+        }
     }
 }

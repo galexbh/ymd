@@ -635,9 +635,13 @@ async fn canceling_closes_the_separator_and_leaves_nothing() {
     let started = Instant::now();
     h.separations.cancel(&job.run_id);
     h.until(&job, Stage::Canceled).await;
-    h.until(&second, Stage::Done).await;
-    assert!(started.elapsed() < Duration::from_secs(4));
+    // It gets its turn once the other one has closed. How long it takes itself is not the point.
+    while h.events_of(&second).pop().unwrap().stage == Stage::Queued {
+        assert!(started.elapsed() < Duration::from_secs(4));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     assert!(!is_running(&pid));
+    h.until(&second, Stage::Done).await;
     assert_eq!(h.names(), ["a.mp3", "b (instrumental).mp3", "b.mp3"]);
     h.is_idle().await;
 }

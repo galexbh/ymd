@@ -23,10 +23,12 @@ pub enum DepId {
     Translator,
     /// Voice and music apart on this computer: the `ymd-separate` programs and their models.
     Separator,
+    /// What gets a song ready to be sung and plays it: the `ymd-karaoke` program.
+    Karaoke,
 }
 
 impl DepId {
-    pub const ALL: [DepId; 8] = [
+    pub const ALL: [DepId; 9] = [
         DepId::Ytdlp,
         DepId::Ffmpeg,
         DepId::Node,
@@ -35,13 +37,14 @@ impl DepId {
         DepId::Transcriber,
         DepId::Translator,
         DepId::Separator,
+        DepId::Karaoke,
     ];
 
     /// Whether it is a program of ymd's own. The system never has a copy of it.
     pub fn is_own(self) -> bool {
         matches!(
             self,
-            DepId::Transcriber | DepId::Translator | DepId::Separator
+            DepId::Transcriber | DepId::Translator | DepId::Separator | DepId::Karaoke
         )
     }
 }
@@ -609,6 +612,18 @@ pub enum ErrorCode {
     SeparateFailed,
     /// The file has no sound.
     NoAudio,
+    /// The program that prepares and plays the songs of Karaoke is not installed.
+    KaraokeMissing,
+    /// A song could not be prepared or played, for a reason without a code of its own.
+    KaraokeFailed,
+    /// There are no words to sing.
+    NoLyrics,
+    /// More text than the lyrics of a song have.
+    LyricsTooLong,
+    /// The file lasts longer than a song of Karaoke can.
+    SongTooLong,
+    /// What was prepared of a song is gone or damaged: it has to be prepared again.
+    SongDamaged,
     /// Telegram does not accept the key of the bot, or it is no longer in the keychain.
     TelegramKey,
     /// Another program gets the messages of the bot.
@@ -952,6 +967,208 @@ pub struct SeparationOptions {
     pub best_size: u64,
 }
 
+// ───────────────────────────── Karaoke ─────────────────────────────
+
+/// Where the lyrics of a song came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricsSource {
+    /// Captions a person wrote.
+    Written,
+    Pasted,
+    /// What a program heard: the site's own recognition or the transcriber.
+    Draft,
+}
+
+/// What of the lyrics can be marked while they are sung.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricsMarks {
+    Words,
+    /// The times of the words are not good enough: only those of the lines.
+    Lines,
+}
+
+/// A song that can be sung.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KaraokeSong {
+    /// `HistoryItem::id`.
+    pub item_id: i64,
+    pub title: String,
+    pub thumbnail: Option<String>,
+    /// How long it is.
+    pub ms: u64,
+    pub source: LyricsSource,
+    pub marks: LyricsMarks,
+    /// Somebody has looked at its lyrics.
+    pub reviewed: bool,
+    /// Its file is not on disk. It can be sung, but not prepared again.
+    pub missing: bool,
+}
+
+/// What there is to choose from before preparing a song.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KaraokeOptions {
+    /// Language ("es") of the captions a person wrote, if the site has them.
+    pub written: Option<String>,
+    /// Whether there is something to make a draft with.
+    pub draft: bool,
+    /// It is in Karaoke already.
+    pub prepared: bool,
+}
+
+/// It has no `Debug`, so that no log can have what somebody pasted.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum KaraokeLyricsFrom {
+    Written,
+    Pasted { text: String },
+    Draft,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KaraokePrepRequest {
+    /// `HistoryItem::id`.
+    pub item_id: i64,
+    pub lyrics: KaraokeLyricsFrom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KaraokeStage {
+    /// Waiting for the one before it, which can be a separation or a transcript.
+    Queued,
+    /// Asking the site for its captions.
+    Lyrics,
+    /// Taking the audio out of the file.
+    Audio,
+    /// The voice and the music apart.
+    Separating,
+    /// The notes and the beat, and the two tracks compressed.
+    Melody,
+    /// Finding when each word is sung.
+    Timing,
+    Done,
+    Error,
+    Canceled,
+}
+
+/// One request to prepare a song.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KaraokePrep {
+    /// New on every attempt, so a late event of the previous one is told apart.
+    pub run_id: JobId,
+    pub item_id: i64,
+    pub title: String,
+    pub stage: KaraokeStage,
+    /// From 0 to 1, in `Separating`, `Melody` and `Timing`.
+    pub progress: Option<f64>,
+    /// Seconds left of the stage, once there is a way to tell.
+    pub eta: Option<u64>,
+    /// With `KaraokeMissing`, `SeparatorMissing` or `TranscriberMissing`, bytes to download:
+    /// `karaoke_install` gets everything that is not there.
+    pub missing: Option<u64>,
+    pub error: Option<JobError>,
+}
+
+/// Times of the song, in milliseconds, as everywhere in Karaoke.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricWord {
+    pub text: String,
+    pub start: u64,
+    pub end: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricLine {
+    pub start: u64,
+    pub end: u64,
+    pub words: Vec<LyricWord>,
+    /// Whether its times are known. If not they are a guess, and somebody has to look at them.
+    pub sure: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KaraokeLyrics {
+    pub item_id: i64,
+    pub source: LyricsSource,
+    pub marks: LyricsMarks,
+    pub reviewed: bool,
+    pub lines: Vec<LyricLine>,
+}
+
+/// A line as somebody leaves it. No `Debug`, like [`KaraokeLyricsFrom`].
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricLineEdit {
+    pub text: String,
+    /// `None` for ymd to find it.
+    pub start: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SingPhase {
+    Loading,
+    Paused,
+    Playing,
+    /// The song is over, or it was closed.
+    Ended,
+    Error,
+}
+
+/// Why a song is in pause.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SingPause {
+    Asked,
+    /// Where it sounds was unplugged, or could not be opened.
+    Output,
+    /// Nobody said that the song was still in view.
+    Silence,
+}
+
+/// How the song that is being sung goes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SingState {
+    pub run_id: JobId,
+    pub item_id: i64,
+    pub phase: SingPhase,
+    /// The place of the song.
+    pub ms: u64,
+    /// When that was heard, in milliseconds since 1970: the window goes on from there by itself.
+    pub at: i64,
+    pub why: Option<SingPause>,
+    pub error: Option<JobError>,
+}
+
+/// What can be asked of the song that is being sung.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum SingOrder {
+    Play,
+    Pause,
+    Seek {
+        ms: u64,
+    },
+    /// Both from 0 to 1.
+    Volume {
+        music: f64,
+        voice: f64,
+    },
+    /// The song is still in view. Only the window knows, so only it says so.
+    Alive,
+    Stop,
+}
+
 // ───────────────────────────── Telegram ─────────────────────────────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1199,6 +1416,12 @@ pub const EVT_QUEUE_SCHEDULE: &str = "queue://schedule";
 pub const EVT_TRANSCRIPT_UPDATE: &str = "transcript://update";
 /// Payload: `SeparationJob`.
 pub const EVT_SEPARATION_UPDATE: &str = "separation://update";
+/// Payload: `KaraokePrep`.
+pub const EVT_KARAOKE_PREP: &str = "karaoke://prep";
+/// The songs of Karaoke are others, or have other lyrics; no payload.
+pub const EVT_KARAOKE_SONGS: &str = "karaoke://songs";
+/// Payload: `SingState`.
+pub const EVT_KARAOKE_SING: &str = "karaoke://sing";
 /// Payload: `TelegramStatus`.
 pub const EVT_TELEGRAM_STATUS: &str = "telegram://status";
 /// Payload: `TelegramSend`.

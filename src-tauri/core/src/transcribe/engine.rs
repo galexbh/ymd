@@ -29,7 +29,7 @@ pub struct Request<'a> {
 }
 
 /// Start, end and text of each word.
-type Words = Vec<(u64, u64, String)>;
+pub type Words = Vec<(u64, u64, String)>;
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -63,9 +63,22 @@ fn failed(why: &str) -> Failure {
 /// much is done, from 0 to 1. `cancel` makes a future that ends when they are no longer wanted.
 pub async fn transcribe<F>(
     req: &Request<'_>,
-    mut progress: impl FnMut(f64),
+    progress: impl FnMut(f64),
     cancel: impl Fn() -> F,
 ) -> Result<Vec<Cue>, Stop>
+where
+    F: Future<Output = ()>,
+{
+    let (words, total) = (hear(req, progress, cancel).await?, req.total);
+    Ok(crate::addon::blocking(move || Ok(cues::spoken(words, total))).await?)
+}
+
+/// The same, word by word as it says them.
+pub async fn hear<F>(
+    req: &Request<'_>,
+    mut progress: impl FnMut(f64),
+    cancel: impl Fn() -> F,
+) -> Result<Words, Stop>
 where
     F: Future<Output = ()>,
 {
@@ -76,10 +89,7 @@ where
         heard = attempt(req, "cpu", &mut None, &mut progress, cancel()).await;
     }
     match heard {
-        Ok(words) => {
-            let total = req.total;
-            Ok(crate::addon::blocking(move || Ok(cues::spoken(words, total))).await?)
-        }
+        Ok(words) => Ok(words),
         Err(Failure::Broken(why) | Failure::Failed(why)) => {
             Err(CommandError::new(ErrorCode::TranscribeFailed, why).into())
         }

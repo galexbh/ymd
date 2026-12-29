@@ -43,6 +43,30 @@ pub fn parse(ext: &str, body: &str, total: u64) -> Option<Vec<Cue>> {
     Some(tidy(cues, total))
 }
 
+/// The words of YouTube's own recognition, each one with its time. Nothing when the captions have no
+/// times for the words.
+pub fn timed(ext: &str, body: &str, total: u64) -> Option<Vec<(u64, u64, String)>> {
+    if ext != "json3" {
+        return None;
+    }
+    let events = events(body)?;
+    if !events.iter().any(Event::is_timed) {
+        return None;
+    }
+    let words = words(&events);
+    let next = words.iter().skip(1).map(|word| word.start);
+    let ends = next.chain([total]);
+    let timed = words.iter().zip(ends).map(|(word, next)| {
+        let end = word.end().min(next).max(word.start);
+        (word.start, end.min(total), without_sounds(&word.text))
+    });
+    Some(
+        timed
+            .filter(|(start, _, text)| *start < total && !text.is_empty())
+            .collect(),
+    )
+}
+
 /// Captions out of the words the transcriber heard: start, end and text. `total` is how long the
 /// file is.
 pub fn spoken(heard: Vec<(u64, u64, String)>, total: u64) -> Vec<Cue> {
@@ -166,11 +190,22 @@ struct Seg {
     t_offset_ms: Option<i64>,
 }
 
-fn json3(body: &str) -> Option<Vec<Cue>> {
+impl Event {
+    /// Whether each of its words has a time.
+    fn is_timed(&self) -> bool {
+        self.segs.iter().any(|seg| seg.t_offset_ms.is_some())
+    }
+}
+
+fn events(body: &str) -> Option<Vec<Event>> {
     let mut events = serde_json::from_str::<Json3>(body).ok()?.events;
     events.retain(|e| e.a_append == 0);
-    let timed = |e: &Event| e.segs.iter().any(|s| s.t_offset_ms.is_some());
-    if events.iter().any(timed) {
+    Some(events)
+}
+
+fn json3(body: &str) -> Option<Vec<Cue>> {
+    let events = events(body)?;
+    if events.iter().any(Event::is_timed) {
         return Some(group(&words(&events)));
     }
     let cue = |e: &Event| Cue {
@@ -429,7 +464,7 @@ fn closed(text: &str, open: char, close: char) -> Option<&str> {
 
 /// Without `[Music]` marks or musical notes: they are for who cannot hear the video. A word the
 /// site hides, `[ __ ]`, stays.
-fn without_sounds(text: &str) -> String {
+pub fn without_sounds(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('[') {
@@ -529,7 +564,7 @@ pub(super) fn is_mark(c: char) -> bool {
     )
 }
 
-pub(super) fn ends_sentence(text: &str) -> bool {
+pub fn ends_sentence(text: &str) -> bool {
     text.trim_end_matches(['"', '\'', '»', '”', '’', ')', '」', '』'])
         .ends_with(['.', '?', '!', '…', '。', '？', '！', '؟', '।'])
 }

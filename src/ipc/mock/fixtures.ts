@@ -8,6 +8,9 @@ import type {
   DepLevel,
   FormatInfo,
   HistoryItem,
+  LyricLine,
+  LyricsMarks,
+  LyricsSource,
   MediaKind,
   PlaylistEntry,
   Preset,
@@ -325,6 +328,15 @@ export const DEP_CATALOG: Record<DepId, DepCatalogEntry> = {
     archive: true,
     verified: true,
   },
+  karaoke: {
+    id: "karaoke",
+    level: "optional",
+    file: "ymd-karaoke",
+    latest: "v0.1.0",
+    size: 42_300_000,
+    archive: true,
+    verified: true,
+  },
 };
 
 /** Simulated size of each language of the translator. */
@@ -341,6 +353,7 @@ export const DEP_ORDER: DepId[] = [
   "transcriber",
   "translator",
   "separator",
+  "karaoke",
 ];
 
 // ───────────── Browsers ─────────────
@@ -768,6 +781,99 @@ export function seedHistory(now: number, platform: MockPlatform): HistoryItem[] 
       completedAt: new Date(t).toISOString(),
       exists: ![3, 9, 16, 21].includes(i),
       transcript: i === 2,
+    };
+  });
+}
+
+// ───────────── Karaoke ─────────────
+
+/** Splits a line in words of the same length for each letter. */
+export function lyricLine(text: string, start: number, end: number): LyricLine {
+  const words = text.split(/\s+/);
+  const letter = (end - start) / words.join("").length;
+  let at = start;
+  return {
+    start,
+    end,
+    sure: true,
+    words: words.map((word) => {
+      const begin = at;
+      at += word.length * letter;
+      return { text: word, start: Math.round(begin), end: Math.round(at) };
+    }),
+  };
+}
+
+/** Lyrics made up for the tests: no song has them. */
+export const PAPER_NIGHT: LyricLine[] = [
+  "Esta noche el papel se despierta",
+  "y la luna nos viene a escuchar",
+  "doblo un miedo en un barco pequeño",
+  "y lo dejo en el agua marchar",
+  "Canta conmigo, no importa el error",
+  "que la voz se aprende al andar",
+  "si una nota se escapa volando",
+  "otra nota la vuelve a encontrar",
+  "Se abren las flores, se encienden las luces",
+  "todo el papel empieza a bailar",
+  "canta más alto, que nadie se duerma",
+  "hasta que el sol nos venga a apagar",
+].map((text, i) => {
+  const start = 4600 + i * 4600;
+  return { ...lyricLine(text, start, start + 3900), sure: i !== 6 };
+});
+export const SONG_MS = 62_000;
+
+export interface SongSeed {
+  title: string;
+  kind: MediaKind;
+  /** null: it is in the catalog, and was not prepared */
+  source: LyricsSource | null;
+  marks?: LyricsMarks;
+  reviewed?: boolean;
+  /** its file left the disk */
+  gone?: boolean;
+}
+
+/** Songs that do not exist, for `karaoke: "songs"`; newest first. */
+export const SONG_SEED: SongSeed[] = [
+  { title: "Martes de Lluvia - Paraguas", kind: "audio", source: null },
+  { title: "Dos Manos - Grulla (video oficial)", kind: "video", source: "draft" },
+  { title: "Taller Kirie - Noche de papel", kind: "audio", source: "written" },
+  { title: "Los de Abril - Cometa roja", kind: "audio", source: "pasted", reviewed: true },
+  { title: "Gato en Casa - Ventana al sur", kind: "audio", source: "written", reviewed: true },
+  { title: "Lado B - Cinta azul", kind: "audio", source: "written", marks: "lines", gone: true },
+  {
+    title: "Kilómetro Nueve - Camino a la sierra (en vivo en el Teatro de la Estación)",
+    kind: "video",
+    source: "draft",
+    reviewed: true,
+  },
+];
+
+/** Their catalog entries, over the `count` that there are. */
+export function seedSongs(now: number, platform: MockPlatform, count: number): HistoryItem[] {
+  const p = platformPaths(platform);
+  return SONG_SEED.map(({ title, kind, gone }, i) => {
+    const n = count + SONG_SEED.length - i;
+    const [preset, ext] = kind === "audio" ? ["MP3 320 kbps", "mp3"] : ["MP4 1080p", "mp4"];
+    const dir = kind === "audio" ? p.audioDir : p.videoDir;
+    const id = videoIdFor(title);
+    return {
+      id: n,
+      seq: n,
+      presetId: PRESET_IDS[preset],
+      url: `https://www.youtube.com/watch?v=${id}`,
+      title,
+      filepath: joinPath(p.sep, dir, `${safeFileName(title)} [${id}].${ext}`),
+      kind,
+      presetName: preset,
+      size: kind === "audio" ? 9_400_000 : 88_000_000,
+      thumbnail: thumbnail(title, kind),
+      extractor: "youtube",
+      completedAt: new Date(now - (i + 1) * 9 * 60_000).toISOString(),
+      exists: !gone,
+      transcript: false,
     };
   });
 }

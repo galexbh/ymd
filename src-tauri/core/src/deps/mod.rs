@@ -1,5 +1,5 @@
 //! Managed toolchain: yt-dlp, ffmpeg/ffprobe, Node.js, aria2c, AtomicParsley, the transcriber,
-//! the translator, the separator.
+//! the translator, the separator, the program of Karaoke.
 //! Owner: deps agent (A).
 
 pub mod archive;
@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod download;
 pub mod github;
 pub mod jsruntime;
+pub mod karaoke;
 pub mod manager;
 pub mod manifest;
 pub mod nodejs;

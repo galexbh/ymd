@@ -12,6 +12,8 @@ export interface OpenOptions {
   braveClosed?: boolean;
   /** Cookie bridge: `none` = registered, nothing synced (default); `synced`; `nobridge`. */
   ext?: "none" | "synced" | "outdated" | "nobridge";
+  /** Karaoke with some songs that are ready. */
+  karaoke?: "songs";
   /** Where the Telegram add-on is. */
   telegram?: "off" | "unlinked" | "on";
   /** Whether its bot has the API of Telegram. */
@@ -27,10 +29,24 @@ export async function openApp(page: Page, opts: OpenOptions = {}): Promise<void>
     ext: opts.ext ?? "none",
     telegram: opts.telegram ?? "off",
     api: opts.api ?? "off",
+    ...(opts.karaoke && { karaoke: opts.karaoke }),
   });
   await page.goto(`/?${params.toString()}`);
   await page.waitForFunction(() => Boolean(window.__YMD_MOCK__));
 }
+
+/** The name of the focused control if something floats over it; null if it is in sight. */
+export const covered = (page: Page): Promise<string | null> =>
+  page.evaluate(() => {
+    const el = document.activeElement!;
+    const main = document.getElementById("main")!;
+    if (!main.contains(el) || el === main) return null;
+    const { left, top, bottom, width } = el.getBoundingClientRect();
+    const over = [top + 2, bottom - 2]
+      .map((y) => document.elementFromPoint(left + width / 2, y))
+      .some((hit) => !hit || !(el.contains(hit) || hit.contains(el)));
+    return over ? (el.getAttribute("aria-label") ?? el.textContent) : null;
+  });
 
 /** The chat with the Telegram bot stops for a reason, with the add-on already on. */
 export async function troubleChat(page: Page, code: string): Promise<void> {

@@ -9,6 +9,7 @@ import { ErrorNotice, Skeleton } from "./ui";
 import { CatalogScreen } from "./screens/catalog/CatalogScreen";
 import { AddonsScreen } from "./screens/addons/AddonsScreen";
 import { DepsScreen } from "./screens/deps/DepsScreen";
+import { KaraokeScreen } from "./screens/karaoke/KaraokeScreen";
 import { OnboardingScreen } from "./screens/onboarding/OnboardingScreen";
 import { QueueScreen } from "./screens/queue/QueueScreen";
 import { ReceiveScreen } from "./screens/receive/ReceiveScreen";
@@ -62,6 +63,8 @@ function Screens() {
       return <QueueScreen />;
     case "catalog":
       return <CatalogScreen />;
+    case "karaoke":
+      return <KaraokeScreen />;
     case "deps":
       return <DepsScreen />;
     case "addons":

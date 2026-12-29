@@ -144,6 +144,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         CloseAction::Hide { first_time } => {
             api.prevent_close();
             let _ = window.hide();
+            state.karaoke.in_view(false);
             if first_time {
                 let state = Arc::clone(&state);
                 tauri::async_runtime::spawn(async move { state.remember_tray_notice().await });

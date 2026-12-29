@@ -169,6 +169,30 @@
       "title": "El archivo no tiene sonido",
       "action": "No hay nada que separar."
     },
+    "karaoke_missing": {
+      "title": "Falta Karaoke",
+      "action": "Instálalo en Add-ons y vuelve a preparar la canción."
+    },
+    "karaoke_failed": {
+      "title": "Karaoke se detuvo por un error",
+      "action": "Reintenta. Si vuelve a fallar, quita Karaoke en Add-ons, instálalo de nuevo y copia el detalle técnico si necesitas reportarlo."
+    },
+    "no_lyrics": {
+      "title": "No se encontró una letra que cantar",
+      "action": "Pega la letra tú o prueba con otra opción."
+    },
+    "lyrics_too_long": {
+      "title": "La letra es muy larga",
+      "action": "Caben 20.000 caracteres. Pega solo la letra de esta canción."
+    },
+    "song_too_long": {
+      "title": "La canción dura demasiado",
+      "action": "Karaoke prepara canciones de hasta 20 minutos."
+    },
+    "song_damaged": {
+      "title": "No se puede abrir la canción preparada",
+      "action": "Quítala de Karaoke y prepárala otra vez desde el Catálogo."
+    },
     "telegram_key": {
       "title": "Telegram no acepta la clave de tu bot",
       "action": "Abre Telegram en Add-ons, desactívalo y vuelve a activarlo con una clave nueva."
@@ -254,6 +278,7 @@
     "receive": "Recibir",
     "queue": "Registro",
     "catalog": "Catálogo",
+    "karaoke": "Karaoke",
     "deps": "Dependencias",
     "addons": "Add-ons",
     "settings": "Ajustes"
@@ -302,6 +327,9 @@
     "transcriptConflict": "Confirma si quieres reemplazar archivos",
     "separationDone": "Separación guardada",
     "separationFailed": "No se pudo separar «{{title}}»",
+    "karaokeDone": "Lista para cantar",
+    "karaokeReview": "Falta revisar la letra",
+    "karaokeFailed": "No se pudo preparar «{{title}}»",
     "telegramDone": "Enviado a Telegram",
     "telegramFailed": "No se pudo enviar «{{title}}»",
     "openCatalog": "Ver en el Catálogo"
@@ -675,6 +703,119 @@
       "ready": "Ya está todo para separar"
     }
   },
+  "karaoke": {
+    "description": "Tus canciones listas para cantar, con la letra en pantalla.",
+    "add": "Agregar canción",
+    "addHint": "Elige Cantar en el menú ⋯ de una canción",
+    "sing": "Cantar",
+    "review": "Revisar la letra",
+    "remove": "Quitar de Karaoke",
+    "toReview": "Falta revisar la letra",
+    "back": "Volver a Karaoke",
+    "cancel": "Cancelar la preparación",
+    "cancelNamed": "Cancelar la preparación de {{title}}",
+    "progressNamed": "Avance de la preparación de {{title}}",
+    "left": "Faltan {{time}}",
+    "stage": {
+      "queued": "En cola para prepararse",
+      "lyrics": "Buscando la letra",
+      "audio": "Preparando el audio",
+      "separating": "Separando la voz",
+      "melody": "Siguiendo la melodía",
+      "timing": "Poniendo la letra a tiempo"
+    },
+    "empty": {
+      "title": "Todavía no hay canciones",
+      "body": "Abre el Catálogo y elige Cantar en el menú de una canción. Se prepara una vez y queda aquí.",
+      "action": "Ir al Catálogo"
+    },
+    "absent": {
+      "body": "Karaoke es un add-on. Instálalo para cantar las canciones de tu Catálogo."
+    },
+    "prepare": {
+      "title": "Preparar la canción",
+      "about": "Se hace una sola vez, en tu equipo, y tarda unos minutos. El archivo original no se toca.",
+      "from": "De dónde sale la letra",
+      "looking": "Buscando si el sitio tiene la letra",
+      "missing": "También hace falta el Separador. Se descargan {{size}}, una sola vez.",
+      "start": "Preparar",
+      "startMissing": "Descargar y preparar",
+      "written": {
+        "name": "Usar la letra del sitio",
+        "hint": "La escribió una persona, en {{language}}. Podrás cantar en cuanto la canción esté lista."
+      },
+      "pasted": {
+        "name": "Pegar la letra",
+        "hint": "Tú pones el texto y ymd coloca cada línea en su momento. Al terminar, la revisas."
+      },
+      "draft": {
+        "name": "Empezar con un borrador",
+        "hint": "ymd escribe lo que oye. Suele traer errores, así que al terminar la corriges tú.",
+        "unavailable": "Para esta canción hace falta el Transcriptor, que se instala en Add-ons."
+      }
+    },
+    "field": {
+      "label": "Letra de la canción",
+      "hint": "Una frase por línea y una línea en blanco entre estrofas.",
+      "tooLong": "Es muy larga: tiene {{chars}} caracteres y caben {{max}}."
+    },
+    "install": {
+      "body": "Se descargan {{size}}, una sola vez.",
+      "working": "Instalando lo que falta. La canción seguirá sola",
+      "ready": "Ya está todo para preparar la canción",
+      "chooseLyrics": "Elegir otra letra"
+    },
+    "lyrics": {
+      "list": "Letra",
+      "line": "Línea {{n}}",
+      "play": "Escuchar la línea {{n}}",
+      "stop": "Detener la línea {{n}}",
+      "unsure": "Se oye poco claro",
+      "about": {
+        "draft": "Esta canción no traía una letra escrita por una persona, así que esto es un borrador. Corrige lo que no coincida.",
+        "pasted": "Es la letra que pegaste. Escucha si cada línea entra a tiempo y corrige lo que no coincida.",
+        "written": "Alguien escribió esta letra en el sitio de la canción. Si algo no coincide, corrígelo."
+      },
+      "keys": "Lo que cambies se pone a tiempo solo al guardar. Con Enter agregas una línea; las que dejes vacías se quitan.",
+      "wholeLines": "En esta canción se marca la línea entera, no cada palabra.",
+      "left_one": "{{count}} línea por revisar de {{total}}",
+      "left_other": "{{count}} líneas por revisar de {{total}}",
+      "save": "Guardar y cantar",
+      "saving": "Poniendo la letra a tiempo",
+      "paste": "Pegar otra letra",
+      "pasteAbout": "Reemplaza la letra entera, con todo lo que hayas corregido.",
+      "pasteAction": "Reemplazar la letra"
+    },
+    "screen": {
+      "label": "Cantar {{title}}",
+      "opening": "Abriendo la canción",
+      "pause": "Pausa",
+      "resume": "Seguir",
+      "leave": "Salir",
+      "space": "Espacio",
+      "esc": "Esc",
+      "time": "{{at}} de {{total}}",
+      "music": "Música",
+      "voice": "Voz original",
+      "lyrics": "Letra",
+      "comesIn": "Entra en {{seconds}} s",
+      "noMore": "Ya no hay más letra",
+      "paused": "En pausa",
+      "why": {
+        "output": "No hay salida de sonido. Conecta tus parlantes o audífonos y sigue.",
+        "silence": "Se detuvo porque ymd dejó de estar a la vista."
+      },
+      "again": "Empezar de nuevo",
+      "over": "Se acabó la canción",
+      "once": "Otra vez",
+      "other": "Otra canción"
+    },
+    "confirm": {
+      "title": "¿Quitar de Karaoke?",
+      "body": "Se borra lo que se preparó para cantarla, con la letra que hayas corregido. La canción sigue en el Catálogo.",
+      "missing": "Su archivo ya no está en el disco, así que no se podrá preparar otra vez."
+    }
+  },
   "telegram": {
     "state": {
       "on": "Activado",
@@ -924,7 +1065,7 @@
     "unavailable": "No está disponible para este sistema.",
     "transcriber": {
       "name": "Transcriptor",
-      "locked": "El Transcriptor no se puede cambiar mientras haya transcripciones en curso o en cola. Espera a que terminen o cancélalas en el Catálogo."
+      "locked": "El Transcriptor no se puede cambiar mientras haya transcripciones o canciones de Karaoke en curso o en cola. Espera a que terminen o cancélalas."
     },
     "translator": {
       "name": "Traductor",
@@ -932,7 +1073,11 @@
     },
     "separator": {
       "name": "Separador",
-      "locked": "El Separador no se puede cambiar mientras haya separaciones en curso o en cola. Espera a que terminen o cancélalas en el Catálogo."
+      "locked": "El Separador no se puede cambiar mientras haya separaciones o canciones de Karaoke en curso o en cola. Espera a que terminen o cancélalas."
+    },
+    "karaoke": {
+      "name": "Karaoke",
+      "locked": "Karaoke no se puede cambiar mientras prepara una canción o alguien canta. Espera a que termine o cancélalo."
     },
     "confirmRemove": {
       "title": "Quitar {{name}}",
@@ -950,7 +1095,8 @@
       "languages": "Idiomas",
       "downloaded": "Idiomas descargados",
       "none": "Ninguno todavía",
-      "madeWith": "Modelo"
+      "madeWith": "Modelo",
+      "needs": "También necesita"
     },
     "transcriber": {
       "tagline": "Convierte en texto lo que se dice en tus videos y audios.",
@@ -1004,6 +1150,23 @@
         }
       },
       "madeWith": "MDX-Net, de KUIELab, y Mel-Band RoFormer, de Kimberley Jensen (MIT)"
+    },
+    "karaoke": {
+      "tagline": "Canta tus canciones con la letra en pantalla.",
+      "about": "Toma una canción del Catálogo, separa la voz de la música y te muestra la letra a tiempo para que cantes encima. La voz original puede quedar bajita, como guía.",
+      "how": "Para usarlo, abre el Catálogo y elige Cantar en el menú de una canción. La primera vez se prepara, y tarda unos minutos. Es para uso personal: los derechos de la canción siguen siendo de sus autores.",
+      "use": "Abrir Karaoke",
+      "features": {
+        "captions": {
+          "title": "La letra, a tiempo",
+          "body": "La que alguien escribió en el sitio, la que tú pegues o un borrador para corregir."
+        },
+        "offline": {
+          "title": "Todo en tu equipo",
+          "body": "La canción se prepara y suena en tu PC. Al sitio solo se le pide la letra, y solo al preparar."
+        }
+      },
+      "needs": "El Separador. Si falta, se descarga con la primera canción."
     },
     "telegram": {
       "tagline": "Manda un enlace desde tu teléfono y recibe ahí el archivo.",

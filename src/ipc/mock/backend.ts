@@ -68,6 +68,7 @@ import {
   normalizeProxy,
 } from "../../screens/settings/network";
 import { ManualClock, RealClock, type MockClock, type TimerId } from "./clock";
+import { MockKaraoke } from "./karaoke";
 import {
   BRIDGE_BROWSERS,
   DEFAULT_FILENAME_TEMPLATE,
@@ -93,6 +94,7 @@ import {
   safeFileName,
   clipNameSuffix,
   seedHistory,
+  seedSongs,
   siteFor,
   thumbnail,
   videoIdFor,
@@ -143,6 +145,8 @@ export interface MockBackendOptions {
   noAddons?: boolean;
   /** no graphics card the large model of the separator can use */
   noGraphics?: boolean;
+  /** With songs, the add-on and the separator are installed too. Default "empty". */
+  karaoke?: "empty" | "songs";
   /** Where Telegram is at the start. Default "off". */
   telegram?: TelegramStage;
   /** whether its bot has the API of Telegram. Default "off". */
@@ -370,7 +374,7 @@ const TRANSLATE_STEP_MS = 150;
 /** Each tenth of a separation, and what the audio takes before it. */
 const SEPARATE_STEP_MS: Record<SeparationQuality, number> = { fast: 400, best: 1200 };
 
-const OWN: DepId[] = ["transcriber", "translator", "separator"];
+const OWN: DepId[] = ["transcriber", "translator", "separator", "karaoke"];
 
 /** What it takes to look at a file for Telegram, and each tenth of sending it. */
 const SEND_LOOK_MS = 600;
@@ -453,6 +457,7 @@ export class MockBackend {
   private bestModel = false;
   /** what each catalog entry has separated, as `id.output` */
   private readonly separated = new Set<string>();
+  readonly karaoke: MockKaraoke;
   private telegram: TelegramStatus;
   /** what Telegram says of the next key, or null when it takes it */
   private telegramRefuses: ErrorCode | null = null;
@@ -539,11 +544,28 @@ export class MockBackend {
     );
     const scenario = options.scenario ?? "ready";
     this.applyScenario(scenario);
+    this.karaoke = new MockKaraoke({
+      clock: this.clock,
+      speed: options.speed ?? 1,
+      emit: (event, payload) => this.emit(event, payload),
+      item: (id) => this.history.find((h) => h.id === id),
+      installed: (id) => this.deps.get(id)!.state === "installed",
+      install: (id) => this.installDep(id, {}),
+      next: () => this.nextTranscript(),
+    });
     if (scenario === "first-run" && options.settings?.onboarded === undefined) {
       this.settings.onboarded = false;
     }
     if (options.seedHistory ?? scenario !== "first-run") {
       this.history = seedHistory(this.clock.now(), this.platform);
+      if (options.karaoke === "songs") {
+        for (const id of ["separator", "karaoke"] as const) {
+          this.deps.set(id, this.depStatus(id, "installed", DEP_CATALOG[id].latest));
+        }
+        const songs = seedSongs(this.clock.now(), this.platform, this.history.length);
+        this.history.unshift(...songs);
+        this.karaoke.seed(songs);
+      }
       this.nextHistoryId = this.history.length + 1;
       // accession numbers continue from the archive, like the real backend
       this.seq = Math.max(0, ...this.history.map((h) => h.seq ?? 0));
@@ -803,6 +825,7 @@ export class MockBackend {
       history: clone(this.history),
       transcripts: clone(this.transcripts),
       separations: clone(this.separations),
+      karaoke: this.karaoke.snapshot(),
       telegram: clone(this.telegram),
       sends: clone(this.sends),
       cookies: clone(this.cookies),
@@ -996,6 +1019,7 @@ export class MockBackend {
       case "diagnostics_export":
         return this.diagnosticsExport();
       default:
+        if (cmd.startsWith("karaoke_")) return this.karaoke.handle(cmd, a);
         if (cmd.startsWith("plugin:")) return this.plugin(cmd, a);
         throw commandError("unknown", `mock backend: unhandled command "${cmd}"`);
     }
@@ -1774,13 +1798,16 @@ export class MockBackend {
     }
     const listens = ["queued", "captions", "audio", "transcribing"];
     const users: Partial<Record<DepId, () => boolean>> = {
-      transcriber: () => this.transcripts.some((r) => listens.includes(r.stage)),
+      transcriber: () =>
+        this.karaoke.working || this.transcripts.some((r) => listens.includes(r.stage)),
       translator: () =>
         this.transcripts.some(
           (r) => r.translateTo && [...listens, "translating"].includes(r.stage),
         ),
       separator: () =>
+        this.karaoke.working ||
         this.separations.some((r) => ["queued", "audio", "separating"].includes(r.stage)),
+      karaoke: () => this.karaoke.working || this.karaoke.singing,
     };
     if (this.deps.get(id)!.state !== "installed" || !users[id]?.()) return null;
     return commandError("unknown", `the ${id} cannot be changed while it is in use`);
@@ -1821,15 +1848,18 @@ export class MockBackend {
     return clone(run);
   }
 
-  /** One at a time, in the order they were asked for, and the separations after them. */
+  /** One at a time, in the order they were asked for, the separations after them, and then the
+   * songs of Karaoke. */
   private nextTranscript(): void {
     const waits = ["queued", "conflict", "error"];
     if ([...this.transcripts, ...this.separations].some((r) => !waits.includes(r.stage))) return;
+    if (this.karaoke.busy) return;
     const run = this.transcripts.find((r) => r.stage === "queued");
     const item = run && this.history.find((h) => h.id === run.itemId);
     if (!run || !item) {
       const next = this.separations.find((r) => r.stage === "queued");
       if (next) this.separate(next);
+      else this.karaoke.start();
       return;
     }
     if (run.translateTo && item.transcript) {
@@ -1987,6 +2017,7 @@ export class MockBackend {
     this.dropTranscripts(gone);
     this.dropSeparations(gone);
     this.dropSends(gone);
+    this.karaoke.forget();
   }
 
   // ───────────── Separations ─────────────

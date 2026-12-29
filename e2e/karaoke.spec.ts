@@ -1,0 +1,137 @@
+// Karaoke in a real browser: from the Catálogo to the song, the keyboard, and every window size.
+import type { Page } from "@playwright/test";
+import { covered, expect, test } from "./fixtures";
+
+const song = (page: Page, title: string) =>
+  page.getByRole("button", { name: new RegExp(`^${title}`) });
+
+test("a song of the Catálogo is prepared once and sung", async ({ page, app }) => {
+  await app.open({ karaoke: "songs" });
+  await page.getByTestId("nav-catalog").click();
+  const row = page.getByTestId(/^catalog-row-/).filter({ hasText: "Martes de Lluvia" });
+  const more = row.getByRole("button", { name: /^Más acciones de / });
+  await more.click();
+  await page.getByRole("menuitem", { name: "Cantar" }).click();
+  const dialog = page.getByRole("dialog", { name: "Preparar la canción" });
+  await expect(dialog.getByRole("radio", { name: /^Usar la letra del sitio/ })).toBeChecked();
+  await dialog.getByRole("button", { name: "Preparar" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row.getByRole("status")).toContainText("Separando la voz");
+  await expect(page.getByText("Lista para cantar")).toBeVisible();
+  // The second time there is nothing to ask.
+  await more.click();
+  await page.getByRole("menuitem", { name: "Cantar" }).click();
+  await expect(page.getByTestId("sing")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Secciones" })).toBeHidden();
+  await expect(page.getByTestId("sing-line")).toHaveText(/Esta\s*noche/);
+});
+
+test("singing goes with the keyboard alone", async ({ page, app }) => {
+  await app.open({ karaoke: "songs", speed: 1 });
+  await page.getByTestId("nav-karaoke").click();
+  await song(page, "Taller Kirie").focus();
+  await page.keyboard.press("Enter");
+  const sing = page.getByTestId("sing");
+  await expect(sing).toHaveAttribute("data-phase", "playing");
+  await page.keyboard.press("Space");
+  await expect(sing).toHaveAttribute("data-phase", "paused");
+  await expect(page.getByRole("button", { name: "Seguir" })).toBeFocused();
+  // Space on «Seguir» is that button, and not another pause.
+  await page.keyboard.press("Space");
+  await expect(sing).toHaveAttribute("data-phase", "counting");
+  await expect(sing).toHaveAttribute("data-phase", "playing");
+  const voice = page.getByRole("slider", { name: "Voz original" });
+  await voice.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(voice).toHaveValue("25");
+  await page.keyboard.press("Escape");
+  await expect(sing).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Karaoke" })).toBeFocused();
+});
+
+test("a draft is corrected and sung", async ({ page, app }) => {
+  await app.open({ karaoke: "songs" });
+  await page.getByTestId("nav-karaoke").click();
+  await song(page, "Dos Manos").click();
+  const line = (n: number) => page.getByRole("textbox", { name: `Línea ${n}`, exact: true });
+  await expect(line(7)).toBeVisible();
+  await expect(page.getByText("1 línea por revisar de 12")).toBeVisible();
+  await page.getByRole("button", { name: "Escuchar la línea 7", exact: true }).click();
+  await expect(page.getByText(/por revisar/)).toHaveCount(0);
+  await line(1).fill("Esta noche el papel se levanta");
+  await line(1).press("End");
+  await line(1).press("Enter");
+  await expect(line(2)).toBeFocused();
+  await page.keyboard.type("y nadie se va");
+  await page.getByRole("button", { name: "Guardar y cantar" }).click();
+  await expect(page.getByTestId("sing-line")).toHaveText(/levanta/);
+});
+
+for (const [width, height] of [
+  [880, 560],
+  [1180, 760],
+  [1920, 1080],
+]) {
+  test(`everything fits at ${width}×${height}`, async ({ page, app }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await app.open({ karaoke: "songs", speed: 1 });
+    const sideways = () =>
+      page.evaluate(() => {
+        const main = document.getElementById("main")!;
+        return Math.max(
+          main.scrollWidth - main.clientWidth,
+          document.documentElement.scrollWidth - window.innerWidth,
+        );
+      });
+    await page.getByTestId("nav-karaoke").click();
+    await expect(page.getByTestId("karaoke-songs")).toBeVisible();
+    expect(await sideways()).toBeLessThanOrEqual(0);
+
+    await song(page, "Dos Manos").click();
+    await expect(page.getByRole("list", { name: "Letra" })).toBeVisible();
+    expect(await sideways()).toBeLessThanOrEqual(0);
+    await expect(page.getByRole("button", { name: "Guardar y cantar" })).toBeInViewport({
+      ratio: 1,
+    });
+
+    await page.getByRole("button", { name: "Volver a Karaoke" }).click();
+    await song(page, "Kilómetro Nueve").click();
+    const line = page.getByTestId("sing-line");
+    await expect(line).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("sing-next")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("slider", { name: "Voz original" })).toBeInViewport({ ratio: 1 });
+    expect(await sideways()).toBeLessThanOrEqual(0);
+    // Read from the sofa: large, and larger where there is room.
+    const size = await line.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+    expect(size).toBeGreaterThanOrEqual(width < 1180 ? 28 : 32);
+    if (width === 1180) expect(size).toBeLessThanOrEqual(36);
+
+    await page.keyboard.press("Escape");
+    await page.getByTestId("nav-catalog").click();
+    await page.getByRole("button", { name: /^Más acciones de Martes de Lluvia/ }).click();
+    await page.getByRole("menuitem", { name: "Cantar" }).click();
+    const dialog = page.getByRole("dialog", { name: "Preparar la canción" });
+    await dialog.getByRole("radio", { name: /^Pegar la letra/ }).check();
+    await dialog.getByRole("textbox").fill("la la");
+    await expect(dialog.getByRole("button", { name: "Preparar" })).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test("the line being corrected is never under the title strip", async ({ page, app }) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await app.open({ karaoke: "songs" });
+  await page.getByTestId("nav-karaoke").click();
+  await song(page, "Dos Manos").click();
+  await expect(page.getByRole("list", { name: "Letra" })).toBeVisible();
+  const hidden: string[] = [];
+  for (const key of ["Tab", "Shift+Tab"]) {
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.press(key);
+      const name = await covered(page);
+      if (name) hidden.push(`${key} ${i}: ${name}`);
+    }
+  }
+  expect(hidden).toEqual([]);
+});

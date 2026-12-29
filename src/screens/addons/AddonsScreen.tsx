@@ -5,6 +5,9 @@ import type { TFunction } from "i18next";
 import cover from "../../assets/addons/transcriber.webp";
 import offline from "../../assets/addons/transcriber-private.webp";
 import subtitles from "../../assets/addons/transcriber-subtitles.webp";
+import karaoke from "../../assets/addons/karaoke.webp";
+import karaokeLyrics from "../../assets/addons/karaoke-lyrics.webp";
+import karaokeOffline from "../../assets/addons/karaoke-private.webp";
 import separator from "../../assets/addons/separator.webp";
 import separatorOutputs from "../../assets/addons/separator-outputs.webp";
 import separatorOffline from "../../assets/addons/separator-private.webp";
@@ -25,6 +28,7 @@ import {
   formatBytes,
 } from "../../ui";
 import { type AddonId, isAddon, isInstalling, isPresent, useDeps } from "../../store/deps";
+import { isPreparing, useKaraoke } from "../../store/karaoke";
 import { useNav } from "../../store/nav";
 import { needsSeparator, useSeparations } from "../../store/separations";
 import { useTelegram } from "../../store/telegram";
@@ -38,7 +42,7 @@ import s from "./addons.module.css";
 
 type Addon = DepStatus & { id: AddonId };
 
-const COVERS: Record<AddonId, string> = { transcriber: cover, translator, separator };
+const COVERS: Record<AddonId, string> = { transcriber: cover, translator, separator, karaoke };
 const FEATURES: Record<AddonId, { key: "captions" | "offline"; image: string }[]> = {
   transcriber: [
     { key: "captions", image: subtitles },
@@ -52,6 +56,10 @@ const FEATURES: Record<AddonId, { key: "captions" | "offline"; image: string }[]
     { key: "captions", image: separatorOutputs },
     { key: "offline", image: separatorOffline },
   ],
+  karaoke: [
+    { key: "captions", image: karaokeLyrics },
+    { key: "offline", image: karaokeOffline },
+  ],
 };
 
 /** Whether something uses it or may still need it, so its files can't be changed. */
@@ -59,7 +67,13 @@ function useInUse(id: AddonId): boolean {
   const separating = useSeparations((st) => needsSeparator(st.byItem));
   const transcribing = useTranscripts((st) => needsTranscriber(st.byItem));
   const translating = useTranscripts((st) => needsTranslator(st.byItem));
-  return { transcriber: transcribing, translator: translating, separator: separating }[id];
+  const preparing = useKaraoke((st) => isPreparing(st.byItem));
+  return {
+    transcriber: transcribing || preparing,
+    translator: translating,
+    separator: separating || preparing,
+    karaoke: preparing,
+  }[id];
 }
 
 /** Features ymd can do without: a shelf of cards, and what each one is for when it is opened. */
@@ -265,7 +279,7 @@ function AddonDialog({
                 variant="primary"
                 onClick={() => {
                   onClose();
-                  useNav.getState().navigate("catalog");
+                  useNav.getState().navigate(addon.id === "karaoke" ? "karaoke" : "catalog");
                 }}
               >
                 {t(`addons.${addon.id}.use`)}
@@ -327,10 +341,16 @@ function AddonDialog({
               </dd>
             </div>
           )}
-          {addon.id !== "separator" && (
+          {(addon.id === "transcriber" || addon.id === "translator") && (
             <div>
               <dt>{t("addons.facts.languages")}</dt>
               <dd>{t(`addons.${addon.id}.languages`)}</dd>
+            </div>
+          )}
+          {addon.id === "karaoke" && (
+            <div>
+              <dt>{t("addons.facts.needs")}</dt>
+              <dd>{t("addons.karaoke.needs")}</dd>
             </div>
           )}
           {present && addon.id === "translator" && (
@@ -350,10 +370,12 @@ function AddonDialog({
               </dd>
             </div>
           )}
-          <div>
-            <dt>{t("addons.facts.madeWith")}</dt>
-            <dd>{t(`addons.${addon.id}.madeWith`)}</dd>
-          </div>
+          {addon.id !== "karaoke" && (
+            <div>
+              <dt>{t("addons.facts.madeWith")}</dt>
+              <dd>{t(`addons.${addon.id}.madeWith`)}</dd>
+            </div>
+          )}
         </dl>
       </Dialog>
 
