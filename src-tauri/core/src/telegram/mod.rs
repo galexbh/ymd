@@ -13,10 +13,12 @@
 //! - Everything goes through the Bot API ([`api`]). Only a file that is too large for it, and only
 //!   with those data, goes straight to Telegram's servers ([`direct`]).
 //! - A file is sent ([`sends`]) because its entry of the catalog was chosen in ymd or asked for in
-//!   the chat, and only to the linked account.
+//!   the chat, and only to the linked account. With it goes what was made from it for the chat, by
+//!   the add-ons or by FFmpeg ([`captions`]).
 
 pub mod api;
 mod app;
+mod captions;
 mod chat;
 pub mod direct;
 pub mod key;
@@ -31,9 +33,12 @@ use crate::addon::{blocking, Gone};
 use crate::deps::Tools;
 use crate::history::History;
 use crate::model::{
-    CmdResult, CommandError, EnqueueRequest, ErrorCode, Job, JobId, ProbeResult, Settings,
-    TelegramAccount, TelegramApi, TelegramSend, TelegramStage, TelegramStatus,
+    CmdResult, CommandError, EnqueueRequest, ErrorCode, Job, JobId, ProbeResult, SeparationJob,
+    Settings, TelegramAccount, TelegramApi, TelegramSend, TelegramStage, TelegramStatus,
+    TranscriptJob,
 };
+use crate::separate::Separations;
+use crate::transcribe::Transcripts;
 use anyhow::Context;
 use api::{Api, Failure};
 use app::App;
@@ -83,6 +88,11 @@ pub trait TelegramEnv: Send + Sync + 'static {
     fn cancel(&self, id: JobId) -> Later<'_, CmdResult<()>>;
     /// What the site says there is at a link.
     fn probe<'a>(&'a self, url: &'a str) -> Later<'a, CmdResult<ProbeResult>>;
+
+    /// What takes the voice out of a file. How it goes is told with [`Telegram::heard_separation`].
+    fn separations(&self) -> CmdResult<Arc<Separations>>;
+    /// What writes down what a file says, and translates it. [`Telegram::heard_transcript`].
+    fn transcripts(&self) -> CmdResult<Arc<Transcripts>>;
 }
 
 /// How long it waits for things.
@@ -294,13 +304,16 @@ pub struct Telegram {
     /// Held while the bot changes.
     changing: Arc<tokio::sync::Mutex<()>>,
     /// Each one with how far it got.
-    runs: Runs<TelegramSend, Option<sends::Sent>>,
+    runs: Runs<sends::Sending, Option<sends::Sent>>,
     /// Held by the file on its way: they go one at a time.
     turn: Arc<Semaphore>,
     /// How the downloads that were asked for in the chat go.
     downloads: News<Job>,
     /// And their files, once they are on their way.
     files: Arc<News<TelegramSend>>,
+    /// The same of what is made from them.
+    separations: News<SeparationJob>,
+    transcripts: News<TranscriptJob>,
     /// Held while a site is asked for the qualities of a video of the chat.
     asks: Semaphore,
     /// Until when Telegram asked not to write.
@@ -399,13 +412,17 @@ impl Telegram {
             api: OnceLock::new(),
             state: Mutex::new(state),
             changing: Arc::default(),
-            runs: Runs::new(move |send| {
-                announce.send(send);
-                news.tell(&send.run_id, || send.clone());
+            runs: Runs::new(move |run: &sends::Sending| {
+                if run.whole {
+                    announce.send(&run.send);
+                }
+                news.tell(&run.send.run_id, || run.send.clone());
             }),
             turn: Arc::new(Semaphore::new(1)),
             downloads: News::default(),
             files,
+            separations: News::default(),
+            transcripts: News::default(),
             asks: Semaphore::new(ASKS_MAX),
             quiet: Mutex::default(),
         })

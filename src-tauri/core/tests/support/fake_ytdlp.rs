@@ -66,7 +66,10 @@
 //! nothing at all from a file that says `mute`. Asked for anything else, it writes its argv as a
 //! JSON line, or fails with what the file says after `unsavable`. If the file says `swollen <n>`,
 //! the pieces of more than n seconds are too large for Telegram. If it says `cover damaged`, its
-//! cover has no size and cannot be copied; if it says `cover stuck`, it cannot be taken out.
+//! cover has no size and cannot be copied; if it says `cover stuck`, it cannot be taken out. If it
+//! says `film`, FFprobe sees a video in it. Asked to put captions in the picture, it writes them
+//! below its argv, and says how it goes; if the file says `slowly <path>`, half way it writes that
+//! file and waits until somebody deletes it.
 //! Named `ymd-separate`, it reads that audio like `ymd-transcribe`: see [`separator`].
 //! Named `ymd-translate`, it shouts the sentences: see [`translator`].
 //! Named `ymd-transcribe`, it reads that audio and does what each line says: `{…}` is said as it
@@ -169,6 +172,11 @@ fn about(text: &str) -> serde_json::Value {
     }
     let sound = serde_json::json!({ "index": 0, "codec_type": "audio", "codec_name": "aac" });
     let mut streams = vec![cover];
+    if text.lines().any(|line| line == "film") {
+        streams.push(serde_json::json!({
+            "index": 2, "codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080,
+        }));
+    }
     if !text.ends_with("mute") {
         streams.push(sound);
     }
@@ -228,7 +236,13 @@ fn ffmpeg_saves(argv: &[String], to: &str) -> i32 {
         .next();
     let most = most.and_then(|n| n.trim_matches(['\0', ' ']).parse::<f64>().ok());
     let seconds = arg_value(argv, "-t").and_then(|t| t.parse::<f64>().ok());
-    let argv = serde_json::to_string(argv).expect("argv is serialisable");
+    let has_captions = arg_value(argv, "-vf").is_some_and(|vf| vf.contains("subtitles="));
+    let mut argv = serde_json::to_string(argv).expect("argv is serialisable");
+    if has_captions {
+        put_captions_in(&texts);
+        let captions = std::fs::read_to_string("captions.srt").expect("read the captions");
+        argv = format!("{argv}\n{captions}");
+    }
     std::fs::write(to, argv).expect("write the file");
     if most
         .zip(seconds)
@@ -238,6 +252,28 @@ fn ffmpeg_saves(argv: &[String], to: &str) -> i32 {
         file.and_then(|f| f.set_len(50_000_001)).expect("swell it");
     }
     0
+}
+
+/// Says how it goes, like FFmpeg with `-progress`.
+fn put_captions_in(texts: &[String]) {
+    let text = texts.first().expect("a video");
+    let seconds = text.split_whitespace().next().and_then(|n| n.parse().ok());
+    let seconds: f64 = seconds.expect("its duration");
+    let at = |seconds: f64| {
+        say(&format!(
+            "out_time_us={:.0}\nprogress=continue",
+            seconds * 1e6
+        ))
+    };
+    at(seconds / 2.0);
+    let mut wait = text.lines().filter_map(|line| line.strip_prefix("slowly "));
+    if let Some(file) = wait.next() {
+        std::fs::write(file, "half way").expect("say that it waits");
+        while Path::new(file).exists() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    at(seconds);
 }
 
 /// The streams an argv of FFmpeg takes.
@@ -289,7 +325,7 @@ fn separator(me: Option<&Path>, argv: &[String]) -> i32 {
             ("exit", code) => return code.parse().expect("an exit code"),
             ("hang", _) => sleep_forever(),
             // It is for FFmpeg.
-            ("unsavable" | "cover", _) => {}
+            ("unsavable" | "cover" | "film" | "slowly", _) => {}
             _ => say(line),
         }
     }

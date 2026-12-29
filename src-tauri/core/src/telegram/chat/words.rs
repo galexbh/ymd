@@ -1,7 +1,11 @@
 //! What the bot says, in the language of ymd. It speaks like the window: the same names, and the
 //! same reasons when something fails. Never a path, an account or a setting.
 
-use crate::model::{ErrorCode, Job, JobStage, Preset, TelegramSend, TelegramSendStage};
+use super::errands::What;
+use crate::model::{
+    ErrorCode, Job, JobStage, MediaKind, Preset, SeparationJob, SeparationStage, TelegramSend,
+    TelegramSendStage, TranscriptJob, TranscriptStage,
+};
 
 /// Characters of a title.
 const TITLE_CHARS: usize = 256;
@@ -9,6 +13,14 @@ const TITLE_CHARS: usize = 256;
 #[derive(Clone, Copy)]
 pub struct Words {
     pub english: bool,
+}
+
+/// Why the captions of a video go in a file of their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Apart {
+    Long,
+    Large,
+    Failed,
 }
 
 impl Words {
@@ -67,6 +79,35 @@ impl Words {
 
     pub fn music(self) -> &'static str {
         self.pick("Música", "Music")
+    }
+
+    /// The button of what is made from a file.
+    pub fn more(self) -> &'static str {
+        self.pick("Otros formatos", "Other formats")
+    }
+
+    pub fn voiceless(self) -> &'static str {
+        self.pick("Sin voz", "No voice")
+    }
+
+    pub fn text(self, kind: MediaKind) -> &'static str {
+        match kind {
+            MediaKind::Audio => self.pick("Letra", "Lyrics"),
+            MediaKind::Video => self.pick("Subtítulos", "Captions"),
+        }
+    }
+
+    pub fn translate(self) -> &'static str {
+        self.pick("Traducir", "Translate")
+    }
+
+    /// What is being made, in its message.
+    pub fn made(self, what: What, kind: MediaKind) -> &'static str {
+        match what {
+            What::Voiceless => self.voiceless(),
+            What::Text => self.text(kind),
+            What::Translation => self.pick("Traducción", "Translation"),
+        }
     }
 
     pub fn back(self) -> &'static str {
@@ -147,7 +188,8 @@ impl Words {
         self.pick("Eso ya terminó.", "That is over already.")
     }
 
-    fn number(self, seq: u64) -> String {
+    /// What tells a download from the others.
+    pub fn number(self, seq: u64) -> String {
         format!("{} {seq:06}", self.pick("N.º", "No."))
     }
 
@@ -172,9 +214,9 @@ impl Words {
         }
     }
 
-    /// The title, if it is known, and below it the number and how it goes.
-    pub fn card(self, title: Option<&str>, seq: u64, state: &str) -> String {
-        self.under(title, &format!("{} · {state}", self.number(seq)))
+    /// The title, if it is known, and below it which one it is and how it goes.
+    pub fn card(self, title: Option<&str>, which: &str, state: &str) -> String {
+        self.under(title, &format!("{which} · {state}"))
     }
 
     /// The title, if it is known, and below it what there is to say.
@@ -200,6 +242,93 @@ impl Words {
             JobStage::Paused => self.pick("En pausa", "Paused").into(),
             JobStage::Done | JobStage::Error | JobStage::Canceled => return None,
         })
+    }
+
+    fn preparing_audio(self) -> String {
+        self.pick("Preparando el audio", "Preparing the audio")
+            .into()
+    }
+
+    /// There is a file with that name, and ymd asks in its window whether to replace it.
+    fn in_the_way(self) -> String {
+        self.pick(
+            "Ya hay un archivo con ese nombre. Contesta en ymd si lo reemplaza.",
+            "A file with that name already exists. Answer in ymd whether to replace it.",
+        )
+        .into()
+    }
+
+    fn at(self, word: &str, share: Option<f64>) -> String {
+        match share {
+            Some(share) => format!("{word} {}", self.percent(share)),
+            None => word.into(),
+        }
+    }
+
+    /// How a separation goes. Nothing once it ended.
+    pub fn separating(self, job: &SeparationJob) -> Option<String> {
+        Some(match job.stage {
+            SeparationStage::Queued => self
+                .pick("En cola para separar", "Queued to separate")
+                .into(),
+            SeparationStage::Audio => self.preparing_audio(),
+            SeparationStage::Separating => {
+                self.at(self.pick("Separando", "Separating"), job.progress)
+            }
+            SeparationStage::Saving => self.pick("Guardando", "Saving").into(),
+            SeparationStage::Conflict => self.in_the_way(),
+            SeparationStage::Done | SeparationStage::Error | SeparationStage::Canceled => {
+                return None
+            }
+        })
+    }
+
+    /// How a transcript goes, or a translation. Nothing once it ended.
+    pub fn writing(self, job: &TranscriptJob) -> Option<String> {
+        Some(match job.stage {
+            TranscriptStage::Queued => self
+                .pick("En cola para transcribir", "Waiting to transcribe")
+                .into(),
+            TranscriptStage::Captions => self
+                .pick("Buscando subtítulos", "Looking for captions")
+                .into(),
+            TranscriptStage::Audio => self.preparing_audio(),
+            TranscriptStage::Transcribing => {
+                self.at(self.pick("Transcribiendo", "Transcribing"), job.progress)
+            }
+            TranscriptStage::Translating => {
+                self.at(self.pick("Traduciendo", "Translating"), job.progress)
+            }
+            TranscriptStage::Saving => self.pick("Guardando el texto", "Saving the text").into(),
+            TranscriptStage::Conflict => self.in_the_way(),
+            TranscriptStage::Done | TranscriptStage::Error | TranscriptStage::Canceled => {
+                return None
+            }
+        })
+    }
+
+    /// The captions, on their way to the picture.
+    pub fn putting_in(self, share: f64) -> String {
+        let word = self.pick("Poniendo los subtítulos", "Adding the captions");
+        self.at(word, Some(share))
+    }
+
+    /// The captions came in a file of their own.
+    pub fn apart(self, why: Apart) -> &'static str {
+        match why {
+            Apart::Long => self.pick(
+                "El video dura más de 2 horas, así que van aparte, en un archivo .srt.",
+                "The video is longer than 2 hours, so they come separately, in an .srt file.",
+            ),
+            Apart::Large => self.pick(
+                "El video no cabe ni en 480p, así que van aparte, en un archivo .srt.",
+                "The video doesn’t fit even in 480p, so they come separately, in an .srt file.",
+            ),
+            Apart::Failed => self.pick(
+                "No se pudieron poner en el video, así que van aparte, en un archivo .srt.",
+                "Couldn’t add them to the video, so they come separately, in an .srt file.",
+            ),
+        }
     }
 
     pub fn preparing(self) -> &'static str {
@@ -277,7 +406,20 @@ impl Words {
 
     pub fn failed(self, why: ErrorCode) -> String {
         let word = self.pick("Fallido", "Failed");
-        format!("{word}\n{}", self.reason(why))
+        let failed = format!("{word}\n{}", self.reason(why));
+        match why {
+            // The chat installs nothing.
+            ErrorCode::SeparatorMissing
+            | ErrorCode::TranscriberMissing
+            | ErrorCode::TranslatorMissing => {
+                let how = self.pick(
+                    "Instálalo en tu PC, en Add-ons.",
+                    "Install it on your PC, in Add-ons.",
+                );
+                format!("{failed}. {how}")
+            }
+            _ => failed,
+        }
     }
 
     /// The file is downloaded, and could not be sent.
@@ -375,7 +517,29 @@ impl Words {
             | E::TelegramBusy
             | E::TelegramBlocked
             | E::TelegramApi => ("Algo falló con Telegram", "Something failed with Telegram"),
-            // The rest are of other add-ons.
+            E::SeparatorMissing => ("Falta el Separador", "The Separator is missing"),
+            E::SeparateFailed => ("No se pudo separar la voz", "Couldn’t separate the voice"),
+            E::NoAudio => ("El archivo no tiene sonido", "The file has no sound"),
+            E::NoCaptions => (
+                "El sitio no tiene subtítulos que sirvan",
+                "The site has no captions that can be used",
+            ),
+            E::TranscriberMissing => ("Falta el Transcriptor", "The Transcriber is missing"),
+            E::TranscribeFailed => ("No se pudo transcribir", "Couldn’t transcribe the file"),
+            E::NoSpeech => (
+                "No se encontró voz en el archivo",
+                "No speech was found in the file",
+            ),
+            E::LanguageUnsupported => (
+                "El Transcriptor no entiende ese idioma",
+                "The Transcriber doesn’t understand that language",
+            ),
+            E::TranslatorMissing => ("Falta el Traductor", "The Translator is missing"),
+            E::TranslateFailed => ("No se pudo traducir", "Couldn’t translate the text"),
+            E::SameLanguage => (
+                "El texto ya está en ese idioma",
+                "The text is already in that language",
+            ),
             _ => (
                 "La descarga falló por un motivo inesperado",
                 "The download failed for an unexpected reason",
@@ -440,6 +604,17 @@ mod tests {
                 ErrorCode::TelegramTooLarge,
                 ErrorCode::TelegramUnreachable,
                 ErrorCode::TelegramFailed,
+                ErrorCode::SeparatorMissing,
+                ErrorCode::SeparateFailed,
+                ErrorCode::NoAudio,
+                ErrorCode::NoCaptions,
+                ErrorCode::TranscriberMissing,
+                ErrorCode::TranscribeFailed,
+                ErrorCode::NoSpeech,
+                ErrorCode::LanguageUnsupported,
+                ErrorCode::TranslatorMissing,
+                ErrorCode::TranslateFailed,
+                ErrorCode::SameLanguage,
                 ErrorCode::Unknown,
             ] {
                 let name = serde_json::to_value(code).unwrap();
@@ -450,6 +625,14 @@ mod tests {
             assert_eq!(stage["queued"], words.waiting());
             assert_eq!(stage["canceled"], words.canceled());
             assert_eq!(window["ledger"]["col"]["seq"], words.pick("N.º", "No."));
+            assert_eq!(window["transcript"]["translate"], words.translate());
+            let its = |name: &str| window[name]["stage"].as_object().unwrap().clone();
+            for (stage, name) in its("separate") {
+                assert_eq!(name, separation(words, stage));
+            }
+            for (stage, name) in its("transcript") {
+                assert_eq!(name, transcript(words, stage));
+            }
             for preset in crate::settings::builtin_presets() {
                 let name = &window["presets"]["builtin"][&preset.id];
                 assert_eq!(name, words.preset(&preset), "{}", preset.id);
@@ -457,17 +640,50 @@ mod tests {
         }
     }
 
+    fn separation(words: Words, stage: String) -> String {
+        let job = serde_json::json!({
+            "runId": crate::model::JobId::new_v4(), "itemId": 1, "title": "", "outputs": [],
+            "quality": "fast", "stage": stage, "progress": null, "eta": null, "missing": null,
+            "conflicts": [], "error": null,
+        });
+        let job = serde_json::from_value(job).unwrap();
+        words.separating(&job).unwrap()
+    }
+
+    fn transcript(words: Words, stage: String) -> String {
+        let job = serde_json::json!({
+            "runId": crate::model::JobId::new_v4(), "itemId": 1, "title": "", "stage": stage,
+            "progress": null, "source": null, "skipped": null, "language": null,
+            "translateTo": null, "missing": null, "conflicts": [], "error": null,
+        });
+        let job = serde_json::from_value(job).unwrap();
+        words.writing(&job).unwrap()
+    }
+
+    #[test]
+    fn what_is_missing_is_installed_on_the_pc() {
+        let [spanish, english] = BOTH;
+        assert_eq!(
+            spanish.failed(ErrorCode::SeparatorMissing),
+            "Fallido\nFalta el Separador. Instálalo en tu PC, en Add-ons."
+        );
+        assert_eq!(
+            english.failed(ErrorCode::TranslatorMissing),
+            "Failed\nThe Translator is missing. Install it on your PC, in Add-ons."
+        );
+    }
+
     #[test]
     fn a_title_takes_one_line() {
         let [words, _] = BOTH;
         let title = format!("Una\ncon\u{7}saltos {}", "á".repeat(500));
-        let card = words.card(Some(&title), 26, "En cola");
+        let card = words.card(Some(&title), &words.number(26), "En cola");
         let (first, second) = card.split_once('\n').unwrap();
         assert!(first.starts_with("Una con saltos ááá"), "{first}");
         assert_eq!(first.chars().count(), TITLE_CHARS);
         assert_eq!(second, "N.º 000026 · En cola");
         assert_eq!(
-            words.card(Some(" \n"), 26, "En cola"),
+            words.card(Some(" \n"), &words.number(26), "En cola"),
             "N.º 000026 · En cola"
         );
     }
