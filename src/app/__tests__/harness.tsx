@@ -8,6 +8,7 @@ import { useToasts } from "../../ui";
 import { resetDepsStore } from "../../store/deps";
 import { resetHistoryStore } from "../../store/history";
 import { resetJobsStore } from "../../store/jobs";
+import { resetKaraokeStore } from "../../store/karaoke";
 import { resetNav, useNav, type Route, type SettingsSection } from "../../store/nav";
 import { resetPendingStore } from "../../store/pending";
 import { resetClipboardStore } from "../../store/clipboard";
@@ -27,6 +28,7 @@ export function resetStores() {
   resetHistoryStore();
   resetTranscriptsStore();
   resetSeparationsStore();
+  resetKaraokeStore();
   resetTelegramStore();
   resetPendingStore();
   resetNav();
@@ -52,7 +54,8 @@ export async function renderApp(
   const user = userEvent.setup();
   const tick = async (ms = 0) => {
     await act(async () => {
-      await be.manualClock.advanceAsync(ms);
+      // With the real clock, time goes on by itself.
+      if (backend.clock !== "real") await be.manualClock.advanceAsync(ms);
     });
   };
   render(<App />);

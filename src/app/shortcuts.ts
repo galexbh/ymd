@@ -1,7 +1,8 @@
 // Global keyboard shortcuts. Ctrl on Windows/Linux, Cmd on macOS.
 import { useEffect } from "react";
 import { create } from "zustand";
-import { ROUTES, useNav } from "../store/nav";
+import { hasKaraoke, useDeps } from "../store/deps";
+import { sections, useNav } from "../store/nav";
 import { useReceive } from "../store/receive";
 import { focusUrlField, URL_INPUT_ID } from "../screens/receive/ingest";
 
@@ -15,10 +16,15 @@ export const SHORTCUTS: ShortcutDef[] = [
   { keys: ["Ctrl", "L"], id: "focusUrl" },
   { keys: ["Ctrl", "V"], id: "paste" },
   { keys: ["Enter"], id: "submit" },
-  { keys: ["Ctrl", "1–6"], id: "sections" },
+  // up to the last section on show: see `keysOf`
+  { keys: ["Ctrl", "1"], id: "sections" },
   { keys: ["Ctrl", ","], id: "settings" },
   { keys: ["?"], id: "help" },
 ];
+
+/** The keys of one, with as many sections as there are. */
+export const keysOf = ({ id, keys }: ShortcutDef, sectionCount: number): string[] =>
+  id === "sections" ? [keys[0], `1–${sectionCount}`] : keys;
 
 export const useShortcutHelp = create<{ open: boolean; set: (open: boolean) => void }>((set) => ({
   open: false,
@@ -54,9 +60,10 @@ export function handleShortcut(e: KeyboardEvent): boolean {
       return true;
     }
     const n = Number.parseInt(e.key, 10);
-    if (n >= 1 && n <= ROUTES.length) {
+    const section = sections(hasKaraoke(useDeps.getState().report))[n - 1];
+    if (section) {
       e.preventDefault();
-      nav.navigate(ROUTES[n - 1]);
+      nav.navigate(section);
       return true;
     }
     if (key === "v" && nav.route === "receive" && !isEditable(document.activeElement)) {

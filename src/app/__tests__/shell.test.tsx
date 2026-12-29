@@ -81,6 +81,8 @@ describe("shell", () => {
     fireEvent.keyDown(window, { key: "?" });
     const dialog = await screen.findByRole("dialog", { name: "Atajos de teclado" });
     expect(within(dialog).getByText("Ir al campo del enlace")).toBeInTheDocument();
+    // As many as sections there are: Karaoke only counts with its add-on.
+    expect(within(dialog).getByText("1–6")).toBeInTheDocument();
     await user.keyboard("{Escape}");
   });
 

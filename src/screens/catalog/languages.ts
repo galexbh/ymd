@@ -17,15 +17,20 @@ export const isUnderstood = (code: string) => UNDERSTOOD.has(code);
 /** What the translator knows: every one of them but Maltese. */
 export const isTranslated = (code: string) => code !== "mt";
 
-/** Name of a language in the language of the app: "español" → "Español". */
-export function languageName(code: string, locale: string): string {
-  let name: string | undefined;
+/** Name of a language in the language of the app, as it goes in a sentence: "español". */
+export function languageWord(code: string, locale: string): string {
   try {
-    name = new Intl.DisplayNames([locale], { type: "language" }).of(code);
+    return new Intl.DisplayNames([locale], { type: "language" }).of(code) ?? code;
   } catch {
     // not a language code
+    return code;
   }
-  if (!name) return code;
+}
+
+/** The same, alone in a list: "Español". */
+export function languageName(code: string, locale: string): string {
+  const name = languageWord(code, locale);
+  if (name === code) return code;
   return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
 }
 

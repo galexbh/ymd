@@ -222,6 +222,33 @@ describe("glass", () => {
   });
 });
 
+describe("a song that is being sung", () => {
+  it.each(["light", "dark"] as const)("reads well in %s", (theme) => {
+    const v = themes[theme];
+    const pairs = {
+      "--sing-ground": ["--sing-ink", "--sing-muted", "--sing-focus"],
+      "--sing-control": ["--sing-ink", "--sing-muted"],
+      "--sing-control-hover": ["--sing-ink", "--sing-muted"],
+      "--sing-band": ["--sing-text", "--sing-next", "--sing-sung"],
+      "--sing-sheet": ["--sing-text", "--accent"],
+    };
+    for (const [bg, inks] of Object.entries(pairs)) {
+      for (const ink of inks) {
+        const reads = contrastRatio(v[ink], v[bg]);
+        expect(reads, `${theme}: ${ink} on ${bg}`).toBeGreaterThanOrEqual(AA_TEXT);
+      }
+    }
+    // The bars are no text.
+    for (const bar of ["--sing-progress", "--sing-focus"]) {
+      expect(contrastRatio(v[bar], v["--sing-track"]), bar).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("is night in both themes", () => {
+    expect(light["--sing-ground"]).toBe(dark["--sing-ground"]);
+  });
+});
+
 describe("stylesheets", () => {
   // an unknown variable fails silently in the browser: the declaration is just dropped
   it("only use variables that exist", () => {

@@ -191,6 +191,22 @@
   --well-ink: var(--accent);
   --track: rgb(195 204 208 / 0.8);
   --line: rgb(142 156 163 / 0.3);
+
+  /* a song that is being sung: always night, around a band with the lyrics */
+  --sing-ground: #1c1138;
+  --sing-ink: #f6eedd;
+  --sing-muted: #cbbcf2;
+  --sing-track: #4a3a78;
+  --sing-progress: #ff7f73;
+  --sing-control: #322749;
+  --sing-control-hover: #483d59;
+  --sing-focus: #ffd36b;
+  --scrim-sing: rgb(91 63 196 / 0.24);
+  --sing-band: #f6eedd;
+  --sing-text: #2a1840;
+  --sing-next: #6b5a86;
+  --sing-sung: #b8323a;
+  --sing-sheet: #fdf9f0;
 }
 
 /* Dark: slate */
@@ -248,6 +264,22 @@
   --well-ink: var(--text);
   --track: rgb(74 90 98 / 0.65);
   --line: rgb(226 232 233 / 0.11);
+
+  /* a song that is being sung: always night, around a band with the lyrics */
+  --sing-ground: #1c1138;
+  --sing-ink: #f6eedd;
+  --sing-muted: #cbbcf2;
+  --sing-track: #4a3a78;
+  --sing-progress: #ff7f73;
+  --sing-control: #322749;
+  --sing-control-hover: #483d59;
+  --sing-focus: #ffd36b;
+  --scrim-sing: rgb(16 6 42 / 0.5);
+  --sing-band: #2b1d50;
+  --sing-text: #f6eedd;
+  --sing-next: #b9aade;
+  --sing-sung: #ffa3b8;
+  --sing-sheet: #3a2a66;
 }
 
 /* Opaque: the system asks for less transparency or forces its own colours. Same layout, solid

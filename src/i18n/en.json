@@ -169,6 +169,30 @@
       "title": "The file has no sound",
       "action": "There is nothing to separate."
     },
+    "karaoke_missing": {
+      "title": "Karaoke is missing",
+      "action": "Install it in Add-ons and prepare the song again."
+    },
+    "karaoke_failed": {
+      "title": "Karaoke stopped because of an error",
+      "action": "Retry. If it fails again, remove Karaoke in Add-ons, install it again and copy the technical detail if you need to report it."
+    },
+    "no_lyrics": {
+      "title": "No lyrics to sing were found",
+      "action": "Paste the lyrics yourself or try another option."
+    },
+    "lyrics_too_long": {
+      "title": "The lyrics are too long",
+      "action": "They can have 20,000 characters. Paste only the lyrics of this song."
+    },
+    "song_too_long": {
+      "title": "The song is too long",
+      "action": "Karaoke can prepare songs of up to 20 minutes."
+    },
+    "song_damaged": {
+      "title": "The prepared song can’t be opened",
+      "action": "Remove it from Karaoke and prepare it again from the Catalog."
+    },
     "telegram_key": {
       "title": "Telegram doesn’t accept your bot’s key",
       "action": "Open Telegram in Add-ons, turn it off and turn it on again with a new key."
@@ -254,6 +278,7 @@
     "receive": "Receive",
     "queue": "Ledger",
     "catalog": "Catalog",
+    "karaoke": "Karaoke",
     "deps": "Dependencies",
     "addons": "Add-ons",
     "settings": "Settings"
@@ -302,6 +327,9 @@
     "transcriptConflict": "Confirm whether to replace files",
     "separationDone": "Separation saved",
     "separationFailed": "Couldn’t separate “{{title}}”",
+    "karaokeDone": "Ready to sing",
+    "karaokeReview": "The lyrics need checking",
+    "karaokeFailed": "Couldn’t prepare “{{title}}”",
     "telegramDone": "Sent to Telegram",
     "telegramFailed": "Couldn’t send “{{title}}”",
     "openCatalog": "See it in the Catalog"
@@ -675,6 +703,119 @@
       "ready": "Everything is ready to separate"
     }
   },
+  "karaoke": {
+    "description": "Your songs, ready to sing with the lyrics on screen.",
+    "add": "Add a song",
+    "addHint": "Choose Sing in the ⋯ menu of a song",
+    "sing": "Sing",
+    "review": "Check the lyrics",
+    "remove": "Remove from Karaoke",
+    "toReview": "The lyrics need checking",
+    "back": "Back to Karaoke",
+    "cancel": "Cancel the preparation",
+    "cancelNamed": "Cancel the preparation of {{title}}",
+    "progressNamed": "Progress of the preparation of {{title}}",
+    "left": "{{time}} left",
+    "stage": {
+      "queued": "Queued to be prepared",
+      "lyrics": "Looking for the lyrics",
+      "audio": "Preparing the audio",
+      "separating": "Separating the voice",
+      "melody": "Following the melody",
+      "timing": "Timing the lyrics"
+    },
+    "empty": {
+      "title": "There are no songs yet",
+      "body": "Open the Catalog and choose Sing in the menu of a song. It is prepared once and stays here.",
+      "action": "Go to the Catalog"
+    },
+    "absent": {
+      "body": "Karaoke is an add-on. Install it to sing the songs of your Catalog."
+    },
+    "prepare": {
+      "title": "Prepare the song",
+      "about": "It is done only once, on your computer, and takes a few minutes. The original file is not touched.",
+      "from": "Where the lyrics come from",
+      "looking": "Looking for lyrics on the site",
+      "missing": "It also needs the Separator. It downloads {{size}}, only once.",
+      "start": "Prepare",
+      "startMissing": "Download and prepare",
+      "written": {
+        "name": "Use the lyrics of the site",
+        "hint": "A person wrote them, in {{language}}. You can sing as soon as the song is ready."
+      },
+      "pasted": {
+        "name": "Paste the lyrics",
+        "hint": "You give the text and ymd puts each line in its place. When it ends, you check them."
+      },
+      "draft": {
+        "name": "Start with a draft",
+        "hint": "ymd writes what it hears. It usually has mistakes, so when it ends you correct them.",
+        "unavailable": "This song needs the Transcriber, which is installed in Add-ons."
+      }
+    },
+    "field": {
+      "label": "Lyrics of the song",
+      "hint": "One phrase per line, and a blank line between verses.",
+      "tooLong": "They are too long: {{chars}} characters, and {{max}} fit."
+    },
+    "install": {
+      "body": "It downloads {{size}}, only once.",
+      "working": "Installing what is missing. The song will go on by itself",
+      "ready": "Everything is ready to prepare the song",
+      "chooseLyrics": "Choose other lyrics"
+    },
+    "lyrics": {
+      "list": "Lyrics",
+      "line": "Line {{n}}",
+      "play": "Listen to line {{n}}",
+      "stop": "Stop line {{n}}",
+      "unsure": "Hard to hear",
+      "about": {
+        "draft": "This song had no lyrics written by a person, so this is a draft. Correct what doesn’t match.",
+        "pasted": "These are the lyrics you pasted. Listen if each line comes in on time, and correct what doesn’t match.",
+        "written": "Somebody wrote these lyrics on the site of the song. If something doesn’t match, correct it."
+      },
+      "keys": "What you change is timed by itself when you save. Enter adds a line; the ones you leave empty are removed.",
+      "wholeLines": "This song marks the whole line, not each word.",
+      "left_one": "{{count}} line to check out of {{total}}",
+      "left_other": "{{count}} lines to check out of {{total}}",
+      "save": "Save and sing",
+      "saving": "Timing the lyrics",
+      "paste": "Paste other lyrics",
+      "pasteAbout": "They replace all the lyrics, with everything you corrected.",
+      "pasteAction": "Replace the lyrics"
+    },
+    "screen": {
+      "label": "Sing {{title}}",
+      "opening": "Opening the song",
+      "pause": "Pause",
+      "resume": "Continue",
+      "leave": "Leave",
+      "space": "Space",
+      "esc": "Esc",
+      "time": "{{at}} of {{total}}",
+      "music": "Music",
+      "voice": "Original voice",
+      "lyrics": "Lyrics",
+      "comesIn": "Comes in {{seconds}} s",
+      "noMore": "There are no more lyrics",
+      "paused": "Paused",
+      "why": {
+        "output": "There is no sound output. Connect your speakers or headphones and continue.",
+        "silence": "It stopped because ymd was out of view."
+      },
+      "again": "Start over",
+      "over": "The song is over",
+      "once": "Once more",
+      "other": "Another song"
+    },
+    "confirm": {
+      "title": "Remove from Karaoke?",
+      "body": "What was prepared to sing it is deleted, with the lyrics you corrected. The song stays in the Catalog.",
+      "missing": "Its file is no longer on the disk, so it can’t be prepared again."
+    }
+  },
   "telegram": {
     "state": {
       "on": "On",
@@ -932,7 +1073,11 @@
     },
     "separator": {
       "name": "Separator",
-      "locked": "The Separator can’t be changed while separations are running or queued. Wait for them to finish or cancel them in the Catalog."
+      "locked": "The Separator can’t be changed while there are separations or Karaoke songs under way or queued. Wait for them to finish, or cancel them."
+    },
+    "karaoke": {
+      "name": "Karaoke",
+      "locked": "Karaoke can’t be changed while it prepares a song or somebody sings. Wait for it to finish, or cancel it."
     },
     "confirmRemove": {
       "title": "Remove {{name}}",
@@ -950,7 +1095,8 @@
       "languages": "Languages",
       "downloaded": "Downloaded languages",
       "none": "None yet",
-      "madeWith": "Model"
+      "madeWith": "Model",
+      "needs": "It also needs"
     },
     "transcriber": {
       "tagline": "Turns what is said in your videos and audio into text.",
@@ -1004,6 +1150,23 @@
         }
       },
       "madeWith": "MDX-Net, by KUIELab, and Mel-Band RoFormer, by Kimberley Jensen (MIT)"
+    },
+    "karaoke": {
+      "tagline": "Sing your songs with the lyrics on screen.",
+      "about": "Takes a song from the Catalog, separates the voice from the music and shows you the lyrics in time, so you can sing over it. The original voice can stay low, as a guide.",
+      "how": "To use it, open the Catalog and choose Sing in the menu of a song. The first time it gets the song ready, which takes a few minutes. It is for personal use: the rights to the song still belong to its authors.",
+      "use": "Open Karaoke",
+      "features": {
+        "captions": {
+          "title": "The lyrics, in time",
+          "body": "The ones somebody wrote on the site, the ones you paste, or a draft to correct."
+        },
+        "offline": {
+          "title": "All on your computer",
+          "body": "The song is prepared and played on your PC. The site is only asked for the lyrics, and only when preparing."
+        }
+      },
+      "needs": "The Separator. If it is missing, it downloads with the first song."
     },
     "telegram": {
       "tagline": "Send a link from your phone and get the file back there.",

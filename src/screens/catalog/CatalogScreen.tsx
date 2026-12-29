@@ -17,6 +17,7 @@ import {
   Search,
   SearchX,
   Send,
+  Split,
   Trash2,
   Video,
   X,
@@ -25,6 +26,8 @@ import {
 import { useTranslation } from "react-i18next";
 import type {
   HistoryItem,
+  KaraokePrep,
+  KaraokePrepStage,
   MediaKind,
   SeparationJob,
   SeparationStage,
@@ -66,7 +69,8 @@ import { openItem, showInFolder } from "../../app/native";
 import { PAGE_SIZE, useHistory } from "../../store/history";
 import { useNav } from "../../store/nav";
 import { useReceive } from "../../store/receive";
-import { depById, isPresent, isReady, useDeps } from "../../store/deps";
+import { depById, hasKaraoke, isPresent, isReady, useDeps } from "../../store/deps";
+import { toReview, useKaraoke } from "../../store/karaoke";
 import { useSeparations } from "../../store/separations";
 import { API_LIMIT, useTelegram } from "../../store/telegram";
 import { useTranscripts } from "../../store/transcripts";
@@ -75,6 +79,8 @@ import { ScreenHeader } from "../shared/ScreenHeader";
 import { historyPresetName, limitSize } from "../shared/labels";
 import { SeqFigure } from "../shared/SeqFigure";
 import screen from "../shared/screen.module.css";
+import { PrepareDialog } from "../karaoke/PrepareDialog";
+import { PrepNotice } from "../karaoke/PrepNotice";
 import { focusUrlField } from "../receive/ingest";
 import { AddonNotice, ConflictNotice } from "./Notices";
 import { SeparateDialog } from "./SeparateDialog";
@@ -525,12 +531,30 @@ function SeparationStatus({ run }: { run: SeparationJob }) {
   return (
     <RunStatus
       title={title}
-      icon={stage === "queued" ? Clock : MicVocal}
+      icon={stage === "queued" ? Clock : Split}
       stage={t(`separate.stage.${stage}`)}
       progress={run.progress}
       label={t("separate.progressNamed", { title })}
     >
       {run.eta !== null && t("separate.left", { time: formatEta(run.eta) })}
+    </RunStatus>
+  );
+}
+
+/** How the preparation of a song is going, and how much is left. */
+function PrepStatus({ run }: { run: KaraokePrep }) {
+  const { t } = useTranslation();
+  const { title } = run;
+  const stage = run.stage as Exclude<KaraokePrepStage, "done" | "error" | "canceled">;
+  return (
+    <RunStatus
+      title={title}
+      icon={stage === "queued" ? Clock : MicVocal}
+      stage={t(`karaoke.stage.${stage}`)}
+      progress={run.progress}
+      label={t("karaoke.progressNamed", { title })}
+    >
+      {run.eta !== null && t("karaoke.left", { time: formatEta(run.eta) })}
     </RunStatus>
   );
 }
@@ -571,18 +595,24 @@ function CatalogRow({ item }: { item: HistoryItem }) {
   const separation = useSeparations((st) => st.byItem[item.id]);
   const send = useTelegram((st) => st.byItem[item.id]);
   const telegram = useTelegram((st) => (st.status?.stage === "on" ? st.status : null));
-  const [asking, setAsking] = useState<"transcript" | "separation" | null>(null);
+  const karaoke = useDeps((st) => hasKaraoke(st.report));
+  const song = useKaraoke((st) => st.songs?.find((one) => one.itemId === item.id));
+  const prep = useKaraoke((st) => st.byItem[item.id]);
+  const [asking, setAsking] = useState<"transcript" | "separation" | "karaoke" | null>(null);
   const transcribing = transcript && !isStopped(transcript) ? transcript : null;
   const separating = separation && !isStopped(separation) ? separation : null;
   const sending = send && !isStopped(send) ? send : null;
-  const notices = [transcript, separation, send].filter((run) => isStopped(run)).length;
+  const preparing = prep && !isStopped(prep) ? prep : null;
+  const notices = [transcript, separation, prep, send].filter((run) => isStopped(run)).length;
   const stopTranscript = () => void useTranscripts.getState().cancel(transcribing!.runId);
   const stopSeparation = () => void useSeparations.getState().cancel(separating!.runId);
+  const stopPrep = () => void useKaraoke.getState().cancel(preparing!.runId);
   const stopSend = () => void useTelegram.getState().cancel(sending!.runId);
   // Some can wait their turn: the button is for the one at work, and the menu has them all.
   const underWay = [
     separating && { run: separating, name: "separate" as const, stop: stopSeparation },
     transcribing && { run: transcribing, name: "transcript" as const, stop: stopTranscript },
+    preparing && { run: preparing, name: "karaoke" as const, stop: stopPrep },
     sending && { run: sending, name: "telegram.send" as const, stop: stopSend },
   ].filter((work) => !!work);
   const atWork: (typeof underWay)[number] | undefined =
@@ -593,6 +623,10 @@ function CatalogRow({ item }: { item: HistoryItem }) {
     rx.setKind(item.kind);
     rx.setUrl(item.url);
     void rx.runProbe(item.url);
+  };
+  const sing = () => {
+    if (song) useNav.getState().openSong(toReview(song) ? "lyrics" : "sing", item.id);
+    else setAsking("karaoke");
   };
   const { title } = item;
   const tooLarge = telegram && item.size !== null && item.size > telegram.fileLimit;
@@ -614,9 +648,14 @@ function CatalogRow({ item }: { item: HistoryItem }) {
       : separator &&
         item.exists && {
           label: t("separate.action"),
-          icon: MicVocal,
+          icon: Split,
           onSelect: () => setAsking("separation"),
         },
+    preparing
+      ? { label: t("karaoke.cancel"), icon: X, onSelect: stopPrep }
+      : karaoke &&
+        // What was prepared can be sung without the file.
+        (item.exists || !!song) && { label: t("karaoke.sing"), icon: MicVocal, onSelect: sing },
     sending
       ? { label: t("telegram.send.cancel"), icon: X, onSelect: stopSend }
       : telegram &&
@@ -670,6 +709,7 @@ function CatalogRow({ item }: { item: HistoryItem }) {
               <>
                 {transcribing && <TranscriptStatus run={transcribing} />}
                 {separating && <SeparationStatus run={separating} />}
+                {preparing && <PrepStatus run={preparing} />}
                 {sending && <SendStatus run={sending} />}
               </>
             ) : item.exists ? (
@@ -750,6 +790,7 @@ function CatalogRow({ item }: { item: HistoryItem }) {
           open={asking === "separation"}
           onClose={() => setAsking(null)}
         />
+        <PrepareDialog item={asking === "karaoke" ? item : null} onClose={() => setAsking(null)} />
       </LedgerCell>
     </LedgerRow>
   );
@@ -759,7 +800,11 @@ function CatalogRow({ item }: { item: HistoryItem }) {
       {row}
       {isStopped(transcript) && (
         <LedgerRow
-          className={isStopped(separation) || isStopped(send) ? s.rowWithNotice : undefined}
+          className={
+            isStopped(separation) || isStopped(prep) || isStopped(send)
+              ? s.rowWithNotice
+              : undefined
+          }
           data-testid={`catalog-transcript-${item.id}`}
         >
           <LedgerCell colSpan={columns} className={s.noticeCell}>
@@ -778,11 +823,26 @@ function CatalogRow({ item }: { item: HistoryItem }) {
       )}
       {isStopped(separation) && (
         <LedgerRow
-          className={isStopped(send) ? s.rowWithNotice : undefined}
+          className={isStopped(prep) || isStopped(send) ? s.rowWithNotice : undefined}
           data-testid={`catalog-separation-${item.id}`}
         >
           <LedgerCell colSpan={columns} className={s.noticeCell}>
             <SeparationNotice run={separation} item={item} backToRow={backToRow} />
+          </LedgerCell>
+        </LedgerRow>
+      )}
+      {isStopped(prep) && (
+        <LedgerRow
+          className={isStopped(send) ? s.rowWithNotice : undefined}
+          data-testid={`catalog-karaoke-${item.id}`}
+        >
+          <LedgerCell colSpan={columns} className={s.noticeCell}>
+            <PrepNotice
+              run={prep}
+              url={item.url}
+              onChooseLyrics={() => setAsking("karaoke")}
+              backToRow={backToRow}
+            />
           </LedgerCell>
         </LedgerRow>
       )}

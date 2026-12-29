@@ -26,7 +26,7 @@ describe("mock backend — dependencies", () => {
   it("first-run: everything missing, no JS runtime, not onboarded, empty history", async () => {
     installMockBackend({ scenario: "first-run", clock: "manual" });
     const r = await api.depsReport();
-    expect(r.deps.map((d) => d.state)).toEqual(Array(8).fill("missing"));
+    expect(r.deps.map((d) => d.state)).toEqual(Array(9).fill("missing"));
     expect(r.jsRuntime).toBeNull();
     expect(r.binDir).toBe("C:\\Users\\ana\\AppData\\Local\\ymd\\bin");
     expect((await api.settingsGet()).onboarded).toBe(false);
