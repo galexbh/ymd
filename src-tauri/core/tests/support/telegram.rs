@@ -47,6 +47,8 @@ struct State {
     messages: i64,
     /// Connections that are open.
     open: usize,
+    /// What it takes to answer, except to who waits for messages.
+    delay: Duration,
 }
 
 #[derive(Clone)]
@@ -81,6 +83,11 @@ impl Telegram {
     pub fn next(&self, method: &'static str, reply: Reply) {
         let mut state = self.state.lock().unwrap();
         state.replies.entry(method).or_default().push_back(reply);
+    }
+
+    /// From now on, it takes this long to answer what it already did.
+    pub fn answers_after(&self, delay: Duration) {
+        self.state.lock().unwrap().delay = delay;
     }
 
     pub fn asked(&self) -> Vec<Asked> {
@@ -183,13 +190,20 @@ impl Telegram {
                 limit: number("limit").map_or(100, |n| usize::try_from(n).unwrap()),
                 patience: Duration::from_secs(what["timeout"].as_u64().unwrap_or(0)),
             };
-            self.state.lock().unwrap().asked.push(Asked {
-                key: key.to_owned(),
-                method: method.to_owned(),
-                what,
-                files,
-                whole: most == length,
-            });
+            let delay = {
+                let mut state = self.state.lock().unwrap();
+                state.asked.push(Asked {
+                    key: key.to_owned(),
+                    method: method.to_owned(),
+                    what,
+                    files,
+                    whole: most == length,
+                });
+                state.delay
+            };
+            if method != "getUpdates" {
+                std::thread::sleep(delay);
+            }
             let answer = match reply {
                 Some(Reply::HangUp(_) | Reply::Silence) => return Ok(()),
                 Some(Reply::Freeze(_)) => {

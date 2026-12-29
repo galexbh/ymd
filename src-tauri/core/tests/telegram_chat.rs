@@ -781,6 +781,23 @@ async fn a_video_that_does_not_fit_is_offered_smaller() {
     close(app).await;
 }
 
+/// The person sees the button before ymd knows that it is there. When the answer is lost, long before.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_smaller_copy_can_be_asked_for_at_once() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.server.person_presses(ANA, 1, "format:best");
+    pc.hears("Listo: lo que pidas").await;
+    pc.server.answers_after(Duration::from_millis(300));
+    pc.ana_says(&page("sized/50000001"));
+    let (_, buttons) = pc.hears("Pesa").await;
+    pc.ana_presses(&buttons[0]);
+    assert_eq!(pc.gets(1).await[0].1, "Fake Video (480p).mp4");
+    pc.has_no_orders().await;
+    assert_eq!(app.jobs.list().len(), 2);
+    close(app).await;
+}
+
 /// The archive has the video, and the copy is of that one.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_archive_does_not_stop_a_smaller_copy() {
@@ -1023,7 +1040,11 @@ async fn a_file_left_half_way_goes_again() {
     let app = pc.linked().await;
     pc.server.next("sendAudio", Reply::Freeze(0));
     pc.ana_says(&page("success"));
-    pc.hears("· Enviando").await;
+    // Before that, it is the next one that does not end.
+    eventually("it is on its way", || {
+        !pc.server.asked_for("sendAudio").is_empty()
+    })
+    .await;
     close(app).await;
     assert!(pc.files().is_empty());
     let app = pc.open(|_| {}).await;
@@ -1079,7 +1100,10 @@ async fn turning_it_off_cuts_the_chat() {
     pc.ana_says(&page("slow/60"));
     pc.hears("Descargando").await;
     app.telegram.off().await.unwrap();
+    // What had already left.
+    tokio::time::sleep(Duration::from_millis(100)).await;
     let asked = pc.server.asked().len();
+    assert_ne!(app.jobs.list()[0].stage, JobStage::Done);
     pc.ana_says(&page("success"));
     eventually("the download ends", || {
         app.jobs.list()[0].stage == JobStage::Done

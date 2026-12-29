@@ -187,7 +187,9 @@ impl Chat {
             return false;
         }
         let url = self.telegram.memory(|chat| {
-            let mut offers = chat.orders.iter().filter(|o| o.step == Step::Offer);
+            // The button is there before Telegram says so, and that answer can be lost.
+            let offered = |o: &&Order| matches!(o.step, Step::Offer | Step::Send(_));
+            let mut offers = chat.orders.iter().filter(offered);
             offers.find(|o| o.job == *id).map(|o| o.url.clone())
         });
         let Some(url) = url.flatten() else {

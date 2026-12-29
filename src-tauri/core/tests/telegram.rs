@@ -286,10 +286,26 @@ impl Harness {
         self.server
             .person_says(ANA, &format!("/start {}", self.code()));
         eventually("linked", || self.stage() == TelegramStage::On).await;
+        self.settled().await;
+    }
+
+    /// The bot has everything it is given once it is linked, all at the same time, and ymd listens
+    /// to the chat.
+    async fn settled(&self) {
+        let given = [
+            "sendMessage",
+            "setMyCommands",
+            "setMyShortDescription",
+            "setMyDescription",
+            "setMyProfilePhoto",
+        ];
         eventually("dressed", || {
-            !self.server.asked_for("setMyProfilePhoto").is_empty()
+            let mut given = given.iter();
+            given.all(|method| !self.server.asked_for(method).is_empty())
         })
         .await;
+        eventually("it was read", || self.server.waiting() == 0).await;
+        self.until_listening().await;
     }
 
     fn song(&self, name: &str) -> PathBuf {
@@ -682,10 +698,7 @@ async fn pressing_start_links_the_account() {
     assert_eq!((status.link, status.trouble), (None, None));
     assert_eq!(status.account.map(|a| a.id), Some(ANA));
 
-    eventually("dressed", || {
-        !h.server.asked_for("setMyProfilePhoto").is_empty()
-    })
-    .await;
+    h.settled().await;
     let hello = &h.server.asked_for("sendMessage")[0].what;
     assert_eq!(hello["chat_id"], ANA);
     assert_eq!(hello.get("parse_mode"), None);
