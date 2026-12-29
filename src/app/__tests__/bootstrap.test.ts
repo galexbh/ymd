@@ -58,6 +58,21 @@ describe("announce (a download was filed)", () => {
   });
 });
 
+describe("announce (a download that is not in the catalog)", () => {
+  it.each([
+    [null, "El archivo se descargó, pero no está en el Catálogo"],
+    [3, "Al menos un archivo de la lista se descargó, pero no está en el Catálogo"],
+  ])("does not say that it was filed (%s)", (playlistCount, title) => {
+    const over = { filepath: "C:\\a.mp4", notFiled: true, playlistCount };
+    announce({ ...job("done"), ...over }, { ...job("downloading"), ...over });
+    const [toast, ...rest] = useToasts.getState().toasts;
+    expect(rest).toEqual([]);
+    expect(toast).toMatchObject({ tone: "warning", title, body: "Clip" });
+    // the file is there
+    expect(toast.actions).toHaveLength(1);
+  });
+});
+
 describe("useBootstrap", () => {
   it("a failed event subscription is reported, not left as an unhandled rejection", async () => {
     installMockBackend({ clock: "manual" });

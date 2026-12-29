@@ -2,7 +2,7 @@
 import { useEffect } from "react";
 import i18n from "../i18n";
 import type { Job } from "../ipc/types";
-import { useToasts } from "../ui";
+import { type Toast, useToasts } from "../ui";
 import { connectDeps } from "../store/deps";
 import { useHistory } from "../store/history";
 import { connectJobs, onJobChange } from "../store/jobs";
@@ -23,9 +23,12 @@ import { connectAppUpdates } from "./updateNotice";
 export function announce(job: Job, prev: Job | undefined) {
   if (job.stage !== "done" || !prev || prev.stage === "done") return;
   const title = job.title ?? job.url;
+  const list = job.playlistCount !== null && job.playlistCount > 1;
+  const how: Pick<Toast, "tone" | "title" | "body"> = job.notFiled
+    ? { tone: "warning", title: i18n.t(`ledger.notFiled.${list ? "list" : "file"}`), body: title }
+    : { tone: "success", title: i18n.t("toast.archived", { title }) };
   useToasts.getState().push({
-    tone: "success",
-    title: i18n.t("toast.archived", { title }),
+    ...how,
     actions: job.filepath
       ? [
           {
