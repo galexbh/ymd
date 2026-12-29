@@ -59,7 +59,7 @@ pub fn launch<A: AsRef<OsStr>>(
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()?;
-    // Reap it whenever it exits.
+    // Only to reap it when it exits: how it ends says nothing to ymd, so the result is dropped.
     tokio::spawn(async move {
         let _ = child.wait().await;
     });

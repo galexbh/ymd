@@ -64,6 +64,7 @@ fn open(target: &OsStr) -> std::io::Result<()> {
 /// What to change in `vars` to take `mount` out of them. The rest of a list stays, without its
 /// empty entries: the AppImage leaves one, and a library path takes it for the current folder.
 fn changes(vars: impl Iterator<Item = (OsString, OsString)>, mount: &Path) -> Changes {
+    // Without it, the name in `APPDIR` is the only one there is to look for.
     let real = mount.canonicalize().ok();
     let is_its = |entry: &PathBuf| {
         entry.starts_with(mount) || real.as_deref().is_some_and(|real| entry.starts_with(real))
@@ -77,6 +78,7 @@ fn changes(vars: impl Iterator<Item = (OsString, OsString)>, mount: &Path) -> Ch
             return None;
         }
         entries.retain(|entry| !entry.as_os_str().is_empty() && !is_its(entry));
+        // It only fails for an entry with a separator, and these come from splitting by it.
         let rest = std::env::join_paths(entries).ok();
         Some((name, rest.filter(|rest| !rest.is_empty())))
     })
@@ -185,7 +187,7 @@ mod tests {
         if std::env::var_os(INSIDE).is_none() {
             let home = tempfile::tempdir()?;
             let test = "process::appimage::tests::the_programs_ymd_starts_do_not_get_it";
-            let out = Command::new(&exe)
+            let out = tokio::process::Command::new(&exe)
                 .args(["--exact", test])
                 .env(INSIDE, "1")
                 .env("APPDIR", mount)
@@ -194,7 +196,8 @@ mod tests {
                 .env("LD_LIBRARY_PATH", list(&[mount, Path::new("/opt/mine")])?)
                 .env("HOME", home.path())
                 .current_dir(mount)
-                .output()?;
+                .output()
+                .await?;
             assert!(out.status.success(), "{out:?}");
             assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
             return Ok(());
@@ -204,7 +207,9 @@ mod tests {
         let home = std::env::home_dir().context("no home")?.canonicalize()?;
         assert_eq!(Path::new(place.trim_end()), home);
         let started = command("env").output().await?.stdout;
-        let asked = stdout_within(Command::new("env"), QUERY_TIMEOUT).context("no answer")?;
+        let ask = || stdout_within(Command::new("env"), QUERY_TIMEOUT);
+        let asked = tokio::task::spawn_blocking(ask).await?;
+        let asked = asked.context("no answer")?;
         for out in [started, asked] {
             let out = String::from_utf8(out)?;
             let has = |line: &str| out.lines().any(|l| l == line);
