@@ -1,6 +1,7 @@
 //! A file for a chat, the same whichever way it goes: through the Bot API ([`super::api`]) or
 //! straight to Telegram's servers ([`super::direct`]).
 
+use super::api::Button;
 use std::path::Path;
 
 pub struct Parcel<'a> {
@@ -10,6 +11,8 @@ pub struct Parcel<'a> {
     pub what: What,
     /// A JPEG.
     pub picture: Option<&'a [u8]>,
+    /// The rows of buttons under it.
+    pub buttons: Vec<Vec<Button>>,
 }
 
 /// What Telegram should take it for. The durations are in seconds.

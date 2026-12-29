@@ -115,6 +115,8 @@ pub struct Recording {
     pub video_id: Option<String>,
     /// A section, not the whole video.
     pub clip: bool,
+    /// The one it was downloaded with; `None` before v2.
+    pub preset_id: Option<String>,
 }
 
 impl History {
@@ -481,6 +483,33 @@ impl History {
             .optional()?)
     }
 
+    /// The newest download of the same video as `id`, whole and with its file still on disk, that
+    /// was made with one of these two presets. Returns its number too.
+    pub fn made_as(&self, id: i64, presets: [&str; 2]) -> anyhow::Result<Option<(i64, u64)>> {
+        let found = {
+            let conn = self.conn();
+            let mut stmt = conn.prepare(
+                "SELECT other.id, COALESCE(other.seq, 0), other.filepath FROM downloads AS other
+                 JOIN downloads AS this ON this.id = ?1
+                 WHERE other.video_id = this.video_id AND other.extractor IS this.extractor
+                 AND other.clip = 0 AND other.preset_id IN (?2, ?3)
+                 ORDER BY other.completed_at DESC, other.id DESC",
+            )?;
+            let row = |r: &Row| Ok((r.get(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?));
+            let rows = stmt.query_map(params![id, presets[0], presets[1]], row)?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let mut drives = Drives::default();
+        let there = found.into_iter().find(|(_, _, file)| {
+            let file = Path::new(file);
+            drives.connected(file) && file.exists()
+        });
+        Ok(match there {
+            Some((id, seq, _)) => Some((id, u64::try_from(seq)?)),
+            None => None,
+        })
+    }
+
     /// Whether some recorded download is this file.
     pub fn has_file(&self, filepath: &str) -> anyhow::Result<bool> {
         Ok(self.conn().query_row(
@@ -495,7 +524,8 @@ impl History {
         Ok(self
             .conn()
             .query_row(
-                "SELECT id, url, title, filepath, kind, video_id, clip FROM downloads WHERE id = ?1",
+                "SELECT id, url, title, filepath, kind, video_id, clip, preset_id FROM downloads
+                 WHERE id = ?1",
                 [id],
                 |r| {
                     let kind: String = r.get(4)?;
@@ -507,6 +537,7 @@ impl History {
                         kind: parse_kind(&kind),
                         video_id: r.get(5)?,
                         clip: r.get(6)?,
+                        preset_id: r.get(7)?,
                     })
                 },
             )

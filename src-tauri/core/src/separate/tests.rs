@@ -46,6 +46,7 @@ fn what_nobody_waits_for_is_removed_where_it_may_block() {
             kind: MediaKind::Audio,
             video_id: None,
             clip: false,
+            preset_id: None,
         },
         stamp: Stamp::of(root.path()).unwrap(),
         drafts: Vec::new(),

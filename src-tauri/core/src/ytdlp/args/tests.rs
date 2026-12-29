@@ -469,6 +469,28 @@ fn a_smaller_copy_has_a_name_of_its_own() {
     );
 }
 
+/// Of two MP3 of the same song, the second one would be the first.
+#[test]
+fn each_format_has_a_name_of_its_own() {
+    let w = windows();
+    let settings = crate::settings::defaults(Path::new("v"), Path::new("a"));
+    let argv = |id: &str| {
+        let preset = crate::settings::preset(&settings, id).unwrap();
+        let mut s = spec(&preset, &w, None, false, false, vec![]);
+        s.filename_template = "%(title)s.%(ext)s";
+        download_args(&s)
+    };
+    let (usual, other) = (argv("mp3-320"), argv("other-mp3-320"));
+    let name = "%(title)s [%(id)s] (MP3 320k).%(ext)s";
+    assert!(other.iter().any(|arg| arg == name), "{other:?}");
+    // It is the same otherwise.
+    let rest = |argv: Vec<String>| -> Vec<String> {
+        let is_name = |arg: &String| arg.starts_with("%(title)s [");
+        argv.into_iter().filter(|arg| !is_name(arg)).collect()
+    };
+    assert_eq!(rest(usual), rest(other));
+}
+
 /// Most disks take names of 255 bytes, and a site takes longer ones for a playlist.
 #[test]
 fn the_folder_of_a_playlist_has_a_limit() {

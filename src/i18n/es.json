@@ -702,7 +702,7 @@
     "on": {
       "about": "Comparte con tu bot el enlace de un video o una canción, y el archivo te llega al chat. Lo que ya tienes lo mandas desde el Catálogo, con Enviar a Telegram en el menú del archivo.",
       "how": "La PC tiene que estar encendida, con ymd abierto o en segundo plano. Si no, Telegram guarda tus enlaces hasta 24 h y ymd los descarga al volver.",
-      "format": "M4A (AAC) hasta que lo cambies. Escribe /formato en el chat y elige uno de Ajustes → Preajustes.",
+      "format": "M4A (AAC) hasta que lo cambies. Pide un archivo en otro formato con sus botones y toca Pedir siempre así.",
       "limit": "{{size}}. Un audio más grande llega en partes. Si pides un video que no cabe, el bot te ofrece otra calidad.",
       "limitApi": "{{size}}. Los audios y los videos llegan enteros.",
       "notKept": {

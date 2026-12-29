@@ -90,18 +90,32 @@ impl Chat {
         links.unwrap_or_default()
     }
 
-    /// Puts a link in the queue. Not when there are too many already.
-    pub(super) async fn order(&self, url: String, preset: String, asked: Option<i64>) -> bool {
-        let telegram = &self.telegram;
-        let under_way = telegram.memory(|chat| {
+    /// Whether that link is on its way already in that format.
+    pub(super) fn is_at(&self, url: &str, preset: &str) -> bool {
+        let same = |o: &Order| o.url == url && o.preset == preset && o.step != Step::Offer;
+        let is_at = self.telegram.memory(|chat| chat.orders.iter().any(same));
+        is_at.unwrap_or_default()
+    }
+
+    /// Whether one more can be under way. Says it when it can't.
+    fn has_room(&self) -> bool {
+        let under_way = self.telegram.memory(|chat| {
             let orders = chat.orders.iter();
             orders.filter(|order| order.step != Step::Offer).count()
         });
-        let words = self.words();
-        if under_way.is_none_or(|orders| orders >= ORDERS_MAX) {
-            self.say(words.too_many(ORDERS_MAX), Vec::new());
+        let room = under_way.is_some_and(|orders| orders < ORDERS_MAX);
+        if !room {
+            self.say(self.words().too_many(ORDERS_MAX), Vec::new());
+        }
+        room
+    }
+
+    /// Puts a link in the queue. Not when there are too many already.
+    pub(super) async fn order(&self, url: String, preset: String, asked: Option<i64>) -> bool {
+        if !self.has_room() {
             return false;
         }
+        let (telegram, words) = (&self.telegram, self.words());
         let request = EnqueueRequest {
             url: url.clone(),
             preset_id: preset.clone(),
@@ -130,10 +144,33 @@ impl Chat {
             message: None,
             step: Step::Download,
         };
+        self.begin(order).await;
+        true
+    }
+
+    /// Sends the file of that link the catalog has already in that format.
+    pub(super) async fn order_made(&self, url: String, preset: String, item: i64, seq: u64) {
+        if !self.has_room() {
+            return;
+        }
+        self.begin(Order {
+            // Of no download.
+            job: JobId::new_v4(),
+            seq,
+            url,
+            preset,
+            asked: None,
+            message: None,
+            step: Step::Send(item),
+        })
+        .await;
+    }
+
+    async fn begin(&self, order: Order) {
+        let telegram = &self.telegram;
         telegram.note(|chat| chat.orders.push(order.clone())).await;
         let me = self.clone();
         telegram.while_in_use(async move { me.see_to(order).await });
-        true
     }
 
     /// Goes on with what another session of ymd left half way.
@@ -279,7 +316,7 @@ impl Chat {
                 Err(words.nothing().into())
             }
             (Ok(None), Some(kind)) if !saved => {
-                let earlier = self.downloaded_before(&order.url, kind).await;
+                let earlier = self.downloaded_before(order, kind).await;
                 earlier.ok_or_else(|| words.skipped().into())
             }
             (_, Some(_)) => Err(words.unfiled().into()),
@@ -287,17 +324,25 @@ impl Chat {
         }
     }
 
-    /// With its archive, yt-dlp skips what it downloaded once: the one there is goes.
-    async fn downloaded_before(&self, url: &str, kind: MediaKind) -> Option<i64> {
-        let probe = self.telegram.env.probe(url).await.ok()?;
+    /// With its archive, yt-dlp skips what it downloaded once: the one there is goes. If there are
+    /// several, the one in the format that was asked for.
+    async fn downloaded_before(&self, order: &Order, kind: MediaKind) -> Option<i64> {
+        let probe = self.telegram.env.probe(&order.url).await.ok()?;
         let (site, id) = (probe.site, probe.id?);
+        let settings = self.telegram.env.settings();
+        let preset = order.preset.clone();
+        let other = settings::other_id(&settings, &preset).unwrap_or_default();
         let me = self.clone();
-        let owned = blocking(move || {
-            let video = MediaRef { site, id };
-            Ok(me.telegram.env.history().owned(&[video])?)
+        let found = blocking(move || {
+            let history = me.telegram.env.history();
+            let owned = history.owned(&[MediaRef { site, id }])?;
+            let Some(last) = owned.into_iter().find(|o| o.item.kind == kind) else {
+                return Ok(None);
+            };
+            let same = history.made_as(last.item.id, [&preset, &other])?;
+            Ok(Some(same.map_or(last.item.id, |(same, _)| same)))
         });
-        let mut owned = owned.await.ok()?.into_iter();
-        Some(owned.find(|o| o.item.kind == kind)?.item.id)
+        found.await.ok().flatten()
     }
 
     /// Sends the file and follows it.
@@ -306,7 +351,8 @@ impl Chat {
         self.now_at(&order.job, Step::Send(item)).await;
         let run = JobId::new_v4();
         let mut news = telegram.files.follow(run);
-        let send = match telegram.dispatch(item, run, true).await {
+        let usual = settings::usual_id(&telegram.env.settings(), &order.preset);
+        let send = match telegram.dispatch(item, run, true, usual).await {
             Ok(send) => send,
             Err(e) => return self.stays(card, e.code),
         };
@@ -360,10 +406,14 @@ impl Chat {
         };
         let settings = telegram.env.settings();
         let preset = settings::preset(&settings, &order.preset);
-        let below = preset.and_then(|preset| preset.video.max_height);
+        let most = preset.and_then(|preset| preset.video.max_height);
         let limit = telegram.limits().file;
         let copy = match telegram.env.probe(&order.url).await {
-            Ok(probe) => fit::best(&probe, below, limit),
+            // This one is as tall as its preset lets it, or as there is.
+            Ok(probe) => {
+                let below = most.into_iter().chain(probe.max_height).min();
+                fit::best(&probe, below, limit)
+            }
             Err(e) => {
                 log::warn!("telegram: no smaller copy: {}", e.detail);
                 None
@@ -371,9 +421,9 @@ impl Chat {
         };
         let text = words.too_large(file.len(), limit, order.seq);
         let text = words.under(card.title.as_deref(), &text);
-        let button = copy.and_then(|copy| {
-            let text = words.smaller(copy.height, copy.size);
-            Action::Smaller(order.job, copy.height).button(text)
+        let button = copy.and_then(|(height, size)| {
+            let text = words.smaller(height, size);
+            Action::Smaller(order.job, height).button(text)
         });
         match button {
             Some(button) => End::Offers(text, button),

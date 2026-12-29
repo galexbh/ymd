@@ -173,8 +173,8 @@ impl JobManager {
             }
         }
         let use_aria2c = settings.use_aria2c;
-        // The archive knows the video, and not that this is a smaller copy of it.
-        let archived = settings.use_download_archive && settings::fit_height(&preset.id).is_none();
+        // The archive knows the video, and not that this is another format of it.
+        let archived = settings.use_download_archive && settings::mark(&preset).is_none();
         let archive = archived.then(|| self.env.archive_file());
         let resumed = {
             let (dir, output_dir) = (tmp_dir.clone(), output_dir.clone());

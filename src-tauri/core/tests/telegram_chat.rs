@@ -249,6 +249,21 @@ impl Pc {
         self.linked_with(|_| {}).await
     }
 
+    /// The same, once she gets what she asks for in that format.
+    async fn linked_for(&self, preset: &str, change: impl Fn(&mut Settings) + Copy) -> Arc<App> {
+        close(self.linked_with(change).await).await;
+        self.rewrite_notes(|notes| notes["chat"]["preset"] = preset.into());
+        self.open(change).await
+    }
+
+    /// Changes what is written down, with ymd closed.
+    fn rewrite_notes(&self, change: impl FnOnce(&mut Value)) {
+        let mut notes = self.notes();
+        change(&mut notes);
+        let file = self.root.join("data/auth/telegram.json");
+        std::fs::write(file, notes.to_string()).unwrap();
+    }
+
     fn ana_says(&self, text: &str) {
         self.server.person_says(ANA, text);
     }
@@ -301,6 +316,37 @@ impl Pc {
         .collect()
     }
 
+    /// The buttons a file came with, by rows.
+    fn under(&self, file: usize) -> Vec<Vec<Value>> {
+        let sent = self.server.asked().into_iter();
+        let mut sent =
+            sent.filter(|a| a.whole && !a.files.is_empty() && a.what["chat_id"] != Value::Null);
+        let markup = sent.nth(file).unwrap().what["reply_markup"].clone();
+        let markup: Value = serde_json::from_str(markup.as_str().unwrap()).unwrap();
+        rows(&markup)
+    }
+
+    /// Presses a button of the message of a file, and returns the ones it has then.
+    async fn opens(&self, message: i64, button: &Value) -> Vec<Vec<Value>> {
+        let changes = || self.server.asked_for("editMessageReplyMarkup");
+        let before = changes().len();
+        let data = button["callback_data"].as_str().unwrap();
+        self.server.person_presses(ANA, message, data);
+        eventually("its buttons change", || changes().len() > before).await;
+        let last = changes().pop().unwrap();
+        assert_eq!(last.what["message_id"], message);
+        rows(&last.what["reply_markup"])
+    }
+
+    /// Presses a button that only shows a note.
+    async fn notes_of(&self, message: i64, data: &str) -> Value {
+        let heard = || self.server.asked_for("answerCallbackQuery");
+        let before = heard().len();
+        self.server.person_presses(ANA, message, data);
+        eventually("it is heard", || heard().len() > before).await;
+        heard().pop().unwrap().what["text"].clone()
+    }
+
     async fn gets(&self, count: usize) -> Vec<(String, String)> {
         eventually("the file arrives", || self.files().len() >= count).await;
         self.files()
@@ -345,6 +391,16 @@ impl Pc {
         .await;
     }
 
+    /// There is nothing more to say.
+    async fn quiet(&self) {
+        let asked = || self.server.asked().len() - self.server.asked_for("getUpdates").len();
+        let mut before = usize::MAX;
+        while asked() != before {
+            before = asked();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
     /// Nothing is left to do of what was asked for.
     async fn has_no_orders(&self) {
         eventually("nothing under way", || {
@@ -352,6 +408,27 @@ impl Pc {
         })
         .await;
     }
+}
+
+fn rows(markup: &Value) -> Vec<Vec<Value>> {
+    let rows = markup["inline_keyboard"].as_array().unwrap();
+    let rows = rows.iter().map(|row| row.as_array().unwrap().clone());
+    rows.collect()
+}
+
+fn texts(rows: &[Vec<Value>]) -> Vec<Vec<&str>> {
+    let rows = rows.iter().map(|row| {
+        let texts = row.iter().map(|button| button["text"].as_str().unwrap());
+        texts.collect()
+    });
+    rows.collect()
+}
+
+/// The button that begins with `text`.
+fn named<'a>(rows: &'a [Vec<Value>], text: &str) -> &'a Value {
+    let is_it = |b: &&Value| b["text"].as_str().unwrap().starts_with(text);
+    let found = rows.iter().flatten().find(is_it);
+    found.unwrap_or_else(|| panic!("no {text} in {:?}", texts(rows)))
 }
 
 fn catalog(app: &App) -> Vec<HistoryItem> {
@@ -523,11 +600,17 @@ async fn what_was_downloaded_before_is_sent() {
 async fn it_obeys_only_the_linked_account() {
     let pc = Pc::new();
     let app = pc.linked().await;
+    pc.ana_says(&page("success"));
+    pc.gets(1).await;
+    pc.has_no_orders().await;
+    // A button that works, for whoever is linked.
+    let number = pc.notes()["chat"]["files"][0]["number"].clone();
+    let always = format!("file:{number}:as:mp3-320");
+    pc.quiet().await;
     let before = pc.server.asked().len() - pc.server.asked_for("getUpdates").len();
     let from = |id: i64| json!({ "id": id, "is_bot": false, "first_name": "Ana" });
     let text = page("success");
     pc.server.person_says(78, &text);
-    pc.server.person_says(78, "/formato");
     for (who, place) in [
         (from(ANA), json!({ "id": -100, "type": "group" })),
         (from(ANA), json!({ "id": -100, "type": "channel" })),
@@ -541,7 +624,7 @@ async fn it_obeys_only_the_linked_account() {
         pc.server
             .message(json!({ "message_id": 1, "text": text, "from": who, "chat": place }));
         pc.server.press(json!({
-            "id": "1", "from": who, "data": "format:best",
+            "id": "1", "from": who, "data": always,
             "message": { "message_id": 2, "chat": place },
         }));
     }
@@ -553,8 +636,7 @@ async fn it_obeys_only_the_linked_account() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     let after = pc.server.asked().len() - pc.server.asked_for("getUpdates").len();
     assert_eq!(after, before, "nobody else gets an answer");
-    assert!(app.jobs.list().is_empty());
-    assert_eq!(pc.notes()["chat"]["preset"], Value::Null);
+    assert_eq!(app.jobs.list().len(), 1);
     close(app).await;
 }
 
@@ -634,12 +716,23 @@ async fn only_web_pages_get_in_the_queue() {
 async fn there_is_a_limit_of_unfinished_requests() {
     let pc = Pc::new();
     let app = pc.linked().await;
+    pc.ana_says(&page("success"));
+    pc.gets(1).await;
+    pc.has_no_orders().await;
     let many: Vec<_> = (0..60).map(|n| page(&format!("hang?{n}"))).collect();
     pc.ana_says(&many.join(" "));
     pc.hears("Ya hay 50 pedidos sin terminar").await;
-    assert_eq!(app.jobs.list().len(), 50);
-    let refused = pc.said().into_iter().filter(|(t, _)| t.contains("Ya hay"));
-    assert_eq!(refused.count(), 1, "it says it once");
+    assert_eq!(app.jobs.list().len(), 51);
+    let refused = || {
+        let said = pc.said().into_iter();
+        said.filter(|(t, _)| t.contains("Ya hay")).count()
+    };
+    assert_eq!(refused(), 1, "it says it once");
+    // What is asked for with a button is one more.
+    let number = pc.notes()["chat"]["files"][0]["number"].clone();
+    pc.notes_of(900, &format!("file:{number}:as:mp3-320")).await;
+    eventually("it says it again", || refused() == 2).await;
+    assert_eq!(app.jobs.list().len(), 51);
     close(app).await;
 }
 
@@ -660,10 +753,57 @@ async fn it_writes_plain_words() {
     close(app).await;
 }
 
-// ───────────────────────────── The format ─────────────────────────────
+// ───────────────────────────── The buttons of a file ─────────────────────────────
+
+/// The message a file is in: the fake server does not number them.
+const FILE: i64 = 900;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_format_is_one_of_the_presets() {
+async fn a_file_arrives_with_its_buttons() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.ana_says(&page("success"));
+    pc.gets(1).await;
+    pc.has_no_orders().await;
+    let buttons = pc.under(0);
+    assert_eq!(texts(&buttons), [["Video", "Música"]]);
+    // What they carry: a number of the chat, and what to do.
+    let filed = pc.notes()["chat"]["files"][0].clone();
+    let number = filed["number"].as_u64().unwrap();
+    for (button, what) in buttons[0].iter().zip(["video", "music"]) {
+        assert_eq!(button["callback_data"], format!("file:{number}:{what}"));
+    }
+    let item = catalog(&app)[0].id;
+    assert_eq!(filed["item"], item);
+    assert_ne!(number, u64::try_from(item).unwrap());
+
+    // From the window it is the same file, with the same buttons.
+    app.telegram.send(item).await.unwrap();
+    pc.gets(2).await;
+    assert_eq!(pc.under(1), buttons);
+    assert_eq!(pc.notes()["chat"]["files"], json!([filed]));
+    close(app).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn there_are_no_commands() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    assert_eq!(pc.server.asked_for("deleteMyCommands").len(), 1);
+    assert!(pc.server.asked_for("setMyCommands").is_empty());
+    for text in ["/formato", "/format"] {
+        pc.ana_says(text);
+    }
+    eventually("two answers", || pc.said().len() == 2).await;
+    for (text, buttons) in pc.said() {
+        assert!(text.starts_with("Mándame el enlace"), "{text}");
+        assert!(!text.contains('/') && buttons.is_empty(), "{text}");
+    }
+    close(app).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_menu_stays_in_its_message() {
     let pc = Pc::new();
     let own = |settings: &mut Settings| {
         let mut own = settings.presets[3].clone();
@@ -671,67 +811,346 @@ async fn the_format_is_one_of_the_presets() {
         settings.presets.push(own);
     };
     let app = pc.linked_with(own).await;
-    pc.ana_says("/formato");
-    let (text, buttons) = pc.hears("¿En qué formato").await;
-    assert!(text.ends_with("Ahora es M4A (AAC)."), "{text}");
-    let names: Vec<_> = buttons
-        .iter()
-        .map(|b| b["text"].as_str().unwrap())
-        .collect();
+    pc.ana_says(&page("success"));
+    pc.gets(1).await;
+    pc.has_no_orders().await;
+    let home = pc.under(0);
+    let said = pc.said().len();
+
+    let music = pc.opens(FILE, named(&home, "Música")).await;
     let expected = [
-        "Mejor calidad",
-        "MP4 1080p",
-        "MP4 720p",
-        "MP3 320 kbps",
-        "M4A (AAC)",
-        "Audio original",
-        "Para el carro",
+        vec!["MP3 320 kbps", "M4A (AAC)"],
+        vec!["Audio original", "Para el carro"],
+        vec!["‹ Volver"],
     ];
+    assert_eq!(texts(&music), expected);
+    assert_eq!(pc.opens(FILE, named(&music, "‹ Volver")).await, home);
+    let video = pc.opens(FILE, named(&home, "Video")).await;
+    assert_eq!(pc.opens(FILE, named(&video, "‹ Volver")).await, home);
+
+    // The one it has already.
+    let here = named(&music, "M4A")["callback_data"].as_str().unwrap();
+    let note = pc.notes_of(FILE, here).await;
+    assert_eq!(note, "Ese es el que ya tienes aquí.");
+    pc.quiet().await;
+    assert_eq!(pc.said().len(), said, "it writes nothing");
+    assert_eq!(app.jobs.list().len(), 1);
+    close(app).await;
+}
+
+/// Of the recorded video, that has them from 144p to 1080p.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_qualities_are_the_ones_there_are() {
+    let pc = Pc::new();
+    let app = pc.linked_for("mp4-720", |_| {}).await;
+    pc.ana_says(&page("success"));
+    pc.gets(1).await;
+    pc.has_no_orders().await;
+    let home = pc.under(0);
+    let probes = || {
+        let all = std::fs::read_to_string(pc.root.join("bin").join("yt-dlp.argv")).unwrap();
+        all.lines().filter(|argv| argv.contains("\"-J\"")).count()
+    };
+    let asked = probes();
+    let video = pc.opens(FILE, named(&home, "Video")).await;
+    // The rest are too large for a bot.
+    let expected = [
+        vec!["480p · 36\u{a0}MB", "360p · 26\u{a0}MB"],
+        vec!["‹ Volver"],
+    ];
+    assert_eq!(texts(&video), expected);
+    let heard = pc.server.asked_for("answerCallbackQuery");
+    assert_eq!(heard[0].what["text"], "Buscando las calidades…");
+
+    // With the data of an app they fit. The site is not asked again.
+    app.telegram.set_api("7654321", API_HASH).await.unwrap();
+    let video = pc.opens(FILE, named(&home, "Video")).await;
+    let expected = [
+        vec!["1080p · 82\u{a0}MB", "720p · 85\u{a0}MB"],
+        vec!["480p · 36\u{a0}MB", "360p · 26\u{a0}MB"],
+        vec!["‹ Volver"],
+    ];
+    assert_eq!(texts(&video), expected);
+    assert_eq!(probes(), asked + 1);
+    // It was downloaded with the preset of 720p.
+    let here = named(&video, "720p")["callback_data"].as_str().unwrap();
+    assert!(here.ends_with(":here"), "{here}");
+    close(app).await;
+}
+
+/// The button was answered already, so it says it in the chat.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_site_that_does_not_answer_is_told() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.ana_says(&page("success"));
+    pc.gets(1).await;
+    pc.has_no_orders().await;
+    // What it says when it is asked again.
+    let ytdlp = pc.root.join("bin").join(exe_name("yt-dlp"));
+    let away = ytdlp.with_extension("away");
+    std::fs::rename(&ytdlp, &away).unwrap();
+    let video = named(&pc.under(0), "Video").clone();
+    let data = video["callback_data"].as_str().unwrap();
+    assert_eq!(pc.notes_of(FILE, data).await, "Buscando las calidades…");
+    let (text, _) = pc.hears("Fallido").await;
+    assert_eq!(text, "Fake Video\nFallido\nFalta una herramienta necesaria");
+    assert!(pc.server.asked_for("editMessageReplyMarkup").is_empty());
+
+    // The button is still there, and it can be asked again.
+    std::fs::rename(&away, &ytdlp).unwrap();
+    let menu = pc.opens(FILE, &video).await;
+    assert_eq!(texts(&menu)[0][0], "480p · 36\u{a0}MB");
+    close(app).await;
+}
+
+/// Each one is a file with its name, also with the archive of yt-dlp, which knows the video and not
+/// its format.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_format_is_another_file() {
+    let pc = Pc::new();
+    let more = |settings: &mut Settings| {
+        settings.use_download_archive = true;
+        for (id, name, quality) in [("custom-1", "Ligera", "128K"), ("custom-2", "Otra", "128K")] {
+            let mut own = settings.presets[3].clone();
+            (own.id, own.name, own.builtin) = (id.into(), name.into(), false);
+            own.audio.quality = quality.into();
+            settings.presets.push(own);
+        }
+    };
+    let app = pc.linked_with(more).await;
+    // The recorded video is what the probe says there is at any link.
+    let link = page("success/YE7VzlLtp-4");
+    pc.ana_says(&link);
+    pc.gets(1).await;
+    let home = pc.under(0);
+    let mut expected = vec!["Fake Video.m4a"];
+    for (kind, choice, name) in [
+        ("Música", "MP3 320 kbps", "Fake Video (MP3 320k).mp3"),
+        ("Música", "Ligera", "Fake Video (Ligera, MP3 128k).mp3"),
+        ("Música", "Otra", "Fake Video (Otra, MP3 128k).mp3"),
+        ("Video", "480p", "Fake Video (480p).mp4"),
+        ("Video", "360p", "Fake Video (360p).mp4"),
+    ] {
+        let menu = pc.opens(FILE, named(&home, kind)).await;
+        // It goes back by itself.
+        assert_eq!(pc.opens(FILE, named(&menu, choice)).await, home);
+        expected.push(name);
+        let arrived = pc.gets(expected.len()).await;
+        assert_eq!(arrived.last().unwrap().1, name);
+        pc.has_no_orders().await;
+    }
+    let mut names: Vec<_> = catalog(&app)
+        .iter()
+        .map(|i| {
+            let name = Path::new(&i.filepath).file_name().unwrap();
+            name.to_string_lossy().into_owned()
+        })
+        .collect();
+    names.reverse();
     assert_eq!(names, expected);
-
-    pc.ana_presses(&buttons[6]);
-    pc.hears("Listo: lo que pidas llegará en Para el carro.")
-        .await;
-    pc.ana_says(&page("success/one"));
-    assert_eq!(pc.gets(1).await[0].1, "Fake Video.mp3");
+    // The link again: the archive has it, and what goes is the one in the usual format.
+    pc.ana_says(&link);
+    let arrived = pc.gets(expected.len() + 1).await;
+    assert_eq!(arrived.last().unwrap().1, expected[0]);
     pc.has_no_orders().await;
-    // It is only for the chat.
-    assert_eq!(app.core.settings().default_preset_id, "best");
+    let archived = |argv: &Vec<String>| argv.iter().any(|arg| arg == "--download-archive");
+    let archived: Vec<_> = pc.downloads().iter().map(archived).collect();
+    // The first time there is none yet.
+    assert_eq!(archived, [false, false, false, false, false, false, true]);
     close(app).await;
+}
 
-    // And it is remembered, for as long as there is one.
-    let app = pc.open(own).await;
-    pc.ana_says(&page("success/two"));
-    assert_eq!(pc.gets(2).await[1].1, "Fake Video [two].mp3");
+/// What the PC has already in that format only has to be sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_format_is_not_downloaded_twice() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.ana_says(&page("success"));
+    pc.gets(1).await;
+    let song = pc.under(0);
+    let music = pc.opens(FILE, named(&song, "Música")).await;
+    pc.opens(FILE, named(&music, "MP3")).await;
+    pc.gets(2).await;
     pc.has_no_orders().await;
-    close(app).await;
-    let app = pc.open(|_| {}).await;
-    pc.ana_says(&page("success/three"));
+
+    // The first one, asked for from the second, and the second one again.
+    let other = pc.opens(901, named(&pc.under(1), "Música")).await;
+    pc.opens(901, named(&other, "M4A")).await;
     assert_eq!(pc.gets(3).await[2].1, "Fake Video.m4a");
+    pc.has_no_orders().await;
+    pc.opens(FILE, named(&music, "MP3")).await;
+    assert_eq!(pc.gets(4).await[3].1, "Fake Video (MP3 320k).mp3");
+    pc.has_no_orders().await;
+    assert_eq!((pc.downloads().len(), catalog(&app).len()), (2, 2));
+
+    // Unless its file is gone.
+    std::fs::remove_file(&catalog(&app)[0].filepath).unwrap();
+    pc.opens(FILE, named(&music, "MP3")).await;
+    pc.gets(5).await;
+    assert_eq!(pc.downloads().len(), 3);
+    pc.has_no_orders().await;
+    close(app).await;
+}
+
+/// A finger is faster than a download.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_button_twice_is_one_request() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.ana_says(&page("slow/20"));
+    pc.gets(1).await;
+    pc.has_no_orders().await;
+    let music = pc.opens(FILE, named(&pc.under(0), "Música")).await;
+    let mp3 = named(&music, "MP3")["callback_data"].as_str().unwrap();
+    assert_eq!(pc.notes_of(FILE, mp3).await, Value::Null);
+    assert_eq!(pc.notes_of(FILE, mp3).await, "Ya está en camino.");
+    pc.gets(2).await;
+    pc.has_no_orders().await;
+    assert_eq!(app.jobs.list().len(), 2);
     close(app).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_button_of_no_use_says_so() {
+async fn a_button_sets_the_usual_format() {
     let pc = Pc::new();
     let app = pc.linked().await;
+    pc.ana_says(&page("success/one"));
+    pc.gets(1).await;
+    let home = pc.under(0);
+    for (kind, choice, name) in [
+        ("Música", "MP3", "MP3 320 kbps"),
+        ("Video", "480p", "MP4 480p"),
+    ] {
+        let menu = pc.opens(FILE, named(&home, kind)).await;
+        pc.opens(FILE, named(&menu, choice)).await;
+        let files = pc.files().len();
+        pc.gets(files + 1).await;
+        pc.has_no_orders().await;
+        let asked = pc.under(files);
+        assert_eq!(
+            texts(&asked),
+            [vec!["Video", "Música"], vec!["Pedir siempre así"]]
+        );
+        // It is of no use any more.
+        let left = pc.opens(901, named(&asked, "Pedir")).await;
+        assert_eq!(texts(&left), [["Video", "Música"]]);
+        let note = pc.server.asked_for("answerCallbackQuery").pop().unwrap();
+        let expected = format!("Listo: lo que pidas llegará en {name}.");
+        assert_eq!(note.what["text"], expected);
+    }
+    pc.quiet().await;
+    // It is only for the chat, and what comes in the usual format has no button for it.
+    assert_eq!(app.core.settings().default_preset_id, "best");
+    close(app).await;
+    let app = pc.open(|_| {}).await;
+    pc.ana_says(&page("success/two"));
+    let arrived = pc.gets(4).await;
+    assert_eq!(arrived[3].1, "Fake Video [two] (480p).mp4");
+    assert_eq!(texts(&pc.under(3)), [["Video", "Música"]]);
+    pc.has_no_orders().await;
+    close(app).await;
+}
+
+/// The person can delete the preset they chose.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_usual_format_that_is_gone_is_the_first_one() {
+    let pc = Pc::new();
+    let app = pc.linked_for("custom-1", |_| {}).await;
+    pc.ana_says(&page("success"));
+    assert_eq!(pc.gets(1).await[0].1, "Fake Video.m4a");
+    close(app).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_buttons_outlive_ymd() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.ana_says(&page("success"));
+    pc.gets(1).await;
+    pc.has_no_orders().await;
+    let home = pc.under(0);
+    close(app).await;
+
+    let app = pc.open(|_| {}).await;
+    let music = pc.opens(FILE, named(&home, "Música")).await;
+    pc.opens(FILE, named(&music, "MP3")).await;
+    assert_eq!(pc.gets(2).await[1].1, "Fake Video (MP3 320k).mp3");
+    pc.has_no_orders().await;
+
+    // Without its entry of the catalog there is no link to ask with.
+    let again = "Mándame el enlace otra vez.";
+    let first = catalog(&app).pop().unwrap();
+    app.core.history.delete(first.id).unwrap();
+    let number = named(&home, "Música")["callback_data"].as_str().unwrap();
+    let number = number.split(':').nth(1).unwrap();
+    for what in ["home", "video", "music", "as:m4a"] {
+        let note = pc.notes_of(FILE, &format!("file:{number}:{what}")).await;
+        assert_eq!(note, again, "{what}");
+    }
+    // One of long ago, or of the last time there was a bot.
+    assert_eq!(pc.notes_of(FILE, "file:1700000000000:video").await, again);
+    assert_eq!(app.jobs.list().len(), 1);
+
+    app.telegram.off().await.unwrap();
+    link(&pc, &app).await;
+    let other = named(&pc.under(1), "Música")["callback_data"].clone();
+    let note = pc.notes_of(FILE, other.as_str().unwrap()).await;
+    assert_eq!(note, again, "it forgot them all");
+    close(app).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_made_up_button_does_nothing() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.ana_says(&page("success"));
+    pc.gets(1).await;
+    pc.has_no_orders().await;
+    let number = pc.notes()["chat"]["files"][0]["number"].clone();
     let gone = JobId::new_v4();
+    pc.quiet().await;
+    let before = pc.notes()["chat"]["files"].clone();
     for data in [
-        "format:none".to_owned(),
         format!("cancel:{gone}"),
         format!("smaller:{gone}:480"),
         "remove:everything".to_owned(),
+        // What there was before.
+        "format:best".to_owned(),
+        // It has no number yet.
+        "file:99999999999999:music".to_owned(),
+        format!("file:{number}:remove"),
+        format!("file:{number}:always"),
+        format!("file:{number}:as:best"),
+        format!("file:{number}:as:fit-481"),
+        format!("file:{number}:as:other-m4a"),
+        format!("file:{number}:as:../../x"),
     ] {
-        pc.server.person_presses(ANA, 2, &data);
+        assert_eq!(pc.notes_of(FILE, &data).await, "Eso ya terminó.", "{data}");
     }
-    eventually("four notes", || {
-        pc.server.asked_for("answerCallbackQuery").len() == 4
-    })
-    .await;
-    for note in pc.server.asked_for("answerCallbackQuery") {
-        assert_eq!(note.what["text"], "Eso ya terminó.");
-    }
-    assert!(app.jobs.list().is_empty());
+    pc.quiet().await;
+    assert_eq!(app.jobs.list().len(), 1);
+    assert!(pc.server.asked_for("editMessageReplyMarkup").is_empty());
+    assert_eq!(pc.notes()["chat"]["files"], before);
+    assert_eq!(pc.notes()["chat"]["preset"], Value::Null);
+    close(app).await;
+}
+
+/// The catalog does not say which section it is, so it could not be asked for again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_section_has_no_other_formats() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    let request = json!({
+        "url": page("success"), "presetId": "m4a", "clip": { "start": 1.0, "end": 9.0 },
+    });
+    let request = serde_json::from_value(request).unwrap();
+    TelegramEnv::download(&*app.core, request).await.unwrap();
+    eventually("it is saved", || !catalog(&app).is_empty()).await;
+    app.telegram.send(catalog(&app)[0].id).await.unwrap();
+    pc.gets(1).await;
+    let sent = pc.server.asked_for("sendAudio");
+    assert_eq!(sent[0].what["reply_markup"], Value::Null);
     close(app).await;
 }
 
@@ -792,9 +1211,7 @@ async fn the_window_can_pause_and_cancel_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_video_that_does_not_fit_is_offered_smaller() {
     let pc = Pc::new();
-    let app = pc.linked().await;
-    pc.server.person_presses(ANA, 1, "format:mp4-1080");
-    pc.hears("Listo: lo que pidas").await;
+    let app = pc.linked_for("mp4-1080", |_| {}).await;
     pc.ana_says(&page("sized/50000001"));
     let (text, buttons) = pc.hears("Pesa").await;
     assert_eq!(
@@ -835,14 +1252,14 @@ async fn a_video_that_does_not_fit_is_offered_smaller() {
 #[tokio::test(flavor = "multi_thread")]
 async fn with_the_api_it_arrives_as_it_is() {
     let pc = Pc::new();
-    let app = pc.linked().await;
+    let app = pc.linked_for("mp4-1080", |_| {}).await;
     app.telegram.set_api("7654321", API_HASH).await.unwrap();
-    pc.server.person_presses(ANA, 1, "format:mp4-1080");
-    pc.hears("Listo: lo que pidas").await;
     pc.ana_says(&page("sized/50000001"));
     eventually("it arrives", || !pc.straight.messages().is_empty()).await;
     let names = pc.straight.names();
     assert_eq!(names, ["Fake Video.mp4"]);
+    // This way they have their buttons too.
+    assert!(pc.straight.messages()[0].reply_markup.is_some());
     pc.has_no_orders().await;
     assert!(pc.files().is_empty());
     assert!(pc.said().iter().all(|(text, _)| !text.contains("Pesa")));
@@ -853,11 +1270,9 @@ async fn with_the_api_it_arrives_as_it_is() {
 #[tokio::test(flavor = "multi_thread")]
 async fn if_the_api_stops_working_it_is_offered_smaller() {
     let pc = Pc::new();
-    let app = pc.linked().await;
+    let app = pc.linked_for("mp4-1080", |_| {}).await;
     app.telegram.set_api("7654321", API_HASH).await.unwrap();
     pc.straight.refuse_data(true);
-    pc.server.person_presses(ANA, 1, "format:mp4-1080");
-    pc.hears("Listo: lo que pidas").await;
     pc.ana_says(&page("sized/50000001"));
     let (text, buttons) = pc.hears("Pesa").await;
     assert!(
@@ -874,9 +1289,7 @@ async fn if_the_api_stops_working_it_is_offered_smaller() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_smaller_copy_can_be_asked_for_at_once() {
     let pc = Pc::new();
-    let app = pc.linked().await;
-    pc.server.person_presses(ANA, 1, "format:best");
-    pc.hears("Listo: lo que pidas").await;
+    let app = pc.linked_for("best", |_| {}).await;
     pc.server.answers_after(Duration::from_millis(300));
     pc.ana_says(&page("sized/50000001"));
     let (_, buttons) = pc.hears("Pesa").await;
@@ -891,9 +1304,8 @@ async fn the_smaller_copy_can_be_asked_for_at_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_archive_does_not_stop_a_smaller_copy() {
     let pc = Pc::new();
-    let app = pc.linked_with(|s| s.use_download_archive = true).await;
-    pc.server.person_presses(ANA, 1, "format:best");
-    pc.hears("Listo: lo que pidas").await;
+    let archive = |s: &mut Settings| s.use_download_archive = true;
+    let app = pc.linked_for("best", archive).await;
     pc.ana_says(&page("sized/50000001"));
     let (_, buttons) = pc.hears("Pesa").await;
     pc.ana_presses(&buttons[0]);
@@ -1064,7 +1476,7 @@ async fn what_was_asked_for_meanwhile_is_done_once() {
     pc.has_no_orders().await;
     close(app).await;
 
-    let dressed = pc.server.asked_for("setMyCommands").len();
+    let dressed = pc.server.asked_for("setMyDescription").len();
     let app = pc.open(|_| {}).await;
     eventually("it listens", || {
         let asked = pc.server.asked_for("getUpdates");
@@ -1073,7 +1485,7 @@ async fn what_was_asked_for_meanwhile_is_done_once() {
     .await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(pc.files().len(), 2, "none is repeated");
-    assert_eq!(pc.server.asked_for("setMyCommands").len(), dressed);
+    assert_eq!(pc.server.asked_for("setMyDescription").len(), dressed);
     close(app).await;
 }
 
@@ -1087,11 +1499,10 @@ async fn a_message_attended_to_by_halves_is_finished() {
     pc.hangs().await;
     close(app).await;
     // As if the number of the next one had not been written down.
-    let mut notes = pc.notes();
-    let asked = notes["chat"]["orders"][0]["asked"].clone();
-    notes["chat"]["next"] = json!(notes["chat"]["next"].as_i64().unwrap() - 1);
-    let file = pc.root.join("data/auth/telegram.json");
-    std::fs::write(file, notes.to_string()).unwrap();
+    let asked = pc.notes()["chat"]["orders"][0]["asked"].clone();
+    pc.rewrite_notes(|notes| {
+        notes["chat"]["next"] = json!(notes["chat"]["next"].as_i64().unwrap() - 1);
+    });
     pc.server.message(json!({
         "message_id": asked, "text": format!("{} {}", page("hang"), page("success/two")),
         "from": { "id": ANA, "is_bot": false, "first_name": "Ana" },
@@ -1215,7 +1626,7 @@ async fn turning_it_off_forgets_everything() {
     for after in 0..12 {
         link(&pc, &app).await;
         for _ in 0..30 {
-            pc.server.person_presses(ANA, 2, "format:best");
+            pc.server.person_presses(ANA, 2, "file:7:home");
         }
         tokio::time::sleep(Duration::from_millis(15 + after * 3)).await;
         app.telegram.off().await.unwrap();
