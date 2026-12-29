@@ -1373,3 +1373,19 @@ async fn the_key_is_in_no_trace() {
     );
     assert!(!traces.contains(SECRET), "the key is somewhere");
 }
+
+/// What is under way when ymd closes can still ask for one more thing, which nobody would stop.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_begins_once_it_is_closing() {
+    let h = harness();
+    h.telegram.set_key(KEY).await.unwrap();
+    h.telegram.shutdown().await;
+    h.telegram.link().await.unwrap();
+    h.server.person_says(ANA, &format!("/start {}", h.code()));
+    eventually("nothing is left open", || {
+        h.server.waiting() == 0 && Arc::strong_count(&h.telegram) == 1
+    })
+    .await;
+    assert_ne!(h.stage(), TelegramStage::On);
+    assert_eq!(h.server.asked_for("sendMessage").len(), 0);
+}

@@ -14,10 +14,9 @@
 //!   goes when the run ends.
 
 use super::api::Failure;
-use super::app::App;
 use super::direct::Upload;
 use super::parcel::Parcel;
-use super::{error, media, Key, Session, Telegram};
+use super::{error, media, InUse, Key, Lease, Telegram};
 use crate::addon::files::Stamp;
 use crate::addon::runs::{self, Job, Started, Ticket};
 use crate::addon::{blocking, changed, Gone, Stop, SHUTDOWN_LIMIT};
@@ -82,7 +81,7 @@ enum Way {
     Bot,
     /// Straight to Telegram's servers, with the data of the app. With what there is of a file that
     /// was cut half way.
-    Direct(Arc<App>, Option<Upload>),
+    Direct(Lease, Option<Upload>),
 }
 
 impl Way {
@@ -179,8 +178,8 @@ impl Telegram {
         if idle.await.is_err() {
             log::warn!("telegram: closing without waiting any longer");
         }
-        let goodbye = self.state().session.as_mut().and_then(Session::log_out);
-        if let Some(goodbye) = goodbye {
+        let app = self.state().session.as_mut().and_then(|s| s.app.take());
+        if let Some(goodbye) = app.and_then(InUse::leave) {
             goodbye.say().await;
         }
     }
@@ -259,9 +258,10 @@ impl Telegram {
                 Err(e) => Err(e.into()),
             };
             match sent {
-                // Now there is another way, or other data: an audio can still get there.
+                // There are other data by now, or without them an audio can still get there.
                 Err(Stop::Failed(e))
-                    if e.code == ErrorCode::TelegramApi && kind == MediaKind::Audio => {}
+                    if e.code == ErrorCode::TelegramApi
+                        && (kind == MediaKind::Audio || self.status().api == TelegramApi::On) => {}
                 ended => return ended,
             }
         }
@@ -363,12 +363,9 @@ impl Telegram {
             };
             let sent = match way {
                 Way::Bot => self.api()?.send(key, parcel, progress).await,
-                Way::Direct(app, upload) => {
-                    let sent = self.send_straight(app, key, parcel, upload, progress).await;
-                    if sent == Err(Failure::App) {
-                        self.refuse(Some(app));
-                    }
-                    sent
+                Way::Direct(lease, upload) => {
+                    self.send_straight(lease, key, parcel, upload, progress)
+                        .await
                 }
             };
             let Err(failure) = sent else {
@@ -406,22 +403,39 @@ impl Telegram {
         }
     }
 
-    /// Goes on with `upload`, or begins it.
+    /// Goes on with `upload`, or begins it. Without the data of the app it stops at once.
     async fn send_straight(
-        &self,
-        app: &Arc<App>,
+        self: &Arc<Self>,
+        lease: &Lease,
         key: &Key,
         parcel: &Parcel<'_>,
         upload: &mut Option<Upload>,
         progress: impl FnMut(u64) + Send,
     ) -> Result<(), Failure> {
-        let login = self.login(app, key).await?;
-        let upload = match upload {
-            Some(upload) => upload,
-            None => upload.insert(Upload::open(parcel.file).await?),
+        let work = async {
+            let login = self.login(&lease.app, key).await?;
+            let upload = match &mut *upload {
+                Some(upload) => upload,
+                none => none.insert(Upload::open(parcel.file).await?),
+            };
+            let stall = self.pace.stall;
+            login
+                .send(&lease.app, parcel, upload, stall, progress)
+                .await
         };
-        login
-            .send(app, parcel, upload, self.pace.stall, progress)
-            .await
+        let sent = tokio::select! {
+            biased;
+            () = lease.gone.clone().wait() => Err(Failure::App),
+            sent = work => sent,
+        };
+        if sent == Err(Failure::App) {
+            self.refuse(Some(&lease.app));
+            // Another way would bring it again.
+            if upload.as_ref().is_some_and(Upload::may_be_there) {
+                let why = "it did not say whether it arrived".into();
+                return Err(Failure::Unreachable { why, whole: true });
+            }
+        }
+        sent
     }
 }

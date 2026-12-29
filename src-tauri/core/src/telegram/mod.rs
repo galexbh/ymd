@@ -139,17 +139,16 @@ struct Session {
     /// Nothing until it is needed, if it was saved in another session.
     key: Option<Arc<Key>>,
     /// The same, if `notes.api` says that there are.
-    app: Option<Arc<App>>,
-    /// The bot, logged in with them. Nothing until a file needs it.
-    login: Option<Arc<Login>>,
+    app: Option<InUse>,
     /// What is secret is in the keychain.
     kept: bool,
     /// It asks for the messages of the chat.
     listening: bool,
     /// Why it does not get them.
     chat_trouble: Option<ErrorCode>,
-    /// Dropped with it, which stops what is done with the bot.
-    alive: watch::Sender<()>,
+    /// Dropped with it, which stops what is done with the bot. Nothing once ymd is closing, so
+    /// that nothing else begins.
+    alive: Option<watch::Sender<()>>,
 }
 
 impl Session {
@@ -158,23 +157,57 @@ impl Session {
             notes,
             key,
             app: None,
-            login: None,
             kept,
             listening: false,
             chat_trouble: None,
-            alive: watch::Sender::new(()),
+            alive: Some(watch::Sender::new(())),
         }
+    }
+
+    fn alive(&self) -> Option<watch::Receiver<()>> {
+        self.alive.as_ref().map(watch::Sender::subscribe)
     }
 }
 
-impl Session {
-    /// Stops being logged in, if it was.
-    fn log_out(&mut self) -> Option<Farewell> {
+/// The data of the person's app, from when they are given until they are taken away.
+struct InUse {
+    app: Arc<App>,
+    /// The bot, logged in with them. Nothing until a file needs it.
+    login: Option<Arc<Login>>,
+    /// Dropped with them, which stops what is done with them.
+    alive: watch::Sender<()>,
+}
+
+impl InUse {
+    fn new(app: App, login: Option<Login>) -> Self {
+        Self {
+            app: Arc::new(app),
+            login: login.map(Arc::new),
+            alive: watch::Sender::new(()),
+        }
+    }
+
+    fn lease(&self) -> Lease {
+        Lease {
+            app: Arc::clone(&self.app),
+            gone: Gone::new(self.alive.subscribe()),
+        }
+    }
+
+    /// Stops everything that is done with them. What is left is to say it.
+    fn leave(self) -> Option<Farewell> {
         Some(Farewell {
-            login: self.login.take()?,
-            app: Arc::clone(self.app.as_ref()?),
+            login: self.login?,
+            app: self.app,
         })
     }
+}
+
+/// The same, for a file on its way.
+struct Lease {
+    app: Arc<App>,
+    /// They were taken away, or there are others.
+    gone: Gone,
 }
 
 /// A login that nobody needs any more, which Telegram is still to be told of.
@@ -326,6 +359,10 @@ impl Places {
     }
 }
 
+fn no_bot() -> CommandError {
+    CommandError::new(ErrorCode::TelegramKey, "there is no bot")
+}
+
 /// How large a file can be.
 fn limits(api: TelegramApi) -> media::Limits {
     match api {
@@ -403,7 +440,7 @@ impl Telegram {
 
     /// Does `work` for as long as the bot in use is.
     fn while_in_use(&self, work: impl Future<Output = ()> + Send + 'static) {
-        let alive = self.state().session.as_ref().map(|s| s.alive.subscribe());
+        let alive = self.state().session.as_ref().and_then(Session::alive);
         let Some(alive) = alive else { return };
         tokio::spawn(async move {
             tokio::select! {
@@ -523,37 +560,31 @@ impl Telegram {
     /// Uses the data of the person's app, once Telegram takes them: from then on the bot sends large
     /// files too.
     pub async fn set_api(self: &Arc<Self>, id: &str, hash: &str) -> CmdResult<TelegramStatus> {
-        let nothing = || CommandError::new(ErrorCode::TelegramKey, "there is no bot");
         let app = App::parse(id, hash).ok_or_else(|| error(Failure::App))?;
-        let one = Arc::clone(&self.changing).lock_owned().await;
         let key = self.key().await?;
-        let alive = self.state().session.as_ref().map(|s| s.alive.subscribe());
-        let gone = Gone::new(alive.ok_or_else(nothing)?);
-        // It is also the only way to know that they are good.
+        let alive = self.state().session.as_ref().and_then(Session::alive);
+        let gone = Gone::new(alive.ok_or_else(no_bot)?);
+        // It is also the only way to know that they are good. It can take long, so nothing else
+        // waits for it.
         let login = tokio::select! {
             login = Login::new(self.places.direct, &app, &key) => login.map_err(error)?,
-            () = gone.wait() => return Err(nothing()),
+            () = gone.wait() => return Err(no_bot()),
         };
-        let (app, kept) = (Arc::new(app), self.state().session.as_ref().map(|s| s.kept));
-        if kept.ok_or_else(nothing)? {
-            let (env, app) = (Arc::clone(&self.env), Arc::clone(&app));
-            let locked = |e| CommandError::unknown(format!("{e:#}"));
-            let kept = move || {
-                let keys = env.keys();
-                keys.set(Secret::App, &app.for_keychain()).map_err(locked)
-            };
-            blocking(kept).await?;
+        let new = InUse::new(app, Some(login));
+        let one = Arc::clone(&self.changing).lock_owned().await;
+        if let Err(e) = self.keep_app(&key, &new.app).await {
+            Farewell::say_later(new.leave());
+            return Err(e);
         }
-        let before = self.change(|state| {
+        let old = self.change(|state| {
             // Turned off by now, whoever did it is waiting to delete what there is.
-            let session = state.session.as_mut()?;
-            let before = session.log_out();
-            session.app = Some(app);
-            session.login = Some(Arc::new(login));
+            let Some(session) = state.session.as_mut() else {
+                return Some(new);
+            };
             session.notes.api = TelegramApi::On;
-            before
+            session.app.replace(new)
         });
-        Farewell::say_later(before);
+        Farewell::say_later(old.and_then(InUse::leave));
         drop(one);
         self.write_down().await?;
         Ok(self.status())
@@ -564,16 +595,31 @@ impl Telegram {
     pub async fn forget_api(self: &Arc<Self>) -> CmdResult<TelegramStatus> {
         let one = Arc::clone(&self.changing).lock_owned().await;
         self.delete_app().await?;
-        self.change(|state| {
+        let old = self.change(|state| {
             let session = state.session.as_mut()?;
-            Farewell::say_later(session.log_out());
-            session.app = None;
             session.notes.api = TelegramApi::Off;
-            Some(())
+            session.app.take()
         });
+        Farewell::say_later(old.and_then(InUse::leave));
         drop(one);
         self.write_down().await?;
         Ok(self.status())
+    }
+
+    /// For the bot they were tried with, which may not be there any more.
+    async fn keep_app(&self, key: &Arc<Key>, app: &Arc<App>) -> CmdResult<()> {
+        let is_its = |s: &&Session| s.key.as_ref().is_some_and(|its| Arc::ptr_eq(its, key));
+        let kept = self.state().session.as_ref().filter(is_its).map(|s| s.kept);
+        if !kept.ok_or_else(no_bot)? {
+            return Ok(());
+        }
+        let (env, app) = (Arc::clone(&self.env), Arc::clone(app));
+        let locked = |e| CommandError::unknown(format!("{e:#}"));
+        blocking(move || {
+            let keys = env.keys();
+            keys.set(Secret::App, &app.for_keychain()).map_err(locked)
+        })
+        .await
     }
 
     async fn delete_app(&self) -> CmdResult<()> {
@@ -586,9 +632,9 @@ impl Telegram {
     }
 
     /// The data of the app in use. The first time, from the keychain.
-    async fn app(self: &Arc<Self>) -> CmdResult<Arc<App>> {
+    async fn app(self: &Arc<Self>) -> CmdResult<Lease> {
         if let Some(app) = self.state().session.as_ref().and_then(|s| s.app.as_ref()) {
-            return Ok(Arc::clone(app));
+            return Ok(app.lease());
         }
         let env = Arc::clone(&self.env);
         let found = blocking(move || {
@@ -604,24 +650,20 @@ impl Telegram {
         // They may have been taken away meanwhile, or be others.
         let session = session.filter(|s| s.notes.api == TelegramApi::On);
         let session = session.ok_or_else(|| error(Failure::App))?;
-        Ok(Arc::clone(session.app.get_or_insert_with(|| Arc::new(app))))
+        let app = session.app.get_or_insert_with(|| InUse::new(app, None));
+        Ok(app.lease())
     }
 
     /// The bot logged in with those data, while they are the ones in use: nobody enters with the ones
     /// that were taken away.
     async fn login(&self, app: &Arc<App>, key: &Key) -> Result<Arc<Login>, Failure> {
-        let is_its = |s: &&mut Session| s.app.as_ref().is_some_and(|its| Arc::ptr_eq(its, app));
-        {
-            let mut state = self.state();
-            let session = state.session.as_mut().filter(is_its);
-            let login = session.ok_or(Failure::App)?.login.as_ref();
-            if let Some(login) = login.filter(|login| login.works()) {
-                return Ok(Arc::clone(login));
-            }
+        let known = self.with_app(app, |its| its.login.clone());
+        if let Some(login) = known.ok_or(Failure::App)?.filter(|login| login.works()) {
+            return Ok(login);
         }
         let login = Arc::new(Login::new(self.places.direct, app, key).await?);
-        if let Some(session) = self.state().session.as_mut().filter(is_its) {
-            session.login = Some(Arc::clone(&login));
+        let new = Some(Arc::clone(&login));
+        if self.with_app(app, |its| its.login = new).is_some() {
             return Ok(login);
         }
         let app = Arc::clone(app);
@@ -629,17 +671,24 @@ impl Telegram {
         Err(Failure::App)
     }
 
+    /// Nothing if they are not the ones in use.
+    fn with_app<T>(&self, app: &Arc<App>, act: impl FnOnce(&mut InUse) -> T) -> Option<T> {
+        let mut state = self.state();
+        let its = state.session.as_mut()?.app.as_mut()?;
+        Arc::ptr_eq(&its.app, app).then(|| act(its))
+    }
+
     /// Telegram does not take the data of the app, or they are nowhere: until there are others, the
     /// bot goes on without them. Only if they are still the ones in use.
     fn refuse(self: &Arc<Self>, app: Option<&Arc<App>>) {
         let refused = self.change(|state| {
             let session = state.session.as_mut()?;
-            let same = session.app.as_ref().map(Arc::as_ptr) == app.map(Arc::as_ptr);
+            let its = session.app.as_ref().map(|its| &its.app);
+            let same = its.map(Arc::as_ptr) == app.map(Arc::as_ptr);
             if !same || session.notes.api != TelegramApi::On {
                 return None;
             }
             session.notes.api = TelegramApi::Refused;
-            session.login = None;
             session.app = None;
             Some(())
         });
@@ -745,10 +794,11 @@ impl Telegram {
                 return None;
             }
             let session = state.session.as_mut()?;
+            let alive = session.alive()?;
             session.notes.account = Some(account);
             state.waiting = None;
             state.trouble = None;
-            Some(session.alive.subscribe())
+            Some(alive)
         });
         let Some(gone) = gone else { return };
         self.attend(key);
@@ -759,7 +809,7 @@ impl Telegram {
                 log::warn!("telegram: cannot remember the account: {}", e.detail);
                 me.change(|state| {
                     // It may be off by now, or be another bot.
-                    let alive = state.session.as_ref().map(|s| s.alive.subscribe());
+                    let alive = state.session.as_ref().and_then(Session::alive);
                     if alive.is_some_and(|alive| alive.same_channel(&gone)) {
                         state.trouble = Some(e.code);
                     }
@@ -839,7 +889,8 @@ impl Telegram {
             state.session.take()
         });
         self.runs.take_out(|_| true);
-        Farewell::say_later(session.as_mut().and_then(Session::log_out));
+        let app = session.as_mut().and_then(|session| session.app.take());
+        Farewell::say_later(app.and_then(InUse::leave));
         // It was that bot which had to wait.
         *self.quiet.lock().unwrap_or_else(|e| e.into_inner()) = None;
         session.is_some_and(|session| session.kept)

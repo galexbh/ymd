@@ -31,7 +31,7 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::Mutex;
 use tokio::time::timeout;
@@ -53,6 +53,8 @@ const FIRST: i32 = 2;
 const HOPS: usize = 3;
 /// The numbers a server is known by are far larger (`agree`).
 const SMALLEST: u64 = 1 << 32;
+/// Times that a file can be turned down without a reason of its own.
+const NOES: u32 = 5;
 /// Characters of what is said of an error that are kept.
 const DETAIL_CHARS: usize = 300;
 
@@ -71,8 +73,7 @@ pub const STAND_IN_KEY: [u8; 256] = [0x5a; 256];
 pub struct Login {
     server: SocketAddrV4,
     key: [u8; 256],
-    /// Seconds from the clock of the computer to that of Telegram.
-    clock: i32,
+    clock: Clock,
     salt: i64,
     /// Telegram does not know it any more.
     stale: AtomicBool,
@@ -112,7 +113,7 @@ impl Login {
             return Ok(Self {
                 server,
                 key: STAND_IN_KEY,
-                clock: 0,
+                clock: Clock::new(0),
                 salt: 1,
                 stale: AtomicBool::new(false),
             });
@@ -128,7 +129,7 @@ impl Login {
         Ok(Self {
             server,
             key: agreed.auth_key,
-            clock: agreed.time_offset,
+            clock: Clock::new(agreed.time_offset),
             salt: agreed.first_salt,
             stale: AtomicBool::new(false),
         })
@@ -177,8 +178,9 @@ impl Login {
                 Err(Trouble::Theirs(e)) if is_logged_out(&e) => {
                     // The next try logs in again.
                     self.stale.store(true, Ordering::Relaxed);
-                    Err(lost(explain(&e)))
+                    Err(upload.turned_down(explain(&e)))
                 }
+                Err(Trouble::NotKept) => Err(upload.turned_down("it did not keep a part".into())),
                 Err(Trouble::Theirs(e)) if is_part_missing(&e) => {
                     Err(upload.start_over(explain(&e)))
                 }
@@ -187,6 +189,39 @@ impl Login {
         })
         .await
     }
+}
+
+/// The time at Telegram. It goes on whatever is done to the clock of the computer, which can be put
+/// right while the login lasts: Telegram does not answer what comes from the future.
+struct Clock {
+    /// Seconds since 1970, at the moment of `since`.
+    told: i64,
+    since: Instant,
+}
+
+impl Clock {
+    fn new(ahead: i32) -> Self {
+        Self {
+            told: now() + i64::from(ahead),
+            since: Instant::now(),
+        }
+    }
+
+    /// Seconds from the clock of the computer to that of Telegram.
+    fn ahead(&self) -> i32 {
+        ahead(self.told, self.since.elapsed(), now())
+    }
+}
+
+fn ahead(told: i64, since: Duration, now: i64) -> i32 {
+    let since = i64::try_from(since.as_secs()).unwrap_or_default();
+    i32::try_from(told + since - now).unwrap_or_default()
+}
+
+fn now() -> i64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    let since = since.map(|since| i64::try_from(since.as_secs()));
+    since.map_or(0, Result::unwrap_or_default)
 }
 
 /// Does `work` in which `grammers` may panic: what it does not expect from Telegram can be of
@@ -270,6 +305,8 @@ fn is_prime(n: u64) -> bool {
 enum Trouble {
     Ours(Failure),
     Theirs(InvocationError),
+    /// A part, and without saying why.
+    NotKept,
 }
 
 impl From<InvocationError> for Trouble {
@@ -299,6 +336,10 @@ pub struct Upload {
     message: i64,
     /// It had to start over once.
     again: bool,
+    /// The message was asked for, and there was no answer: it may be in the chat.
+    unanswered: bool,
+    /// Times that Telegram answered no when it should not.
+    noes: u32,
 }
 
 impl Upload {
@@ -316,12 +357,19 @@ impl Upload {
             next: 0,
             message: random()?,
             again: false,
+            unanswered: false,
+            noes: 0,
         })
     }
 
     /// Bytes that Telegram has.
     pub fn sent(&self) -> u64 {
         bytes(self.next).min(self.size)
+    }
+
+    /// Whether it may have arrived, though nobody said so.
+    pub fn may_be_there(&self) -> bool {
+        self.unanswered
     }
 
     /// Sends the parts that are missing.
@@ -355,7 +403,7 @@ impl Upload {
                     bytes,
                 };
                 if !wire.ask(&ask, stall).await? {
-                    return Err(Trouble::Ours(lost("it did not keep a part".into())));
+                    return Err(Trouble::NotKept);
                 }
                 queue.lock().await.kept(n, size);
             }
@@ -389,8 +437,23 @@ impl Upload {
         };
         let ask = message(parcel, file.into(), thumb, self.message);
         // What it answers is the message, and everything it knows of it: ymd has no use for it.
-        wire.ask(&ask, stall.saturating_mul(DIGEST)).await?;
+        let before = std::mem::replace(&mut self.unanswered, true);
+        let answer = wire.ask(&ask, stall.saturating_mul(DIGEST)).await;
+        // With an error of its own nobody knows, as without an answer.
+        if matches!(&answer, Err(InvocationError::Rpc(e)) if (1..500).contains(&e.code)) {
+            self.unanswered = before;
+        }
+        answer?;
         Ok(())
+    }
+
+    /// Each time there is a new login, or the same part goes again. It is of no use if it goes on.
+    fn turned_down(&mut self, why: String) -> Failure {
+        self.noes += 1;
+        if self.noes > NOES {
+            return Failure::Refused(why);
+        }
+        lost(why)
     }
 
     /// Telegram forgets the parts of a file that nobody finishes, after some hours at most. Once is
@@ -591,7 +654,7 @@ impl Wire {
     /// Connects and says who it is: ymd and its version, and nothing of the computer.
     async fn open(login: &Login, app: &App) -> Result<Self, InvocationError> {
         let me = mtp::Encrypted::build()
-            .time_offset(login.clock)
+            .time_offset(login.clock.ahead())
             .first_salt(login.salt)
             // A video has nothing left to compress.
             .compression_threshold(None)
@@ -817,6 +880,27 @@ mod tests {
             let error = agreed.expect("it ends").expect_err("it is noticed");
             assert!(matches!(failure(error), Failure::Unreachable { .. }));
         }
+    }
+
+    /// The clock of the computer was an hour behind and is put right, or the other way round.
+    #[test]
+    fn the_time_at_telegram_goes_on_by_itself() {
+        let minute = Duration::from_secs(60);
+        assert_eq!(ahead(1_000_000, minute, 1_000_060), 0);
+        assert_eq!(ahead(1_000_000, minute, 1_003_660), -3600);
+        assert_eq!(ahead(1_000_000, minute, 996_460), 3600);
+        assert_eq!(Clock::new(25).ahead(), 25);
+    }
+
+    #[tokio::test]
+    async fn it_is_not_turned_down_for_ever() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let mut upload = Upload::open(file.path()).await.unwrap();
+        for _ in 0..NOES {
+            assert_eq!(upload.turned_down("no".into()), lost("no".into()));
+        }
+        let end = upload.turned_down("no".into());
+        assert_eq!(end, Failure::Refused("no".into()));
     }
 
     #[tokio::test]

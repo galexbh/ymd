@@ -361,13 +361,70 @@ async fn taking_them_away_stops_what_needs_them() {
     let item = h.save_large("a.mp4");
     let send = h.send(item).await;
     eventually("it is on its way", || h.straight.asked_for(PART) > 5).await;
+    // Even if Telegram is not told, and would go on taking it.
+    h.straight.next(LOGOUT, Reply::HangUp);
     h.telegram.forget_api().await.unwrap();
+    let sent = h.straight.asked_for(PART);
     assert_eq!(h.failure(&send).await.0, ErrorCode::TelegramApi);
+    // At most, what had left already.
+    assert!(h.straight.asked_for(PART) <= sent + 2);
     assert_eq!(h.straight.logins().len(), 1);
     assert_eq!(h.straight.messages().len(), 0);
     // It is not that Telegram refused them.
     assert_eq!(h.api(), TelegramApi::Off);
     h.until_cut().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn taking_them_away_stops_it_from_entering() {
+    let h = harness();
+    h.with_api().await;
+    h.telegram.shutdown().await;
+    let next = h.again();
+    let hellos = h.straight.asked_for(HELLO);
+    h.straight.next(HELLO, Reply::Freeze);
+    let item = h.save_large("a.mp4");
+    let send = next.send(item).await.unwrap();
+    eventually("it enters", || h.straight.asked_for(HELLO) > hellos).await;
+    next.forget_api().await.unwrap();
+    assert_eq!(h.failure(&send).await.0, ErrorCode::TelegramApi);
+    h.until_cut().await;
+    assert_eq!(h.straight.logins().len(), 1);
+    next.shutdown().await;
+}
+
+/// Where only these servers are blocked, the bot goes on meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_waits_for_the_data_to_be_tried() {
+    let h = harness();
+    h.link().await;
+    h.straight.next(HELLO, Reply::Freeze);
+    let telegram = Arc::clone(&h.telegram);
+    let trying = tokio::spawn(async move { telegram.set_api(ID, HASH).await });
+    eventually("it tries", || h.straight.asked_for(HELLO) == 1).await;
+    let started = Instant::now();
+    h.telegram.forget_api().await.unwrap();
+    assert!(started.elapsed() < Duration::from_secs(1));
+    h.telegram.off().await.unwrap();
+    assert_eq!(code_of(trying.await.unwrap()), ErrorCode::TelegramKey);
+    assert_eq!(h.env.keys.has(Secret::App), None);
+    h.until_cut().await;
+}
+
+/// They are others now, and a file on its way goes with them.
+#[tokio::test(flavor = "multi_thread")]
+async fn other_data_take_over_what_is_on_its_way() {
+    let h = harness();
+    h.with_api().await;
+    h.straight.answers_after(Duration::from_millis(10));
+    let item = h.save_large("a.mp4");
+    let send = h.send(item).await;
+    eventually("it is on its way", || h.straight.asked_for(PART) > 5).await;
+    h.telegram.set_api("55", HASH).await.unwrap();
+    assert_eq!(h.end(&send).await.stage, Stage::Done);
+    h.arrived(0, "a.mp4");
+    let last = h.straight.hellos().pop().unwrap();
+    assert_eq!(last.api_id, 55);
 }
 
 /// Telegram can take them back at any moment: what does not need them goes on.
@@ -471,6 +528,23 @@ async fn it_never_arrives_twice() {
     assert_eq!(h.straight.asked_for(MESSAGE), 2);
     assert_eq!(h.straight.messages().len(), 1);
     assert_eq!(h.straight.asked_for(PART), PARTS);
+}
+
+/// Nobody knows whether it arrived whole, so it does not go in parts too.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_the_data_it_does_not_arrive_twice_either() {
+    let h = harness();
+    h.with_api().await;
+    h.straight.next(MESSAGE, Reply::Silence);
+    let item = h.save_large("largo.mp3");
+    let send = h.send(item).await;
+    eventually("it is on its way", || h.straight.asked_for(PART) > 0).await;
+    // For the ones that enter from now on.
+    h.straight.refuse_data(true);
+    assert_eq!(h.failure(&send).await.0, ErrorCode::TelegramUnreachable);
+    assert_eq!(h.straight.messages().len(), 1);
+    assert_eq!(h.server.asked_for("sendAudio").len(), 0);
+    assert_eq!(h.api(), TelegramApi::Refused);
 }
 
 #[tokio::test(flavor = "multi_thread")]
