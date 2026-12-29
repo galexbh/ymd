@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-29
+
 ### Novedades
 
 - **Telegram**: pide descargas desde el teléfono. Comparte el enlace con tu bot y la PC lo descarga y te envía el archivo al chat. Un mensaje dice cómo va, con un botón para cancelar, y desaparece cuando llega el archivo.
@@ -431,7 +433,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.17.1...HEAD
+[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/Sakuori/ymd/releases/tag/v0.18.0
 [0.17.1]: https://github.com/Sakuori/ymd/releases/tag/v0.17.1
 [0.17.0]: https://github.com/Sakuori/ymd/releases/tag/v0.17.0
 [0.16.0]: https://github.com/Sakuori/ymd/releases/tag/v0.16.0
