@@ -1,7 +1,7 @@
 // Layout across window sizes: data screens use the whole width and no list scrolls sideways
 // (hidden tooltips once pushed a phantom horizontal scrollbar onto the ledger).
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { covered, expect, test } from "./fixtures";
 
 const T0 = new Date("2026-10-08T15:00:00Z");
 const WIDTHS = [880, 1280, 1600, 1920, 2560];
@@ -95,18 +95,6 @@ test("the focused control is never under the title strip or the floating bar", a
   }
   await page.clock.runFor(20_000);
 
-  const covered = () =>
-    page.evaluate(() => {
-      const el = document.activeElement!;
-      const main = document.getElementById("main")!;
-      if (!main.contains(el) || el === main) return null;
-      const { left, top, bottom, width } = el.getBoundingClientRect();
-      const over = [top + 2, bottom - 2]
-        .map((y) => document.elementFromPoint(left + width / 2, y))
-        .some((hit) => !hit || !(el.contains(hit) || hit.contains(el)));
-      return over ? (el.getAttribute("aria-label") ?? el.textContent) : null;
-    });
-
   for (const screen of ["queue", "catalog"]) {
     await page.getByTestId(`nav-${screen}`).click();
     await page.clock.runFor(500);
@@ -115,7 +103,7 @@ test("the focused control is never under the title strip or the floating bar", a
     for (const key of ["Tab", "Shift+Tab"]) {
       for (let i = 0; i < 40; i++) {
         await page.keyboard.press(key);
-        const name = await covered();
+        const name = await covered(page);
         if (name) hidden.push(`${key} ${i}: ${name}`);
       }
     }

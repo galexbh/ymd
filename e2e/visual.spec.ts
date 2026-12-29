@@ -106,6 +106,47 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page).toHaveScreenshot(`addons-telegram-detenido-${colorScheme}.png`);
   });
 
+  test(`karaoke — ${colorScheme}`, async ({ page, app }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.clock.install({ time: T0 });
+    await app.open({ scenario: "ready", speed: 1, karaoke: "songs" });
+    await page.clock.runFor(500);
+    const shot = async (name: string) => {
+      await page.mouse.move(0, 0);
+      await expect(page).toHaveScreenshot(`karaoke-${name}-${colorScheme}.png`);
+    };
+
+    await page.getByTestId("nav-karaoke").click();
+    await expect(page.getByTestId("karaoke-songs")).toBeVisible();
+    await shot("canciones");
+
+    await page.getByRole("button", { name: /^Dos Manos/ }).click();
+    await expect(page.getByRole("textbox", { name: "Línea 1", exact: true })).toBeVisible();
+    await shot("revisar");
+
+    await page.getByRole("button", { name: "Volver a Karaoke" }).click();
+    await page.getByRole("button", { name: /^Taller Kirie/ }).click();
+    await expect(page.getByText("Abriendo la canción")).toBeVisible();
+    // It opens, «3, 2, 1», and seven seconds of the song.
+    await page.clock.runFor(300);
+    await page.clock.runFor(1800);
+    await page.clock.runFor(7000);
+    await expect(page.getByTestId("sing")).toHaveAttribute("data-phase", "playing");
+    await shot("cantar");
+    await page.keyboard.press("Space");
+    await page.clock.runFor(100);
+    await expect(page.getByRole("button", { name: "Seguir" })).toBeFocused();
+    await shot("pausa");
+    await page.keyboard.press("Escape");
+
+    await page.getByTestId("nav-catalog").click();
+    await page.getByRole("button", { name: /^Más acciones de Martes de Lluvia/ }).click();
+    await page.getByRole("menuitem", { name: "Cantar" }).click();
+    await page.clock.runFor(1000);
+    await expect(page.getByRole("radio", { name: /^Usar la letra del sitio/ })).toBeChecked();
+    await shot("preparar");
+  });
+
   test(`ajustes — red — ${colorScheme}`, async ({ page, app }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.clock.install({ time: T0 });
