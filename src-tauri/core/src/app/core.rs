@@ -219,10 +219,16 @@ impl Core {
     pub fn auth_args(&self, req: Option<&EnqueueRequest>) -> Vec<String> {
         self.accounts().args(req)
     }
-    /// The queue, while there is one.
+    /// One of the works, while there is one.
+    fn work<T>(&self, which: impl FnOnce(&Works) -> &Weak<T>) -> CmdResult<Arc<T>> {
+        let work = self.works.get().and_then(|works| which(works).upgrade());
+        work.ok_or_else(|| CommandError::unknown("ymd is closing"))
+    }
     fn queue(&self) -> CmdResult<Arc<JobManager>> {
-        let jobs = self.works.get().and_then(|works| works.jobs.upgrade());
-        jobs.ok_or_else(|| CommandError::unknown("ymd is closing"))
+        self.work(|works| &works.jobs)
+    }
+    fn telegram(&self) -> Option<Arc<Telegram>> {
+        self.works.get()?.telegram.upgrade()
     }
 }
 
@@ -245,7 +251,7 @@ impl JobEnv for Core {
     }
     fn emit(&self, job: &Job) {
         self.shell.emit(Event::Job(job));
-        if let Some(telegram) = self.works.get().and_then(|w| w.telegram.upgrade()) {
+        if let Some(telegram) = self.telegram() {
             telegram.heard(job);
         }
     }
@@ -318,6 +324,9 @@ impl TranscriptEnv for Core {
     }
     fn emit(&self, job: &TranscriptJob) {
         self.shell.emit(Event::Transcript(job));
+        if let Some(telegram) = self.telegram() {
+            telegram.heard_transcript(job);
+        }
     }
 }
 
@@ -342,6 +351,9 @@ impl SeparateEnv for Core {
     }
     fn emit(&self, job: &SeparationJob) {
         self.shell.emit(Event::Separation(job));
+        if let Some(telegram) = self.telegram() {
+            telegram.heard_separation(job);
+        }
     }
 }
 
@@ -440,5 +452,11 @@ impl TelegramEnv for Core {
     }
     fn probe<'a>(&'a self, url: &'a str) -> Later<'a, CmdResult<ProbeResult>> {
         Box::pin(self.ask_about(url))
+    }
+    fn separations(&self) -> CmdResult<Arc<Separations>> {
+        self.work(|works| &works.separations)
+    }
+    fn transcripts(&self) -> CmdResult<Arc<Transcripts>> {
+        self.work(|works| &works.transcripts)
     }
 }

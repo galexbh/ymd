@@ -1,13 +1,17 @@
-//! The buttons under a file, to ask for the same video in another format.
+//! The buttons under a file: to ask for the same video in another format, and for what the add-ons
+//! make from it ([`errands`](super::errands)).
 //!
 //! - Every file of the catalog has them in the chat, whoever sent it. A menu takes their place in
 //!   the same message: it writes no other.
+//! - Only what this computer can do has a button. The text always has one: many videos come with
+//!   captions.
 //! - A button carries the number ymd gave the file, and what to do with it. Never a path, a link
 //!   nor the number of its entry in the catalog.
 //! - They work for the last [`FILES_MAX`] files, also after closing ymd.
 //! - A site is asked for the qualities of a video when somebody wants to see them, and what it says
 //!   is of use for a while ([`FRESH`]).
 
+use super::errands::What;
 use super::fit::{self, Fit};
 use super::{Action, Chat};
 use crate::addon::blocking;
@@ -31,7 +35,7 @@ const LOWEST: u32 = 360;
 const CHOICES_MAX: usize = 40;
 
 /// The buttons of a message, by rows.
-type Rows = Vec<Vec<Button>>;
+pub type Rows = Vec<Vec<Button>>;
 
 /// What a button does with its file.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -39,6 +43,9 @@ pub enum Act<'a> {
     Home,
     Video,
     Music,
+    /// The menu of what is made from it.
+    More,
+    Make(What),
     /// It has that format already.
     Here,
     /// Asks for it in another: the id of the preset.
@@ -53,6 +60,10 @@ impl<'a> Act<'a> {
             "home" => Self::Home,
             "video" => Self::Video,
             "music" => Self::Music,
+            "more" => Self::More,
+            "voiceless" => Self::Make(What::Voiceless),
+            "text" => Self::Make(What::Text),
+            "translate" => Self::Make(What::Translation),
             "here" => Self::Here,
             "always" => Self::Always,
             other => Self::As(other.strip_prefix("as:")?),
@@ -64,6 +75,10 @@ impl<'a> Act<'a> {
             Self::Home => "home".into(),
             Self::Video => "video".into(),
             Self::Music => "music".into(),
+            Self::More => "more".into(),
+            Self::Make(What::Voiceless) => "voiceless".into(),
+            Self::Make(What::Text) => "text".into(),
+            Self::Make(What::Translation) => "translate".into(),
             Self::Here => "here".into(),
             Self::Always => "always".into(),
             Self::As(preset) => format!("as:{preset}"),
@@ -90,7 +105,7 @@ pub struct Files(Vec<Filed>);
 
 impl Files {
     /// Writes a file down, unless it was, and returns its number.
-    fn keep(&mut self, item: i64, usual: Option<&str>) -> u64 {
+    pub(super) fn keep(&mut self, item: i64, usual: Option<&str>) -> u64 {
         let same = |f: &Filed| f.item == item && f.usual.as_deref() == usual;
         let filed = match self.0.iter().position(same) {
             Some(at) => self.0.remove(at),
@@ -215,7 +230,8 @@ impl Telegram {
             button(Act::Video, words.video()),
             button(Act::Music, words.music()),
         ];
-        let mut rows = vec![kinds.into_iter().flatten().collect()];
+        let mut rows: Rows = vec![kinds.into_iter().flatten().collect()];
+        rows.extend(button(Act::More, words.more()).map(|button| vec![button]));
         let now = self.usual_preset(&self.env.settings());
         if usual.is_some_and(|usual| usual != now) {
             rows.extend(button(Act::Always, words.always()).map(|button| vec![button]));
@@ -277,12 +293,38 @@ impl Chat {
         match act {
             Act::Home => self.put_buttons(message, telegram.home(number, usual)),
             Act::Music => self.put_buttons(message, self.music(number, &item)),
+            Act::More => {
+                let more = self.more(number, item.kind).await;
+                self.put_buttons(message, more);
+            }
+            Act::Make(what) => {
+                // It chose already. The one that translates is under another message.
+                if what != What::Translation {
+                    self.put_buttons(message, telegram.home(number, usual));
+                }
+                return self.make(item.id, what).await;
+            }
             Act::Video => return self.video(message, number, item),
             Act::Here => return Some(words.here().into()),
             Act::Always => return Some(self.always(message, number, usual)),
             Act::As(id) => return self.ask_as(message, number, usual, item, id).await,
         }
         None
+    }
+
+    /// What the add-ons make from it.
+    async fn more(&self, number: u64, kind: MediaKind) -> Rows {
+        let words = self.words();
+        let separates = match self.telegram.env.separations() {
+            Ok(separations) => separations.is_ready().await,
+            Err(_) => false,
+        };
+        let voiceless = separates.then_some((What::Voiceless, words.voiceless()));
+        let text = (What::Text, words.text(kind));
+        let made = voiceless.into_iter().chain([text]);
+        let buttons = made
+            .filter_map(|(what, name)| Action::File(number, Act::Make(what)).button(name.into()));
+        self.telegram.menu(number, buttons)
     }
 
     /// The formats of sound: the presets of the person.

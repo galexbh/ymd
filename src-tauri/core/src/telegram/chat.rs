@@ -5,10 +5,13 @@
 //! - A link passes the same check as one of the browser ([`valid_open_url`]) and gets in the queue
 //!   like any other download ([`orders`]). The chat takes no folder, password nor option: only
 //!   another format, chosen with the buttons of a file ([`menu`]).
+//! - Other buttons ask for what the add-ons make from it: the same without the voice, its text, and
+//!   that one translated ([`errands`]).
 //! - Which message is next is written down together with what came of the ones before it, so that
 //!   neither a cut nor closing ymd loses one or attends to it twice.
 //! - Attending to a message does not wait for Telegram: the answers go on their own.
 
+mod errands;
 mod fit;
 mod menu;
 mod orders;
@@ -18,9 +21,13 @@ use super::api::{Api, Button, Chat as Place, Failure, Message, Person, Press, Up
 use super::key::Key;
 use super::link::{BUSY_MAX, LONG_POLL};
 use super::{error, Telegram};
-use crate::model::{CmdResult, CommandError, ErrorCode, Job, JobId, Settings, TelegramStatus};
+use crate::model::{
+    CmdResult, CommandError, ErrorCode, Job, JobId, SeparationJob, Settings, TelegramStatus,
+    TranscriptJob,
+};
 use crate::open_url::valid_open_url;
 use crate::settings;
+use errands::Errand;
 use menu::Act;
 use orders::Order;
 use serde::{Deserialize, Serialize};
@@ -48,10 +55,13 @@ pub struct Memory {
     /// The texts the bot has, to change them only when there are others.
     dressed: Option<String>,
     orders: Vec<Order>,
+    errands: Vec<Errand>,
     files: menu::Files,
-    /// Somebody sees to the orders already.
+    /// Somebody sees to the orders and to the errands already.
     #[serde(skip)]
     seen_to: bool,
+    #[serde(skip)]
+    stops: errands::Stops,
     #[serde(skip)]
     qualities: menu::Qualities,
     #[serde(skip)]
@@ -143,6 +153,16 @@ impl Telegram {
     /// A download changed. It does not wait for anything: it is told with the queue held.
     pub fn heard(&self, job: &Job) {
         self.downloads.tell(&job.id, || job.clone());
+    }
+
+    /// The same of a separation.
+    pub fn heard_separation(&self, job: &SeparationJob) {
+        self.separations.tell(&job.run_id, || job.clone());
+    }
+
+    /// And of a transcript.
+    pub fn heard_transcript(&self, job: &TranscriptJob) {
+        self.transcripts.tell(&job.run_id, || job.clone());
     }
 
     /// Stops all there is under way with the bot, to go on with it the next time ymd opens.
@@ -457,6 +477,7 @@ fn links_in(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::errands::What;
     use super::*;
 
     #[test]
@@ -502,6 +523,10 @@ mod tests {
             Action::File(7, Act::Music),
             Action::File(7, Act::Here),
             Action::File(7, Act::Always),
+            Action::File(7, Act::More),
+            Action::File(7, Act::Make(What::Voiceless)),
+            Action::File(7, Act::Make(What::Text)),
+            Action::File(7, Act::Make(What::Translation)),
             Action::Smaller(order, 480),
         ] {
             let button = action.button("x".into()).unwrap();

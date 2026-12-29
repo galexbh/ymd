@@ -22,15 +22,19 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use ymd_core::app::{App, Core, Event, Shell};
 use ymd_core::auth::keychain::SecretStore;
-use ymd_core::deps::Tools;
+use ymd_core::deps::{manifest, separator, translator, Tools};
 use ymd_core::history::History;
 use ymd_core::model::{
-    CmdResult, EnqueueRequest, ErrorCode, HistoryItem, HistoryQuery, Job, JobId, JobStage,
-    Language, ProbeResult, Settings, SiteCredential, TelegramSend, TelegramStage, TelegramStatus,
+    CmdResult, DepId, EnqueueRequest, ErrorCode, HistoryItem, HistoryQuery, Job, JobId, JobStage,
+    Language, ProbeResult, SeparateRequest, SeparationOutput, SeparationQuality, Settings,
+    SiteCredential, TelegramSend, TelegramStage, TelegramStatus,
 };
 use ymd_core::paths::{exe_name, AppPaths};
+use ymd_core::separate::Separations;
 use ymd_core::telegram::key::{KeyStore, Secret};
 use ymd_core::telegram::{Later, Pace, Places, Telegram, TelegramEnv};
+use ymd_core::transcribe::Transcripts;
+use ymd_core::ytdlp::progress::SavedFile;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 const KEY: &str = "123456789:AAExampleExampleExample-Example_Exa";
@@ -108,6 +112,12 @@ impl TelegramEnv for Env {
     }
     fn probe<'a>(&'a self, url: &'a str) -> Later<'a, CmdResult<ProbeResult>> {
         self.core.probe(url)
+    }
+    fn separations(&self) -> CmdResult<Arc<Separations>> {
+        self.core.separations()
+    }
+    fn transcripts(&self) -> CmdResult<Arc<Transcripts>> {
+        self.core.transcripts()
     }
 }
 
@@ -735,8 +745,11 @@ async fn there_is_a_limit_of_unfinished_requests() {
     assert_eq!(refused(), 1, "it says it once");
     // What is asked for with a button is one more.
     let number = pc.notes()["chat"]["files"][0]["number"].clone();
-    pc.notes_of(900, &format!("file:{number}:as:mp3-320")).await;
-    eventually("it says it again", || refused() == 2).await;
+    for (what, times) in [("as:mp3-320", 2), ("text", 3)] {
+        pc.notes_of(900, &format!("file:{number}:{what}")).await;
+        eventually("it says it again", || refused() == times).await;
+    }
+    assert_eq!(pc.notes()["chat"]["errands"], json!([]));
     assert_eq!(app.jobs.list().len(), 51);
     close(app).await;
 }
@@ -762,6 +775,8 @@ async fn it_writes_plain_words() {
 
 /// The message a file is in: the fake server does not number them.
 const FILE: i64 = 900;
+/// What is under a file.
+const HOME: [&[&str]; 2] = [&["Video", "Música"], &["Otros formatos"]];
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_arrives_with_its_buttons() {
@@ -771,11 +786,12 @@ async fn a_file_arrives_with_its_buttons() {
     pc.gets(1).await;
     pc.has_no_orders().await;
     let buttons = pc.under(0);
-    assert_eq!(texts(&buttons), [["Video", "Música"]]);
+    assert_eq!(texts(&buttons), HOME);
     // What they carry: a number of the chat, and what to do.
     let filed = pc.notes()["chat"]["files"][0].clone();
     let number = filed["number"].as_u64().unwrap();
-    for (button, what) in buttons[0].iter().zip(["video", "music"]) {
+    let all = buttons.iter().flatten();
+    for (button, what) in all.zip(["video", "music", "more"]) {
         assert_eq!(button["callback_data"], format!("file:{number}:{what}"));
     }
     let item = catalog(&app)[0].id;
@@ -984,7 +1000,7 @@ async fn a_skipped_video_comes_in_the_format_that_was_asked_for() {
     assert_eq!(arrived.last().unwrap().1, "Fake Video (MP3 320k).mp3");
     pc.has_no_orders().await;
     // It is the usual format: there is nothing to change.
-    assert_eq!(texts(&pc.under(1)), [["Video", "Música"]]);
+    assert_eq!(texts(&pc.under(1)), HOME);
     let skips = |argv: &Vec<String>| argv.iter().any(|arg| arg == "--download-archive");
     let skips: Vec<_> = pc.downloads().iter().map(skips).collect();
     assert_eq!(skips, [false, true, false]);
@@ -1066,11 +1082,15 @@ async fn a_button_sets_the_usual_format() {
         let asked = pc.under(files);
         assert_eq!(
             texts(&asked),
-            [vec!["Video", "Música"], vec!["Pedir siempre así"]]
+            [
+                vec!["Video", "Música"],
+                vec!["Otros formatos"],
+                vec!["Pedir siempre así"]
+            ]
         );
         // It is of no use any more.
         let left = pc.opens(901, named(&asked, "Pedir")).await;
-        assert_eq!(texts(&left), [["Video", "Música"]]);
+        assert_eq!(texts(&left), HOME);
         let note = pc.server.asked_for("answerCallbackQuery").pop().unwrap();
         let expected = format!("Listo: lo que pidas llegará en {name}.");
         assert_eq!(note.what["text"], expected);
@@ -1083,7 +1103,7 @@ async fn a_button_sets_the_usual_format() {
     pc.ana_says(&page("success/two"));
     let arrived = pc.gets(4).await;
     assert_eq!(arrived[3].1, "Fake Video [two] (480p).mp4");
-    assert_eq!(texts(&pc.under(3)), [["Video", "Música"]]);
+    assert_eq!(texts(&pc.under(3)), HOME);
     pc.has_no_orders().await;
     close(app).await;
 }
@@ -1120,7 +1140,16 @@ async fn the_buttons_outlive_ymd() {
     app.core.history.delete(first.id).unwrap();
     let number = named(&home, "Música")["callback_data"].as_str().unwrap();
     let number = number.split(':').nth(1).unwrap();
-    for what in ["home", "video", "music", "as:m4a"] {
+    for what in [
+        "home",
+        "video",
+        "music",
+        "as:m4a",
+        "more",
+        "voiceless",
+        "text",
+        "translate",
+    ] {
         let note = pc.notes_of(FILE, &format!("file:{number}:{what}")).await;
         assert_eq!(note, again, "{what}");
     }
@@ -1692,5 +1721,681 @@ async fn without_an_account_it_listens_to_nobody() {
     assert!(app.telegram.listen().await.is_err());
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(pc.server.asked().is_empty());
+    close(app).await;
+}
+
+// ───────────────────────────── What is made from a file ─────────────────────────────
+
+/// What the site heard in the video.
+const SPEECH: &str = r#"{"events": [{"tStartMs": 1000, "dDurationMs": 4000, "segs": [
+    {"utf8": "Hola"}, {"utf8": " a", "tOffsetMs": 300}, {"utf8": " todos.", "tOffsetMs": 500}]}]}"#;
+
+/// What the Separator does when all goes well.
+const SEPARATES: &str = r#"{"type":"ready","protocol":1,"total":100}
+{"type":"progress","done":50,"total":100}
+tracks
+{"type":"done"}"#;
+
+/// A file that is in the catalog and in the chat.
+struct Shared {
+    item: i64,
+    path: PathBuf,
+    home: Vec<Vec<Value>>,
+}
+
+impl Pc {
+    /// Installs an add-on: with the files that the real one has, and the fake as its programs.
+    fn install(&self, id: DepId) {
+        let bin = self.root.join("bin");
+        let programs: &[&str] = match id {
+            DepId::Separator => {
+                let model = separator::fast_model();
+                let file = std::fs::File::create(bin.join(&*model.name)).unwrap();
+                file.set_len(model.bytes).unwrap();
+                &[separator::EXE, separator::GPU_EXE]
+            }
+            DepId::Translator => {
+                for pair in ["en-es", "es-en"] {
+                    let model = translator::models_dir(&bin).join(pair);
+                    std::fs::create_dir_all(&model).unwrap();
+                    std::fs::write(model.join("model.bin"), "").unwrap();
+                }
+                &[translator::EXE]
+            }
+            _ => panic!("{id:?} is not one that these tests use"),
+        };
+        for program in programs {
+            std::fs::copy(FAKE, bin.join(exe_name(program))).unwrap();
+        }
+        let entry = manifest::Entry {
+            verified: true,
+            ..manifest::Entry::default()
+        };
+        let installed = |all: &mut manifest::Manifest| {
+            all.deps.insert(manifest::key(id).into(), entry);
+        };
+        manifest::update(&bin, installed).unwrap();
+    }
+
+    /// Saves a file of `seconds` and sends it from the window. `script` is what the programs do
+    /// with it, and its site has what it says in `language`.
+    async fn shares(&self, app: &App, name: &str, language: Option<&str>, script: &str) -> Shared {
+        self.shares_long(app, name, 100, language, script).await
+    }
+
+    async fn shares_long(
+        &self,
+        app: &App,
+        name: &str,
+        seconds: u32,
+        language: Option<&str>,
+        script: &str,
+    ) -> Shared {
+        let site = self.root.join("site");
+        std::fs::create_dir_all(&site).unwrap();
+        let speech = site.join("speech.json3");
+        if !speech.exists() {
+            std::fs::write(&speech, SPEECH).unwrap();
+        }
+        let page = site.join(format!("{}.json", JobId::new_v4()));
+        let url = format!("fake://json/{}", page.to_string_lossy());
+        let mut info = json!({
+            "_type": "video", "id": "vid", "duration": seconds, "webpage_url": url,
+            "language": language, "automatic_captions": {},
+        });
+        if let Some(language) = language {
+            let from = format!("copy:{}", speech.to_string_lossy());
+            let track = json!([{ "ext": "json3", "url": from }]);
+            info["automatic_captions"][format!("{language}-orig")] = track;
+        }
+        std::fs::write(page, info.to_string()).unwrap();
+
+        let is_video = name.ends_with(".mp4");
+        let (folder, kind) = match is_video {
+            true => ("Videos", "video"),
+            false => ("Music", "audio"),
+        };
+        let path = self.root.join(folder).join(name);
+        std::fs::write(&path, format!("{seconds} s\n{script}")).unwrap();
+        let job: Job = serde_json::from_value(json!({
+            "id": JobId::new_v4(), "seq": 1, "url": url, "title": "Una canción",
+            "thumbnail": null, "presetId": "best", "kind": kind, "stage": JobStage::Done,
+            "progress": 1.0, "downloadedBytes": null, "totalBytes": null, "speed": null,
+            "eta": null, "outputDir": self.root, "filepath": path, "error": null,
+            "playlistIndex": null, "playlistCount": null, "createdAt": "2026-12-29T10:00:00Z",
+            "finishedAt": null,
+        }))
+        .unwrap();
+        let file = SavedFile {
+            path: path.to_string_lossy().into_owned(),
+            site: Some("Youtube".into()),
+            video_id: Some("vid".into()),
+            title: None,
+            url: None,
+            thumbnail: None,
+        };
+        let preset = &app.core.settings().presets[0];
+        app.core.history.record(&job, preset, &file).unwrap();
+        let item = catalog(app)[0].id;
+        let before = self.files().len();
+        app.telegram.send(item).await.unwrap();
+        self.gets(before + 1).await;
+        eventually("it leaves the list", || app.telegram.sends().is_empty()).await;
+        let home = self.under(before);
+        Shared { item, path, home }
+    }
+
+    /// Opens what else there is of a file, and presses the button that begins with `text`.
+    async fn asks_for(&self, file: &Shared, text: &str) {
+        let more = self.opens(FILE, named(&file.home, "Otros formatos")).await;
+        // It goes back by itself.
+        assert_eq!(self.opens(FILE, named(&more, text)).await, file.home);
+    }
+
+    /// A file that arrived: what it is, and what it says.
+    fn arrived(&self, file: usize) -> (String, String) {
+        let sent = self.server.asked().into_iter();
+        let mut sent = sent.filter(|a| a.whole && a.method.starts_with("send"));
+        let files = sent.find_map({
+            let mut left = file;
+            move |a| {
+                let its = a
+                    .files
+                    .into_iter()
+                    .find(|(field, ..)| field != "thumbnail")?;
+                let found = (left == 0).then(|| (its.1, String::from_utf8(its.2).unwrap()));
+                left = left.saturating_sub(1);
+                found
+            }
+        });
+        files.unwrap()
+    }
+
+    /// What is under way was seen to, and its folders are gone.
+    async fn has_no_errands(&self) {
+        eventually("nothing is being made", || {
+            self.notes()["chat"]["errands"] == json!([])
+        })
+        .await;
+        let tmp = self.root.join("data").join("tmp");
+        eventually("nothing is left behind", || {
+            std::fs::read_dir(&tmp).unwrap().next().is_none()
+        })
+        .await;
+    }
+
+    /// The message that said how it went is gone.
+    async fn erased(&self, count: usize) {
+        let gone = || self.server.asked_for("deleteMessage").len();
+        eventually("its message goes", || gone() == count).await;
+    }
+
+    /// Lines that a program left in a file of the test.
+    fn lines(&self, name: &str) -> Vec<String> {
+        let text = std::fs::read_to_string(self.root.join(name)).unwrap_or_default();
+        text.lines().map(String::from).collect()
+    }
+
+    fn script(&self, what: &str, name: &str) -> String {
+        format!("{what} {}", self.root.join(name).to_string_lossy())
+    }
+}
+
+/// F2. What has no button can't be done here.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_what_can_be_done_is_offered() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    let song = pc.shares(&app, "a.m4a", Some("es"), "").await;
+    let video = pc.shares(&app, "b.mp4", Some("es"), "film").await;
+    let opens = |file: &Shared| {
+        let more = named(&file.home, "Otros formatos").clone();
+        let pc = &pc;
+        async move { pc.opens(FILE, &more).await }
+    };
+    let back = vec!["‹ Volver"];
+    assert_eq!(texts(&opens(&song).await), [vec!["Letra"], back.clone()]);
+    let menu = opens(&video).await;
+    assert_eq!(texts(&menu), [vec!["Subtítulos"], back.clone()]);
+    assert_eq!(pc.opens(FILE, named(&menu, "‹ Volver")).await, video.home);
+
+    pc.asks_for(&song, "Letra").await;
+    let (_, buttons) = pc.hears("Hola a todos.").await;
+    assert!(buttons.is_empty(), "there is no Translator: {buttons:?}");
+    pc.has_no_errands().await;
+
+    pc.install(DepId::Separator);
+    pc.install(DepId::Translator);
+    let menu = opens(&song).await;
+    assert_eq!(texts(&menu), [vec!["Sin voz", "Letra"], back.clone()]);
+    let menu = opens(&video).await;
+    assert_eq!(texts(&menu), [vec!["Sin voz", "Subtítulos"], back]);
+    let said = pc.said().len();
+    pc.asks_for(&song, "Letra").await;
+    eventually("it says it again", || pc.said().len() > said).await;
+    assert_eq!(pc.said()[said].1[0]["text"], "Traducir");
+    pc.has_no_errands().await;
+    close(app).await;
+}
+
+/// S3. An old message can have a button of what is not there any more.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_chat_installs_nothing() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    let song = pc.shares(&app, "a.m4a", Some("es"), "").await;
+    let mute = pc.shares(&app, "b.m4a", None, "").await;
+    let there = || {
+        let bin = std::fs::read_dir(pc.root.join("bin")).unwrap();
+        let mut names: Vec<_> = bin.map(|file| file.unwrap().file_name()).collect();
+        names.sort();
+        names
+    };
+    let (before, settings) = (there(), app.core.settings());
+    let number = |file: &Shared| {
+        let data = file.home[0][0]["callback_data"].as_str().unwrap();
+        data.split(':').nth(1).unwrap().to_owned()
+    };
+    for (file, what, says) in [
+        (&song, "voiceless", "Sin voz · Fallido\nFalta el Separador."),
+        (
+            &song,
+            "translate",
+            "Traducción · Fallido\nFalta el Traductor.",
+        ),
+        (&mute, "text", "Letra · Fallido\nFalta el Transcriptor."),
+    ] {
+        let data = format!("file:{}:{what}", number(file));
+        assert_eq!(pc.notes_of(FILE, &data).await, Value::Null);
+        let (text, buttons) = pc.hears(says).await;
+        let how = " Instálalo en tu PC, en Add-ons.";
+        assert_eq!(text, format!("Una canción\n{says}{how}"));
+        assert!(buttons.is_empty());
+        pc.has_no_errands().await;
+    }
+    assert_eq!(there(), before);
+    assert_eq!(app.core.settings(), settings);
+    assert_eq!(pc.files().len(), 2);
+    close(app).await;
+}
+
+/// F7.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_song_comes_back_without_its_voice() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.install(DepId::Separator);
+    let script = format!("{}\n{SEPARATES}", pc.script("argv", "separator"));
+    let song = pc.shares(&app, "a.mp3", None, &script).await;
+    pc.asks_for(&song, "Sin voz").await;
+    let (_, buttons) = pc.hears("Una canción\nSin voz · ").await;
+    assert_eq!(buttons[0]["text"], "Cancelar");
+    let expected = ("sendAudio".into(), "a (instrumental).mp3".into());
+    assert_eq!(pc.gets(2).await[1], expected);
+    assert!(song.path.with_file_name("a (instrumental).mp3").is_file());
+    pc.erased(1).await;
+    pc.has_no_errands().await;
+
+    let video = pc
+        .shares(&app, "b.mp4", None, &format!("film\n{script}"))
+        .await;
+    pc.asks_for(&video, "Sin voz").await;
+    let expected = ("sendVideo".into(), "b (karaoke).mp4".into());
+    assert_eq!(pc.gets(4).await[3], expected);
+    pc.erased(2).await;
+    pc.has_no_errands().await;
+
+    // The fast one, always.
+    let argv = pc.lines("separator");
+    assert_eq!(argv.len(), 2);
+    let model = &*separator::fast_model().name;
+    assert!(argv.iter().all(|argv| argv.contains(model)), "{argv:?}");
+    // Nothing of it is in the catalog, nor under it in the chat, nor on its way in the window.
+    assert_eq!(catalog(&app).len(), 2);
+    let sent = pc.server.asked_for("sendVideo").pop().unwrap();
+    assert_eq!(sent.what["reply_markup"], Value::Null);
+    assert!(app.telegram.sends().is_empty());
+    close(app).await;
+}
+
+/// F8.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_lyrics_are_a_message() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.install(DepId::Translator);
+    let song = pc.shares(&app, "a.m4a", Some("es"), "").await;
+    pc.asks_for(&song, "Letra").await;
+    let (text, buttons) = pc.hears("Hola").await;
+    assert_eq!(text, "Una canción\n\nHola a todos.");
+    assert_eq!(buttons[0]["text"], "Traducir");
+    pc.erased(1).await;
+    pc.has_no_errands().await;
+    assert_eq!(pc.files().len(), 1);
+
+    // Too long for a message.
+    let long = SPEECH.replace(" todos.", &format!(" todos{}.", " y a todas".repeat(500)));
+    std::fs::write(pc.root.join("site/speech.json3"), long).unwrap();
+    let song = pc.shares(&app, "b.m4a", Some("es"), "").await;
+    pc.asks_for(&song, "Letra").await;
+    let expected = ("sendDocument".into(), "b.es.txt".into());
+    assert_eq!(pc.gets(3).await[2], expected);
+    assert!(pc.arrived(2).1.contains("y a todas y a todas"));
+    assert_eq!(texts(&pc.under(2)), [["Traducir"]]);
+    pc.erased(2).await;
+    pc.has_no_errands().await;
+    close(app).await;
+}
+
+/// F9 and S5.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_video_comes_back_with_its_captions() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.install(DepId::Translator);
+    let name = "it's, [a]; b=c (1) %d.mp4";
+    let video = pc.shares(&app, name, Some("es"), "film").await;
+    pc.asks_for(&video, "Subtítulos").await;
+    let expected = ("sendVideo".into(), "it's, [a]; b=c (1) %d.es.mp4".into());
+    assert_eq!(pc.gets(2).await[1], expected);
+    let (_, made) = pc.arrived(1);
+    let (argv, captions) = made.split_once('\n').unwrap();
+    let argv: Vec<String> = serde_json::from_str(argv).unwrap();
+    assert_eq!(argv.last().unwrap(), "video.mp4");
+    let filter = argv.iter().find(|arg| arg.contains("subtitles=")).unwrap();
+    assert!(filter.contains("min(720,ih)"), "{filter}");
+    assert!(filter.contains(",subtitles=captions.srt:"), "{filter}");
+    let its = |arg: &&String| arg.contains("[a]");
+    assert_eq!(argv.iter().filter(its).count(), 1, "only as what it reads");
+    assert!(captions.ends_with("Hola a todos.\n\n"), "{captions}");
+    assert_eq!(texts(&pc.under(1)), [["Traducir"]]);
+    pc.erased(1).await;
+    pc.has_no_errands().await;
+
+    // It is only for the chat: next to the video there is its text.
+    let there = |ext| video.path.with_extension(ext).is_file();
+    assert!(there("es.srt") && there("es.txt") && !there("es.mp4"));
+    close(app).await;
+}
+
+/// F9, when it can't be.
+#[tokio::test(flavor = "multi_thread")]
+async fn captions_that_do_not_fit_in_the_video_come_apart() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    let mut files = 0;
+    for (name, seconds, script, why) in [
+        ("a.mp4", 7300, "film", "El video dura más de 2 horas"),
+        ("b.mp4", 3600, "film", "El video no cabe ni en 480p"),
+        ("c.mp4", 100, "", "No se pudieron poner en el video"),
+        (
+            "d.mp4",
+            100,
+            "film\nunsavable No such filter: 'subtitles'",
+            "No se pudieron poner en el video",
+        ),
+    ] {
+        let before = pc.said().len();
+        let video = pc.shares_long(&app, name, seconds, Some("es"), script);
+        let video = video.await;
+        pc.asks_for(&video, "Subtítulos").await;
+        files += 2;
+        let expected = ("sendDocument".to_owned(), name.replace("mp4", "es.srt"));
+        assert_eq!(pc.gets(files).await[files - 1], expected);
+        assert!(pc.arrived(files - 1).1.contains("Hola a todos."));
+        pc.has_no_errands().await;
+        // It stays, to say why.
+        let (last, buttons) = pc.said().pop().unwrap();
+        let expected = format!("Una canción\nSubtítulos · {why}, así que van aparte");
+        assert!(last.starts_with(&expected), "{last}");
+        assert!(buttons.is_empty() && pc.said().len() > before);
+    }
+    assert!(pc.server.asked_for("deleteMessage").is_empty());
+    close(app).await;
+}
+
+/// F10.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_button_translates() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.install(DepId::Translator);
+    for (name, language, to) in [("a.m4a", "es", "en"), ("b.m4a", "en", "es")] {
+        let song = pc.shares(&app, name, Some(language), "").await;
+        let before = pc.said().len();
+        pc.asks_for(&song, "Letra").await;
+        let written = || pc.said().into_iter().skip(before);
+        let original = || written().find(|(text, _)| text.ends_with("\n\nHola a todos."));
+        eventually("the lyrics", || original().is_some()).await;
+        let (_, buttons) = original().unwrap();
+        pc.has_no_errands().await;
+        pc.ana_presses(&buttons[0]);
+        let translated = || written().find(|(text, _)| text.ends_with("\n\nHOLA A TODOS."));
+        eventually("the translation", || translated().is_some()).await;
+        assert!(
+            translated().unwrap().1.is_empty(),
+            "nothing else to ask for"
+        );
+        pc.has_no_errands().await;
+        assert!(song.path.with_extension(format!("{to}.txt")).is_file());
+        assert!(written().any(|(text, _)| text.contains("Traducción · ")));
+    }
+
+    // Of a video, it is another video.
+    let video = pc.shares(&app, "c.mp4", Some("es"), "film").await;
+    pc.asks_for(&video, "Subtítulos").await;
+    pc.gets(4).await;
+    pc.has_no_errands().await;
+    pc.ana_presses(&pc.under(3)[0][0]);
+    let expected = ("sendVideo".into(), "c.en.mp4".into());
+    assert_eq!(pc.gets(5).await[4], expected);
+    assert!(pc.arrived(4).1.contains("HOLA A TODOS."));
+    pc.has_no_errands().await;
+    close(app).await;
+}
+
+/// F11. It does not matter whether it was the chat or the window.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_already_made_is_only_sent() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.install(DepId::Separator);
+    let script = format!("{}\n{SEPARATES}", pc.script("argv", "separator"));
+    let song = pc.shares(&app, "a.mp3", Some("es"), &script).await;
+    let request = SeparateRequest {
+        item_id: song.item,
+        outputs: vec![SeparationOutput::Instrumental],
+        quality: SeparationQuality::Fast,
+    };
+    app.separations.start(request).await.unwrap();
+    let ended = || app.separations.list().is_empty();
+    eventually("the window has it", ended).await;
+    for files in [2, 3] {
+        pc.asks_for(&song, "Sin voz").await;
+        assert_eq!(pc.gets(files).await[files - 1].1, "a (instrumental).mp3");
+        pc.has_no_errands().await;
+    }
+    assert_eq!(pc.lines("separator").len(), 1);
+
+    let lyrics = || {
+        pc.said()
+            .iter()
+            .filter(|(t, _)| t.contains("Hola a"))
+            .count()
+    };
+    pc.asks_for(&song, "Letra").await;
+    eventually("the lyrics", || lyrics() == 1).await;
+    pc.has_no_errands().await;
+    let asked = || {
+        let site = std::fs::read_dir(pc.root.join("site")).unwrap();
+        let argv = site.map(|file| file.unwrap().path());
+        let argv = argv.filter(|file| file.extension().is_some_and(|ext| ext == "argv"));
+        argv.map(|file| std::fs::read_to_string(file).unwrap().lines().count())
+            .sum::<usize>()
+    };
+    let before = asked();
+    assert!(before > 0);
+    pc.asks_for(&song, "Letra").await;
+    eventually("the lyrics again", || lyrics() == 2).await;
+    pc.has_no_errands().await;
+    assert_eq!(asked(), before, "the site was not asked");
+    close(app).await;
+}
+
+/// F11. One after the other, and a button that was pressed already only says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_buttons_are_two_jobs() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.install(DepId::Separator);
+    std::fs::write(pc.root.join("go"), "").unwrap();
+    std::fs::remove_file(pc.root.join("go")).unwrap();
+    let script = format!("{}\n{SEPARATES}", pc.script("wait", "go"));
+    let song = pc.shares(&app, "a.mp3", Some("es"), &script).await;
+    let more = pc.opens(FILE, named(&song.home, "Otros formatos")).await;
+    let press = |text| named(&more, text)["callback_data"].as_str().unwrap();
+    assert_eq!(pc.notes_of(FILE, press("Sin voz")).await, Value::Null);
+    let again = pc.notes_of(FILE, press("Sin voz")).await;
+    assert_eq!(again, "Ya está en camino.");
+    assert_eq!(pc.notes_of(FILE, press("Letra")).await, Value::Null);
+    pc.hears("Letra · ").await;
+    assert_eq!(app.separations.list().len(), 1);
+    std::fs::write(pc.root.join("go"), "").unwrap();
+    pc.hears("Hola a todos.").await;
+    assert_eq!(pc.gets(2).await[1].1, "a (instrumental).mp3");
+    pc.has_no_errands().await;
+    close(app).await;
+}
+
+/// F12.
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_be_canceled_from_the_chat() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.install(DepId::Separator);
+    let ready = SEPARATES.lines().next().unwrap();
+    let half = r#"{"type":"progress","done":50,"total":100}"#;
+    let script = format!("{ready}\n{half}\n{}", pc.script("wait", "never"));
+    let song = pc.shares(&app, "a.mp3", None, &script).await;
+    let request = SeparateRequest {
+        item_id: song.item,
+        outputs: vec![SeparationOutput::Instrumental],
+        quality: SeparationQuality::Fast,
+    };
+    let canceled = || {
+        let said = pc.said().into_iter();
+        said.filter(|(t, _)| t == "Una canción\nSin voz · Anulado")
+            .count()
+    };
+    // The window asked for it first: there is only one, and it goes from both sides.
+    let run = app.separations.start(request.clone()).await.unwrap();
+    pc.asks_for(&song, "Sin voz").await;
+    let (_, buttons) = pc.hears("Sin voz · Separando 50\u{a0}%").await;
+    let runs = app.separations.list();
+    assert_eq!((runs.len(), runs[0].run_id), (1, run.run_id));
+    pc.ana_presses(&buttons[0]);
+    eventually("it says so", || canceled() == 1).await;
+    pc.has_no_errands().await;
+    assert!(app.separations.list().is_empty());
+
+    // From the window.
+    pc.asks_for(&song, "Sin voz").await;
+    eventually("it works", || !app.separations.list().is_empty()).await;
+    let run = app.separations.list()[0].run_id;
+    app.separations.cancel(&run);
+    eventually("it says so too", || canceled() == 2).await;
+    pc.has_no_errands().await;
+
+    // While the captions get in the picture, and nobody else knows of it.
+    let slow = format!("film\n{}", pc.script("slowly", "half"));
+    let video = pc.shares(&app, "b.mp4", Some("es"), &slow).await;
+    pc.asks_for(&video, "Subtítulos").await;
+    let (_, buttons) = pc.hears("Poniendo los subtítulos 50\u{a0}%").await;
+    pc.ana_presses(&buttons[0]);
+    pc.hears("Subtítulos · Anulado").await;
+    pc.has_no_errands().await;
+    assert_eq!(pc.files().len(), 2);
+    // That button is of no use any more.
+    let data = buttons[0]["callback_data"].as_str().unwrap();
+    assert_eq!(pc.notes_of(FILE, data).await, "Eso ya terminó.");
+    close(app).await;
+}
+
+/// The work stops at once, and not when Telegram takes the message that says how it goes.
+#[tokio::test(flavor = "multi_thread")]
+async fn canceling_does_not_wait_for_telegram() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.install(DepId::Separator);
+    let ready = SEPARATES.lines().next().unwrap();
+    let script = format!("{ready}\n{}", pc.script("wait", "never"));
+    let song = pc.shares(&app, "a.mp3", None, &script).await;
+    // For longer than the test lasts.
+    for _ in 0..40 {
+        pc.server.next("sendMessage", Reply::Freeze(0));
+    }
+    pc.asks_for(&song, "Sin voz").await;
+    let at_work = || !app.separations.list().is_empty();
+    eventually("it works", at_work).await;
+    let id = pc.notes()["chat"]["errands"][0]["id"].clone();
+    let data = format!("cancel:{}", id.as_str().unwrap());
+    assert_eq!(pc.notes_of(FILE, &data).await, Value::Null);
+    eventually("it stops", || !at_work()).await;
+    close(app).await;
+}
+
+/// The window asked for something else of the same file: it has its turn, and it is not stopped from
+/// the chat.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_window_asked_for_is_left_alone() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.install(DepId::Separator);
+    let script = format!("{}\n{SEPARATES}", pc.script("wait", "go"));
+    let song = pc.shares(&app, "a.mp3", None, &script).await;
+    let request = SeparateRequest {
+        item_id: song.item,
+        outputs: vec![SeparationOutput::Vocals],
+        quality: SeparationQuality::Fast,
+    };
+    let run = app.separations.start(request).await.unwrap();
+    pc.asks_for(&song, "Sin voz").await;
+    let (_, buttons) = pc.hears("Una canción\nSin voz · ").await;
+    pc.ana_presses(&buttons[0]);
+    pc.hears("Sin voz · Anulado").await;
+    pc.quiet().await;
+    let runs = app.separations.list();
+    assert_eq!((runs.len(), runs[0].run_id), (1, run.run_id));
+
+    pc.asks_for(&song, "Sin voz").await;
+    pc.quiet().await;
+    assert_eq!(app.separations.list().len(), 1);
+    std::fs::write(pc.root.join("go"), "").unwrap();
+    assert_eq!(pc.gets(2).await[1].1, "a (instrumental).mp3");
+    pc.has_no_errands().await;
+    assert!(song.path.with_file_name("a (voz).mp3").is_file());
+    close(app).await;
+}
+
+/// F13.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_being_made_goes_on_when_ymd_opens() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    let slow = format!("film\n{}", pc.script("slowly", "half"));
+    let video = pc.shares(&app, "b.mp4", Some("es"), &slow).await;
+    pc.asks_for(&video, "Subtítulos").await;
+    let half = pc.root.join("half");
+    eventually("it is half way", || half.exists()).await;
+    let message = || pc.notes()["chat"]["errands"][0]["message"].clone();
+    eventually("its message is known", || message().is_i64()).await;
+    let its = message();
+    close(app).await;
+    // The one that was waiting is gone with ymd.
+    std::fs::remove_file(&half).unwrap();
+
+    let app = pc.open(|_| {}).await;
+    eventually("it begins again", || half.exists()).await;
+    assert_eq!(pc.files().len(), 1);
+    std::fs::remove_file(&half).unwrap();
+    assert_eq!(pc.gets(2).await[1].1, "b.es.mp4");
+    pc.erased(1).await;
+    pc.has_no_errands().await;
+    // In the same message.
+    let gone = pc.server.asked_for("deleteMessage").pop().unwrap();
+    assert_eq!(gone.what["message_id"], its);
+    close(app).await;
+}
+
+/// S4. What the catalog says can be of another file, and what is beside it, of the person.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_what_belongs_to_it_is_sent() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    let song = pc.shares(&app, "a.m4a", Some("es"), "").await;
+    // With the name it would have, but in another folder.
+    let secret = pc.root.join("a.es.txt");
+    std::fs::write(&secret, "SECRET").unwrap();
+    app.core.history.set_transcript(song.item, &secret).unwrap();
+    let theirs = song.path.with_extension("es.txt");
+    std::fs::write(&theirs, "OF THE PERSON").unwrap();
+
+    pc.asks_for(&song, "Letra").await;
+    // It replaces nothing until somebody says so on the PC.
+    let (text, _) = pc.hears("Ya hay un archivo con ese nombre").await;
+    assert!(text.ends_with("Contesta en ymd si lo reemplaza."), "{text}");
+    assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "OF THE PERSON");
+    let run = app.transcripts.list()[0].run_id;
+    app.transcripts.resolve(&run, true).await.unwrap();
+    pc.hears("Hola a todos.").await;
+    pc.has_no_errands().await;
+    for asked in pc.server.asked() {
+        let what = asked.what.to_string();
+        assert!(
+            !what.contains("SECRET") && !what.contains("OF THE"),
+            "{what}"
+        );
+    }
+    assert_eq!(pc.files().len(), 1);
     close(app).await;
 }

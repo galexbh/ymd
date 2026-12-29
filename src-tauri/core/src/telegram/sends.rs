@@ -10,10 +10,12 @@
 //! - Asked again after a failure, a long audio goes on from the part that is missing.
 //! - A run is in the list while there is something to do or to say about it, and leaving it is what
 //!   stops the work, as in `separate`.
+//! - What ymd makes from a file for the chat ([`Piece`]) goes the same way, and gets in the same line.
+//!   Only the chat follows it: for the window there is nothing on its way.
 //! - What it makes on the way, a cover or the parts of a long audio, is in a folder of `tmp/` that
 //!   goes when the run ends.
 
-use super::api::Failure;
+use super::api::{Button, Failure};
 use super::direct::Upload;
 use super::parcel::Parcel;
 use super::{error, media, InUse, Key, Lease, Telegram};
@@ -28,7 +30,7 @@ use crate::model::{
     TelegramSendStage as Stage,
 };
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -40,40 +42,72 @@ pub(super) struct Sent {
     done: usize,
 }
 
-impl Job for TelegramSend {
+/// A file on its way.
+#[derive(Clone)]
+pub(super) struct Sending {
+    pub send: TelegramSend,
+    path: PathBuf,
+    /// It is the one of the catalog, and not something that was made from it.
+    pub whole: bool,
+}
+
+impl Job for Sending {
     fn run_id(&self) -> JobId {
-        self.run_id
+        self.send.run_id
     }
     fn item_id(&self) -> i64 {
-        self.item_id
+        self.send.item_id
     }
     fn end(&mut self, how: Result<(), Stop>) {
-        self.stage = match how {
+        let send = &mut self.send;
+        send.stage = match how {
             Ok(()) => {
-                self.progress = None;
+                send.progress = None;
                 Stage::Done
             }
             Err(Stop::Canceled) => Stage::Canceled,
             Err(Stop::Failed(e)) => {
-                self.progress = None;
-                self.error = Some(runs::reason(e, ErrorCode::TelegramFailed));
+                send.progress = None;
+                send.error = Some(runs::reason(e, ErrorCode::TelegramFailed));
                 Stage::Error
             }
         };
     }
+    fn same(&self, other: &Self) -> bool {
+        self.item_id() == other.item_id() && self.path == other.path
+    }
+}
+
+/// A file to send, that comes from one of the catalog.
+pub(super) struct Piece {
+    pub path: PathBuf,
+    /// What its name is taken from.
+    pub name: PathBuf,
+    pub title: String,
+    /// Nothing if it goes as a document.
+    pub kind: Option<MediaKind>,
+    pub under: Under,
+}
+
+/// The buttons under a file.
+pub(super) enum Under {
+    /// To ask for it in another format: it is the one of the catalog. With the preset that always
+    /// gives the same, if it was asked for with one of them.
+    Formats(Recording, Option<String>),
+    These(Vec<Vec<Button>>),
 }
 
 /// What a run works on.
 struct Task {
     run_id: JobId,
-    item: Recording,
+    /// The entry of the catalog.
+    item: i64,
+    piece: Piece,
     /// Folder of its own, for whatever it leaves on the way.
     dir: PathBuf,
     /// Nobody is looking at the window to ask for it again: without a connection it waits for as
     /// long as it takes.
     patient: bool,
-    /// The preset that always gives the same, if the file was asked for with a button.
-    usual: Option<String>,
     gone: Gone,
 }
 
@@ -105,12 +139,20 @@ impl Way {
 
 impl Telegram {
     pub fn sends(&self) -> Vec<TelegramSend> {
-        self.runs.list()
+        let runs = self.runs.list().into_iter();
+        runs.filter(|run| run.whole).map(|run| run.send).collect()
+    }
+
+    /// A file on its way, whatever it is.
+    pub(super) fn sending(&self, run_id: &JobId) -> Option<TelegramSend> {
+        self.runs.with(run_id, |run, _| run.send.clone())
     }
 
     /// Folders in `tmp/` that are in use.
     pub fn ids(&self) -> HashSet<JobId> {
-        self.runs.ids()
+        let mut ids = self.runs.ids();
+        ids.extend(self.errands());
+        ids
     }
 
     /// Queues a file of the catalog, or returns the run it already has.
@@ -130,46 +172,84 @@ impl Telegram {
         let item = blocking(move || Ok(me.env.history().recording(item_id)?))
             .await?
             .ok_or_else(|| changed("it is no longer in the catalog"))?;
+        let path = PathBuf::from(&item.filepath);
+        let piece = Piece {
+            name: path.clone(),
+            path,
+            title: item.title.clone(),
+            kind: Some(item.kind),
+            under: Under::Formats(item, usual),
+        };
+        self.set_out(item_id, run_id, patient, piece)
+    }
+
+    /// The same for something that was made from the entry `item` of the catalog.
+    pub(super) fn dispatch_piece(
+        self: &Arc<Self>,
+        item: i64,
+        piece: Piece,
+    ) -> CmdResult<TelegramSend> {
+        self.set_out(item, JobId::new_v4(), true, piece)
+    }
+
+    fn set_out(
+        self: &Arc<Self>,
+        item: i64,
+        run_id: JobId,
+        patient: bool,
+        piece: Piece,
+    ) -> CmdResult<TelegramSend> {
         let send = TelegramSend {
             run_id,
-            item_id: item.id,
-            title: item.title.clone(),
+            item_id: item,
+            title: piece.title.clone(),
             stage: Stage::Queued,
             progress: None,
             parts: 1,
             error: None,
         };
+        let sending = Sending {
+            send,
+            path: piece.path.clone(),
+            whole: matches!(piece.under, Under::Formats(..)),
+        };
         // With the list held: turning it off takes away what is in it.
         let ticket = || self.chat().map(|_| runs::take_ticket(&self.turn));
-        let (gone, ticket) = match self.runs.start(&send, ticket) {
+        let (gone, ticket) = match self.runs.start(&sending, ticket) {
             Started::New(gone, ticket) => (gone, ticket),
-            Started::Joined(send) => return Ok(send),
+            Started::Joined(sending) => return Ok(sending.send),
             Started::Closed => {
                 let why = "there is no account to send it to";
                 return Err(CommandError::new(ErrorCode::TelegramKey, why));
             }
         };
         let task = Task {
-            run_id: send.run_id,
+            run_id,
             item,
-            dir: self.env.tmp_dir().join(send.run_id.to_string()),
+            piece,
+            dir: self.env.tmp_dir().join(run_id.to_string()),
             patient,
-            usual,
             gone,
         };
         tokio::spawn(Arc::clone(self).run(Arc::new(task), ticket));
-        Ok(send)
+        Ok(sending.send)
     }
 
     /// Stops a run, or forgets one that failed.
     pub fn cancel_send(&self, run_id: &JobId) {
-        self.runs.take_out(|send| send.run_id == *run_id);
+        self.runs.take_out(|run| run.send.run_id == *run_id);
     }
 
     /// Stops the runs whose entry is no longer in the catalog. May block (SQLite).
     pub fn forget_gone(&self) {
         let orphans = self.runs.orphans(self.env.history());
-        self.runs.take_out(|send| orphans.contains(&send.item_id));
+        self.runs
+            .take_out(|run| orphans.contains(&run.send.item_id));
+    }
+
+    /// Changes a send at work and announces it. Canceled, it goes no further.
+    fn advance(&self, run_id: &JobId, change: impl FnOnce(&mut TelegramSend)) -> Result<(), Stop> {
+        self.runs.advance(run_id, |run| change(&mut run.send))
     }
 
     /// Stops everything and waits, not for long, until nothing is on its way.
@@ -218,16 +298,15 @@ impl Telegram {
 
     /// Everything from the file to the last of its parts.
     async fn work(self: &Arc<Self>, task: &Arc<Task>) -> Result<(), Stop> {
-        let (run_id, path) = (&task.run_id, Path::new(&task.item.filepath));
-        self.runs
-            .advance(run_id, |send| send.stage = Stage::Preparing)?;
+        let (run_id, path) = (&task.run_id, task.piece.path.as_path());
+        self.advance(run_id, |send| send.stage = Stage::Preparing)?;
         let (me, its) = (Arc::clone(self), Arc::clone(task));
         let stamp = blocking(move || {
             // It could leave before the run was in the list, for `forget_gone` to find it.
-            if me.env.history().recording(its.item.id)?.is_none() {
+            if me.env.history().recording(its.item)?.is_none() {
                 return Ok(None);
             }
-            let file = Path::new(&its.item.filepath);
+            let file = its.piece.path.as_path();
             let stamp = Stamp::of(file).map_err(|e| changed(&e.kind().to_string()))?;
             if !file.is_file() {
                 return Err(changed("it is not a file"));
@@ -236,18 +315,26 @@ impl Telegram {
             Ok(Some(stamp))
         });
         let stamp = stamp.await?.ok_or(Stop::Canceled)?;
-        let kind = task.item.kind;
-        if stamp.size() > self.limits().file && kind == MediaKind::Video {
+        let kind = task.piece.kind;
+        if stamp.size() > self.limits().file && kind != Some(MediaKind::Audio) {
             return Err(error(Failure::TooLarge).into());
         }
         let key = self.key().await?;
         let tools = self.env.tools().await;
         let gone = || task.gone.clone().wait();
-        let about = media::look(path, &tools, gone()).await?;
-        let picture = media::picture(path, kind, &about, &task.dir, &tools, gone()).await?;
+        let (about, picture) = match kind {
+            Some(kind) => {
+                let about = media::look(path, &tools, gone()).await?;
+                let picture = media::picture(path, kind, &about, &task.dir, &tools, gone());
+                let picture = picture.await?;
+                (about, picture)
+            }
+            None => (media::About::default(), None),
+        };
         let original = media::Original {
             path,
-            title: &task.item.title,
+            name: &task.piece.name,
+            title: &task.piece.title,
             kind,
             about,
             picture,
@@ -265,7 +352,8 @@ impl Telegram {
                 // There are other data by now, or without them an audio can still get there.
                 Err(Stop::Failed(e))
                     if e.code == ErrorCode::TelegramApi
-                        && (kind == MediaKind::Audio || self.status().api == TelegramApi::On) => {}
+                        && (kind == Some(MediaKind::Audio)
+                            || self.status().api == TelegramApi::On) => {}
                 ended => return ended,
             }
         }
@@ -295,7 +383,7 @@ impl Telegram {
         let (run_id, path, size) = (&task.run_id, original.path, stamp.size());
         let (limits, duration) = (way.limits(), original.about.duration);
         let parts = match size > limits.file {
-            true if original.kind == MediaKind::Video => {
+            true if original.kind != Some(MediaKind::Audio) => {
                 return Err(error(Failure::TooLarge).into());
             }
             true => media::cut(path, size, limits, duration, &task.dir, tools, gone).await?,
@@ -310,7 +398,7 @@ impl Telegram {
         let already = self.runs.with(run_id, |_, sent| *sent).flatten();
         let already = already.filter(|s| s.of == stamp && s.parts == count);
         let already = already.map_or(0, |s| s.done);
-        self.runs.advance(run_id, |send| {
+        self.advance(run_id, |send| {
             send.stage = Stage::Sending;
             send.progress = Some(already as f64 / count as f64);
             send.parts = u32::try_from(count).unwrap_or(u32::MAX);
@@ -319,7 +407,10 @@ impl Telegram {
             let part = (count > 1).then_some((n, count));
             let mut parcel = media::parcel(file, original, part, chat);
             if n + 1 == count {
-                parcel.buttons = self.buttons_of(&task.item, task.usual.as_deref()).await;
+                parcel.buttons = match &task.piece.under {
+                    Under::Formats(item, usual) => self.buttons_of(item, usual.as_deref()).await,
+                    Under::These(buttons) => buttons.clone(),
+                };
             }
             // Each part weighs about the same.
             let done = move |share: f64| (n as f64 + share) / count as f64;
@@ -363,9 +454,7 @@ impl Telegram {
                 if percent > shown {
                     shown = percent;
                     // Canceled, this ends in a moment.
-                    let _ = self
-                        .runs
-                        .advance(run_id, |send| send.progress = Some(percent / 100.0));
+                    let _ = self.advance(run_id, |send| send.progress = Some(percent / 100.0));
                 }
             };
             let sent = match way {
@@ -398,12 +487,12 @@ impl Telegram {
             let Some(pause) = pause else {
                 return Err(error(failure).into());
             };
-            self.runs.advance(run_id, |send| {
+            self.advance(run_id, |send| {
                 send.stage = Stage::Waiting;
                 send.progress = None;
             })?;
             tokio::time::sleep(pause).await;
-            self.runs.advance(run_id, |send| {
+            self.advance(run_id, |send| {
                 send.stage = Stage::Sending;
                 send.progress = Some(done(way.sent() as f64 / size as f64));
             })?;

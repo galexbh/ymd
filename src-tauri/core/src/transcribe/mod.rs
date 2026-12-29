@@ -205,6 +205,20 @@ pub fn text_of(history: &History, id: i64) -> CmdResult<Option<PathBuf>> {
     }))
 }
 
+/// The text ymd wrote of `item`, if it is still there: the original, or its translation. May block.
+pub fn made(
+    history: &History,
+    item: &Recording,
+    translation: Option<&str>,
+) -> CmdResult<Option<files::Written>> {
+    let media = Path::new(&item.filepath);
+    if translation.is_some() {
+        return Ok(files::written(media, item.kind, translation));
+    }
+    let text = history.transcript_of(item.id)?;
+    Ok(text.and_then(|text| files::original(media, item.kind, Path::new(&text))))
+}
+
 /// `es`, from what the UI sends. `None` asks to tell it from the site.
 fn language_of(asked: Option<&str>) -> CmdResult<Option<String>> {
     let Some(code) = asked.map(str::trim).filter(|l| !l.is_empty()) else {
@@ -240,6 +254,21 @@ impl Transcripts {
 
     pub fn list(&self) -> Vec<TranscriptJob> {
         self.runs.list()
+    }
+
+    /// A run of the list.
+    pub fn job(&self, run_id: &JobId) -> Option<TranscriptJob> {
+        self.runs.with(run_id, |job, _| job.clone())
+    }
+
+    /// Whether there is something to translate with.
+    pub async fn can_translate(&self) -> bool {
+        matches!(self.env.translator().await, Translator::Ready(_))
+    }
+
+    /// What a work as heavy as one of these has to wait for.
+    pub fn turn(&self) -> &Arc<Semaphore> {
+        &self.turn
     }
 
     /// Folders in `tmp/` that are in use.

@@ -19,7 +19,9 @@ use crate::model::{
 };
 use crate::settings;
 use crate::telegram::api::{Button, Failure};
+use crate::telegram::sends::Sending;
 use serde::{Deserialize, Serialize};
+use std::future::{pending, Future};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -63,7 +65,7 @@ enum Got {
 }
 
 /// How an order ends.
-enum End {
+pub(super) enum End {
     /// The file is in the chat.
     Arrived,
     Says(String),
@@ -71,11 +73,13 @@ enum End {
     Offers(String, Button),
 }
 
-/// The message of an order.
-struct Card {
-    order: JobId,
-    seq: u64,
-    title: Option<String>,
+/// The message of an order, or of what is made from a file ([`super::errands`]).
+pub(super) struct Card {
+    /// What its button cancels.
+    id: JobId,
+    /// What tells it from the others: the number of the download, or what is made.
+    label: String,
+    pub title: Option<String>,
     message: Option<i64>,
     shown: String,
     /// When it changed last.
@@ -83,8 +87,19 @@ struct Card {
 }
 
 impl Card {
-    fn text(&self, words: Words, state: &str) -> String {
-        words.card(self.title.as_deref(), self.seq, state)
+    pub fn new(id: JobId, label: String, message: Option<i64>) -> Self {
+        Self {
+            id,
+            label,
+            title: None,
+            message,
+            shown: String::new(),
+            changed: None,
+        }
+    }
+
+    pub fn text(&self, words: Words, state: &str) -> String {
+        words.card(self.title.as_deref(), &self.label, state)
     }
 }
 
@@ -106,10 +121,11 @@ impl Chat {
     }
 
     /// Whether one more can be under way. Says it when it can't.
-    fn has_room(&self) -> bool {
+    pub(super) fn has_room(&self) -> bool {
         let under_way = self.telegram.memory(|chat| {
             let orders = chat.orders.iter();
-            orders.filter(|order| order.step != Step::Offer).count()
+            let orders = orders.filter(|order| order.step != Step::Offer).count();
+            orders + chat.errands.len()
         });
         let room = under_way.is_some_and(|orders| orders < ORDERS_MAX);
         if !room {
@@ -173,12 +189,15 @@ impl Chat {
     /// Goes on with what another session of ymd left half way.
     pub(super) fn go_on(&self) {
         let left = self.telegram.memory(|chat| {
-            let seen_to = std::mem::replace(&mut chat.seen_to, true);
+            if std::mem::replace(&mut chat.seen_to, true) {
+                return (Vec::new(), Vec::new());
+            }
             let orders = chat.orders.iter().filter(|o| o.step != Step::Offer);
-            let orders = orders.filter(|_| !seen_to);
-            orders.cloned().collect::<Vec<_>>()
+            (orders.cloned().collect(), chat.errands.clone())
         });
-        for order in left.unwrap_or_default() {
+        let (orders, errands) = left.unwrap_or_default();
+        errands.into_iter().for_each(|errand| self.set_to(errand));
+        for order in orders {
             let me = self.clone();
             self.telegram.while_in_use(async move {
                 if order.step == Step::Download {
@@ -191,8 +210,11 @@ impl Chat {
         }
     }
 
-    /// Stops an order. Not one that ended.
+    /// Stops an order, or what is made from a file. Not one that ended.
     pub(super) async fn cancel(&self, id: &JobId) -> bool {
+        if self.stop_errand(id) {
+            return true;
+        }
         let telegram = &self.telegram;
         let step = telegram.memory(|chat| {
             let order = chat.orders.iter().find(|order| order.job == *id);
@@ -207,7 +229,8 @@ impl Chat {
                 }
             },
             Some(Step::Send(item)) => {
-                let out = telegram.runs.take_out(|send| send.item_id == item);
+                let its = |run: &Sending| run.whole && run.send.item_id == item;
+                let out = telegram.runs.take_out(its);
                 !out.is_empty()
             }
             Some(Step::Arrived | Step::Offer) | None => false,
@@ -238,14 +261,8 @@ impl Chat {
 
     /// Takes an order to its end.
     async fn see_to(&self, mut order: Order) {
-        let mut card = Card {
-            order: order.job,
-            seq: order.seq,
-            title: None,
-            message: order.message,
-            shown: String::new(),
-            changed: None,
-        };
+        let words = self.words();
+        let mut card = Card::new(order.job, words.number(order.seq), order.message);
         let end = loop {
             let got = match order.step {
                 Step::Arrived => break End::Arrived,
@@ -256,7 +273,7 @@ impl Chat {
                 Ok(Got::Filed(item)) => break self.deliver(&order, item, &mut card).await,
                 Ok(Got::Skipped(preset)) => match self.order_anew(&order, preset).await {
                     Ok(anew) => {
-                        (card.order, card.seq) = (anew.job, anew.seq);
+                        (card.id, card.label) = (anew.job, words.number(anew.seq));
                         order = anew;
                         continue;
                     }
@@ -264,7 +281,7 @@ impl Chat {
                 },
                 Err(state) => state,
             };
-            break End::Says(card.text(self.words(), &state));
+            break End::Says(card.text(words, &state));
         };
         if matches!(end, End::Arrived) {
             // The message can take long to go, and closing ymd meanwhile must not send it twice.
@@ -329,7 +346,7 @@ impl Chat {
             card.title.clone_from(&job.title);
             words.downloading(job)
         };
-        let ended = self.tell(card, news, known, how).await;
+        let ended = self.tell(card, news, known, how, pending()).await;
         let saved = ended.as_ref().is_some_and(|job| job.filepath.is_some());
         let kind = match &ended {
             Some(job) if job.stage == JobStage::Canceled => return Err(words.canceled().into()),
@@ -398,12 +415,12 @@ impl Chat {
         if send.run_id != run {
             news = telegram.files.follow(send.run_id);
         }
-        let known = || telegram.runs.with(&send.run_id, |send, _| send.clone());
+        let known = || telegram.sending(&send.run_id);
         let how = |card: &mut Card, send: &TelegramSend| {
             card.title.get_or_insert_with(|| send.title.clone());
             words.sending(send)
         };
-        let Some(ended) = self.tell(card, news, known, how).await else {
+        let Some(ended) = self.tell(card, news, known, how, pending()).await else {
             // The one of the catalog, that got there first.
             return End::Arrived;
         };
@@ -421,7 +438,7 @@ impl Chat {
     }
 
     /// It could not be sent.
-    fn stays(&self, card: &Card, why: ErrorCode) -> End {
+    pub(super) fn stays(&self, card: &Card, why: ErrorCode) -> End {
         let words = self.words();
         let state = match why {
             ErrorCode::FileChanged => words.failed(why),
@@ -470,14 +487,18 @@ impl Chat {
     }
 
     /// Keeps the message of an order up to date until what it tells of ends, and returns how. `how`
-    /// says it in words, and nothing when it ended. Nothing either if there is no news of it.
-    async fn tell<T: Clone>(
+    /// says it in words, and nothing when it ended. Nothing either if there is no news of it, or
+    /// nobody waits for it any more. That is `gone`, and dropping this instead can lose the number of
+    /// its message.
+    pub(super) async fn tell<T: Clone>(
         &self,
         card: &mut Card,
         mut news: watch::Receiver<Option<T>>,
         known: impl Fn() -> Option<T>,
         how: impl Fn(&mut Card, &T) -> Option<String>,
+        gone: impl Future<Output = ()>,
     ) -> Option<T> {
+        tokio::pin!(gone);
         loop {
             // It can have changed before anybody followed it.
             let told = news.borrow_and_update().clone();
@@ -487,6 +508,7 @@ impl Chat {
             };
             let later = self.show(card, &state).await;
             tokio::select! {
+                () = &mut gone => return None,
                 heard = news.changed() => heard.ok()?,
                 () = tokio::time::sleep_until(later.unwrap_or_else(Instant::now)),
                     if later.is_some() => {}
@@ -505,18 +527,19 @@ impl Chat {
         if soon.is_some_and(|until| until > Instant::now()) {
             return soon;
         }
-        let buttons = Action::Cancel(card.order).button(self.words().cancel().into());
+        let buttons = Action::Cancel(card.id).button(self.words().cancel().into());
         let buttons = buttons.as_slice();
         let Some(message) = card.message else {
             card.message = self.write(&text, buttons).await;
             card.changed = Some(Instant::now());
             card.shown = text;
-            let (order, message) = (card.order, card.message);
+            let (id, message) = (card.id, card.message);
             self.telegram
                 .note(|chat| {
-                    let mut orders = chat.orders.iter_mut();
-                    if let Some(order) = orders.find(|o| o.job == order) {
-                        order.message = message;
+                    let orders = chat.orders.iter_mut().map(|o| (o.job, &mut o.message));
+                    let errands = chat.errands.iter_mut().map(|e| (e.id, &mut e.message));
+                    if let Some((_, its)) = orders.chain(errands).find(|(its, _)| *its == id) {
+                        *its = message;
                     }
                 })
                 .await;
@@ -543,7 +566,7 @@ impl Chat {
     }
 
     /// The last thing the message of an order says.
-    async fn close(&self, card: &Card, end: End) {
+    pub(super) async fn close(&self, card: &Card, end: End) {
         let (key, id) = (&self.key, self.id);
         let (text, button) = match end {
             End::Arrived => {

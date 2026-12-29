@@ -1,5 +1,5 @@
-//! Runs yt-dlp, or one of FFmpeg's programs, to its end and hands back what it printed. For the
-//! short questions; a download is read line by line as it goes (`jobs::run`).
+//! Runs yt-dlp, or one of FFmpeg's programs, to its end and hands back what it printed. A download
+//! is read line by line as it goes (`jobs::run`).
 
 use crate::model::{CommandError, ErrorCode};
 use std::ffi::OsString;
@@ -9,6 +9,7 @@ use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::process::{Child, Command};
 
 /// The most ymd keeps of what a program prints, on each of its two outputs. A playlist with tens
 /// of thousands of videos takes some tens of megabytes; without a limit, one that never stops
@@ -61,25 +62,52 @@ pub async fn output(
     limit: Duration,
     cancel: impl Future<Output = ()>,
 ) -> Result<Output, Failure> {
+    let mut command = crate::process::command(exe);
+    let child = piped(command.args(args).envs(env)).spawn();
+    end_of(exe, child, limit, cancel, |_| {}).await
+}
+
+/// The same in `dir` for a work of minutes, which leaves everything else on the computer go first.
+/// `heard` gets all it has printed so far, each time there is more.
+pub async fn work(
+    exe: &Path,
+    args: &[String],
+    dir: &Path,
+    limit: Duration,
+    cancel: impl Future<Output = ()>,
+    heard: impl FnMut(&[u8]),
+) -> Result<Output, Failure> {
+    let mut command = crate::process::command(exe);
+    let child = crate::process::spawn_low(piped(command.args(args).current_dir(dir)));
+    end_of(exe, child, limit, cancel, heard).await
+}
+
+fn piped(command: &mut Command) -> &mut Command {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+}
+
+async fn end_of(
+    exe: &Path,
+    child: io::Result<Child>,
+    limit: Duration,
+    cancel: impl Future<Output = ()>,
+    heard: impl FnMut(&[u8]),
+) -> Result<Output, Failure> {
     let name = || {
         let name = exe.file_stem().unwrap_or(exe.as_os_str());
         name.to_string_lossy().into_owned()
     };
-    let mut child = crate::process::command(exe)
-        .args(args)
-        .envs(env)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| Failure::Start(exe.display().to_string(), e))?;
+    let mut child = child.map_err(|e| Failure::Start(exe.display().to_string(), e))?;
     let (out, err) = (child.stdout.take(), child.stderr.take());
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let ended = {
         let reading = async {
             tokio::try_join!(
-                read_all(out, &mut stdout, OUTPUT_MAX),
-                read_all(err, &mut stderr, OUTPUT_MAX)
+                read_all(out, &mut stdout, OUTPUT_MAX, heard),
+                read_all(err, &mut stderr, OUTPUT_MAX, |_| {})
             )
         };
         tokio::pin!(reading);
@@ -143,11 +171,13 @@ impl Unread {
     }
 }
 
-/// Reads `pipe` to its end. Left halfway, `buf` has everything that came until then.
+/// Reads `pipe` to its end. Left halfway, `buf` has everything that came until then. `heard` gets it
+/// each time there is more.
 async fn read_all(
     pipe: Option<impl AsyncRead + Unpin>,
     buf: &mut Vec<u8>,
     most: usize,
+    mut heard: impl FnMut(&[u8]),
 ) -> Result<(), Unread> {
     let Some(mut pipe) = pipe else {
         return Ok(());
@@ -156,6 +186,7 @@ async fn read_all(
         if buf.len() > most {
             return Err(Unread::TooMuch);
         }
+        heard(buf);
     }
     Ok(())
 }
@@ -167,13 +198,18 @@ mod tests {
     #[tokio::test]
     async fn an_output_without_end_is_left() {
         let mut buf = Vec::new();
-        let read = read_all(Some(tokio::io::repeat(b'x')), &mut buf, 100_000).await;
+        let read = read_all(Some(tokio::io::repeat(b'x')), &mut buf, 100_000, |_| {}).await;
         assert!(matches!(read, Err(Unread::TooMuch)));
         assert!(buf.len() < 1_000_000, "{}", buf.len());
 
-        let mut buf = Vec::new();
-        read_all(Some(&b"exactly"[..]), &mut buf, 7).await.unwrap();
+        let (mut buf, mut heard) = (Vec::new(), Vec::new());
+        let pipe = (&b"exa"[..]).chain(&b"ctly"[..]);
+        let read = read_all(Some(pipe), &mut buf, 7, |so_far| {
+            heard.push(so_far.to_vec())
+        });
+        read.await.unwrap();
         assert_eq!(buf, b"exactly");
+        assert_eq!(heard, [&b"exa"[..], b"exactly"]);
     }
 
     #[test]
