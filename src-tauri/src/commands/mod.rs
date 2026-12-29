@@ -7,6 +7,7 @@ pub mod deps;
 pub mod diagnostics;
 pub mod history;
 pub mod jobs;
+pub mod karaoke;
 pub mod open;
 pub mod separate;
 pub mod settings;

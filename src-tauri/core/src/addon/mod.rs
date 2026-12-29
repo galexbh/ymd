@@ -7,12 +7,39 @@ pub mod program;
 pub mod runs;
 
 use crate::model::{CmdResult, CommandError, ErrorCode};
-use std::time::Duration;
+use std::future::Future;
+use std::pin::Pin;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 /// How long quitting waits for yt-dlp to go and for files being replaced. A folder that doesn't
 /// answer, such as one of a network drive, must not keep ymd open.
 pub const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
+
+/// Before this much work, how fast it goes says little.
+const ETA_AFTER: Duration = Duration::from_secs(2);
+
+/// What takes its time.
+pub type Later<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// How far a work is, to tell no more than what a person would notice.
+#[derive(Default)]
+pub struct Meter {
+    began: Option<Instant>,
+    shown: Option<(f64, Option<u64>)>,
+}
+
+impl Meter {
+    /// With `done` of it done, from 0 to 1: the same to the hundredth and the seconds that are
+    /// left, once there is a way to tell. Nothing if it is what it said last.
+    pub fn at(&mut self, done: f64) -> Option<(f64, Option<u64>)> {
+        let took = self.began.get_or_insert_with(Instant::now).elapsed();
+        let eta = (done > 0.0 && took >= ETA_AFTER)
+            .then(|| (took.as_secs_f64() * (1.0 - done) / done).ceil() as u64);
+        let now = ((done * 100.0).floor() / 100.0, eta);
+        (self.shown.replace(now) != Some(now)).then_some(now)
+    }
+}
 
 /// Tells a run's work that the run is no longer in the list.
 #[derive(Clone)]

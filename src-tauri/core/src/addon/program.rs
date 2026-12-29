@@ -7,6 +7,7 @@
 
 use super::Stop;
 use serde::de::DeserializeOwned;
+use serde::Deserialize;
 use std::future::Future;
 use std::process::Stdio;
 use std::time::Duration;
@@ -103,6 +104,92 @@ where
     };
     crate::process::kill_tree(&mut child).await;
     Err(why)
+}
+
+/// What a program says when all it tells is how much of its work is done.
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Count {
+    Ready {
+        protocol: u32,
+        total: u64,
+    },
+    Progress {
+        done: u64,
+    },
+    Done,
+    Error {
+        kind: String,
+        #[serde(default)]
+        detail: String,
+    },
+    /// Something a later version adds.
+    #[serde(other)]
+    Other,
+}
+
+/// Runs a program that says `ready`, how much is done and `done`. `progress` gets it from 0 to 1,
+/// since it began to work, and `error` tells what an error of its own is.
+pub async fn count(
+    name: &str,
+    command: &mut Command,
+    limits: Limits,
+    mut progress: impl FnMut(f64),
+    error: impl Fn(&str, &str) -> Failure,
+    cancel: impl Future<Output = ()>,
+) -> Result<(), Failure> {
+    run(
+        name,
+        command,
+        |out| counted(name, out, limits, &mut progress, &error),
+        cancel,
+    )
+    .await
+}
+
+/// Reads the program until it says how it ended.
+async fn counted(
+    name: &str,
+    out: impl AsyncRead + Unpin,
+    limits: Limits,
+    progress: &mut impl FnMut(f64),
+    error: &impl Fn(&str, &str) -> Failure,
+) -> Result<Option<()>, Failure> {
+    let failed = |why: &str| Failure::Failed(format!("{name} {why}"));
+    let mut lines = Lines::new(out, limits.ready);
+    let mut whole = None;
+    let mut so_far = 0;
+    loop {
+        let event = match lines.next().await {
+            Ok(event) => event,
+            Err(Silence::Over) => return Ok(None),
+            Err(Silence::TooLong) if whole.is_some() => return Err(failed("stopped answering")),
+            Err(Silence::TooLong) => return Err(failed("took too long to begin")),
+            Err(Silence::Senseless(why)) => return Err(failed(&why)),
+        };
+        match (event, whole) {
+            (Count::Ready { protocol, .. }, _) if protocol != PROTOCOL => {
+                return Err(failed(&format!("speaks protocol {protocol}")));
+            }
+            (Count::Ready { .. }, Some(_)) => return Err(failed("started twice")),
+            (Count::Ready { total, .. }, None) => {
+                whole = Some(total.max(1));
+                lines.wait_again(limits.quiet);
+                progress(0.0);
+            }
+            (Count::Progress { .. } | Count::Done, None) => {
+                return Err(failed("did not say that it started"));
+            }
+            (Count::Progress { done }, Some(total)) if done > so_far => {
+                so_far = done;
+                lines.wait_again(limits.quiet);
+                progress((done as f64 / total as f64).min(1.0));
+            }
+            (Count::Done, Some(_)) => return Ok(Some(())),
+            (Count::Error { kind, detail }, _) => return Err(error(&kind, &detail)),
+            (Count::Progress { .. } | Count::Other, _) => {}
+        }
+    }
 }
 
 /// What a program says, line by line.

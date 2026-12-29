@@ -1,8 +1,9 @@
 //! The window's side of [`Shell`]: Tauri and its plugins.
 
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager, Runtime, Window, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use ymd_core::app::{Event, Shell};
+use ymd_core::app::{App, Event, Shell};
 
 pub struct TauriShell(pub AppHandle);
 
@@ -33,11 +34,50 @@ pub fn tell<R: Runtime>(app: &AppHandle<R>, event: Event<'_>) {
     let _ = app.emit(event.name(), event);
 }
 
+/// Whether somebody can see a window, from what it says of itself. One that doesn't answer is gone.
+pub fn in_view(visible: tauri::Result<bool>, minimized: tauri::Result<bool>) -> bool {
+    visible.unwrap_or(false) && !minimized.unwrap_or(true)
+}
+
+/// `on_window_event` hook: Karaoke pauses when the main window is hidden or minimized, without
+/// waiting for its page to notice. Hiding it to the tray may give no event: `tray` tells it.
+///
+/// It waits in the thread of the window for whoever is telling how the song goes. That is a moment,
+/// as long as Tauri's `tracing` feature is off: with it, `emit` waits for this same thread.
+pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    let seen = match event {
+        _ if window.label() != "main" => return,
+        WindowEvent::Resized(_) | WindowEvent::Focused(_) => {
+            in_view(window.is_visible(), window.is_minimized())
+        }
+        WindowEvent::Destroyed => false,
+        _ => return,
+    };
+    if let Some(state) = window.try_state::<Arc<App>>() {
+        state.karaoke.in_view(seen);
+    }
+}
+
 /// Brings the main window to the front (restores it when minimized).
 pub fn focus_main<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_that_says_nothing_is_not_in_view() {
+        let gone = || Err(tauri::Error::WindowNotFound);
+        assert!(in_view(Ok(true), Ok(false)));
+        assert!(!in_view(Ok(false), Ok(false)));
+        assert!(!in_view(Ok(true), Ok(true)));
+        assert!(!in_view(gone(), Ok(false)));
+        assert!(!in_view(Ok(true), gone()));
     }
 }

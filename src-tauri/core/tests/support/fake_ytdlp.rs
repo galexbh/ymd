@@ -68,6 +68,7 @@
 //! the pieces of more than n seconds are too large for Telegram. If it says `cover damaged`, its
 //! cover has no size and cannot be copied; if it says `cover stuck`, it cannot be taken out.
 //! Named `ymd-separate`, it reads that audio like `ymd-transcribe`: see [`separator`].
+//! Named `ymd-karaoke`, it prepares and plays a song: see [`karaoke`].
 //! Named `ymd-translate`, it shouts the sentences: see [`translator`].
 //! Named `ymd-transcribe`, it reads that audio and does what each line says: `{…}` is said as it
 //! is, `argv <path>` adds its arguments to a file as a JSON line, `pid <path>` its process id,
@@ -78,6 +79,8 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+mod karaoke;
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
@@ -93,6 +96,7 @@ fn main() {
         Some("ymd-transcribe") => std::process::exit(transcriber(&argv)),
         Some("ymd-translate") => std::process::exit(translator(&argv)),
         Some("ymd-separate") => std::process::exit(separator(me.as_deref(), &argv)),
+        Some("ymd-karaoke") => std::process::exit(karaoke::karaoke(me.as_deref(), &argv)),
         _ => {}
     }
 
@@ -248,7 +252,8 @@ fn after_map(argv: &[String]) -> impl Iterator<Item = &str> {
 
 /// Besides what the transcriber does, `tracks` leaves both of them, `short` leaves one that is not
 /// whole and `wait <path>` waits for that file. A file `probe` next to the program is what it says
-/// of the graphics card, or a script with `pid <path>` and `hang`.
+/// of the graphics card, or a script with `pid <path>` and `hang`. A file `separate` there goes
+/// before what the audio says.
 fn separator(me: Option<&Path>, argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "--probe") {
         let script = me.expect("its path").with_file_name("probe");
@@ -264,6 +269,9 @@ fn separator(me: Option<&Path>, argv: &[String]) -> i32 {
         return 0;
     }
     let audio = std::fs::read(arg_value(argv, "--audio").expect("--audio")).expect("read it");
+    let length = audio.len();
+    let script = me.expect("its path").with_file_name("separate");
+    let audio = std::fs::read(script).unwrap_or(audio);
     let out = Path::new(arg_value(argv, "--out").expect("--out"));
     let leave = |name: &str, len: usize| {
         std::fs::write(out.join(name), vec![0; len]).expect("write the track");
@@ -272,12 +280,12 @@ fn separator(me: Option<&Path>, argv: &[String]) -> i32 {
     for line in script.lines() {
         match line.split_once(' ').unwrap_or((line, "")) {
             ("tracks", _) => {
-                leave("voice.pcm", script.len());
-                leave("instrumental.pcm", script.len());
+                leave("voice.pcm", length);
+                leave("instrumental.pcm", length);
             }
             ("short", _) => {
-                leave("voice.pcm", script.len());
-                leave("instrumental.pcm", script.len() - 1);
+                leave("voice.pcm", length);
+                leave("instrumental.pcm", length - 1);
             }
             ("wait", file) => {
                 while !Path::new(file).exists() {

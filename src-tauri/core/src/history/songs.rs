@@ -1,0 +1,194 @@
+//! The songs of Karaoke: what was prepared from an entry of the catalog.
+//!
+//! A song is of its entry and leaves with it, whichever way the entry goes: a trigger of the
+//! database takes its row, and the folder with its sound is deleted by whoever put it there.
+
+use super::{Drives, History};
+use crate::diagnostics::wire_name;
+use crate::model::{JobId, KaraokeSong, LyricLine, LyricsMarks, LyricsSource};
+use rusqlite::{params, OptionalExtension, Transaction};
+use serde::de::DeserializeOwned;
+use std::collections::HashMap;
+use std::path::Path;
+
+/// The words of a song and when they are sung.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lyrics {
+    pub source: LyricsSource,
+    pub marks: LyricsMarks,
+    pub reviewed: bool,
+    pub lines: Vec<LyricLine>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Song {
+    /// The folder with its sound, by its name. Each time it is prepared it is another one.
+    pub folder: JobId,
+    pub ms: u64,
+    pub lyrics: Lyrics,
+}
+
+/// A value kept with the name it has for the window.
+fn named<T: DeserializeOwned>(name: String) -> anyhow::Result<T> {
+    Ok(serde_json::from_value(serde_json::Value::String(name))?)
+}
+
+impl History {
+    /// Every song, from the last one that was prepared.
+    pub fn songs(&self) -> anyhow::Result<Vec<KaraokeSong>> {
+        let rows = {
+            let conn = self.conn();
+            let mut stmt = conn.prepare(
+                "SELECT item_id, title, thumbnail, filepath, ms, source, marks, reviewed
+                 FROM songs JOIN downloads ON id = item_id
+                 ORDER BY prepared_at DESC, item_id DESC",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                let song = (r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(4)?);
+                let lyrics: (String, String, bool) = (r.get(5)?, r.get(6)?, r.get(7)?);
+                Ok((song, r.get::<_, String>(3)?, lyrics))
+            })?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let mut drives = Drives::default();
+        rows.into_iter()
+            .map(|(song, file, (source, marks, reviewed))| {
+                let (item_id, title, thumbnail, ms) = song;
+                let file = Path::new(&file);
+                Ok(KaraokeSong {
+                    item_id,
+                    title,
+                    thumbnail,
+                    ms: u64::try_from(ms)?,
+                    source: named(source)?,
+                    marks: named(marks)?,
+                    reviewed,
+                    missing: !drives.connected(file) || !file.is_file(),
+                })
+            })
+            .collect()
+    }
+
+    pub fn song(&self, item_id: i64) -> anyhow::Result<Option<Song>> {
+        let row = self
+            .conn()
+            .query_row(
+                "SELECT folder, ms, source, marks, reviewed, lines FROM songs WHERE item_id = ?1",
+                [item_id],
+                |r| {
+                    let texts: [String; 4] = [r.get(0)?, r.get(2)?, r.get(3)?, r.get(5)?];
+                    Ok((texts, r.get::<_, i64>(1)?, r.get(4)?))
+                },
+            )
+            .optional()?;
+        row.map(|([folder, source, marks, lines], ms, reviewed)| {
+            Ok(Song {
+                folder: JobId::try_parse(&folder)?,
+                ms: u64::try_from(ms)?,
+                lyrics: Lyrics {
+                    source: named(source)?,
+                    marks: named(marks)?,
+                    reviewed,
+                    lines: serde_json::from_str(&lines)?,
+                },
+            })
+        })
+        .transpose()
+    }
+
+    pub fn has_song(&self, item_id: i64) -> anyhow::Result<bool> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS (SELECT 1 FROM songs WHERE item_id = ?1)",
+            [item_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Records the song of an entry, in the place of the one it had. `false` when the entry is no
+    /// longer there.
+    pub fn save_song(&self, item_id: i64, song: &Song) -> anyhow::Result<bool> {
+        let lyrics = &song.lyrics;
+        let saved = self.conn().execute(
+            "INSERT OR REPLACE INTO songs
+                (item_id, folder, ms, source, marks, reviewed, lines, prepared_at)
+             SELECT id, ?2, ?3, ?4, ?5, ?6, ?7, ?8 FROM downloads WHERE id = ?1",
+            params![
+                item_id,
+                song.folder.to_string(),
+                i64::try_from(song.ms)?,
+                wire_name(&lyrics.source),
+                wire_name(&lyrics.marks),
+                lyrics.reviewed,
+                serde_json::to_string(&lyrics.lines)?,
+                super::normalize_time(None),
+            ],
+        )?;
+        Ok(saved > 0)
+    }
+
+    /// Changes the lyrics of the song that is in `folder`. `false` when it is no longer that one:
+    /// it was prepared again, or removed.
+    pub fn save_lyrics(
+        &self,
+        item_id: i64,
+        folder: &JobId,
+        lyrics: &Lyrics,
+    ) -> anyhow::Result<bool> {
+        let saved = self.conn().execute(
+            "UPDATE songs SET source = ?3, marks = ?4, reviewed = ?5, lines = ?6
+             WHERE item_id = ?1 AND folder = ?2",
+            params![
+                item_id,
+                folder.to_string(),
+                wire_name(&lyrics.source),
+                wire_name(&lyrics.marks),
+                lyrics.reviewed,
+                serde_json::to_string(&lyrics.lines)?,
+            ],
+        )?;
+        Ok(saved > 0)
+    }
+
+    pub fn remove_song(&self, item_id: i64) -> anyhow::Result<()> {
+        self.conn()
+            .execute("DELETE FROM songs WHERE item_id = ?1", [item_id])?;
+        Ok(())
+    }
+
+    /// The folders that are of some song, and the entry of each one. A name that ymd doesn't give
+    /// is of none.
+    pub fn song_folders(&self) -> anyhow::Result<HashMap<JobId, i64>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT folder, item_id FROM songs")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?;
+        let folders = rows.map(|row| {
+            let (folder, item_id) = row?;
+            Ok(JobId::try_parse(&folder).ok().map(|id| (id, item_id)))
+        });
+        Ok(folders
+            .filter_map(Result::transpose)
+            .collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+/// The entries of `filepath` go, and the song of the one with this same video stays with the new
+/// one: downloading a song again does not take it out of Karaoke.
+pub(super) fn replace_entries(
+    tx: &Transaction<'_>,
+    filepath: &str,
+    new: i64,
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "UPDATE OR IGNORE songs SET item_id = ?1 WHERE item_id = (
+            SELECT old.id FROM downloads AS old JOIN downloads AS new ON new.id = ?1
+            WHERE old.filepath = ?2 AND old.id <> ?1 AND old.video_id = new.video_id
+            AND old.extractor IS new.extractor AND old.clip = 0 AND new.clip = 0
+            ORDER BY old.id DESC LIMIT 1)",
+        params![new, filepath],
+    )?;
+    tx.execute(
+        "DELETE FROM downloads WHERE filepath = ?1 AND id <> ?2",
+        params![filepath, new],
+    )?;
+    Ok(())
+}

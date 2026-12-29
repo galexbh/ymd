@@ -227,6 +227,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(setup)
         .on_window_event(tray::on_window_event)
+        .on_window_event(shell::on_window_event)
         .invoke_handler(tauri::generate_handler![
             commands::deps::deps_report,
             commands::deps::deps_install,
@@ -266,6 +267,18 @@ pub fn run() {
             commands::separate::separation_resolve,
             commands::separate::separation_cancel,
             commands::separate::separations_list,
+            commands::karaoke::karaoke_songs,
+            commands::karaoke::karaoke_options,
+            commands::karaoke::karaoke_prepare,
+            commands::karaoke::karaoke_cancel,
+            commands::karaoke::karaoke_preps,
+            commands::karaoke::karaoke_install,
+            commands::karaoke::karaoke_lyrics,
+            commands::karaoke::karaoke_save_lyrics,
+            commands::karaoke::karaoke_paste_lyrics,
+            commands::karaoke::karaoke_remove,
+            commands::karaoke::karaoke_sing,
+            commands::karaoke::karaoke_order,
             commands::telegram::telegram_status,
             commands::telegram::telegram_look_for_key,
             commands::telegram::telegram_set_key,

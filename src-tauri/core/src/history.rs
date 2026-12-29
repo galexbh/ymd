@@ -16,6 +16,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
+pub mod songs;
+
 pub const LIMIT_MIN: u32 = 1;
 pub const LIMIT_MAX: u32 = 500;
 /// Largest size (bytes) the WAL file is truncated back to after a checkpoint.
@@ -77,6 +79,20 @@ const MIGRATIONS: &[&str] = &[
         COALESCE((SELECT MAX(seq) FROM downloads), 0));",
     // v6: path of the text of a download's last transcript.
     "ALTER TABLE downloads ADD COLUMN transcript TEXT;",
+    // v7: the songs of Karaoke. The lines are a list in JSON: nothing looks inside them. A song
+    // leaves with its entry, whoever deletes it.
+    "CREATE TABLE songs (
+        item_id     INTEGER PRIMARY KEY,
+        folder      TEXT NOT NULL,
+        ms          INTEGER NOT NULL,
+        source      TEXT NOT NULL,
+        marks       TEXT NOT NULL,
+        reviewed    INTEGER NOT NULL DEFAULT 0,
+        lines       TEXT NOT NULL,
+        prepared_at TEXT NOT NULL
+    );
+    CREATE TRIGGER songs_leave_with_their_entry AFTER DELETE ON downloads
+        BEGIN DELETE FROM songs WHERE item_id = OLD.id; END;",
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -337,7 +353,6 @@ impl History {
 
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        tx.execute("DELETE FROM downloads WHERE filepath = ?1", [filepath])?;
         tx.execute(
             "INSERT INTO downloads
                 (url, title, filepath, kind, preset_name, size, thumbnail, completed_at, haystack, seq, preset_id, extractor, video_id, clip)
@@ -359,6 +374,7 @@ impl History {
                 job.clip.is_some(),
             ],
         )?;
+        songs::replace_entries(&tx, filepath, tx.last_insert_rowid())?;
         tx.execute(
             "UPDATE last_number SET seq = MAX(seq, ?1)",
             [job.seq as i64],

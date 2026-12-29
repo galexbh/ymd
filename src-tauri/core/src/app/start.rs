@@ -7,11 +7,13 @@ use crate::auth::cookies;
 use crate::auth::keychain::SecretStore;
 use crate::diagnostics::retention;
 use crate::history::{History, PENDING_MAX_AGE_DAYS};
+use crate::karaoke::library;
 use crate::model::JobId;
 use crate::paths::AppPaths;
 use crate::tmp::{discard_tmp, sweep_orphan_tmp};
 use crate::{settings, timers};
 use anyhow::Context;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -64,6 +66,11 @@ impl App {
         }
         let history = Arc::new(History::open_or_begin_again(&paths.history_db())?);
         forget_old_downloads(&history, &paths.tmp_dir());
+        // The songs that left the catalog while something had them open.
+        let swept = library::sweep(&paths.songs_dir(), &history, HashSet::new);
+        if swept > 0 {
+            log::info!("removed {swept} left-over songs of karaoke");
+        }
         Ok(Self::new(Core::new(
             shell, paths, settings, history, keychain,
         )))
@@ -113,9 +120,11 @@ impl App {
     }
 
     /// One periodic clean-up of `tmp/`: dirs of no active or resumable job and no transcript,
-    /// separation or file for Telegram under way, and cookie copies no probe, cookie test or
-    /// running job can still be using. Returns how many of each went. May block.
+    /// separation, song or file for Telegram under way, and cookie copies no probe, cookie test or
+    /// running job can still be using. Returns how many of each went. The songs of Karaoke that are
+    /// no longer in the catalog go too. May block.
     pub fn sweep_temporaries(&self) -> (usize, usize) {
+        self.karaoke.sweep();
         let tmp = self.core.paths().tmp_dir();
         let dirs = self
             .jobs
@@ -125,6 +134,7 @@ impl App {
                     .map(|p| p.id)
                     .chain(self.transcripts.ids())
                     .chain(self.separations.ids())
+                    .chain(self.karaoke.ids())
                     .chain(self.telegram.ids())
                     .collect(),
                 // Unknown rows: keep every job dir this time.

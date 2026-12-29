@@ -11,6 +11,7 @@
 //! carry the session's cookies.
 
 use super::cues::{self, Cue};
+use super::engine::Words;
 use super::sentences;
 use crate::deps::Tools;
 use crate::history::Recording;
@@ -90,14 +91,7 @@ pub async fn fetch<F>(req: &Request<'_>, cancel: impl Fn() -> F) -> Result<Found
 where
     F: Future<Output = ()>,
 {
-    let Some(ytdlp) = req.tools.ytdlp.as_deref() else {
-        let error = CommandError::new(ErrorCode::BinaryMissing, "yt-dlp is not installed");
-        return Err(error.into());
-    };
-    let args = args::info_args(&req.item.url, req.tools, req.network, req.auth_args);
-    let answer = ask(ytdlp, req.tools, &args, cancel()).await?;
-    let info = crate::addon::blocking(move || probe::json_of(&answer.stdout)).await?;
-    same_video(&info, req.item.video_id.as_deref()).map_err(none)?;
+    let (ytdlp, info) = about(req, cancel()).await?;
     let track = choose(&info, req.spoken);
     // What the person says goes before what the site does.
     let language = req.spoken.map(primary).or_else(|| spoken_in(&info));
@@ -108,11 +102,11 @@ where
         .and_then(|to| written_in(&info, to, None));
     let translated = match written {
         // Without it, what there is can still be translated.
-        Some(track) => download(req, ytdlp, &info, track, &cancel).await.ok(),
+        Some(track) => captions(req, ytdlp, &info, track, &cancel).await.ok(),
         None => None,
     };
     let spoken = match track {
-        Ok(track) => download(req, ytdlp, &info, track, &cancel).await,
+        Ok(track) => captions(req, ytdlp, &info, track, &cancel).await,
         Err(why) => Err(none(why)),
     };
     Ok(Found {
@@ -121,8 +115,61 @@ where
     })
 }
 
-/// Downloads and reads one track of the video `info` describes.
-async fn download<F>(
+/// What a site has for a song.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Lyrics {
+    /// Language of what a person wrote.
+    pub written: Option<String>,
+    /// Whether the site recognized what is sung.
+    pub heard: bool,
+}
+
+/// Looks for the words of `req.item`, without downloading them.
+pub async fn lyrics(req: &Request<'_>, cancel: impl Future<Output = ()>) -> CmdResult<Lyrics> {
+    let (_, info) = about(req, cancel).await?;
+    same_length(&info, req.duration).map_err(none)?;
+    Ok(Lyrics {
+        written: sung_in(&info).map(|track| track.language),
+        heard: recognized(&info, spoken_in(&info).as_deref()).is_ok(),
+    })
+}
+
+/// Downloads what a person wrote of a song.
+pub async fn written<F>(req: &Request<'_>, cancel: impl Fn() -> F) -> CmdResult<Captions>
+where
+    F: Future<Output = ()>,
+{
+    let (ytdlp, info) = about(req, cancel()).await?;
+    let track = sung_in(&info).ok_or_else(|| none("nobody wrote the captions of the song"))?;
+    captions(req, ytdlp, &info, track, &cancel).await
+}
+
+/// Downloads the words that the site recognized in a song, each one with its time.
+pub async fn heard<F>(req: &Request<'_>, cancel: impl Fn() -> F) -> CmdResult<Words>
+where
+    F: Future<Output = ()>,
+{
+    let (ytdlp, info) = about(req, cancel()).await?;
+    let track = recognized(&info, spoken_in(&info).as_deref()).map_err(none)?;
+    download(req, ytdlp, &info, &track, &cancel, cues::timed).await
+}
+
+/// What the site says of the video, and the yt-dlp that asked.
+async fn about<'a>(
+    req: &Request<'a>,
+    cancel: impl Future<Output = ()>,
+) -> CmdResult<(&'a Path, Value)> {
+    let missing = || CommandError::new(ErrorCode::BinaryMissing, "yt-dlp is not installed");
+    let ytdlp = req.tools.ytdlp.as_deref().ok_or_else(missing)?;
+    let args = args::info_args(&req.item.url, req.tools, req.network, req.auth_args);
+    let answer = ask(ytdlp, req.tools, &args, cancel).await?;
+    let info = crate::addon::blocking(move || probe::json_of(&answer.stdout)).await?;
+    same_video(&info, req.item.video_id.as_deref()).map_err(none)?;
+    Ok((ytdlp, info))
+}
+
+/// Downloads one track of the video `info` describes, as captions.
+async fn captions<F>(
     req: &Request<'_>,
     ytdlp: &Path,
     info: &Value,
@@ -132,9 +179,41 @@ async fn download<F>(
 where
     F: Future<Output = ()>,
 {
+    let parse = |ext: &str, body: &str, total| {
+        let cues = cues::parse(ext, body, total)?;
+        let punctuated = sentences::are_punctuated(&cues);
+        Some((cues, punctuated))
+    };
+    let (cues, punctuated) = download(req, ytdlp, info, &track, cancel, parse).await?;
+    Ok(Captions {
+        cues,
+        source: if track.auto {
+            TranscriptSource::AutoCaptions
+        } else {
+            TranscriptSource::Captions
+        },
+        language: Some(track.language),
+        punctuated,
+    })
+}
+
+/// Downloads one track of the video `info` describes. `parse` gets its extension, what it has and
+/// how long the file is.
+async fn download<F, T>(
+    req: &Request<'_>,
+    ytdlp: &Path,
+    info: &Value,
+    track: &Track,
+    cancel: &impl Fn() -> F,
+    parse: impl FnOnce(&str, &str, u64) -> Option<T> + Send + 'static,
+) -> CmdResult<T>
+where
+    F: Future<Output = ()>,
+    T: Send + 'static,
+{
     same_length(info, req.duration).map_err(none)?;
     let file = req.dir.join("info.json");
-    tokio::fs::write(&file, only(info, &track).to_string())
+    tokio::fs::write(&file, only(info, track).to_string())
         .await
         .map_err(CommandError::unknown)?;
     let spec = CaptionSpec {
@@ -159,13 +238,9 @@ where
     let (dir, key, total) = (req.dir.to_path_buf(), track.key.clone(), req.duration);
     let found = crate::addon::blocking(move || {
         let found = read(&dir, &key)?;
-        Ok(found.map(|(ext, body)| {
-            let cues = cues::parse(ext, &body, total);
-            let punctuated = cues.as_deref().is_some_and(sentences::are_punctuated);
-            (ext, cues, punctuated)
-        }))
+        Ok(found.map(|(ext, body)| (ext, parse(ext, &body, total))))
     });
-    let Some((ext, cues, punctuated)) = found.await? else {
+    let Some((ext, parsed)) = found.await? else {
         // yt-dlp can fail to download them and still end well: it says why in a warning.
         let failed = probe::failure(&done);
         return Err(match failed.code {
@@ -173,17 +248,7 @@ where
             _ => failed,
         });
     };
-    let cues = cues.ok_or_else(|| none(format!("the {ext} captions could not be read")))?;
-    Ok(Captions {
-        cues,
-        source: if track.auto {
-            TranscriptSource::AutoCaptions
-        } else {
-            TranscriptSource::Captions
-        },
-        language: Some(track.language),
-        punctuated,
-    })
+    parsed.ok_or_else(|| none(format!("the {ext} captions could not be read")))
 }
 
 /// Runs yt-dlp once; a failure is told by what it printed.
@@ -284,6 +349,25 @@ fn choose(info: &Value, spoken: Option<&str>) -> Result<Track, &'static str> {
     {
         return Ok(track);
     }
+    recognized(info, spoken.as_deref())
+}
+
+/// What a person wrote of what is sung. When the site doesn't say in which language it is, it counts
+/// if it is in only one.
+fn sung_in(info: &Value) -> Option<Track> {
+    if mixes_machines(info) {
+        return None;
+    }
+    let language = spoken_in(info).or_else(|| {
+        let mut languages = readable(info, "subtitles").into_iter().map(primary);
+        let only = languages.next()?;
+        languages.all(|other| other == only).then_some(only)
+    })?;
+    written_in(info, &language, probe::str_of(info, "language").as_deref())
+}
+
+/// The site's own recognition of what is spoken. The error says why there is none.
+fn recognized(info: &Value, spoken: Option<&str>) -> Result<Track, &'static str> {
     let original: Vec<&str> = readable(info, "automatic_captions")
         .into_iter()
         .filter(|key| key.ends_with(ORIGINAL))
@@ -293,11 +377,11 @@ fn choose(info: &Value, spoken: Option<&str>) -> Result<Track, &'static str> {
         auto: true,
         language: primary(key),
     };
-    match (&spoken, original.as_slice()) {
+    match (spoken, original.as_slice()) {
         (_, []) => Err("the site has no captions in the spoken language"),
         (Some(spoken), all) => all
             .iter()
-            .find(|key| primary(key) == *spoken)
+            .find(|key| primary(key) == spoken)
             .map(|key| track(key))
             .ok_or("the site has no captions in the spoken language"),
         (None, [only]) => Ok(track(only)),

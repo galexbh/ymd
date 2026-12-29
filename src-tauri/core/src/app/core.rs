@@ -2,7 +2,9 @@
 
 use super::blocking;
 use super::shell::{Event, Shell};
+use crate::addon;
 use crate::auth::keychain::SecretStore;
+use crate::deps::karaoke::Karaoke as KaraokeProgram;
 use crate::deps::manager::DepsManager;
 use crate::deps::separator::Separator;
 use crate::deps::transcriber::Transcriber;
@@ -10,9 +12,11 @@ use crate::deps::translator::Translator;
 use crate::deps::Tools;
 use crate::history::History;
 use crate::jobs::{JobEnv, JobManager};
+use crate::karaoke::{Karaoke, KaraokeEnv};
 use crate::model::{
-    CmdResult, CommandError, EnqueueRequest, Job, JobId, PendingJob, Preset, ProbeResult,
-    QueueSchedule, SeparationJob, Settings, TelegramSend, TelegramStatus, TranscriptJob,
+    CmdResult, CommandError, EnqueueRequest, Job, JobId, KaraokePrep, PendingJob, Preset,
+    ProbeResult, QueueSchedule, SeparationJob, Settings, SingState, TelegramSend, TelegramStatus,
+    TranscriptJob,
 };
 use crate::paths::AppPaths;
 use crate::separate::{SeparateEnv, Separations};
@@ -23,8 +27,8 @@ use crate::ytdlp::progress::SavedFile;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 
-/// Everything but the job queue, the transcripts, the separations and Telegram, which run on top of
-/// it (see the `JobEnv`, `TranscriptEnv`, `SeparateEnv` and `TelegramEnv` impls).
+/// Everything but the job queue, the add-ons and Telegram, which run on top of it (see the `JobEnv`,
+/// `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv` and `TelegramEnv` impls).
 pub struct Core {
     pub shell: Arc<dyn Shell>,
     pub deps: tokio::sync::RwLock<Arc<DepsManager>>,
@@ -44,6 +48,7 @@ struct Works {
     jobs: Weak<JobManager>,
     transcripts: Weak<Transcripts>,
     separations: Weak<Separations>,
+    karaoke: Weak<Karaoke>,
     telegram: Weak<Telegram>,
 }
 
@@ -105,12 +110,14 @@ impl Core {
         jobs: &Arc<JobManager>,
         transcripts: &Arc<Transcripts>,
         separations: &Arc<Separations>,
+        karaoke: &Arc<Karaoke>,
         telegram: &Arc<Telegram>,
     ) {
         let works = Works {
             jobs: Arc::downgrade(jobs),
             transcripts: Arc::downgrade(transcripts),
             separations: Arc::downgrade(separations),
+            karaoke: Arc::downgrade(karaoke),
             telegram: Arc::downgrade(telegram),
         };
         if self.works.set(works).is_err() {
@@ -128,6 +135,9 @@ impl Core {
         }
         if let Some(separations) = works.separations.upgrade() {
             separations.forget_gone();
+        }
+        if let Some(karaoke) = works.karaoke.upgrade() {
+            karaoke.forget_gone();
         }
         if let Some(telegram) = works.telegram.upgrade() {
             telegram.forget_gone();
@@ -184,6 +194,11 @@ impl Core {
         let deps = self.deps().await;
         let found = tokio::task::spawn_blocking(move || deps.separator()).await;
         found.unwrap_or(Separator::Missing)
+    }
+    pub async fn karaoke(&self) -> KaraokeProgram {
+        let deps = self.deps().await;
+        let found = tokio::task::spawn_blocking(move || deps.karaoke()).await;
+        found.unwrap_or(KaraokeProgram::Missing)
     }
     /// Whether ymd speaks English now.
     fn english(&self) -> bool {
@@ -327,6 +342,46 @@ impl SeparateEnv for Core {
     }
     fn emit(&self, job: &SeparationJob) {
         self.shell.emit(Event::Separation(job));
+    }
+}
+
+/// Karaoke's view of the live app.
+impl KaraokeEnv for Core {
+    fn settings(&self) -> Arc<Settings> {
+        Core::settings(self)
+    }
+    fn tools(&self) -> addon::Later<'_, Tools> {
+        Box::pin(Core::tools(self))
+    }
+    fn karaoke(&self) -> addon::Later<'_, KaraokeProgram> {
+        Box::pin(Core::karaoke(self))
+    }
+    fn separator(&self) -> addon::Later<'_, Separator> {
+        Box::pin(Core::separator(self))
+    }
+    fn transcriber(&self) -> addon::Later<'_, Transcriber> {
+        Box::pin(Core::transcriber(self))
+    }
+    fn auth_args(&self) -> Vec<String> {
+        Core::auth_args(self, None)
+    }
+    fn tmp_dir(&self) -> PathBuf {
+        self.paths().tmp_dir()
+    }
+    fn songs_dir(&self) -> PathBuf {
+        self.paths().songs_dir()
+    }
+    fn history(&self) -> &History {
+        &self.history
+    }
+    fn prep(&self, prep: &KaraokePrep) {
+        self.shell.emit(Event::KaraokePrep(prep));
+    }
+    fn songs_changed(&self) {
+        self.shell.emit(Event::KaraokeSongs);
+    }
+    fn sing(&self, state: &SingState) {
+        self.shell.emit(Event::KaraokeSing(state));
     }
 }
 

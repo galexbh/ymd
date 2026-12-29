@@ -3,7 +3,7 @@
 //! - bin dir: Windows `%LOCALAPPDATA%\ymd\bin` (falls back to `<data dir>/bin`),
 //!   macOS `~/Library/Application Support/<id>/bin`, Linux `$XDG_DATA_HOME/<id>/bin`;
 //!   overridable from settings.
-//! - data dir: history db, download archive, auth/cookies.txt, tmp, logs.
+//! - data dir: history db, download archive, auth/cookies.txt, karaoke, tmp, logs.
 //! - config dir: settings.json.
 
 use std::path::{Path, PathBuf};
@@ -56,6 +56,10 @@ impl AppPaths {
     }
     pub fn tmp_dir(&self) -> PathBuf {
         self.data_dir.join("tmp")
+    }
+    /// A folder for each song of Karaoke, with its sound.
+    pub fn songs_dir(&self) -> PathBuf {
+        self.data_dir.join("karaoke")
     }
     /// Local JSON-lines logs (`ymd.YYYY-MM-DD.jsonl`), never sent anywhere.
     pub fn logs_dir(&self) -> PathBuf {

@@ -1,7 +1,8 @@
 //! ymd without its window: what the commands ask for, and the rules they follow.
 //!
 //! - [`Core`] is what everything shares: folders, settings, tools, catalog and accounts. It is
-//!   the real side of the `JobEnv`, `TranscriptEnv`, `SeparateEnv` and `TelegramEnv` ports.
+//!   the real side of the `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv` and `TelegramEnv`
+//!   ports.
 //! - [`App`] has the queue, the add-ons and Telegram on top of it. Its methods are the use cases,
 //!   by subject: [`accounts`], [`catalog`], [`diagnostics`], [`queue`], [`settings`], [`start`]
 //!   and [`tools`].
@@ -23,6 +24,7 @@ pub use shell::{Event, Shell};
 pub use start::Folders;
 
 use crate::jobs::JobManager;
+use crate::karaoke::Karaoke;
 use crate::model::{CmdResult, CommandError};
 use crate::separate::Separations;
 use crate::telegram::Telegram;
@@ -34,6 +36,7 @@ pub struct App {
     pub jobs: Arc<JobManager>,
     pub transcripts: Arc<Transcripts>,
     pub separations: Arc<Separations>,
+    pub karaoke: Arc<Karaoke>,
     pub telegram: Arc<Telegram>,
 }
 
@@ -51,14 +54,16 @@ impl App {
         // What the add-ons do is heavy, so it goes one at a time.
         let turn = Arc::new(tokio::sync::Semaphore::new(1));
         let transcripts = Transcripts::new(core.clone(), Arc::clone(&turn));
-        let separations = Separations::new(core.clone(), turn);
+        let separations = Separations::new(core.clone(), Arc::clone(&turn));
+        let karaoke = Karaoke::new(core.clone(), turn);
         let telegram = telegram(core.clone());
         let jobs = JobManager::new(core.clone());
-        core.serves(&jobs, &transcripts, &separations, &telegram);
+        core.serves(&jobs, &transcripts, &separations, &karaoke, &telegram);
         Arc::new(Self {
             jobs,
             transcripts,
             separations,
+            karaoke,
             telegram,
             core,
         })
@@ -71,7 +76,8 @@ impl App {
             self.telegram.shutdown(),
             self.jobs.shutdown(),
             self.transcripts.shutdown(),
-            self.separations.shutdown()
+            self.separations.shutdown(),
+            self.karaoke.shutdown()
         );
     }
 }

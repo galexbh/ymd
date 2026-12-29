@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 use ymd_core::deps::catalog::{self, ArchiveKind, Checksum, DepSpec, Host, Pin, Platform, Source};
 use ymd_core::deps::download::{self, Size};
+use ymd_core::deps::karaoke::{self, Karaoke};
 use ymd_core::deps::manager::{Canceled, DepsManager, ProgressFn};
 use ymd_core::deps::manifest::Manifest;
 use ymd_core::deps::nodejs;
@@ -823,6 +824,57 @@ async fn a_transcriber_ymd_did_not_install_is_not_run() {
     assert!(matches!(mgr.transcriber(), Transcriber::Ready(_)));
     // The model was the good one.
     assert_eq!((program.calls(), speech.calls()), (1, 0));
+}
+
+/// S4: the same for the program of Karaoke. It has no release yet, so all of its entry is of the
+/// test.
+#[tokio::test]
+async fn a_karaoke_program_ymd_did_not_install_is_not_run() {
+    let e = env();
+    assert_eq!(e.mgr.karaoke(), Karaoke::Unavailable);
+    let exe = exe_name(karaoke::EXE);
+    let archive = tar_gz_bytes(&[(format!("./{exe}"), b"v0.1.0".to_vec())]);
+    let mut spec = catalog::spec(DepId::Karaoke, Platform::current(), "");
+    spec.source = Some(Source {
+        host: Host::GitHub,
+        repo: karaoke::REPO.into(),
+        tag: Some(karaoke::VERSION.into()),
+        asset: "program.tar.gz".into(),
+        asset_is_prefix: false,
+        archive: ArchiveKind::TarGz,
+        binaries: vec![karaoke::EXE.into()],
+        checksum: Checksum::Pinned(Pin {
+            name: "program.tar.gz".into(),
+            url: e.server.url(PROGRAM).into(),
+            bytes: archive.len() as u64,
+            sha256: sha(&archive).into(),
+        }),
+    });
+    let mgr = e.mgr.with_spec(spec);
+    let exe = e.bin.join(exe);
+    std::fs::create_dir_all(&e.bin).unwrap();
+    std::fs::write(&exe, b"another").unwrap();
+    assert_eq!(mgr.karaoke(), Karaoke::Missing);
+
+    // One that is not the pinned one is refused, and what there was stays as it was.
+    let altered = [&archive[..archive.len() - 1], b"x"].concat();
+    let mut program = serve(&e.server, PROGRAM, &altered);
+    let failed = mgr
+        .install(DepId::Karaoke, Events::default().callback())
+        .await;
+    assert!(failed.is_err());
+    assert_eq!(std::fs::read(&exe).unwrap(), b"another");
+    program.delete();
+
+    serve(&e.server, PROGRAM, &archive);
+    let installed = mgr
+        .install(DepId::Karaoke, Events::default().callback())
+        .await;
+    installed.unwrap();
+    assert_eq!(std::fs::read(&exe).unwrap(), b"v0.1.0");
+    assert_eq!(mgr.karaoke(), Karaoke::Ready(exe.clone()));
+    mgr.remove(DepId::Karaoke).await.unwrap();
+    assert!(!exe.exists());
 }
 
 /// A server that doesn't say how long the file is, and sends more.

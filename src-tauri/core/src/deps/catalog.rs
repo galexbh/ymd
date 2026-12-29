@@ -13,10 +13,10 @@
 //! - `aria2/aria2`: `aria2-<ver>-win-64bit-build1.zip` only (no checksums, no macOS/Linux).
 //! - `wez/atomicparsley`: `AtomicParsleyWindows.zip` (x64), `AtomicParsleyMacOS.zip` (arm64
 //!   Mach-O only), `AtomicParsleyLinux.zip` (x86_64 glibc). No checksums.
-//! - The programs of ymd's own are not looked up: [`super::transcriber`], [`super::translator`]
-//!   and [`super::separator`] say which files they take.
+//! - The programs of ymd's own are not looked up: [`super::transcriber`], [`super::translator`],
+//!   [`super::separator`] and [`super::karaoke`] say which files they take.
 
-use super::{separator, transcriber, translator};
+use super::{karaoke, separator, transcriber, translator};
 use crate::model::{DepId, DepLevel, UpdateChannel};
 use crate::paths::exe_name;
 use std::borrow::Cow;
@@ -453,6 +453,13 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                 ..spec
             }
         }
+        DepId::Karaoke => own(
+            id,
+            karaoke::EXE,
+            karaoke::REPO,
+            karaoke::VERSION,
+            karaoke::program(platform),
+        ),
     }
 }
 

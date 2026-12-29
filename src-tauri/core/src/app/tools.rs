@@ -2,6 +2,7 @@
 //! what is using them.
 
 use super::{App, Event};
+use crate::deps::karaoke::Karaoke;
 use crate::deps::manager::{Canceled, ProgressFn};
 use crate::deps::separator::Separator;
 use crate::deps::transcriber::Transcriber;
@@ -16,6 +17,7 @@ const YTDLP_BUSY: &str = "yt-dlp cannot be changed while downloads are running";
 const TRANSCRIBER_BUSY: &str = "the transcriber cannot be changed while it is in use";
 const TRANSLATOR_BUSY: &str = "the translator cannot be changed while it is in use";
 const SEPARATOR_BUSY: &str = "the separator cannot be changed while it is in use";
+const KARAOKE_BUSY: &str = "karaoke cannot be changed while it is in use";
 
 fn busy(why: &str) -> CommandError {
     CommandError::new(ErrorCode::Unknown, why)
@@ -56,13 +58,25 @@ impl App {
         matches!(self.core.separator().await, Separator::Ready(_))
     }
 
+    async fn has_karaoke(&self) -> bool {
+        matches!(self.core.karaoke().await, Karaoke::Ready(_))
+    }
+
+    async fn has_transcriber(&self) -> bool {
+        matches!(self.core.transcriber().await, Transcriber::Ready(_))
+    }
+
     /// Whether nothing needs `id`, be it there or not.
     fn not_needed(&self, id: DepId) -> CmdResult<()> {
+        let (transcripts, karaoke) = (&self.transcripts, &self.karaoke);
+        let transcriber = || transcripts.needs_transcriber() || karaoke.needs_transcriber();
+        let separator = || self.separations.needs_separator() || karaoke.needs_separator();
         let why = match id {
             DepId::Ytdlp if !self.ytdlp_is_free() => YTDLP_BUSY,
-            DepId::Transcriber if self.transcripts.needs_transcriber() => TRANSCRIBER_BUSY,
-            DepId::Translator if self.transcripts.needs_translator() => TRANSLATOR_BUSY,
-            DepId::Separator if self.separations.needs_separator() => SEPARATOR_BUSY,
+            DepId::Transcriber if transcriber() => TRANSCRIBER_BUSY,
+            DepId::Translator if transcripts.needs_translator() => TRANSLATOR_BUSY,
+            DepId::Separator if separator() => SEPARATOR_BUSY,
+            DepId::Karaoke if karaoke.needs_karaoke() => KARAOKE_BUSY,
             _ => return Ok(()),
         };
         Err(busy(why))
@@ -75,9 +89,10 @@ impl App {
             return Ok(());
         };
         let there = match id {
-            DepId::Transcriber => matches!(self.core.transcriber().await, Transcriber::Ready(_)),
+            DepId::Transcriber => self.has_transcriber().await,
             DepId::Translator => matches!(self.core.translator().await, Translator::Ready(_)),
             DepId::Separator => self.has_separator().await,
+            DepId::Karaoke => self.has_karaoke().await,
             _ => true,
         };
         if there {
@@ -89,15 +104,17 @@ impl App {
     /// Installs or updates `id`. Canceled, the report says that it is still as it was.
     pub async fn install_tool(&self, id: DepId) -> CmdResult<DepsReport> {
         self.free_to_change(id).await?;
-        // Its programs run once and again during a separation, so they all have to be of one
-        // version.
-        let updates_separator = id == DepId::Separator && self.has_separator().await;
+        // The programs of the separator run once and again during a separation, so they all have to
+        // be of one version. That of Karaoke stays open for as long as a song.
+        let updates = match id {
+            DepId::Ytdlp => true,
+            DepId::Separator => self.has_separator().await,
+            DepId::Karaoke => self.has_karaoke().await,
+            _ => false,
+        };
         let free = || {
-            if id == DepId::Ytdlp && !self.ytdlp_is_free() {
-                return Err(busy(YTDLP_BUSY).into());
-            }
-            if updates_separator && self.separations.needs_separator() {
-                return Err(busy(SEPARATOR_BUSY).into());
+            if updates {
+                self.not_needed(id)?;
             }
             Ok(())
         };
@@ -125,6 +142,28 @@ impl App {
         let best = quality.ok_or_else(nothing)? == SeparationQuality::Best;
         let deps = self.core.deps().await;
         unless_canceled(deps.install_separator(best, self.progress()).await)?;
+        self.tools_changed().await
+    }
+
+    /// Installs everything that a song could not be prepared without. What is already there is not
+    /// touched.
+    pub async fn install_karaoke_for(&self, run_id: &JobId) -> CmdResult<DepsReport> {
+        let nothing = || busy("that song is not waiting for anything to install");
+        let hears = self.karaoke.missing_for(run_id).ok_or_else(nothing)?;
+        let deps = self.core.deps().await;
+        let install = async {
+            if !self.has_karaoke().await {
+                deps.install(DepId::Karaoke, self.progress()).await?;
+            }
+            if !self.has_separator().await {
+                deps.install_separator(false, self.progress()).await?;
+            }
+            if hears && !self.has_transcriber().await {
+                deps.install(DepId::Transcriber, self.progress()).await?;
+            }
+            Ok(())
+        };
+        unless_canceled(install.await)?;
         self.tools_changed().await
     }
 

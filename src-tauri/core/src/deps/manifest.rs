@@ -47,6 +47,7 @@ pub fn key(id: DepId) -> &'static str {
         DepId::Transcriber => "transcriber",
         DepId::Translator => "translator",
         DepId::Separator => "separator",
+        DepId::Karaoke => "karaoke",
     }
 }
 
