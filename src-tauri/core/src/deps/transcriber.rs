@@ -68,8 +68,8 @@ pub fn program(platform: Platform) -> Option<(ArchiveKind, Pin)> {
     Some((kind, pin))
 }
 
-/// Parakeet Ultra, by NVIDIA (CC BY 4.0), as converted for transcribe.cpp. The commit is part of
-/// the address, so what it leads to does not change.
+/// Parakeet Ultra, by Moondream on top of a model by NVIDIA (CC BY 4.0), as converted for
+/// transcribe.cpp. The commit is part of the address, so what it leads to does not change.
 pub fn model() -> Pin {
     let name = "parakeet-ultra-Q8_0.gguf";
     let commit = "a1539be1b849ea7463b88343e5277b373d0c4ea9";

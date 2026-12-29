@@ -968,7 +968,7 @@
         }
       },
       "languages": "25 European ones, among them Spanish, English and Portuguese",
-      "madeWith": "Parakeet Ultra, by NVIDIA (CC BY 4.0)"
+      "madeWith": "Parakeet Ultra, by Moondream, built on a model by NVIDIA (CC BY 4.0)"
     },
     "translator": {
       "tagline": "Puts the text and captions of your files into another language.",
