@@ -17,7 +17,9 @@ use super::api::{Api, Button, Chat as Place, Failure, Message, Person, Press, Up
 use super::key::Key;
 use super::link::{BUSY_MAX, LONG_POLL};
 use super::{error, Telegram};
-use crate::model::{CmdResult, ErrorCode, Job, JobId, Preset, Settings, TelegramStatus};
+use crate::model::{
+    CmdResult, CommandError, ErrorCode, Job, JobId, Preset, Settings, TelegramStatus,
+};
 use crate::open_url::valid_open_url;
 use orders::Order;
 use serde::{Deserialize, Serialize};
@@ -25,6 +27,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
+use tokio::task::JoinSet;
 use tokio::time::Instant;
 use words::Words;
 
@@ -177,12 +180,17 @@ impl Chat {
     }
 
     async fn listen(self) {
-        let Ok(api) = self.telegram.api() else { return };
         let me = self.clone();
         self.telegram.while_in_use(async move { me.dress().await });
         self.go_on();
-        let failure = self.hear(api).await;
-        let e = error(failure);
+        // In a task of its own, so that a panic ends like any other failure, and is told.
+        let (me, mut ears) = (self.clone(), JoinSet::new());
+        ears.spawn(async move { me.hear().await });
+        let e = match ears.join_next().await {
+            Some(Ok(e)) => e,
+            Some(Err(e)) => CommandError::unknown(e),
+            None => return,
+        };
         log::warn!("telegram: it stopped listening to the chat: {}", e.detail);
         self.telegram.change(|state| {
             if let Some(session) = state.session.as_mut() {
@@ -193,7 +201,11 @@ impl Chat {
     }
 
     /// Attends to what is written to the bot, until it can't be done any more.
-    async fn hear(&self, api: &Api) -> Failure {
+    async fn hear(&self) -> CommandError {
+        let api = match self.telegram.api() {
+            Ok(api) => api,
+            Err(e) => return e,
+        };
         let pace = &self.telegram.pace;
         let mut waits = pace.waits();
         let (mut cuts, mut busy, mut refused) = (0, 0, 0);
@@ -214,7 +226,12 @@ impl Chat {
                 Err(failure) => failure,
             };
             let pause = match &failure {
-                Failure::Wait(asked) => *asked,
+                Failure::Wait(asked) => {
+                    if *asked > pace.longest {
+                        self.trouble(Some(ErrorCode::TelegramUnreachable));
+                    }
+                    *asked
+                }
                 Failure::Unreachable { .. } => {
                     cuts += 1;
                     // Coming back from sleep there is always one.
@@ -231,7 +248,7 @@ impl Chat {
                     refused += 1;
                     waits.next().unwrap_or(pace.longest)
                 }
-                _ => return failure,
+                _ => return error(failure),
             };
             tokio::time::sleep(pause).await;
             // To know at once whether it is back, and not when somebody writes.
@@ -294,9 +311,11 @@ impl Chat {
             };
             self.say(answer, Vec::new());
         }
+        // ymd could have closed half way through this message, that comes again then.
+        let queued = self.asked_in(message.id);
         let preset = self.preset(&self.telegram.env.settings());
-        for link in links {
-            if !self.order(link, preset.clone()).await {
+        for link in links.into_iter().filter(|link| !queued.contains(link)) {
+            if !self.order(link, preset.clone(), Some(message.id)).await {
                 break;
             }
         }

@@ -165,6 +165,9 @@ pub struct FormatInfo {
     pub abr: Option<f64>,
     pub filesize: Option<u64>,
     pub note: Option<String>,
+    /// Of sound. The window has no use for it.
+    #[serde(skip)]
+    pub channels: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

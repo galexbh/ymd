@@ -159,6 +159,7 @@ fn format_info(f: &Value) -> Option<FormatInfo> {
         abr: f64_of(f, "abr").filter(|a| *a > 0.0),
         filesize: u64_of(f, "filesize").or_else(|| u64_of(f, "filesize_approx")),
         note: str_of(f, "format_note"),
+        channels: u32_of(f, "audio_channels"),
     })
 }
 

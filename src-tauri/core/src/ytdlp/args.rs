@@ -264,14 +264,31 @@ pub fn aria2c_args(limit_rate_mbps: Option<u32>) -> String {
     }
 }
 
+/// What a smaller copy is made of: something that says its size, as what was offered
+/// (`telegram::chat::fit`), because the rest can take several times more. In stereo: surround sound
+/// takes as much as the video.
+fn fit_format(height: u32) -> String {
+    let sized = ["filesize", "filesize_approx"].map(|size| {
+        format!(
+            "bv*[height<={height}][{size}>0]+ba[audio_channels<=?2][{size}>0]\
+             /b[height<={height}][{size}>0]"
+        )
+    });
+    format!(
+        "{}/bv*[height<={height}]+ba/b[height<={height}]",
+        sized.join("/")
+    )
+}
+
 /// `-f` / `-S` / merge or audio extraction for a preset.
 pub fn format_args(preset: &Preset) -> Vec<String> {
     match preset.kind {
         MediaKind::Video => {
             let v = &preset.video;
-            let format = match v.max_height {
-                Some(h) => format!("bv*[height<={h}]+ba/b[height<={h}]"),
-                None => s("bv*+ba/b"),
+            let format = match (fit_height(&preset.id), v.max_height) {
+                (Some(h), _) => fit_format(h),
+                (None, Some(h)) => format!("bv*[height<={h}]+ba/b[height<={h}]"),
+                (None, None) => s("bv*+ba/b"),
             };
             let sort = match v.container {
                 VideoContainer::Mp4 => "res,ext:mp4:m4a",

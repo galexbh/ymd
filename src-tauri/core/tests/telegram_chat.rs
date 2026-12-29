@@ -10,6 +10,7 @@ use pretty_assertions::assert_eq;
 use serde_json::{json, Value};
 use server::{Asked, Reply};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use ymd_core::app::{App, Core, Event, Shell};
@@ -29,7 +30,7 @@ const KEY: &str = "123456789:AAExampleExampleExample-Example_Exa";
 const ANA: i64 = 77;
 
 #[derive(Default)]
-struct FakeKeys(Mutex<Option<String>>);
+struct FakeKeys(Mutex<Option<String>>, AtomicBool);
 
 impl KeyStore for FakeKeys {
     fn get(&self) -> anyhow::Result<Option<String>> {
@@ -40,6 +41,7 @@ impl KeyStore for FakeKeys {
         Ok(())
     }
     fn delete(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.1.load(Ordering::SeqCst), "it is locked");
         *self.0.lock().unwrap() = None;
         Ok(())
     }
@@ -218,14 +220,7 @@ impl Pc {
     /// Opens ymd for the first time and links the account of Ana.
     async fn linked_with(&self, change: impl FnOnce(&mut Settings)) -> Arc<App> {
         let app = self.open(change).await;
-        app.telegram.set_key(KEY).await.unwrap();
-        let link = app.telegram.link().await.unwrap().link.unwrap();
-        let code = link.split_once("?start=").unwrap().1;
-        self.server.person_says(ANA, &format!("/start {code}"));
-        eventually("linked", || {
-            app.telegram.status().stage == TelegramStage::On
-        })
-        .await;
+        link(self, &app).await;
         eventually("dressed", || {
             let asked = |method| !self.server.asked_for(method).is_empty();
             asked("setMyProfilePhoto") && asked("setMyDescription") && asked("sendMessage")
@@ -328,6 +323,17 @@ fn catalog(app: &App) -> Vec<HistoryItem> {
     app.core.history.query(&all).unwrap().items
 }
 
+async fn link(pc: &Pc, app: &App) {
+    app.telegram.set_key(KEY).await.unwrap();
+    let link = app.telegram.link().await.unwrap().link.unwrap();
+    let code = link.split_once("?start=").unwrap().1;
+    pc.server.person_says(ANA, &format!("/start {code}"));
+    eventually("linked", || {
+        app.telegram.status().stage == TelegramStage::On
+    })
+    .await;
+}
+
 async fn close(app: Arc<App>) {
     app.shutdown().await;
 }
@@ -426,6 +432,16 @@ async fn a_failure_says_why() {
     assert!(buttons.is_empty());
     pc.has_no_orders().await;
     assert!(pc.files().is_empty());
+    close(app).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_with_nothing_says_so() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.ana_says(&page("sleep/0"));
+    pc.hears("Ese enlace no tiene nada que descargar").await;
+    pc.has_no_orders().await;
     close(app).await;
 }
 
@@ -819,6 +835,43 @@ async fn a_key_that_stops_working_is_told() {
     close(app).await;
 }
 
+/// Anybody can write to a bot, and what they write counts for the size of an answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn long_messages_of_others_do_not_get_in_the_way() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    // The most that a message takes in an answer of Telegram, more or less.
+    let long = "x".repeat(250 * 1024);
+    let from = json!({ "id": 78, "is_bot": false, "first_name": "Eva" });
+    for _ in 0..12 {
+        pc.server.message(json!({
+            "message_id": 1, "text": long, "from": from,
+            "chat": { "id": 78, "type": "private" },
+        }));
+    }
+    pc.ana_says(&page("success"));
+    pc.gets(1).await;
+    assert_eq!(app.telegram.status().chat_trouble, None);
+    close(app).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_never_asks_without_a_pause() {
+    for asked in [0, u64::MAX] {
+        let pc = Pc::new();
+        let app = pc.linked().await;
+        for _ in 0..100 {
+            pc.server.next("sendMessage", Reply::Later(asked));
+        }
+        let before = pc.server.asked_for("sendMessage").len();
+        pc.ana_says("hola");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let tries = pc.server.asked_for("sendMessage").len() - before;
+        assert_eq!(tries, 1, "after being told to wait {asked} s");
+        close(app).await;
+    }
+}
+
 /// P6: every so often, however many changes there are, and never while Telegram asks to wait.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_message_does_not_change_all_the_time() {
@@ -879,6 +932,31 @@ async fn what_was_asked_for_meanwhile_is_done_once() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(pc.files().len(), 2, "none is repeated");
     assert_eq!(pc.server.asked_for("setMyCommands").len(), dressed);
+    close(app).await;
+}
+
+/// ymd closed after the first link of a message was in the queue, and before the message was done.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_attended_to_by_halves_is_finished() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.ana_says(&page("hang"));
+    pc.hears("Fake Video").await;
+    close(app).await;
+    // As if the number of the next one had not been written down.
+    let mut notes = pc.notes();
+    let asked = notes["chat"]["orders"][0]["asked"].clone();
+    notes["chat"]["next"] = json!(notes["chat"]["next"].as_i64().unwrap() - 1);
+    let file = pc.root.join("data/auth/telegram.json");
+    std::fs::write(file, notes.to_string()).unwrap();
+    pc.server.message(json!({
+        "message_id": asked, "text": format!("{} {}", page("hang"), page("success/two")),
+        "from": { "id": ANA, "is_bot": false, "first_name": "Ana" },
+        "chat": { "id": ANA, "type": "private" },
+    }));
+    let app = pc.open(|_| {}).await;
+    pc.gets(1).await;
+    assert_eq!(app.jobs.list().len(), 2);
     close(app).await;
 }
 
@@ -973,6 +1051,36 @@ async fn turning_it_off_cuts_the_chat() {
     assert_eq!((app.jobs.list().len(), catalog(&app).len()), (1, 1));
     assert!(pc.files().is_empty());
     assert!(!pc.root.join("data/auth/telegram.json").exists());
+    close(app).await;
+}
+
+/// What was being written down must not come back once it is off.
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_it_off_forgets_everything() {
+    let pc = Pc::new();
+    let file = pc.root.join("data/auth/telegram.json");
+    let app = pc.open(|_| {}).await;
+    for after in 0..12 {
+        link(&pc, &app).await;
+        for _ in 0..30 {
+            pc.server.person_presses(ANA, 2, "format:best");
+        }
+        tokio::time::sleep(Duration::from_millis(15 + after * 3)).await;
+        app.telegram.off().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert!(!file.exists(), "it came back, the time {after}");
+    }
+    close(app).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn when_it_cannot_be_turned_off_it_goes_on() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    pc.keys.1.store(true, Ordering::SeqCst);
+    assert!(app.telegram.off().await.is_err());
+    pc.ana_says(&page("success"));
+    pc.gets(1).await;
     close(app).await;
 }
 

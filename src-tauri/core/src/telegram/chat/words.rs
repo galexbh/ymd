@@ -215,6 +215,14 @@ impl Words {
         )
     }
 
+    /// yt-dlp found nothing at the link, and does not call it a failure: an empty list.
+    pub fn nothing(self) -> &'static str {
+        self.pick(
+            "Ese enlace no tiene nada que descargar.",
+            "There is nothing to download at that link.",
+        )
+    }
+
     /// yt-dlp's archive says it was downloaded, and it is not there any more.
     pub fn skipped(self) -> &'static str {
         self.pick(
@@ -333,7 +341,11 @@ impl Words {
 
 /// A title is what a site says: here it takes one line, and not a long one.
 fn one_line(title: &str) -> String {
-    let clean = title.replace(char::is_control, " ");
+    // The ones that end a line, and the ones that turn around the text after them.
+    let breaks = |c| matches!(c, '\u{2028}' | '\u{2029}');
+    let turns = |c| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let clean = title.replace(|c: char| c.is_control() || breaks(c), " ");
+    let clean = clean.replace(turns, "");
     clean.trim().chars().take(TITLE_CHARS).collect()
 }
 
@@ -341,6 +353,12 @@ fn one_line(title: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn a_title_cannot_play_with_the_text() {
+        let odd = "Una\nlínea\u{2028}y \u{202e}al revés\u{2069}\t";
+        assert_eq!(one_line(odd), "Una línea y al revés");
+    }
 
     const BOTH: [Words; 2] = [Words { english: false }, Words { english: true }];
 

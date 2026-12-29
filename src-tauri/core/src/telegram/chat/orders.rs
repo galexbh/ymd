@@ -36,6 +36,8 @@ pub struct Order {
     seq: u64,
     url: String,
     preset: String,
+    /// The message it was asked for in.
+    asked: Option<i64>,
     /// The one that says how it goes.
     message: Option<i64>,
     step: Step,
@@ -80,8 +82,17 @@ impl Card {
 }
 
 impl Chat {
+    /// The links of a message that are in the queue already.
+    pub(super) fn asked_in(&self, message: i64) -> Vec<String> {
+        let links = self.telegram.memory(|chat| {
+            let orders = chat.orders.iter().filter(|o| o.asked == Some(message));
+            orders.map(|order| order.url.clone()).collect()
+        });
+        links.unwrap_or_default()
+    }
+
     /// Puts a link in the queue. Not when there are too many already.
-    pub(super) async fn order(&self, url: String, preset: String) -> bool {
+    pub(super) async fn order(&self, url: String, preset: String, asked: Option<i64>) -> bool {
         let telegram = &self.telegram;
         let under_way = telegram.memory(|chat| {
             let orders = chat.orders.iter();
@@ -116,11 +127,11 @@ impl Chat {
             seq: job.seq,
             url,
             preset,
+            asked,
             message: None,
             step: Step::Download,
         };
-        // Whoever attends to the message writes it down.
-        telegram.memory(|chat| chat.orders.push(order.clone()));
+        telegram.note(|chat| chat.orders.push(order.clone())).await;
         let me = self.clone();
         telegram.while_in_use(async move { me.see_to(order).await });
         true
@@ -182,7 +193,7 @@ impl Chat {
         let Some(url) = url.flatten() else {
             return false;
         };
-        let ordered = self.order(url, settings::fit_id(height)).await;
+        let ordered = self.order(url, settings::fit_id(height), None).await;
         if ordered {
             self.telegram
                 .memory(|chat| chat.orders.retain(|order| order.job != *id));
@@ -263,6 +274,9 @@ impl Chat {
         let filed = blocking(move || Ok(me.telegram.env.history().saved_by(seq)?)).await;
         match (filed, kind) {
             (Ok(Some(item)), _) => Ok(item),
+            (Ok(None), Some(_)) if !saved && !telegram.env.settings().use_download_archive => {
+                Err(words.nothing().into())
+            }
             (Ok(None), Some(kind)) if !saved => {
                 let earlier = self.downloaded_before(&order.url, kind).await;
                 earlier.ok_or_else(|| words.skipped().into())
@@ -487,6 +501,7 @@ mod tests {
             seq: 1,
             url: "https://example.com/a".into(),
             preset: "m4a".into(),
+            asked: Some(3),
             message: Some(7),
             step,
         }

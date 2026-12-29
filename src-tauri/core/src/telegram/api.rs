@@ -28,9 +28,11 @@ const CHUNK: u64 = 64 * 1024;
 const CONNECT: Duration = Duration::from_secs(20);
 /// For what is answered at once.
 const SHORT: Duration = Duration::from_secs(30);
-/// Messages it takes at a time. Anybody can write to a bot, and more of the longest ones would not
-/// fit in an answer.
-const UPDATES: u32 = 10;
+/// Messages it takes at a time. Anybody can write to a bot, and one takes up to 256 KiB: with more,
+/// the longest ones would not fit in [`ANSWER_MAX`], and nothing after them would be read.
+const UPDATES: u32 = 3;
+/// What Telegram may ask to wait, in seconds. It is never less than a moment.
+const WAIT: std::ops::RangeInclusive<u64> = 1..=24 * 60 * 60;
 /// How often it looks how much has gone.
 const TICK: Duration = Duration::from_millis(250);
 /// Characters of what Telegram says of an error that are kept.
@@ -442,7 +444,8 @@ fn result<T: DeserializeOwned>(answer: Answer) -> Result<T, Failure> {
         413 => Failure::TooLarge,
         429 => {
             let asked = answer.parameters.and_then(|p| p.retry_after);
-            Failure::Wait(Duration::from_secs(asked.unwrap_or(1)))
+            let asked = asked.unwrap_or_default();
+            Failure::Wait(Duration::from_secs(asked.clamp(*WAIT.start(), *WAIT.end())))
         }
         400 if said.contains("chat not found") => Failure::Blocked,
         500.. => Failure::Unreachable {

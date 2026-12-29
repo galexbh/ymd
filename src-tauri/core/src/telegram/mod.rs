@@ -210,7 +210,7 @@ pub struct Telegram {
     api: OnceLock<Result<Api, String>>,
     state: Mutex<State>,
     /// Held while the bot changes.
-    changing: tokio::sync::Mutex<()>,
+    changing: Arc<tokio::sync::Mutex<()>>,
     /// Each one with how far it got.
     runs: Runs<TelegramSend, Option<sends::Sent>>,
     /// Held by the file on its way: they go one at a time.
@@ -272,7 +272,7 @@ impl Telegram {
             pace,
             api: OnceLock::new(),
             state: Mutex::new(state),
-            changing: tokio::sync::Mutex::default(),
+            changing: Arc::default(),
             runs: Runs::new(move |send| {
                 announce.send(send);
                 news.tell(&send.run_id, || send.clone());
@@ -534,13 +534,19 @@ impl Telegram {
     /// Writes down whose the bot is and what they asked for, unless it is off by now or nothing of
     /// it is kept.
     async fn write_down(&self) -> CmdResult<()> {
-        let _one = self.changing.lock().await;
+        let one = Arc::clone(&self.changing).lock_owned().await;
         let json = match &self.state().session {
             Some(session) if session.kept => json(&session.notes)?,
             _ => return Ok(()),
         };
         let env = Arc::clone(&self.env);
-        blocking(move || Ok(write_notes(env.as_ref(), &json)?)).await
+        blocking(move || {
+            // Until it is written, even if nobody waits for it any more: turning it off deletes
+            // the file, and it must not come back.
+            let _one = one;
+            Ok(write_notes(env.as_ref(), &json)?)
+        })
+        .await
     }
 
     /// Says hello and gives the bot its picture. It works the same without it.
@@ -562,7 +568,7 @@ impl Telegram {
     /// let it, it says so and stays as it was, to try again.
     pub async fn off(self: &Arc<Self>) -> CmdResult<TelegramStatus> {
         let mut kept = self.cut();
-        let _one = self.changing.lock().await;
+        let one = self.changing.lock().await;
         // A key that was being checked.
         kept |= self.cut();
         let env = Arc::clone(&self.env);
@@ -576,6 +582,8 @@ impl Telegram {
             let env = Arc::clone(&self.env);
             let session = blocking(move || Ok(remembered(env.as_ref()))).await?;
             self.change(|state| state.session = session);
+            drop(one);
+            self.wake().await;
             return Err(e);
         }
         Ok(self.status())
@@ -589,6 +597,8 @@ impl Telegram {
             state.session.take()
         });
         self.runs.take_out(|_| true);
+        // It was that bot which had to wait.
+        *self.quiet.lock().unwrap_or_else(|e| e.into_inner()) = None;
         session.is_some_and(|session| session.kept)
     }
 }

@@ -135,8 +135,9 @@ impl Telegram {
 
     /// The person `id` writes `text` in their chat with the bot.
     pub fn person_says(&self, id: i64, text: &str) {
+        let number = self.state.lock().unwrap().next_update;
         self.message(json!({
-            "message_id": 1, "date": 0, "text": text,
+            "message_id": number, "date": 0, "text": text,
             "from": { "id": id, "is_bot": false, "first_name": "Ana", "last_name": "Demo" },
             "chat": { "id": id, "type": "private" },
         }));
@@ -176,8 +177,12 @@ impl Telegram {
             let mut body = vec![0; most];
             reader.read_exact(&mut body)?;
             let (what, files) = parse(&kind, &body);
-            let offset = what["offset"].as_i64();
-            let patience = what["timeout"].as_u64().unwrap_or(0);
+            let number = |name: &str| what[name].as_i64();
+            let poll = Poll {
+                offset: number("offset").unwrap_or(0),
+                limit: number("limit").map_or(100, |n| usize::try_from(n).unwrap()),
+                patience: Duration::from_secs(what["timeout"].as_u64().unwrap_or(0)),
+            };
             self.state.lock().unwrap().asked.push(Asked {
                 key: key.to_owned(),
                 method: method.to_owned(),
@@ -204,7 +209,7 @@ impl Telegram {
                     "parameters": { "retry_after": seconds },
                 }),
                 None => {
-                    json!({ "ok": true, "result": self.result(method, offset, patience, &writer) })
+                    json!({ "ok": true, "result": self.result(method, &poll, &writer) })
                 }
             };
             let text = answer.to_string();
@@ -217,18 +222,11 @@ impl Telegram {
         }
     }
 
-    fn result(
-        &self,
-        method: &str,
-        offset: Option<i64>,
-        patience: u64,
-        client: &TcpStream,
-    ) -> Value {
-        let patience = Duration::from_secs(patience);
+    fn result(&self, method: &str, poll: &Poll, client: &TcpStream) -> Value {
         match method {
             "getMe" => json!({ "id": 5, "is_bot": true, "username": "ymd_test_bot" }),
             "getWebhookInfo" => json!({ "url": "", "pending_update_count": 0 }),
-            "getUpdates" => self.updates(offset.unwrap_or(0), patience, client),
+            "getUpdates" => self.updates(poll, client),
             "sendMessage" => {
                 let mut state = self.state.lock().unwrap();
                 state.messages += 1;
@@ -240,7 +238,8 @@ impl Telegram {
 
     /// Like the real one: a negative offset keeps only the last ones, any other forgets those
     /// before it. It waits while there is somebody to answer.
-    fn updates(&self, offset: i64, patience: Duration, client: &TcpStream) -> Value {
+    fn updates(&self, poll: &Poll, client: &TcpStream) -> Value {
+        let offset = poll.offset;
         let started = Instant::now();
         loop {
             {
@@ -252,15 +251,23 @@ impl Telegram {
                 } else {
                     state.updates.retain(|(id, _)| *id >= offset);
                 }
-                let found = state.updates.iter().map(|(_, update)| update.clone());
+                let found = state.updates.iter().take(poll.limit);
+                let found = found.map(|(_, update)| update.clone());
                 let found: Vec<Value> = found.collect();
-                if !found.is_empty() || started.elapsed() >= patience || is_gone(client) {
+                if !found.is_empty() || started.elapsed() >= poll.patience || is_gone(client) {
                     return Value::from(found);
                 }
             }
             std::thread::sleep(Duration::from_millis(5));
         }
     }
+}
+
+/// How somebody asks for what is written to the bot.
+struct Poll {
+    offset: i64,
+    limit: usize,
+    patience: Duration,
 }
 
 fn is_gone(client: &TcpStream) -> bool {

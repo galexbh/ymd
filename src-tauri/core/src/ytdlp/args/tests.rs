@@ -454,7 +454,13 @@ fn a_smaller_copy_has_a_name_of_its_own() {
     };
     let whole = args(None);
     assert_eq!(value(&whole, "-o"), "%(title)s [%(id)s] (480p).%(ext)s");
-    assert!(value(&whole, "-f").contains("[height<=480]"));
+    let any = "bv*[height<=480]+ba/b[height<=480]";
+    let sized = |by: &str| {
+        let video = format!("[height<=480][{by}>0]");
+        format!("bv*{video}+ba[audio_channels<=?2][{by}>0]/b{video}")
+    };
+    let (exact, about) = (sized("filesize"), sized("filesize_approx"));
+    assert_eq!(value(&whole, "-f"), format!("{exact}/{about}/{any}"));
     let (start, end) = (90.0, 165.0);
     let part = value(&args(Some(Clip { start, end })), "-o");
     assert!(

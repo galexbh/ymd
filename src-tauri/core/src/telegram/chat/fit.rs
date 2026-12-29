@@ -27,38 +27,33 @@ pub fn best(probe: &ProbeResult, below: Option<u32>, limit: u64) -> Option<Fit> 
     })
 }
 
-/// What yt-dlp would download for `height`: the tallest video that is not taller, in MP4 if there
-/// is one, and the best audio. Of the ones it could choose, the largest. Returns its height too.
+/// What yt-dlp downloads for a smaller copy of `height` (`ytdlp::args`): of what says its size, the
+/// tallest video that is not taller, in MP4 if there is one, and the best sound in stereo. Of the
+/// ones it could choose, the largest. Returns its height too.
 fn size_of(formats: &[FormatInfo], height: u32) -> Option<(u32, u64)> {
-    let videos = || {
-        let shown = formats.iter().filter(|f| f.vcodec.is_some());
-        shown.filter(move |f| f.height.is_some_and(|h| h <= height))
+    let sized = || formats.iter().filter_map(|f| Some((f, f.filesize?)));
+    let videos = || sized().filter(|(f, _)| f.vcodec.is_some());
+    let tallest = videos().filter_map(|(f, _)| f.height);
+    let tallest = tallest.filter(|h| *h <= height).max()?;
+
+    let is_sound = |f: &FormatInfo| f.vcodec.is_none() && f.acodec.is_some();
+    let sounds = sized().filter(|(f, _)| is_sound(f) && f.channels.is_none_or(|c| c <= 2));
+    let sound = match formats.iter().any(is_sound) {
+        true => largest(sounds.map(|(f, size)| (&*f.ext, size)), "m4a"),
+        false => Some(0),
     };
-    let tallest = videos().filter_map(|f| f.height).max()?;
-    let candidates: Vec<_> = videos().filter(|f| f.height == Some(tallest)).collect();
-    let video = largest(&candidates, "mp4")?;
-    if video.acodec.is_some() {
-        return Some((tallest, video.filesize?));
-    }
-    let audios = formats.iter();
-    let audios: Vec<_> = audios
-        .filter(|f| f.vcodec.is_none() && f.acodec.is_some())
-        .collect();
-    let audio = match audios.is_empty() {
-        true => 0,
-        false => largest(&audios, "m4a")?.filesize?,
-    };
-    Some((tallest, video.filesize? + audio))
+    let videos = videos().filter(|(f, _)| f.height == Some(tallest));
+    let whole = videos.filter_map(|(f, size)| match f.acodec {
+        Some(_) => Some((&*f.ext, size)),
+        None => Some((&*f.ext, size.saturating_add(sound?))),
+    });
+    Some((tallest, largest(whole, "mp4")?))
 }
 
-/// The largest one with that extension, or of all of them. Nothing if no size is known.
-fn largest<'a>(formats: &[&'a FormatInfo], extension: &str) -> Option<&'a FormatInfo> {
-    let known = |f: &&&FormatInfo| f.filesize.is_some();
-    let preferred = formats.iter().filter(|f| f.ext == extension);
-    let found = preferred.filter(known).max_by_key(|f| f.filesize);
-    found
-        .or_else(|| formats.iter().filter(known).max_by_key(|f| f.filesize))
-        .copied()
+/// The size of the largest one with that extension, or of all of them if there is none.
+fn largest<'a>(files: impl Iterator<Item = (&'a str, u64)>, extension: &str) -> Option<u64> {
+    let largest = files.max_by_key(|(ext, size)| (*ext == extension, *size));
+    largest.map(|(_, size)| size)
 }
 
 #[cfg(test)]
@@ -131,6 +126,26 @@ mod tests {
             size: 30 * MB,
         };
         assert_eq!(found, Some(expected));
+    }
+
+    /// As YouTube has them: with its sound or without it, and in stereo or not.
+    #[test]
+    fn it_counts_the_largest_it_could_be() {
+        let mut whole = video(360, "mp4", Some(20 * MB));
+        whole["acodec"] = json!("mp4a");
+        let silent = video(360, "mp4", Some(15 * MB));
+        let unknown = video(360, "mp4", None);
+        let formats = [whole, silent, unknown, audio("m4a", 10 * MB)];
+        let mut found = probe(&formats);
+        let size = |probe: &ProbeResult| best(probe, None, 50 * MB).map(|f| f.size / MB);
+        assert_eq!(size(&found), Some(25));
+
+        let mut surround = found.formats[3].clone();
+        (surround.channels, surround.filesize) = (Some(6), Some(29 * MB));
+        found.formats.push(surround);
+        assert_eq!(size(&found), Some(25));
+        found.formats[3].filesize = Some(u64::MAX);
+        assert_eq!(size(&found), None);
     }
 
     #[test]
