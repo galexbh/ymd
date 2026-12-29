@@ -154,8 +154,9 @@ export const api = {
   /** opens a song, in pause, and closes the one that was open; both volumes go from 0 to 1 */
   karaokeSing: (itemId: number, music: number, voice: number) =>
     invoke<SingState>("karaoke_sing", { itemId, music, voice }),
+  /** Whether the song gets it: not when it is over, nor to go on while nobody sees the window. */
   karaokeOrder: (runId: string, order: SingOrder) =>
-    invoke<void>("karaoke_order", { runId, order }),
+    invoke<boolean>("karaoke_order", { runId, order }),
 
   // telegram
   /** whether there is a bot, and whose files it takes */

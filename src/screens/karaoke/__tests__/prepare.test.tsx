@@ -266,7 +266,8 @@ describe("the preparation", () => {
     // It goes while the dialog is open.
     await remove("transcriber");
     await app.user.click(dialog.getByRole("button", { name: "Preparar" }));
-    await app.tick(1);
+    // The site has to be asked first: it could have the words.
+    await app.tick(700);
     const box = within(await notice({ ...app, item }));
     expect(box.getByText("Falta el Transcriptor")).toBeInTheDocument();
     await app.user.click(box.getByRole("button", { name: /^Instalar y seguir/ }));

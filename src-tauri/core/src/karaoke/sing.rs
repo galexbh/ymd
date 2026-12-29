@@ -151,23 +151,24 @@ impl Stage {
         self.lock().song.as_ref().map(|song| song.folder)
     }
 
-    /// Gives an order to the song. One for a song that is over does nothing, and neither does one to
-    /// go on while nobody can see the window.
-    pub fn order(&self, run_id: &JobId, order: SingOrder) -> CmdResult<()> {
+    /// Gives an order to the song, and says whether it gets it. One for a song that is over does
+    /// nothing, and neither does one to go on while nobody can see the window.
+    pub fn order(&self, run_id: &JobId, order: SingOrder) -> CmdResult<bool> {
         if matches!(order, SingOrder::Stop) {
             self.close(|_, state| state.run_id == *run_id);
-            return Ok(());
+            return Ok(true);
         }
         let place = self.lock();
         if place.hidden && matches!(order, SingOrder::Play | SingOrder::Alive) {
-            return Ok(());
+            return Ok(false);
         }
         let song = place.song.as_ref();
         let Some(song) = song.filter(|song| song.state.run_id == *run_id) else {
-            return Ok(());
+            return Ok(false);
         };
         match song.orders.try_send(order) {
-            Ok(()) | Err(mpsc::error::TrySendError::Closed(_)) => Ok(()),
+            Ok(()) => Ok(true),
+            Err(mpsc::error::TrySendError::Closed(_)) => Ok(false),
             Err(mpsc::error::TrySendError::Full(_)) => {
                 let why = format!("{NAME} does not answer");
                 Err(CommandError::new(ErrorCode::KaraokeFailed, why))

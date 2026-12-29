@@ -56,6 +56,8 @@ export class Singer {
   private changed: (() => void) | null = null;
   /** The last time it was opened or closed: what an older one was waiting for is of no use. */
   private attempt = 0;
+  /** The last time it was asked to play or to stop: an older one does not go on when it can. */
+  private asked = 0;
   /** what came before the answer that says which song it is, by run */
   private readonly early = new Map<string, SingState>();
   /** where it was sent, until it says that it is there */
@@ -107,7 +109,7 @@ export class Singer {
       const { music, voice } = this.volume;
       const state = await api.karaokeSing(this.itemId, music, voice);
       if (attempt !== this.attempt) {
-        this.send(state.runId, { do: "stop" });
+        void this.send(state.runId, { do: "stop" });
         return false;
       }
       this.apply(this.early.get(state.runId) ?? state);
@@ -116,7 +118,12 @@ export class Singer {
       return false;
     }
     const phase = this.view.state?.phase;
-    if (phase !== "loading") return phase !== "error";
+    return phase === "loading" ? this.untilReady() : phase !== "error";
+  }
+
+  /** Until the song that is being opened can be played, for the last one that waits for it. */
+  private untilReady(): Promise<boolean> {
+    this.ready?.(false);
     return new Promise((resolve) => (this.ready = resolve));
   }
 
@@ -144,15 +151,21 @@ export class Singer {
   }
 
   pause(): void {
+    this.asked++;
+    this.rest();
+    void this.order({ do: "pause" });
+  }
+
+  /** Neither counts nor hears a line. */
+  private rest(): void {
     clearTimeout(this.counting);
     this.leaveLine();
     this.show({ ...this.view, count: null });
-    this.order({ do: "pause" });
   }
 
   seek(ms: number): void {
     this.place = Math.max(0, Math.round(ms));
-    this.order({ do: "seek", ms: this.place });
+    void this.order({ do: "seek", ms: this.place });
   }
 
   setVolume(volume: Volume): void {
@@ -161,7 +174,7 @@ export class Singer {
       this.dragged.volume = volume;
       return;
     }
-    this.order({ do: "volume", ...volume });
+    void this.order({ do: "volume", ...volume });
     const timer = setTimeout(() => {
       const last = this.dragged?.volume;
       this.dragged = null;
@@ -180,13 +193,17 @@ export class Singer {
 
   /** From where it is, or from `ms`. */
   private async play(ms?: number): Promise<void> {
+    const asked = ++this.asked;
     const { state, error, count } = this.view;
     const from = ms ?? (state && isClosed(state) ? state.ms : undefined);
     if (!state || error || state.phase === "ended") {
       if (!(await this.open(count, from))) return;
-    }
+    } else if (state.phase === "loading" && !(await this.untilReady())) return;
+    if (asked !== this.asked) return;
     if (from !== undefined) this.seek(from);
-    this.order({ do: "play" });
+    const taken = await this.order({ do: "play" });
+    // Nobody can see the window, though the page may not know: it waits, in pause.
+    if (!taken && asked === this.asked) this.rest();
   }
 
   private close(): void {
@@ -197,7 +214,7 @@ export class Singer {
     this.place = null;
     this.view = CLOSED;
     document.removeEventListener("visibilitychange", this.onVisibility);
-    if (state) this.send(state.runId, { do: "stop" });
+    if (state) void this.send(state.runId, { do: "stop" });
     this.deaf?.();
     this.deaf = null;
   }
@@ -216,15 +233,20 @@ export class Singer {
     return ++this.attempt;
   }
 
-  private order(order: SingOrder): void {
-    if (this.view.state) this.send(this.view.state.runId, order);
+  /** Whether the song gets it. */
+  private order(order: SingOrder): Promise<boolean> {
+    const { state } = this.view;
+    return state ? this.send(state.runId, order) : Promise.resolve(false);
   }
 
-  private send(runId: string, order: SingOrder): void {
-    api.karaokeOrder(runId, order).catch((e: unknown) => {
+  private async send(runId: string, order: SingOrder): Promise<boolean> {
+    try {
+      return await api.karaokeOrder(runId, order);
+    } catch (e) {
       // The last word of a song that is closed is nobody's problem.
       if (runId === this.view.state?.runId) this.fail(toCommandError(e));
-    });
+      return false;
+    }
   }
 
   private receive(state: SingState): void {
@@ -277,10 +299,10 @@ export class Singer {
       clearInterval(this.beat);
       this.beat = undefined;
     } else if (document.hidden) {
-      this.order({ do: "pause" });
+      void this.order({ do: "pause" });
     } else {
       this.beat ??= setInterval(() => {
-        if (!document.hidden) this.order({ do: "alive" });
+        if (!document.hidden) void this.order({ do: "alive" });
       }, ALIVE_MS);
     }
     this.changed?.();

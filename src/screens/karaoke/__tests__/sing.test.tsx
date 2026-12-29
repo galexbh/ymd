@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { calls, renderApp } from "../../../app/__tests__/harness";
 import { api } from "../../../ipc/commands";
 import type { SingOrder } from "../../../ipc/types";
+import { useKaraoke } from "../../../store/karaoke";
 import { useNav } from "../../../store/nav";
 
 let hidden = false;
@@ -159,6 +160,24 @@ describe("Cantar", () => {
     await wait(50);
     // It waits for whoever comes back.
     expect(phase()).toBe("paused");
+  });
+
+  it("waits in pause when the window was hidden and the page did not know", async () => {
+    await open();
+    await wait(300 + 2 * 600);
+    vi.spyOn(api, "karaokeOrder").mockResolvedValueOnce(false);
+    await wait(600 + 50);
+    expect(phase()).toBe("paused");
+    fireEvent.click(screen.getByRole("button", { name: /^Seguir/ }));
+    await wait(3 * 600 + 50);
+    expect(phase()).toBe("playing");
+  });
+
+  it("a song that leaves the list gives the window back", async () => {
+    await start();
+    act(() => useKaraoke.setState({ songs: [] }));
+    expect(screen.queryByTestId("sing")).toBeNull();
+    expect(screen.getByRole("navigation", { name: "Secciones" })).toBeInTheDocument();
   });
 
   it("a long pause closes the program, and it goes on where it was", async () => {

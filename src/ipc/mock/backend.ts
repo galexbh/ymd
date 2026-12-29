@@ -1798,7 +1798,8 @@ export class MockBackend {
     }
     const listens = ["queued", "captions", "audio", "transcribing"];
     const users: Partial<Record<DepId, () => boolean>> = {
-      transcriber: () => this.transcripts.some((r) => listens.includes(r.stage)),
+      transcriber: () =>
+        this.karaoke.working || this.transcripts.some((r) => listens.includes(r.stage)),
       translator: () =>
         this.transcripts.some(
           (r) => r.translateTo && [...listens, "translating"].includes(r.stage),

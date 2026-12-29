@@ -69,7 +69,7 @@ function useInUse(id: AddonId): boolean {
   const translating = useTranscripts((st) => needsTranslator(st.byItem));
   const preparing = useKaraoke((st) => isPreparing(st.byItem));
   return {
-    transcriber: transcribing,
+    transcriber: transcribing || preparing,
     translator: translating,
     separator: separating || preparing,
     karaoke: preparing,

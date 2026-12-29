@@ -47,6 +47,7 @@ const STAGES: [KaraokePrepStage, number, number][] = [
   ["melody", 5, 100],
   ["timing", 5, 100],
 ];
+type AddonOfSong = "separator" | "karaoke" | "transcriber";
 /** What it takes to time the lyrics of a song again, and to open it. */
 const TIMING_MS = 800;
 const OPEN_MS = 300;
@@ -236,28 +237,34 @@ export class MockKaraoke {
   /** What it can't do without is looked at before its turn. */
   private look(run: KaraokePrep): void {
     if (!this.waiting(run)) return;
-    const absent = this.absent(run);
-    if (absent.length > 0) {
-      run.missing = absent.reduce((sum, id) => sum + DEP_CATALOG[id].size, 0);
-      return this.end(run, `${absent[0]}_missing`, "it is not installed");
-    }
-    this.host.next();
+    if (!this.lacks(run, this.absent())) this.host.next();
+  }
+
+  private lacks(run: KaraokePrep, absent: AddonOfSong[]): boolean {
+    if (absent.length === 0) return false;
+    run.missing = absent.reduce((sum, id) => sum + DEP_CATALOG[id].size, 0);
+    this.end(run, `${absent[0]}_missing`, "it is not installed");
+    return true;
   }
 
   private waiting = (run: KaraokePrep) => run.stage === "queued" && this.runs.includes(run);
 
-  /** A draft of another site is heard by the Transcriptor. */
-  private absent(run: KaraokePrep) {
+  /** What every song needs. */
+  private absent(): AddonOfSong[] {
+    return (["separator", "karaoke"] as const).filter((id) => !this.host.installed(id));
+  }
+
+  /** A draft of another site is heard by the Transcriptor. Only once the site was asked is it known. */
+  private deaf(run: KaraokePrep): AddonOfSong[] {
     const draft = this.asked.get(run.runId)?.kind === "draft";
     const listens = draft && this.host.item(run.itemId)?.extractor !== "youtube";
-    const needs = ["separator", "karaoke", ...(listens ? (["transcriber"] as const) : [])] as const;
-    return needs.filter((id) => !this.host.installed(id));
+    return listens && !this.host.installed("transcriber") ? ["transcriber"] : [];
   }
 
   private async install(runId: string): Promise<DepsReport> {
     const run = this.runs.find((r) => r.runId === runId && r.missing !== null);
     if (!run) throw commandError("unknown", "that song is not waiting for anything");
-    const [first = "karaoke", ...rest] = this.absent(run);
+    const [first = "karaoke", ...rest] = [...this.absent(), ...this.deaf(run)];
     let report = await this.host.install(first);
     let before: DepId = first;
     for (const id of rest) {
@@ -273,6 +280,7 @@ export class MockKaraoke {
     if (run.stage === "error" || !this.runs.includes(run)) return;
     if (at === STAGES.length) return this.finish(run);
     const [stage, steps, ms] = STAGES[at];
+    if (stage === "audio" && this.lacks(run, this.deaf(run))) return;
     const progress = steps > 1 ? step / steps : null;
     // As long as a song of four minutes takes.
     const eta = stage === "separating" && step > 0 ? (steps - step) * 6 : null;
@@ -388,10 +396,10 @@ export class MockKaraoke {
     return copy(this.sing);
   }
 
-  private order(runId: string, order: SingOrder): null {
+  private order(runId: string, order: SingOrder): boolean {
     const sing = this.sing;
     // It was closed meanwhile: there is nobody to tell.
-    if (!sing || sing.runId !== runId || !this.singing) return null;
+    if (!sing || sing.runId !== runId || !this.singing) return false;
     this.lastOrder = this.host.clock.now();
     switch (order.do) {
       case "play":
@@ -408,7 +416,7 @@ export class MockKaraoke {
         this.sing = null;
         break;
     }
-    return null;
+    return true;
   }
 
   private tick(): void {

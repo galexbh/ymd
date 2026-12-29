@@ -96,7 +96,7 @@ pub fn karaoke_order(
     state: State<'_>,
     run_id: JobId,
     order: SingOrder,
-) -> CmdResult<()> {
+) -> CmdResult<bool> {
     let seen = in_view(window.is_visible(), window.is_minimized());
     state.karaoke.in_view(seen);
     state.karaoke.order(&run_id, order)

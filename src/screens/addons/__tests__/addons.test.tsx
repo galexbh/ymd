@@ -110,9 +110,22 @@ describe("Add-ons", () => {
     await expect(api.depsRemove("transcriber")).rejects.toMatchObject({ code: "unknown" });
     await tick(500);
     expect(screen.getByTestId("addon-remove-transcriber")).toBeDisabled();
-    expect(screen.getByText(/mientras haya transcripciones en curso/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/mientras haya transcripciones o canciones de Karaoke en curso/),
+    ).toBeInTheDocument();
     await tick(6000);
     expect(screen.getByTestId("addon-remove-transcriber")).toBeEnabled();
+  });
+
+  it("none that a song needs can be changed while it is prepared", async () => {
+    const { be, user, tick } = await renderApp({ scenario: "complete", route: "addons" });
+    await open(user);
+    expect(screen.getByTestId("addon-remove-transcriber")).toBeEnabled();
+    const item = be.snapshot().history.find((h) => h.exists)!;
+    await api.karaokePrepare({ itemId: item.id, lyrics: { kind: "draft" } });
+    await tick(0);
+    expect(screen.getByTestId("addon-remove-transcriber")).toBeDisabled();
+    await expect(api.depsRemove("transcriber")).rejects.toMatchObject({ code: "unknown" });
   });
 
   it("says that there is none for this system", async () => {

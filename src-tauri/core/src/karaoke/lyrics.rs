@@ -12,7 +12,7 @@ use crate::model::{
 };
 use crate::transcribe::cues::{self, Cue};
 
-/// The most that a person can paste.
+/// The most that the lyrics of a song can have.
 pub const CHARS_MAX: usize = 20_000;
 /// A song of 20 minutes that never stops has this many.
 const WORDS_MAX: usize = 5_000;
@@ -77,14 +77,20 @@ fn clean(line: &str) -> String {
         .join(" ")
 }
 
-/// Whether they can be worked with: not too many, and at least one.
+/// Whether they can be worked with: not too much, whoever they come from, and at least one word.
 fn check<'a>(lines: impl Iterator<Item = &'a str>) -> CmdResult<()> {
-    let words = lines.flat_map(str::split_whitespace);
-    match words.take(WORDS_MAX + 1).count() {
-        0 => Err(none()),
-        count if count > WORDS_MAX => Err(too_long()),
-        _ => Ok(()),
+    let (mut chars, mut words) = (0, 0);
+    for line in lines {
+        chars += line.chars().take(CHARS_MAX + 1).count();
+        words += line.split_whitespace().take(WORDS_MAX + 1).count();
+        if chars > CHARS_MAX || words > WORDS_MAX {
+            return Err(too_long());
+        }
     }
+    if words == 0 {
+        return Err(none());
+    }
+    Ok(())
 }
 
 /// The lines of a text that somebody pasted.
@@ -176,32 +182,54 @@ pub fn draft(heard: &[LyricWord]) -> CmdResult<Vec<String>> {
     Ok(lines)
 }
 
-/// The long lines in several, as even as they can be.
+/// How many words go in each part of a line, out of how long they are: as many parts as it needs,
+/// as even as they can be. A part is only longer than `LINE_CHARS` if it is a single word, so what
+/// is cut once is never cut again.
+fn parts(words: &[usize]) -> Vec<usize> {
+    // Each one with the space after it, that the last one does not have.
+    let whole: usize = words.iter().map(|word| word + 1).sum();
+    let cut = |count: usize| {
+        let even = whole.div_ceil(count);
+        let (mut parts, mut length) = (Vec::new(), 0);
+        for word in words {
+            match parts.last_mut() {
+                Some(part) if length < even && length + word <= LINE_CHARS => *part += 1,
+                _ => {
+                    parts.push(1);
+                    length = 0;
+                }
+            }
+            length += word + 1;
+        }
+        parts
+    };
+    let least = whole.saturating_sub(1).div_ceil(LINE_CHARS);
+    // With as many parts as words it is always true.
+    (least.min(words.len()).max(1)..=words.len())
+        .map(|count| (count, cut(count)))
+        .find(|(count, parts)| parts.len() <= *count)
+        .map(|(_, parts)| parts)
+        .unwrap_or_default()
+}
+
+/// The long lines in several.
 fn short(lines: Vec<LyricLine>) -> Vec<LyricLine> {
     let mut short = Vec::with_capacity(lines.len());
     for line in lines {
-        let length = |word: &LyricWord| word.text.chars().count() + 1;
-        let whole: usize = line.words.iter().map(length).sum();
-        let part = whole.div_ceil(whole.div_ceil(LINE_CHARS).max(1));
-        let (mut words, mut count) = (Vec::new(), 0);
-        let mut parts = Vec::new();
-        for word in line.words {
-            if count >= part {
-                parts.push(std::mem::take(&mut words));
-                count = 0;
-            }
-            count += length(&word);
-            words.push(word);
-        }
-        parts.push(words);
-        short.extend(parts.into_iter().filter_map(|words| {
-            Some(LyricLine {
-                start: words.first()?.start,
-                end: words.last()?.end,
+        let lengths: Vec<usize> = line.words.iter().map(|w| w.text.chars().count()).collect();
+        let mut words = line.words.into_iter();
+        for count in parts(&lengths) {
+            let words: Vec<LyricWord> = words.by_ref().take(count).collect();
+            let (Some(first), Some(last)) = (words.first(), words.last()) else {
+                continue;
+            };
+            short.push(LyricLine {
+                start: first.start,
+                end: last.end,
                 words,
                 sure: line.sure,
-            })
-        }));
+            });
+        }
     }
     short
 }

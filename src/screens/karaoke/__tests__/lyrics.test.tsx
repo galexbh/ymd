@@ -80,6 +80,54 @@ describe("Revisar la letra", () => {
     expect(screen.getByText(/^No hay salida de sonido/)).toBeInTheDocument();
   });
 
+  it("a line that is stopped while the song opens is not heard later", async () => {
+    const { be, user, tick, orders } = await review();
+    await user.click(screen.getByRole("button", { name: "Escuchar la línea 7" }));
+    await user.click(screen.getByRole("button", { name: "Detener la línea 7" }));
+    await tick(1000);
+    expect(orders().map((order) => order.do)).not.toContain("play");
+    expect(screen.getByRole("button", { name: "Escuchar la línea 7" })).toBeInTheDocument();
+    expect(calls(be, "karaoke_sing")).toHaveLength(1);
+  });
+
+  it("of two lines asked for while the song opens, the last one is heard", async () => {
+    const { be, user, tick, orders } = await review();
+    const { start } = (
+      await api.karaokeLyrics(
+        be.snapshot().karaoke.songs.find((song) => song.title === DRAFT)!.itemId,
+      )
+    ).lines[1];
+    await user.click(screen.getByRole("button", { name: "Escuchar la línea 7" }));
+    await tick(100);
+    await user.click(screen.getByRole("button", { name: "Escuchar la línea 2" }));
+    await tick(1000);
+    expect(orders()).toEqual([{ do: "seek", ms: start - 150 }, { do: "play" }]);
+    expect(screen.getByRole("button", { name: "Detener la línea 2" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Escuchar la línea 7" })).toBeInTheDocument();
+  });
+
+  it("whoever leaves while it is saved is not brought back", async () => {
+    const { user, tick } = await review();
+    fireEvent.change(line(1), { target: { value: "Otra cosa" } });
+    await user.click(screen.getByRole("button", { name: "Guardar y cantar" }));
+    await user.click(screen.getByTestId("nav-queue"));
+    await tick(2000);
+    expect(useNav.getState().route).toBe("queue");
+    expect(screen.queryByTestId("sing")).toBeNull();
+  });
+
+  it("if it can't be saved, whoever left is told", async () => {
+    const { user, tick } = await review();
+    let fail = (_: unknown) => {};
+    vi.spyOn(api, "karaokeSaveLyrics").mockReturnValue(new Promise((_, no) => (fail = no)));
+    fireEvent.change(line(1), { target: { value: "Otra cosa" } });
+    await user.click(screen.getByRole("button", { name: "Guardar y cantar" }));
+    await user.click(screen.getByTestId("nav-queue"));
+    fail({ code: "disk_full", detail: "" });
+    await tick(0);
+    expect(await screen.findByText(DRAFT)).toBeInTheDocument();
+  });
+
   it("Enter splits a line, Backspace takes an empty one away, and the focus follows", async () => {
     const { user } = await review();
     const field = line(1);

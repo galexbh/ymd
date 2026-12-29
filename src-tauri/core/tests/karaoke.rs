@@ -389,8 +389,9 @@ impl Harness {
         }
     }
 
-    fn order(&self, song: &SingState, order: SingOrder) {
-        self.karaoke.order(&song.run_id, order).unwrap();
+    /// Whether the song gets it.
+    fn order(&self, song: &SingState, order: SingOrder) -> bool {
+        self.karaoke.order(&song.run_id, order).unwrap()
     }
 
     /// Waits for the program to get that many orders.
@@ -1054,10 +1055,12 @@ async fn a_hidden_window_does_not_keep_the_song_going() {
     h.karaoke.in_view(false);
     let paused = h.sings(&song, SingPhase::Paused).await;
     assert_eq!(paused.why, Some(SingPause::Asked));
-    for order in [SingOrder::Alive, SingOrder::Play, SingOrder::Seek { ms: 5 }] {
-        h.order(&song, order);
-    }
-    // Only what does not make it go on gets through.
+    // Only what does not make it go on gets through, and the window learns it.
+    let orders = [SingOrder::Alive, SingOrder::Play, SingOrder::Seek { ms: 5 }];
+    assert_eq!(
+        orders.map(|order| h.order(&song, order)),
+        [false, false, true]
+    );
     let orders = h.orders(3).await;
     assert_eq!(
         (&orders[1]["do"], &orders[2]["do"]),

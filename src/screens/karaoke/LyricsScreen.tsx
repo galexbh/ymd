@@ -14,6 +14,7 @@ import {
   Notice,
   Skeleton,
   formatDuration,
+  useToasts,
 } from "../../ui";
 import { ScreenHeader } from "../shared/ScreenHeader";
 import screen from "../shared/screen.module.css";
@@ -160,6 +161,11 @@ function Review({
   }, [itemId, original, byStart, singer]);
 
   const sing = () => useNav.getState().openSong("sing", itemId);
+  /** It can take a while: whoever went somewhere else is not brought back. */
+  const isHere = () => {
+    const { route, karaoke } = useNav.getState();
+    return route === "karaoke" && karaoke.kind === "lyrics" && karaoke.itemId === itemId;
+  };
   const save = async () => {
     if (untouched) return sing();
     setSaving(true);
@@ -171,9 +177,14 @@ function Review({
         itemId,
         wanted.map(({ text, start }) => ({ text: text.trim(), start })),
       );
-      sing();
+      if (isHere()) sing();
     } catch (e) {
-      setError(toCommandError(e));
+      const failure = toCommandError(e);
+      if (!isHere()) {
+        const text = t(`error.${failure.code}.title`);
+        useToasts.getState().push({ tone: "error", title: text, body: title });
+      }
+      setError(failure);
       setSaving(false);
     }
   };

@@ -16,6 +16,7 @@ import { Isotype, Logotype } from "../assets/brand/Logo";
 import { Dialog, Figure, Icon, Kbd, ToastRegion } from "../ui";
 import { addonsNeedAttention, depsNeedAttention, hasKaraoke, useDeps } from "../store/deps";
 import { jobTotals, useJobs } from "../store/jobs";
+import { useKaraoke } from "../store/karaoke";
 import { sections, useNav, type Route } from "../store/nav";
 import { openExternal, osPlatform } from "./native";
 import { SHORTCUTS, keysOf, useShortcutHelp } from "./shortcuts";
@@ -144,9 +145,13 @@ function ShortcutHelp() {
 
 /** Somebody is singing: the song takes the whole window. */
 const useSinging = () => {
-  const open = useNav((n) => n.route === "karaoke" && n.karaoke.kind === "sing");
+  const id = useNav((n) =>
+    n.route === "karaoke" && n.karaoke.kind === "sing" ? n.karaoke.itemId : null,
+  );
   const present = useDeps((st) => hasKaraoke(st.report));
-  return open && present;
+  // It can leave the catalog while it is sung, and then what is there is the list.
+  const there = useKaraoke((st) => !!st.songs?.some((song) => song.itemId === id));
+  return present && there;
 };
 
 export function Shell({ children }: { children: ReactNode }) {

@@ -74,6 +74,13 @@ fn lyrics_have_a_limit_and_at_least_a_word() {
     let over = [half.clone(), half, edit("a", None)];
     assert_eq!(code(&over), Err(ErrorCode::LyricsTooLong));
     assert_eq!(code(&[edit(" ", Some(1))]), Err(ErrorCode::NoLyrics));
+
+    // Those of a site and of a program too, that can be one word without an end.
+    let endless = "a".repeat(CHARS_MAX + 1);
+    let site = written(&[cue(0, 1000, &endless)]).map_err(|e| e.code);
+    assert_eq!(site, Err(ErrorCode::LyricsTooLong));
+    let heard = draft(&[word(0, 1000, &endless)]).map_err(|e| e.code);
+    assert_eq!(heard, Err(ErrorCode::LyricsTooLong));
 }
 
 /// F2: the lines that nobody touched keep their times.
@@ -170,6 +177,30 @@ fn a_long_line_is_cut_in_even_parts() {
         (lines[1].start, lines[1].end, lines[1].sure),
         (600, 1200, false)
     );
+}
+
+/// What is saved again as it was stays as it was.
+#[test]
+fn what_is_cut_once_is_never_cut_again() {
+    let of = |lengths: &[usize]| {
+        let word = |(n, length): (u64, &usize)| word(n * 100, n * 100 + 100, &"a".repeat(*length));
+        line((0..).zip(lengths).map(word).collect())
+    };
+    let counts = |lines: &[LyricLine]| lines.iter().map(|l| l.words.len()).collect::<Vec<_>>();
+    let cases: [(&[usize], &[usize]); 5] = [
+        (&[7; 15], &[5, 5, 5]),
+        // As long as it can be.
+        (&[29, 30], &[2]),
+        (&[30, 30], &[1, 1]),
+        // A word that is too long by itself.
+        (&[2, 70, 2, 2], &[1, 1, 2]),
+        (&[200], &[1]),
+    ];
+    for (lengths, expected) in cases {
+        let once = short(vec![of(lengths)]);
+        assert_eq!(counts(&once), expected, "{lengths:?}");
+        assert_eq!(counts(&short(once)), expected, "{lengths:?}");
+    }
 }
 
 #[test]

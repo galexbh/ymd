@@ -1065,7 +1065,7 @@
     "unavailable": "No está disponible para este sistema.",
     "transcriber": {
       "name": "Transcriptor",
-      "locked": "El Transcriptor no se puede cambiar mientras haya transcripciones en curso o en cola. Espera a que terminen o cancélalas en el Catálogo."
+      "locked": "El Transcriptor no se puede cambiar mientras haya transcripciones o canciones de Karaoke en curso o en cola. Espera a que terminen o cancélalas."
     },
     "translator": {
       "name": "Traductor",

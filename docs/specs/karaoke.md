@@ -25,7 +25,7 @@ Conserva los números de la spec completa. Los que faltan son de las partes 2 y 
 | F12 | Una canción preparada se canta aunque su archivo ya no esté. Si se prepara de nuevo y falla, queda la que había                                                                            | `a_song_is_prepared_once_and_does_not_need_its_file_any_more`, `a_song_that_is_prepared_again_takes_the_place_of_the_other_one`         |
 | F13 | Una línea en la que no se está seguro de cada palabra se marca entera. Si es así en casi toda la canción, se marca por líneas                                                              | `a_line_is_sure_when_most_of_it_was_heard`, `a_song_that_nobody_could_hear_is_marked_by_lines`                                          |
 | F14 | Quitar el add-on borra solo el programa. Las canciones y su letra siguen ahí al instalarlo otra vez. Mientras se canta o se prepara una canción no se puede quitar, como los demás add-ons | `removing_karaoke_leaves_the_songs`, `the_songs_wait_for_the_program_to_come_back`, `a_song_that_is_over_does_not_hold_the_program`     |
-| F15 | Se instala de una vez todo lo que le falte a una canción: Karaoke, el Separador y, si nadie más puede oír la letra, el Transcriptor                                                        | `what_is_not_installed_is_said_all_together`                                                                                            |
+| F15 | Karaoke y el Separador se instalan de una vez. El Transcriptor se pide después, y solo si el sitio no trae las palabras: pesa unos 750 MB                                                  | `what_is_not_installed_is_said_all_together`                                                                                            |
 
 **Fuera de alcance:** buscar letras en internet, archivos de UltraStar, canciones de más de 20 minutos y archivos que no estén en el Catálogo.
 
@@ -105,7 +105,7 @@ karaoke_save_lyrics(itemId, lines)    → KaraokeLyrics
 karaoke_paste_lyrics(itemId, text)    → KaraokeLyrics
 karaoke_remove(itemId)
 karaoke_sing(itemId, music, voice)    → SingState
-karaoke_order(runId, order)
+karaoke_order(runId, order)           → boolean
 karaoke://prep                        KaraokePrep
 karaoke://songs                       (sin datos: hay que volver a pedir la lista)
 karaoke://sing                        SingState
@@ -113,6 +113,7 @@ karaoke://sing                        SingState
 
 - La interfaz manda el id de la entrada, nunca una ruta. La carpeta de una canción se busca en Rust.
 - `karaoke_options` y `karaoke_prepare` son las únicas que preguntan al sitio.
+- `karaoke_order` dice si la canción recibe la orden. No la recibe si ya terminó, ni para seguir sonando mientras nadie ve la ventana.
 - `at` es la hora en que sonaba `ms`: entre dos avisos, la ventana avanza sola.
 
 ## Cantar
@@ -140,7 +141,7 @@ karaoke://sing                        SingState
 | S1  | Con la ventana escondida la canción se pausa, diga lo que diga la página. En la parte 2, eso cierra también el micrófono                       | `a_hidden_window_does_not_keep_the_song_going`, `one_that_cannot_be_told_to_pause_is_closed`, `a_window_that_says_nothing_is_not_in_view`        |
 | S3  | El programa no usa la red                                                                                                                      | CI de `ymd-karaoke`                                                                                                                              |
 | S4  | El programa solo se instala si coincide con la suma que lleva ymd, y no se ejecuta uno que ymd no instaló                                      | `a_karaoke_program_ymd_did_not_install_is_not_run`                                                                                               |
-| S5  | Una letra es solo texto, con límite y sin caracteres invisibles. No llega a ningún programa ni a ningún registro                               | `pasted_lyrics_are_only_text`, `what_cannot_be_seen_is_taken_out`                                                                                |
+| S5  | Una letra es solo texto, con límite venga de donde venga, y sin caracteres invisibles. No llega a ningún programa ni a ningún registro         | `pasted_lyrics_are_only_text`, `what_cannot_be_seen_is_taken_out`                                                                                |
 | S6  | Lo que dice o deja el programa se trata como ajeno: tiene límite de tamaño y de tiempo. Si se cuelga, se cierra                                | `a_program_that_misbehaves_ends_the_song`, `a_program_that_misbehaves_does_not_prepare_a_song`, `what_is_not_a_song_says_why_without_quoting_it` |
 | S7  | Sin `unsafe`, `unwrap` ni `expect` propios. Cada programa recibe una lista de argumentos                                                       | Clippy                                                                                                                                           |
 | P1  | Preparar una canción de 4 minutos en 2 minutos o menos                                                                                         | Pendiente de medir con el programa real                                                                                                          |

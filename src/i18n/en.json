@@ -1065,7 +1065,7 @@
     "unavailable": "Not available for this system.",
     "transcriber": {
       "name": "Transcriber",
-      "locked": "The Transcriber can’t be changed while there are transcriptions under way or queued. Wait for them to finish or cancel them in the Catalog."
+      "locked": "The Transcriber can’t be changed while there are transcriptions or Karaoke songs under way or queued. Wait for them to finish, or cancel them."
     },
     "translator": {
       "name": "Translator",

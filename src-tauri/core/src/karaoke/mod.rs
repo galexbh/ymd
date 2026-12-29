@@ -311,8 +311,9 @@ impl Karaoke {
         Ok(state)
     }
 
-    /// Gives an order to the song that is being sung. One for a song that is over does nothing.
-    pub fn order(&self, run_id: &JobId, order: SingOrder) -> CmdResult<()> {
+    /// Gives an order to the song that is being sung, and says whether it gets it: not when it is
+    /// over, nor to go on while nobody can see the window.
+    pub fn order(&self, run_id: &JobId, order: SingOrder) -> CmdResult<bool> {
         self.stage.order(run_id, order)
     }
 
