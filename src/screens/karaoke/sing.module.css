@@ -226,11 +226,48 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-regular);
 }
+.mix,
 .volumes {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-6);
+}
+.mix {
+  align-items: center;
   margin-inline-start: auto;
+}
+.sync {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--sing-muted);
+  font-size: var(--text-sm);
+}
+.lag {
+  min-width: 6.5rem;
+  color: var(--sing-ink);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.move {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--sing-control);
+  color: var(--sing-ink);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+.move:hover:not(:disabled) {
+  background: var(--sing-control-hover);
+}
+.move:disabled {
+  color: var(--sing-muted);
+  cursor: default;
 }
 .volume {
   display: flex;
@@ -289,6 +326,7 @@
     --sing-ink: CanvasText;
   }
   .key,
+  .move,
   .sheet,
   .failed {
     border: 1px solid;

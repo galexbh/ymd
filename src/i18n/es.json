@@ -742,7 +742,8 @@
       "startMissing": "Descargar y preparar",
       "written": {
         "name": "Usar la letra del sitio",
-        "hint": "La escribió una persona, en {{language}}. Podrás cantar en cuanto la canción esté lista."
+        "hint": "La escribió una persona, en {{language}}. Podrás cantar en cuanto la canción esté lista.",
+        "none": "No se encontró en el sitio de la canción."
       },
       "pasted": {
         "name": "Pegar la letra",
@@ -798,6 +799,14 @@
       "music": "Música",
       "voice": "Voz original",
       "lyrics": "Letra",
+      "sync": {
+        "label": "Momento de la letra",
+        "sooner": "Adelantar la letra",
+        "later": "Atrasar la letra",
+        "none": "A tiempo",
+        "before": "{{seconds}} s antes",
+        "after": "{{seconds}} s después"
+      },
       "comesIn": "Entra en {{seconds}} s",
       "noMore": "Ya no hay más letra",
       "paused": "En pausa",

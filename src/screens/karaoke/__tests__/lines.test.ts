@@ -9,12 +9,21 @@ describe("the line on screen", () => {
   it("is the one that is sung, or the one that comes", () => {
     expect(lineAt(lines, 0)).toBe(0);
     expect(lineAt(lines, 7999)).toBe(0);
-    // It leaves halfway to the next one, that is close.
-    expect(lineAt(lines, 8049)).toBe(0);
-    expect(lineAt(lines, 8050)).toBe(1);
+    // It leaves as soon as it is over: the next one is close.
+    expect(lineAt(lines, 8000)).toBe(1);
     // With time to spare, it stays for a moment.
     expect(lineAt(lines, 11_299)).toBe(1);
     expect(lineAt(lines, 11_300)).toBe(2);
+  });
+
+  it("comes up a little before it is sung, but not before half of the last word", () => {
+    const word = (start: number, end: number) => ({ text: "la", start, end });
+    const close = (last: number) => [
+      { ...line(0, 2000), words: [word(0, 2000 - last), word(2000 - last, 2000)] },
+      line(2000, 4000),
+    ];
+    expect([1799, 1800].map((ms) => lineAt(close(600), ms))).toEqual([0, 1]);
+    expect([1899, 1900].map((ms) => lineAt(close(200), ms))).toEqual([0, 1]);
   });
 
   it("is none after the last", () => {
@@ -32,7 +41,7 @@ describe("the line on screen", () => {
     expect(comesIn(lines, 0, 0)).toBe(5);
     expect(comesIn(lines, 0, 3601)).toBe(1);
     expect(comesIn(lines, 0, 4600)).toBeNull();
-    expect(comesIn(lines, 1, 8050)).toBeNull();
+    expect(comesIn(lines, 1, 8000)).toBeNull();
     expect(comesIn(lines, 2, 12_000)).toBe(8);
     expect(comesIn(lines, 3, 25_000)).toBeNull();
   });

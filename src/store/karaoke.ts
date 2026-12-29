@@ -16,6 +16,29 @@ import type {
 import { useDeps, type AddonId } from "./deps";
 import { settleListeners } from "./listen";
 
+/** Milliseconds that the lyrics move each time, and the most they can. */
+export const LAG_STEP = 50;
+export const LAG_MAX = 1000;
+const LAG_KEY = "ymd.karaokeLag";
+
+const storedLag = {
+  get: (): number => {
+    try {
+      const lag = Number(localStorage.getItem(LAG_KEY));
+      return Math.abs(lag) <= LAG_MAX ? lag : 0;
+    } catch {
+      return 0;
+    }
+  },
+  set: (lag: number) => {
+    try {
+      localStorage.setItem(LAG_KEY, String(lag));
+    } catch {
+      // private storage unavailable: at worst it is set again next time
+    }
+  },
+};
+
 type PrepListener = (run: KaraokePrep, prev: KaraokePrep | undefined) => void;
 const listeners = new Set<PrepListener>();
 
@@ -43,6 +66,8 @@ interface KaraokeState {
   edits: Record<number, EditedLine[]>;
   /** from 0 to 1, for as long as ymd is open */
   volume: { music: number; voice: number };
+  /** How much later than ymd believes the sound arrives, set by ear: some headphones don't say it. */
+  lag: number;
   loadSongs: () => Promise<void>;
   /** The updates arrive as events. With `download`, what is missing is installed without asking
    * again: the dialog said how large it is. */
@@ -58,6 +83,7 @@ interface KaraokeState {
   /** Deletes what was prepared. The song stays in the catalog. */
   remove: (itemId: number) => Promise<void>;
   setEdits: (itemId: number, lines: EditedLine[] | null) => void;
+  setLag: (lag: number) => void;
   apply: (run: KaraokePrep) => void;
   load: () => Promise<void>;
 }
@@ -100,6 +126,7 @@ export const useKaraoke = create<KaraokeState>((set, get) => ({
   asked: {},
   edits: {},
   volume: { music: 0.8, voice: 0.2 },
+  lag: storedLag.get(),
 
   loadSongs: async () => {
     const read = ++reads;
@@ -172,6 +199,11 @@ export const useKaraoke = create<KaraokeState>((set, get) => ({
     set({ edits: lines ? { ...edits, [itemId]: lines } : edits });
   },
 
+  setLag: (lag) => {
+    storedLag.set(lag);
+    set({ lag });
+  },
+
   apply: (run) => {
     const { itemId } = run;
     const prev = get().byItem[itemId];
@@ -220,6 +252,7 @@ export function resetKaraokeStore() {
     asked: {},
     edits: {},
     volume: { music: 0.8, voice: 0.2 },
+    lag: storedLag.get(),
   });
 }
 

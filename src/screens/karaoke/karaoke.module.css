@@ -105,10 +105,6 @@ button.open {
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
 }
-.looking {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
 .way {
   display: grid;
   gap: var(--space-3);

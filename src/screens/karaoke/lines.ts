@@ -9,6 +9,8 @@ export const isUsable = (text: string) => text.trim() !== "" && lengthOf(text) <
 
 /** A line stays this long after its last word, if the next one can wait. */
 const STAY_MS = 300;
+/** And the next one comes up this long before it is sung, to have time to look at it. */
+const LEAD_MS = 200;
 /** A silence as long as this one says when the voice comes in. */
 export const LONG_WAIT_MS = 4000;
 
@@ -20,9 +22,14 @@ export function lineAt(lines: LyricLine[], ms: number): number {
 }
 
 function leavesAt(lines: LyricLine[], i: number): number {
-  const { end } = lines[i];
+  const { end, words } = lines[i];
   const next = lines[i + 1];
-  return end + Math.max(0, Math.min(STAY_MS, next ? (next.start - end) / 2 : STAY_MS));
+  if (!next) return end + STAY_MS;
+  const stays = end + Math.max(0, Math.min(STAY_MS, (next.start - end) / 2));
+  // Not before half of its last word has been sung.
+  const last = words[words.length - 1];
+  const half = last ? (last.end - last.start) / 2 : 0;
+  return Math.min(stays, Math.max(next.start - LEAD_MS, end - half));
 }
 
 /** Seconds until the voice comes in after a long silence; null while it is singing or about to. */

@@ -10,4 +10,4 @@ export function useSinger(itemId: number, volume: Volume): [Singer, SingerView] 
 
 /** Something of the place where the song is, such as its second. Only a change draws again. */
 export const usePlace = <T extends number | null>(singer: Singer, pick: (ms: number) => T): T =>
-  useSyncExternalStore(singer.onFrame, () => pick(singer.now()));
+  useSyncExternalStore(singer.onFrame, () => pick(singer.heard()));

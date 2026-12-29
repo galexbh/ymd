@@ -73,14 +73,44 @@ describe("the dialog", () => {
     const dialog = await ask(app);
     expect(dialog.getByRole("status")).toHaveTextContent("Buscando si el sitio tiene la letra");
     expect(dialog.getByRole("button", { name: "Preparar" })).toBeDisabled();
-    await app.tick(900);
-    expect(dialog.queryByRole("status")).toBeNull();
     const written = dialog.getByRole("radio", { name: /^Usar la letra del sitio/ });
+    expect(written).toBeDisabled();
+    await app.tick(900);
     expect(written).toBeChecked();
-    expect(dialog.getByText(/La escribió una persona, en español/)).toBeInTheDocument();
+    expect(dialog.getByRole("status")).toHaveTextContent("La escribió una persona, en español");
     expect(dialog.getByRole("radio", { name: /^Empezar con un borrador/ })).toBeEnabled();
     await app.user.click(dialog.getByRole("button", { name: "Preparar" }));
     expect(requests(app)).toEqual([{ itemId: app.item.id, lyrics: { kind: "written" } }]);
+  });
+
+  it("offers the draft at once with the Transcriptor, and nothing moves later", async () => {
+    vi.spyOn(api, "karaokeOptions").mockReturnValue(new Promise(() => {}));
+    const app = await catalog({ scenario: "complete" });
+    const dialog = await ask(app);
+    expect(dialog.getAllByRole("radio").map((way) => way.getAttribute("value"))).toEqual([
+      "written",
+      "pasted",
+      "draft",
+    ]);
+    await app.user.click(dialog.getByRole("radio", { name: /^Empezar con un borrador/ }));
+    await app.user.click(dialog.getByRole("button", { name: /^(Preparar|Descargar y preparar)$/ }));
+    expect(requests(app)).toEqual([{ itemId: app.item.id, lyrics: { kind: "draft" } }]);
+  });
+
+  it("chooses nothing for whoever has a choice and no lyrics on the site", async () => {
+    vi.spyOn(api, "karaokeOptions").mockResolvedValue({
+      written: null,
+      draft: true,
+      prepared: false,
+    });
+    const dialog = await ask(await catalog());
+    await waitFor(() =>
+      expect(dialog.getByRole("status")).toHaveTextContent("No se encontró en el sitio"),
+    );
+    const checked = dialog.getAllByRole("radio").filter((way) => (way as HTMLInputElement).checked);
+    expect(checked).toEqual([]);
+    expect(dialog.getByRole("radio", { name: /^Empezar con un borrador/ })).toBeEnabled();
+    expect(dialog.getByRole("button", { name: "Preparar" })).toBeDisabled();
   });
 
   it("takes pasted lyrics while the site answers, and only if they fit", async () => {
@@ -112,8 +142,8 @@ describe("the dialog", () => {
       prepared: false,
     });
     const dialog = await ask(await catalog());
-    expect(dialog.queryByRole("radio", { name: /^Usar la letra/ })).toBeNull();
     expect(dialog.getByRole("radio", { name: /^Pegar la letra/ })).toBeChecked();
+    expect(dialog.getByRole("radio", { name: /^Usar la letra/ })).toBeDisabled();
     const draft = dialog.getByRole("radio", { name: /^Empezar con un borrador/ });
     expect(draft).toBeDisabled();
     expect(draft.closest("label")).toHaveTextContent("hace falta el Transcriptor");

@@ -742,7 +742,8 @@
       "startMissing": "Download and prepare",
       "written": {
         "name": "Use the lyrics of the site",
-        "hint": "A person wrote them, in {{language}}. You can sing as soon as the song is ready."
+        "hint": "A person wrote them, in {{language}}. You can sing as soon as the song is ready.",
+        "none": "They were not found on the site of the song."
       },
       "pasted": {
         "name": "Paste the lyrics",
@@ -798,6 +799,14 @@
       "music": "Music",
       "voice": "Original voice",
       "lyrics": "Lyrics",
+      "sync": {
+        "label": "Timing of the lyrics",
+        "sooner": "Show the lyrics sooner",
+        "later": "Show the lyrics later",
+        "none": "On time",
+        "before": "{{seconds}} s sooner",
+        "after": "{{seconds}} s later"
+      },
       "comesIn": "Comes in {{seconds}} s",
       "noMore": "There are no more lyrics",
       "paused": "Paused",
