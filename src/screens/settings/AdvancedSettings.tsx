@@ -124,6 +124,11 @@ function AppUpdateSection() {
           {t("settings.advanced.app.noReleases")}
         </p>
       )}
+      {u.status === "noPackage" && (
+        <p className={s.fieldHint} data-testid="app-update-no-package">
+          {t("settings.advanced.app.noPackage")}
+        </p>
+      )}
       {u.status === "error" &&
         (u.errorKind === "offline" ? (
           <Notice

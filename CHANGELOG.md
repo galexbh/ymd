@@ -4,6 +4,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Correcciones
+
+- **Ajustes → Avanzado → ymd**: si la versión nueva no tiene instalador para tu sistema, como pasa a veces en Mac, **Buscar actualización** lo dice. Antes salía un error.
+
 ## [0.21.0] - 2026-12-29
 
 ### Novedades

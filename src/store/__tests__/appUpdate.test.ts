@@ -87,6 +87,18 @@ describe("app update store", () => {
     expect(useAppUpdate.getState().error).toBeNull();
   });
 
+  // What tauri-plugin-updater says of a newer version that is not out for this system.
+  it.each([
+    'None of the fallback platforms `["darwin-aarch64-app", "darwin-aarch64"]` were found in the response `platforms` object',
+    "the platform `darwin-aarch64` was not found in the response `platforms` object",
+  ])("a version without an installer for this system is a calm state: %s", async (message) => {
+    checkMock.mockRejectedValue(new Error(message));
+    await expect(useAppUpdate.getState().check(true)).resolves.toBe(false);
+    expect(useAppUpdate.getState().status).toBe("idle");
+    await expect(useAppUpdate.getState().check()).resolves.toBe(false);
+    expect(useAppUpdate.getState()).toMatchObject({ status: "noPackage", error: null });
+  });
+
   it("other failures keep the raw detail for the details line", async () => {
     checkMock.mockRejectedValue(new Error("signature verification failed"));
     await useAppUpdate.getState().check();

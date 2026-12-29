@@ -1453,6 +1453,7 @@
         "hint": "ymd updates are signed, come from GitHub Releases and are verified before installing.",
         "dev": "Updates only work in the installed app.",
         "noReleases": "No ymd versions have been published yet. The first one will show up here.",
+        "noPackage": "There is a newer version of ymd, but it has no installer for your system. When one does, it will show up here.",
         "offline": "Couldn’t reach GitHub. Check your connection and try again.",
         "failed": "Couldn’t check for updates",
         "failedHint": "Try again later. If it keeps failing, download the latest version from ymd’s releases page on GitHub."

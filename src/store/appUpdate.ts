@@ -9,6 +9,8 @@ export type AppUpdateStatus =
   | "upToDate"
   /** GitHub has no published ymd release yet (latest.json is missing): not a failure. */
   | "noReleases"
+  /** There is a newer version without an installer for this system: not a failure either. */
+  | "noPackage"
   | "available"
   | "downloading"
   | "installing"
@@ -18,8 +20,12 @@ export type AppUpdateStatus =
 export type AppUpdateErrorKind = "offline" | "other";
 
 /** Map the updater plugin's English error text to something the UI can explain. */
-export function classifyUpdateError(message: string): "noReleases" | AppUpdateErrorKind {
+export function classifyUpdateError(
+  message: string,
+): "noReleases" | "noPackage" | AppUpdateErrorKind {
   const m = message.toLowerCase();
+  // latest.json is of a newer version, but this system is not in it: the Mac, sometimes.
+  if (m.includes("found in the response `platforms` object")) return "noPackage";
   // 404 on releases/latest/download/latest.json: nothing has been published yet.
   if (m.includes("valid release json") || /\b404\b/.test(m)) return "noReleases";
   if (
@@ -105,7 +111,7 @@ export const useAppUpdate = create<AppUpdateState>((set, get) => ({
       const error = e instanceof Error ? e.message : String(e);
       const kind = classifyUpdateError(error);
       if (silent) set({ status: "idle", current });
-      else if (kind === "noReleases") set({ status: "noReleases", current });
+      else if (kind === "noReleases" || kind === "noPackage") set({ status: kind, current });
       else set({ status: "error", current, error, errorKind: kind });
       return false;
     }
