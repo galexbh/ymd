@@ -74,6 +74,8 @@ export class Singer {
   private ending: Timer | undefined;
   private part: { line: LyricLine; began: boolean } | null = null;
   private dragged: { volume: Volume; timer: Timer } | null = null;
+  /** How much later than the program believes the sound arrives. */
+  private lag = 0;
 
   constructor(
     private readonly itemId: number,
@@ -189,6 +191,16 @@ export class Singer {
     if (this.place !== null || !state) return this.place ?? 0;
     if (state.phase !== "playing") return state.ms;
     return state.ms + Math.min(DRIFT_MS, Math.max(0, Date.now() - state.at));
+  }
+
+  setLag(lag: number): void {
+    this.lag = lag;
+    this.followers.forEach((follow) => follow());
+  }
+
+  /** The place that whoever sings is hearing, for all that is drawn. */
+  heard(): number {
+    return Math.max(0, this.now() - this.lag);
   }
 
   /** From where it is, or from `ms`. */

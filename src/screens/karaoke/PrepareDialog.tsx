@@ -40,6 +40,11 @@ function Asking({ item, onClose }: { item: Song; onClose: () => void }) {
   // It is the only thing asked for; how large it is, was said when the add-on was installed.
   const separator = useDeps((st) => depById(st.report, "separator"));
   const missing = !!separator && !isPresent(separator);
+  // With it there is a draft whatever the site says, so there is nothing to wait for.
+  const hears = useDeps((st) => {
+    const transcriber = depById(st.report, "transcriber");
+    return !!transcriber && isPresent(transcriber);
+  });
 
   useEffect(() => {
     let gone = false;
@@ -53,9 +58,11 @@ function Asking({ item, onClose }: { item: Song; onClose: () => void }) {
   }, [item.id]);
 
   const looking = !options && !unknown;
-  // Until it is known, only what doesn't depend on the site can be chosen.
-  const kind =
-    chosen ?? (options?.written && !text ? "written" : looking && !text ? null : "pasted");
+  const canDraft = hears || !!options?.draft;
+  // The field for the lyrics takes room and moves the rest, so it only opens by itself when there is
+  // nothing else to choose.
+  const onlyPasted = !looking && !options?.written && !canDraft;
+  const kind = chosen ?? (text || onlyPasted ? "pasted" : options?.written ? "written" : null);
   const ready = kind === "pasted" ? isUsable(text) : kind !== null;
 
   const start = async () => {
@@ -72,7 +79,7 @@ function Asking({ item, onClose }: { item: Song; onClose: () => void }) {
     }
   };
 
-  const way = (of: From, hint: string, children?: ReactNode, disabled = false) => (
+  const way = (of: From, hint: ReactNode, disabled = false, children?: ReactNode) => (
     <div className={s.way} data-disabled={disabled || undefined}>
       <label className={s.wayHead}>
         <input
@@ -125,30 +132,30 @@ function Asking({ item, onClose }: { item: Song; onClose: () => void }) {
       </div>
       <fieldset className={s.ways} aria-busy={looking}>
         <legend className={s.waysTitle}>{t("karaoke.prepare.from")}</legend>
-        {looking && (
-          <p className={s.looking} role="status">
-            {t("karaoke.prepare.looking")}
-          </p>
+        {way(
+          "written",
+          <span role="status">
+            {looking
+              ? t("karaoke.prepare.looking")
+              : options?.written
+                ? t("karaoke.prepare.written.hint", {
+                    language: languageWord(options.written, currentLocale()),
+                  })
+                : t("karaoke.prepare.written.none")}
+          </span>,
+          !options?.written,
         )}
-        {options?.written &&
-          way(
-            "written",
-            t("karaoke.prepare.written.hint", {
-              language: languageWord(options.written, currentLocale()),
-            }),
-          )}
         {way(
           "pasted",
           t("karaoke.prepare.pasted.hint"),
+          false,
           kind === "pasted" && <LyricsField rows={5} value={text} onChange={setText} />,
         )}
-        {!looking &&
-          way(
-            "draft",
-            t(options?.draft ? "karaoke.prepare.draft.hint" : "karaoke.prepare.draft.unavailable"),
-            null,
-            !options?.draft,
-          )}
+        {way(
+          "draft",
+          t(`karaoke.prepare.draft.${looking || canDraft ? "hint" : "unavailable"}`),
+          !canDraft,
+        )}
       </fieldset>
       {problem && <ErrorNotice code={problem.code} detail={problem.detail} />}
     </Dialog>

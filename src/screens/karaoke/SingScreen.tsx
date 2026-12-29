@@ -6,11 +6,12 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { DoorOpen, Pause, Play } from "lucide-react";
+import { ChevronLeft, ChevronRight, DoorOpen, Pause, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { currentLocale } from "../../i18n";
 import { api, toCommandError } from "../../ipc/commands";
 import type { CommandError, KaraokeSong, LyricLine, LyricsMarks } from "../../ipc/types";
-import { useKaraoke } from "../../store/karaoke";
+import { LAG_MAX, LAG_STEP, useKaraoke } from "../../store/karaoke";
 import { useNav } from "../../store/nav";
 import { Button, ErrorNotice, Icon, formatDuration, type NoticeAction } from "../../ui";
 import { useErrorFixes } from "../shared/errorFixes";
@@ -30,6 +31,8 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
   const [lyrics, setLyrics] = useState<{ lines: LyricLine[]; marks: LyricsMarks } | null>(null);
   const [unread, setUnread] = useState<CommandError | null>(null);
   const screen = useRef<HTMLElement>(null);
+  const lag = useKaraoke((st) => st.lag);
+  useEffect(() => singer.setLag(lag), [singer, lag]);
   const error = unread ?? view.error;
   const phase = unread ? "failed" : lyrics || view.error ? phaseOf(view) : "opening";
   const why = view.state?.why;
@@ -89,7 +92,7 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
     >
       <Head title={title} length={length} singer={singer} />
       <div className={s.band}>
-        {lyrics && phase !== "failed" && phase !== "over" && (
+        {lyrics && phase !== "opening" && phase !== "failed" && phase !== "over" && (
           <Lyrics {...lyrics} singer={singer} count={view.count || null} />
         )}
         {phase === "opening" && (
@@ -144,7 +147,10 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
             <kbd aria-hidden="true">{t("karaoke.screen.space")}</kbd>
           </button>
         )}
-        <Volumes singer={singer} />
+        <div className={s.mix}>
+          <Sync lag={lag} />
+          <Volumes singer={singer} />
+        </div>
       </footer>
     </section>
   );
@@ -156,7 +162,7 @@ function Head({ title, length, singer }: { title: string; length: number; singer
   const line = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const draw = () =>
-      line.current?.style.setProperty("--done", String(Math.min(1, singer.now() / length)));
+      line.current?.style.setProperty("--done", String(Math.min(1, singer.heard() / length)));
     draw();
     return singer.onFrame(draw);
   }, [singer, length]);
@@ -196,7 +202,7 @@ function Lyrics({
   useEffect(() => {
     if (!line) return;
     const draw = () => {
-      const ms = singer.now();
+      const ms = singer.heard();
       [...(words.current?.children ?? [])].forEach((word, i) => {
         const { start } = whole ? line : line.words[i];
         const done = !whole && sweeps ? sung(line.words[i], ms) : Number(ms >= start);
@@ -288,6 +294,40 @@ function Failed({ error, onRetry }: { error: CommandError; onRetry: () => void }
           actions={[...(damaged ? [] : fixes(error.code, onRetry)), back]}
         />
       </div>
+    </div>
+  );
+}
+
+/** Some headphones sound later than they say, and only who listens can tell. */
+function Sync({ lag }: { lag: number }) {
+  const { t } = useTranslation();
+  const seconds = (Math.abs(lag) / 1000).toLocaleString(currentLocale(), {
+    minimumFractionDigits: 2,
+  });
+  const move = (by: number, name: string, icon: typeof ChevronLeft) => (
+    <button
+      type="button"
+      className={s.move}
+      aria-label={name}
+      title={name}
+      disabled={Math.abs(lag + by) > LAG_MAX}
+      // The space bar still has to stop the song after using it.
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => useKaraoke.getState().setLag(lag + by)}
+    >
+      <Icon icon={icon} size={16} />
+    </button>
+  );
+  return (
+    <div className={s.sync} role="group" aria-label={t("karaoke.screen.sync.label")}>
+      {t("karaoke.screen.lyrics")}
+      {move(-LAG_STEP, t("karaoke.screen.sync.sooner"), ChevronLeft)}
+      <output className={s.lag} data-testid="sing-lag">
+        {lag === 0
+          ? t("karaoke.screen.sync.none")
+          : t(`karaoke.screen.sync.${lag > 0 ? "after" : "before"}`, { seconds })}
+      </output>
+      {move(LAG_STEP, t("karaoke.screen.sync.later"), ChevronRight)}
     </div>
   );
 }

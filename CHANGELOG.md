@@ -4,6 +4,16 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Karaoke**: si oyes la canción antes o después de ver la letra, las flechas junto a **Letra** la adelantan o la atrasan mientras cantas. Pasa con algunos audífonos Bluetooth, y ymd recuerda el ajuste.
+
+### Correcciones
+
+- **Karaoke**: al preparar una canción, las tres formas de poner la letra salen desde el principio. **Empezar con un borrador** aparecía varios segundos después, aunque el Transcriptor ya estuviera instalado. Si el sitio no tiene la letra, ahora lo dice.
+- **Karaoke**: cada línea sube un momento antes de que toque cantarla. En las canciones rápidas llegaba justo cuando ya había que empezar.
+- **Karaoke**: al abrir una canción, el aviso «Abriendo la canción» ya no se pinta encima de la letra.
+
 ## [0.20.0] - 2026-12-29
 
 ### Novedades

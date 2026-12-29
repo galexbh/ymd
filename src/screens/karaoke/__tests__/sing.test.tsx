@@ -16,6 +16,7 @@ const hide = (on: boolean) => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  localStorage.clear();
   hidden = false;
 });
 
@@ -48,6 +49,9 @@ describe("Cantar", () => {
     const { did } = await open();
     await wait(0);
     expect(phase()).toBe("opening");
+    // The lyrics are there before the program, and would be under the notice.
+    expect(screen.getByText("Abriendo la canción")).toBeInTheDocument();
+    expect(screen.queryByTestId("sing-line")).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Secciones" })).toBeNull();
     expect(stage()).toHaveFocus();
     expect(stage()).toHaveAccessibleName("Cantar Taller Kirie - Noche de papel");
@@ -84,6 +88,31 @@ describe("Cantar", () => {
     expect(words.map((word) => word.style.getPropertyValue("--done"))).toEqual(
       words.map(() => "1.000"),
     );
+  });
+
+  it("moves the lyrics when the sound arrives late, and remembers it", async () => {
+    const { did } = await start();
+    await wait(5000);
+    const painted = () =>
+      Number((line().firstElementChild as HTMLElement).style.getPropertyValue("--done"));
+    const before = painted();
+    expect(before).toBeGreaterThan(0);
+    const moved = screen.getByTestId("sing-lag");
+    expect(moved).toHaveTextContent("A tiempo");
+    const later = screen.getByRole("button", { name: "Atrasar la letra" });
+    for (let i = 0; i < 3; i++) fireEvent.click(later);
+    expect(moved).toHaveTextContent("0,15 s después");
+    expect(painted()).toBeLessThan(before);
+    for (let i = 0; i < 4; i++) {
+      fireEvent.click(screen.getByRole("button", { name: "Adelantar la letra" }));
+    }
+    expect(moved).toHaveTextContent("0,05 s antes");
+    expect(localStorage.getItem("ymd.karaokeLag")).toBe("-50");
+    // Nobody told the program: only what is drawn changes.
+    expect(did().filter((what) => what !== "alive")).toEqual(["play"]);
+
+    act(() => useKaraoke.getState().setLag(1000));
+    expect(later).toBeDisabled();
   });
 
   it("Space stops it and goes on after counting, and what was sung stays", async () => {

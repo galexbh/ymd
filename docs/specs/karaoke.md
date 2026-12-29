@@ -10,7 +10,7 @@ Llega en tres partes:
 | 2     | Micrófono, puntos, turnos y marcas                                         | Pendiente  |
 | 3     | El escenario, con personajes, racha y estrellas                            | Pendiente  |
 
-**No se publica** antes de la parte 3. El programa todavía no tiene versión, así que ymd no ofrece instalarlo: su descarga va en un solo sitio, `package()` de `deps/karaoke.rs`.
+La parte 1 salió en la 0.20.0, para Windows y Linux. La descarga del programa va en un solo sitio, `package()` de `deps/karaoke.rs`.
 
 ## Comportamiento
 
@@ -115,12 +115,15 @@ karaoke://sing                        SingState
 - `karaoke_options` y `karaoke_prepare` son las únicas que preguntan al sitio.
 - `karaoke_order` dice si la canción recibe la orden. No la recibe si ya terminó, ni para seguir sonando mientras nadie ve la ventana.
 - `at` es la hora en que sonaba `ms`: entre dos avisos, la ventana avanza sola.
+- El Transcriptor hace el borrador sin preguntar al sitio, así que la ventana lo ofrece antes de que `karaoke_options` responda.
 
 ## Cantar
 
 - Una canción a la vez. Abrir otra cierra la anterior, y su programa termina antes de que empiece el nuevo.
 - **`alive` lo dice solo la ventana**, mientras se ve la pantalla de cantar. ymd lo reenvía y nunca lo dice por su cuenta. Sin él, el programa se pausa a los 2 s y se cierra a los 30.
 - **Con la ventana escondida o minimizada no suena nada.** La página puede no enterarse, así que lo dice la ventana de Tauri: el núcleo manda `pause` y no deja pasar ni `play` ni `alive` hasta que se vuelva a ver. Además se mira en cada orden, por si un sistema no avisa.
+- **La letra se puede adelantar o atrasar** hasta 1 s, de 50 en 50 ms. El programa cuenta el retraso que dice la salida de sonido, pero algunos audífonos Bluetooth y mejoradores de sonido no lo dicen entero. Solo mueve lo que se dibuja, y lo recuerda la ventana. En la parte 2 pasa a guardarse por micrófono y salida de sonido.
+- La línea siguiente sube 200 ms antes de cantarse, sin quitar la actual hasta la mitad de su última palabra.
 - Cerrar la ventana, salir de ymd o que ymd se corte termina el programa: ya nadie le puede dar órdenes.
 
 ## Errores
