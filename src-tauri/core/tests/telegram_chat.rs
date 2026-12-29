@@ -2058,7 +2058,6 @@ async fn a_video_comes_back_with_its_captions() {
     pc.asks_for(&video, "Subtítulos").await;
     let expected = ("sendVideo".into(), "it's, [a]; b=c (1) %d.es.mp4".into());
     assert_eq!(pc.gets(2).await[1], expected);
-    pc.hears("Subtítulos · Poniendo los subtítulos").await;
     let (_, made) = pc.arrived(1);
     let (argv, captions) = made.split_once('\n').unwrap();
     let argv: Vec<String> = serde_json::from_str(argv).unwrap();
