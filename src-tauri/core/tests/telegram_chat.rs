@@ -324,6 +324,15 @@ impl Pc {
         serde_json::from_slice(&std::fs::read(notes).unwrap()).unwrap()
     }
 
+    /// The message of the first order is known. Closed before Telegram answers with its number, ymd
+    /// writes another one the next time.
+    async fn knows_its_message(&self) {
+        eventually("its message is known", || {
+            self.notes()["chat"]["orders"][0]["message"].is_i64()
+        })
+        .await;
+    }
+
     /// Nothing is left to do of what was asked for.
     async fn has_no_orders(&self) {
         eventually("nothing under way", || {
@@ -1048,7 +1057,7 @@ async fn a_download_left_half_way_goes_on() {
     let pc = Pc::new();
     let app = pc.linked().await;
     pc.ana_says(&page("hang-once"));
-    pc.hears("Fake Video").await;
+    pc.knows_its_message().await;
     pc.hangs().await;
     close(app).await;
     let app = pc.open(|_| {}).await;
