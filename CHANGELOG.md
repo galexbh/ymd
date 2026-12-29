@@ -6,16 +6,19 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ### Novedades
 
-- **Telegram**: cada archivo llega al chat con dos botones, **Video** y **Música**, para pedirlo en otro formato. **Video** enseña las calidades que tiene de verdad, con lo que pesa cada una, y **Música**, tus preajustes de audio.
+- **Telegram**: cada archivo llega al chat con botones para pedirlo en otro formato. **Video** enseña las calidades que tiene de verdad, con lo que pesa cada una, y **Música**, tus preajustes de audio.
 - Cada formato es un archivo aparte, con el formato en el nombre, como `Concierto (480p).mp4`. Si ya lo tenías en la PC, te lo envía sin descargarlo otra vez.
 - Lo que pides con un botón trae otro, **Pedir siempre así**, para que todo llegue en ese formato. Reemplaza al comando `/formato`, que ya no existe. El que tenías elegido se conserva.
+- **Otros formatos** abre lo que tus add-ons pueden hacer con el archivo. **Sin voz** te devuelve la canción instrumental, o el video sin la voz. **Letra** escribe en el chat lo que dice la canción.
+- **Subtítulos** te devuelve el video con ellos en la imagen, así que se ven en cualquier teléfono. Si el video dura más de 2 horas o no cabe por Telegram, llegan en un archivo `.srt`.
+- Con el Traductor instalado, la letra y el video con subtítulos traen el botón **Traducir**.
+- Si ya lo habías hecho en la PC, el bot solo lo envía. Mientras trabaja te dice cómo va, y lo puedes cancelar desde el chat.
 
 ### Correcciones
 
 - **Telegram**: si un video en 4K no cabe por Telegram, el bot ya puede ofrecerte uno en 1440p o 1080p. Antes lo más alto era 720p.
 - **Telegram**: la copia más ligera que ofrece el bot ya llega en la calidad que dice el botón. En algunos sitios podía llegar una menor.
 - **Telegram**: con **Saltar lo ya descargado** activado, un video que ya tenías en otro formato llega en el que pediste.
-
 - Si una descarga termina y no se puede guardar en el **Catálogo**, el aviso lo dice. Antes decía «Archivado».
 - Con **Saltar lo ya descargado** activado, un video que no se pudo guardar en el **Catálogo** se vuelve a descargar cuando lo pides otra vez o reanudas la lista. Antes se saltaba siempre.
 
