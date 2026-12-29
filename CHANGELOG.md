@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-28
+
 ### Correcciones
 
 - **Linux (AppImage)**: funciona con un yt-dlp instalado con `apt` o `pip`. Antes no arrancaba, porque recibía la configuración que la AppImage prepara para ymd. Por lo mismo, en un Linux reciente podían no abrirse los enlaces, los archivos ni las carpetas.
@@ -417,7 +419,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/Sakuori/ymd/releases/tag/v0.17.1
 [0.17.0]: https://github.com/Sakuori/ymd/releases/tag/v0.17.0
 [0.16.0]: https://github.com/Sakuori/ymd/releases/tag/v0.16.0
 [0.15.0]: https://github.com/Sakuori/ymd/releases/tag/v0.15.0
