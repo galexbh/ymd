@@ -322,6 +322,7 @@ pub fn parcel<'a>(
         name,
         what,
         picture: original.picture.as_deref(),
+        buttons: Vec::new(),
     }
 }
 

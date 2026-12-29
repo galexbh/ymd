@@ -36,6 +36,8 @@ const UPDATES: u32 = 3;
 const WAIT: std::ops::RangeInclusive<u64> = 1..=24 * 60 * 60;
 /// How often it looks how much has gone.
 const TICK: Duration = Duration::from_millis(250);
+/// Characters of the note of a button.
+const NOTE_CHARS: usize = 200;
 /// Characters of what Telegram says of an error that are kept.
 const DETAIL_CHARS: usize = 300;
 /// Times longer that Telegram may take with a file it has whole.
@@ -248,9 +250,16 @@ impl Api {
         self.do_it(key, "editMessageText", &what).await
     }
 
-    /// Takes the buttons of a message away.
-    pub async fn unbutton(&self, key: &Key, chat: i64, message: i64) -> Result<(), Failure> {
-        let what = json!({ "chat_id": chat, "message_id": message });
+    /// Changes the buttons of a message, and nothing else of it. Without any, it has none.
+    pub async fn rebutton(
+        &self,
+        key: &Key,
+        chat: i64,
+        message: i64,
+        rows: &[Vec<Button>],
+    ) -> Result<(), Failure> {
+        let mut what = json!({ "chat_id": chat, "message_id": message });
+        what["reply_markup"] = keyboard(rows.iter().map(Vec::as_slice));
         self.do_it(key, "editMessageReplyMarkup", &what).await
     }
 
@@ -261,15 +270,15 @@ impl Api {
 
     /// Tells that a button was heard, with a note that shows for a moment.
     pub async fn heard(&self, key: &Key, press: &str, note: Option<&str>) -> Result<(), Failure> {
+        // With more, Telegram takes nothing.
+        let note = note.map(|note| note.chars().take(NOTE_CHARS).collect::<String>());
         let what = json!({ "callback_query_id": press, "text": note });
         self.do_it(key, "answerCallbackQuery", &what).await
     }
 
-    /// The commands its chat offers, each with what it is for.
-    pub async fn commands(&self, key: &Key, commands: &[(&str, &str)]) -> Result<(), Failure> {
-        let one = |(name, what): &(&str, &str)| json!({ "command": name, "description": what });
-        let what = json!({ "commands": commands.iter().map(one).collect::<Vec<_>>() });
-        self.do_it(key, "setMyCommands", &what).await
+    /// Takes the commands away that its chat offered.
+    pub async fn no_commands(&self, key: &Key) -> Result<(), Failure> {
+        self.do_it(key, "deleteMyCommands", &json!({})).await
     }
 
     /// What its profile and its empty chat say.
@@ -312,6 +321,10 @@ impl Api {
         let mut form = Form::new().text("chat_id", parcel.chat.to_string());
         for (name, value) in about(&parcel.what) {
             form = form.text(name, value);
+        }
+        if !parcel.buttons.is_empty() {
+            let rows = keyboard(parcel.buttons.iter().map(Vec::as_slice));
+            form = form.text("reply_markup", rows.to_string());
         }
         if let Some(picture) = parcel.picture {
             let picture = Part::bytes(picture.to_vec()).file_name("cover.jpg");
@@ -457,9 +470,14 @@ fn take<T: DeserializeOwned>(update: &mut Value, field: &str) -> Option<T> {
 
 /// A message, with a button in each row.
 fn words(chat: i64, text: &str, buttons: &[Button]) -> Value {
-    let row = |b: &Button| json!([{ "text": b.text, "callback_data": b.data }]);
-    let rows: Vec<_> = buttons.iter().map(row).collect();
-    json!({ "chat_id": chat, "text": text, "reply_markup": { "inline_keyboard": rows } })
+    json!({ "chat_id": chat, "text": text, "reply_markup": keyboard(buttons.chunks(1)) })
+}
+
+/// The buttons under a message, in rows.
+fn keyboard<'a>(rows: impl Iterator<Item = &'a [Button]>) -> Value {
+    let one = |b: &Button| json!({ "text": b.text, "callback_data": b.data });
+    let row = |row: &[Button]| row.iter().map(one).collect::<Value>();
+    json!({ "inline_keyboard": rows.map(row).collect::<Value>() })
 }
 
 /// What a request was for, or why there is nothing.

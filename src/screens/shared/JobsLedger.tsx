@@ -42,7 +42,7 @@ import { useSettings } from "../../store/settings";
 import { openItem, showInFolder } from "../../app/native";
 import { useErrorFixes } from "./errorFixes";
 import { formatClipRange } from "../receive/clip";
-import { presetName } from "./labels";
+import { presetName, presetOf } from "./labels";
 import { SeqFigure } from "./SeqFigure";
 import s from "./jobs.module.css";
 import screen from "./screen.module.css";
@@ -135,7 +135,8 @@ function LiveFigures({ job }: { job: Job }) {
 function JobCardView({ job }: { job: Job }) {
   const { t } = useTranslation();
   const locale = currentLocale();
-  const preset = useSettings((st) => st.settings?.presets.find((p) => p.id === job.presetId));
+  const presets = useSettings((st) => st.settings?.presets);
+  const preset = presetOf(presets, job.presetId);
   const actionError = useJobs((st) => st.actionErrors[job.id]);
   const fixes = useErrorFixes();
   const [open, setOpen] = useState(true);

@@ -54,14 +54,14 @@ describe("the chat of Telegram", () => {
     const text = dialog().textContent;
     expect(text).toContain("con ymd abierto o en segundo plano");
     expect(text).toContain("Telegram guarda tus enlaces hasta 24 h");
-    expect(text).toContain("Escribe /formato en el chat y elige uno de Ajustes → Preajustes.");
+    expect(text).toContain("con sus botones y toca Pedir siempre así.");
     expect(text).toContain("50 MB. Un audio más grande llega en partes.");
     expect(within(dialog()).queryByRole("alert")).toBeNull();
   });
 
-  it("names the command of the chat in the language of ymd", async () => {
+  it("names the button of the chat in the language of ymd", async () => {
     await open({ telegram: "on", settings: { language: "en" } });
-    expect(within(dialog()).getByText(/Type \/format in the chat/)).toBeInTheDocument();
+    expect(within(dialog()).getByText(/then tap Always ask for this/)).toBeInTheDocument();
   });
 
   it.each([

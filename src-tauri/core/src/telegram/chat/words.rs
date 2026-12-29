@@ -3,8 +3,6 @@
 
 use crate::model::{ErrorCode, Job, JobStage, Preset, TelegramSend, TelegramSendStage};
 
-/// The commands of the bot. It understands both in any language.
-pub const FORMAT: [&str; 2] = ["formato", "format"];
 /// Characters of a title.
 const TITLE_CHARS: usize = 256;
 
@@ -25,18 +23,18 @@ impl Words {
     pub fn linked(self) -> &'static str {
         self.pick(
             "Listo: esta cuenta quedó vinculada con ymd. Mándame un enlace y te devuelvo el \
-             archivo. Con /formato eliges el formato.",
-            "Done: this account is linked with ymd. Send me a link and I will send you the file. \
-             With /format you choose the format.",
+             archivo, con botones para pedirlo en otro formato.",
+            "Done: this account is linked with ymd. Send me a link and I will send you the file, \
+             with buttons to ask for it in another format.",
         )
     }
 
     pub fn help(self) -> &'static str {
         self.pick(
-            "Mándame el enlace de un video o una canción y te devuelvo el archivo. Con /formato \
-             eliges el formato.",
-            "Send me the link of a video or a song and I will send you the file. With /format you \
-             choose the format.",
+            "Mándame el enlace de un video o una canción y te devuelvo el archivo, con botones \
+             para pedirlo en otro formato.",
+            "Send me the link of a video or a song and I will send you the file, with buttons to \
+             ask for it in another format.",
         )
     }
 
@@ -44,14 +42,6 @@ impl Words {
         match self.english {
             true => format!("There are {most} unfinished requests. Send it again when one ends."),
             false => format!("Ya hay {most} pedidos sin terminar. Mándalo cuando termine alguno."),
-        }
-    }
-
-    /// The command of this language, and what it is for.
-    pub fn command(self) -> (&'static str, &'static str) {
-        match self.english {
-            true => (FORMAT[1], "Choose the format of what you ask for"),
-            false => (FORMAT[0], "Elegir el formato de lo que pidas"),
         }
     }
 
@@ -71,11 +61,64 @@ impl Words {
         }
     }
 
-    pub fn which_format(self, now: &str) -> String {
-        match self.english {
-            true => format!("Which format do you want for what you ask for? Now it is {now}."),
-            false => format!("¿En qué formato quieres lo que pidas? Ahora es {now}."),
+    pub fn video(self) -> &'static str {
+        "Video"
+    }
+
+    pub fn music(self) -> &'static str {
+        self.pick("Música", "Music")
+    }
+
+    pub fn back(self) -> &'static str {
+        self.pick("‹ Volver", "‹ Back")
+    }
+
+    /// The button that makes a format the usual one.
+    pub fn always(self) -> &'static str {
+        self.pick("Pedir siempre así", "Always ask for this")
+    }
+
+    /// The button of a quality. What it takes is not always known.
+    pub fn quality(self, height: u32, size: Option<u64>) -> String {
+        match size {
+            Some(size) => format!("{height}p · {}", Self::megabytes(size)),
+            None => format!("{height}p"),
         }
+    }
+
+    pub fn looking(self) -> &'static str {
+        self.pick("Buscando las calidades…", "Looking for the qualities…")
+    }
+
+    pub fn no_qualities(self) -> &'static str {
+        self.pick(
+            "El sitio no tiene calidades de video para elegir.",
+            "The site has no video qualities to choose from.",
+        )
+    }
+
+    pub fn none_fits(self, limit: u64) -> String {
+        let limit = Self::limit(limit);
+        match self.english {
+            true => format!("No quality fits: a bot can send up to {limit}."),
+            false => format!("Ninguna calidad cabe: un bot puede enviar hasta {limit}."),
+        }
+    }
+
+    pub fn here(self) -> &'static str {
+        self.pick(
+            "Ese es el que ya tienes aquí.",
+            "That is the one you already have here.",
+        )
+    }
+
+    pub fn at_it(self) -> &'static str {
+        self.pick("Ya está en camino.", "It is on its way already.")
+    }
+
+    /// There is nothing left of the file of a button.
+    pub fn again(self) -> &'static str {
+        self.pick("Mándame el enlace otra vez.", "Send me the link again.")
     }
 
     pub fn format_chosen(self, name: &str) -> String {
@@ -119,6 +162,14 @@ impl Words {
 
     fn megabytes(bytes: u64) -> String {
         format!("{}\u{a0}MB", bytes.div_ceil(1_000_000))
+    }
+
+    /// The most a bot can send.
+    fn limit(bytes: u64) -> String {
+        match bytes / 1_000_000 {
+            gigas @ 1000.. => format!("{}\u{a0}GB", gigas / 1000),
+            megas => format!("{megas}\u{a0}MB"),
+        }
     }
 
     /// The title, if it is known, and below it the number and how it goes.
@@ -237,11 +288,7 @@ impl Words {
 
     /// A video that a bot cannot send.
     pub fn too_large(self, size: u64, limit: u64, seq: u64) -> String {
-        let limit = match limit / 1_000_000 {
-            gigas @ 1000.. => format!("{}\u{a0}GB", gigas / 1000),
-            megas => format!("{megas}\u{a0}MB"),
-        };
-        let size = Self::megabytes(size);
+        let (size, limit) = (Self::megabytes(size), Self::limit(limit));
         let number = self.number(seq);
         match self.english {
             true => format!(
@@ -441,6 +488,15 @@ mod tests {
         assert_eq!(
             english.smaller(480, 30_100_000),
             "Send it in 480p, about 31\u{a0}MB"
+        );
+        assert_eq!(
+            spanish.quality(1080, Some(95_400_000)),
+            "1080p · 96\u{a0}MB"
+        );
+        assert_eq!(spanish.quality(406, None), "406p");
+        assert_eq!(
+            spanish.none_fits(50_000_000),
+            "Ninguna calidad cabe: un bot puede enviar hasta 50\u{a0}MB."
         );
     }
 }

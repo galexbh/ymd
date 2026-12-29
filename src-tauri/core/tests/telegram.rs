@@ -321,7 +321,7 @@ impl Harness {
     async fn settled(&self) {
         let given = [
             "sendMessage",
-            "setMyCommands",
+            "deleteMyCommands",
             "setMyShortDescription",
             "setMyDescription",
             "setMyProfilePhoto",
@@ -1008,6 +1008,9 @@ async fn a_long_audio_arrives_in_parts() {
     let said: Vec<_> = asked.iter().map(|a| field(a, "title")).collect();
     let titles = [1, 2, 3].map(|n| format!("Una canción (parte {n} de 3)"));
     assert_eq!(said, titles);
+    // The buttons are of the whole song, and go under the last one.
+    let buttons = asked.iter().map(|a| a.what["reply_markup"].is_string());
+    assert_eq!(buttons.collect::<Vec<_>>(), [false, false, true]);
     let first = String::from_utf8(asked[0].files.last().unwrap().2.clone()).unwrap();
     let argv: Vec<String> = serde_json::from_str(&first).unwrap();
     assert!(

@@ -11,15 +11,26 @@ export function presetName(t: TFunction, p: Pick<Preset, "id" | "name">): string
   return isBuiltinId(p.id) ? t(`presets.builtin.${p.id as BuiltinId}`) : p.name;
 }
 
+/** The preset of a download. The bot of Telegram asks for other formats of a video with ids of its
+ * own (`settings.rs`): `other-` before the one of a preset, or `fit-` before a height. */
+export function presetOf(
+  presets: Preset[] | undefined,
+  id: string,
+): Pick<Preset, "id" | "name"> | undefined {
+  const height = /^fit-(\d+)$/.exec(id)?.[1];
+  if (height) return { id, name: `MP4 ${height}p` };
+  return presets?.find((p) => p.id === ownId(id));
+}
+
+const ownId = (id: string) => id.replace(/^other-/, "");
+
 /** A history row's preset: builtins translated by id, custom presets and old rows by the
  * name stored when the file was archived. */
 export function historyPresetName(
   t: TFunction,
   item: { presetId: string | null; presetName: string },
 ): string {
-  return item.presetId && isBuiltinId(item.presetId)
-    ? t(`presets.builtin.${item.presetId as BuiltinId}`)
-    : item.presetName;
+  return presetName(t, { id: ownId(item.presetId ?? ""), name: item.presetName });
 }
 
 /** Short format code for a ledger cell: "MP4 · 1080p", "MP3 · 320K". */

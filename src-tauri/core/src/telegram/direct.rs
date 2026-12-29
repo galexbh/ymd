@@ -16,7 +16,7 @@
 //! is not used: ymd agrees on the key step by step ([`agree`]), nothing waits without a limit, and a
 //! panic is one more way to lose the connection ([`contained`]).
 
-use super::api::Failure;
+use super::api::{Button, Failure};
 use super::app::App;
 use super::key::Key;
 use super::parcel::{Parcel, What};
@@ -619,7 +619,7 @@ fn message(
         media: media.into(),
         message: caption,
         random_id: number,
-        reply_markup: None,
+        reply_markup: keyboard(&parcel.buttons),
         entities: None,
         schedule_date: None,
         schedule_repeat_period: None,
@@ -629,6 +629,34 @@ fn message(
         allow_paid_stars: None,
         suggested_post: None,
     }
+}
+
+/// The buttons under a message. The bot hears of them like of the ones of the Bot API.
+fn keyboard(rows: &[Vec<Button>]) -> Option<enums::ReplyMarkup> {
+    if rows.is_empty() {
+        return None;
+    }
+    let button = |button: &Button| {
+        let callback = types::InlineButtonTypeCallback {
+            requires_password: false,
+            data: button.data.clone().into_bytes(),
+        };
+        let button = types::KeyboardInlineButton {
+            style: None,
+            text: button.text.clone(),
+            r#type: callback.into(),
+        };
+        button.into()
+    };
+    let row = |row: &Vec<Button>| {
+        let buttons = row.iter().map(button).collect();
+        types::KeyboardInlineButtonRow { buttons }.into()
+    };
+    let markup = types::ReplyInlineMarkup {
+        force_reply: false,
+        rows: rows.iter().map(row).collect(),
+    };
+    Some(markup.into())
 }
 
 /// The kind of a file by its name, of the ones ymd makes.
@@ -947,6 +975,10 @@ mod tests {
 
     #[test]
     fn the_message_is_one_that_telegram_understands() {
+        let button = |text: &str| Button {
+            text: text.into(),
+            data: format!("x:{text}"),
+        };
         let parcel = Parcel {
             chat: 77,
             file: Path::new("a.mp3"),
@@ -957,6 +989,10 @@ mod tests {
                 duration: Some(59.6),
             },
             picture: None,
+            buttons: vec![
+                vec![button("Video"), button("Música")],
+                vec![button("Otro")],
+            ],
         };
         let file = types::InputFileBig {
             id: 1,
@@ -977,5 +1013,23 @@ mod tests {
         };
         assert_eq!(media.attributes[1], song.into());
         assert_eq!((read.random_id, read.message.as_str()), (9, ""));
+        let Some(enums::ReplyMarkup::ReplyInlineMarkup(markup)) = read.reply_markup else {
+            panic!("it has no buttons")
+        };
+        let said = |button: &enums::KeyboardInlineButton| {
+            let enums::KeyboardInlineButton::Button(button) = button;
+            let enums::InlineButtonType::Callback(callback) = &button.r#type else {
+                panic!("it is of another kind")
+            };
+            let data = String::from_utf8(callback.data.clone()).unwrap();
+            (button.text.clone(), data)
+        };
+        let rows = markup.rows.iter().map(|row| {
+            let enums::KeyboardInlineButtonRow::Row(row) = row;
+            row.buttons.iter().map(said).collect::<Vec<_>>()
+        });
+        let pair = |text: &str| (text.to_owned(), format!("x:{text}"));
+        let expected = [vec![pair("Video"), pair("Música")], vec![pair("Otro")]];
+        assert_eq!(rows.collect::<Vec<_>>(), expected);
     }
 }
