@@ -1,0 +1,149 @@
+# Karaoke
+
+Suena una canción del Catálogo sin su voz y la letra se marca al ritmo. Todo pasa en el equipo. Lo hace **Karaoke**, un programa opcional que vive en su propio repo, [`ymd-karaoke`](https://github.com/Sakuori/ymd-karaoke), y su `PROTOCOL.md` describe cómo se habla con él.
+
+Llega en tres partes:
+
+| Parte | Qué trae                                                                   | Estado     |
+| ----- | -------------------------------------------------------------------------- | ---------- |
+| 1     | Preparar la canción, revisar la letra y cantar, sin micrófono y sin puntos | Este texto |
+| 2     | Micrófono, puntos, turnos y marcas                                         | Pendiente  |
+| 3     | El escenario, con personajes, racha y estrellas                            | Pendiente  |
+
+**No se publica** antes de la parte 3. El programa todavía no tiene versión, así que ymd no ofrece instalarlo: su descarga va en un solo sitio, `package()` de `deps/karaoke.rs`.
+
+## Comportamiento
+
+Conserva los números de la spec completa. Los que faltan son de las partes 2 y 3.
+
+| #   | Requisito                                                                                                                                                                                  | Prueba                                                                                                                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| F1  | Si una persona escribió los subtítulos de la canción, se usan. Si no, ymd pregunta: **Pegar la letra** o **Empezar con un borrador**                                                       | `the_lyrics_come_from_the_best_source`                                                                                                  |
+| F2  | La letra pegada o corregida se pone a tiempo sola, sin oír otra vez la canción. Las líneas que nadie tocó conservan sus tiempos, y la que recibe un comienzo empieza ahí                   | `corrected_lyrics_keep_the_time`, `a_line_with_a_time_of_its_own_keeps_it`                                                              |
+| F9  | Sin micrófono se canta: letra y música, sin puntos                                                                                                                                         | `the_window_gives_the_orders_and_only_it_says_that_it_is_there`                                                                         |
+| F11 | **Quitar de Karaoke** borra lo preparado, no la canción. Sacarla del Catálogo también. Descargarla otra vez no la quita                                                                    | `what_leaves_the_catalog_leaves_karaoke`, `a_song_is_of_its_entry_and_leaves_with_it`, `a_song_stays_when_its_file_is_downloaded_again` |
+| F12 | Una canción preparada se canta aunque su archivo ya no esté. Si se prepara de nuevo y falla, queda la que había                                                                            | `a_song_is_prepared_once_and_does_not_need_its_file_any_more`, `a_song_that_is_prepared_again_takes_the_place_of_the_other_one`         |
+| F13 | Una línea en la que no se está seguro de cada palabra se marca entera. Si es así en casi toda la canción, se marca por líneas                                                              | `a_line_is_sure_when_most_of_it_was_heard`, `a_song_that_nobody_could_hear_is_marked_by_lines`                                          |
+| F14 | Quitar el add-on borra solo el programa. Las canciones y su letra siguen ahí al instalarlo otra vez. Mientras se canta o se prepara una canción no se puede quitar, como los demás add-ons | `removing_karaoke_leaves_the_songs`, `the_songs_wait_for_the_program_to_come_back`, `a_song_that_is_over_does_not_hold_the_program`     |
+| F15 | Se instala de una vez todo lo que le falte a una canción: Karaoke, el Separador y, si nadie más puede oír la letra, el Transcriptor                                                        | `what_is_not_installed_is_said_all_together`                                                                                            |
+
+**Fuera de alcance:** buscar letras en internet, archivos de UltraStar, canciones de más de 20 minutos y archivos que no estén en el Catálogo.
+
+## Etapas
+
+`queued → lyrics → audio → separating → melody → timing → done`, y `error` o `canceled` cuando toca.
+
+| Etapa        | Qué hace                                                   | Con qué               |
+| ------------ | ---------------------------------------------------------- | --------------------- |
+| `lyrics`     | Busca la letra, antes de trabajar varios minutos para nada | yt-dlp                |
+| `audio`      | Saca el sonido del archivo                                 | FFmpeg                |
+| `separating` | Separa la voz, con la calidad **Rápida**                   | El Separador          |
+| `melody`     | Encuentra las notas y el pulso, y comprime las dos pistas  | `ymd-karaoke prepare` |
+| `timing`     | Oye la canción dos veces y pone cada palabra en su momento | El Transcriptor y ymd |
+
+- **Turno:** el mismo de las separaciones y las transcripciones, de una en una.
+- **Todo se hace en una carpeta de `tmp/`**, que pasa entera a su sitio al final, si el archivo y su entrada siguen como estaban.
+- **Qué se guarda:** en `karaoke/<id>/` de la carpeta de datos, las dos pistas, `song.json` y lo que se oyó (`heard.json`), que es lo que permite corregir la letra sin repetir el trabajo. La letra y sus tiempos van en la base del Catálogo (migración 7).
+
+## De dónde sale la letra
+
+| Lo que se elige     | Texto                                                               | Quién dice cuándo se canta cada palabra                                                 |
+| ------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Subtítulos escritos | El del sitio                                                        | El Transcriptor, cerca de donde dice cada subtítulo. Sin él, los subtítulos, por líneas |
+| Letra pegada        | El pegado                                                           | El Transcriptor o, si no está, lo que reconoció el sitio                                |
+| Borrador            | Lo que oye el Transcriptor o, si no está, lo que reconoció el sitio | Lo mismo                                                                                |
+
+De una sección de un video no se piden subtítulos: los del sitio son del video entero.
+
+## Poner la letra a tiempo
+
+La letra ya se conoce, así que no hay que adivinarla, solo encontrarla en la canción. Está en `core/src/karaoke/timing.rs`, sin modelos que descargar.
+
+1. El Transcriptor oye la voz sola y la canción entera. Si la segunda falla, basta la primera.
+2. Lo que oyó se busca en la letra **letra por letra** (Gotoh), porque «yano quier» y «ya no quiero» casi no se diferencian.
+3. Una pasada por toda la canción da a cada palabra su comienzo y su final (Viterbi). Cuesta alejarse de donde se oyó, cantar donde no hay voz, dejar voz sin palabras y durar demasiado o muy poco.
+4. La palabra que quedó donde se oyó toma ese momento exacto.
+
+El tiempo de cada subtítulo escrito por una persona sirve de guía: un estribillo repetido no se confunde con otro.
+
+### Mediciones
+
+Con 40 canciones de JamendoLyrics, marcadas a mano. Los valores del método se eligieron con la mitad de ellas; esto es de la otra mitad:
+
+| Palabras a menos de 0,3 s | Español | Inglés |
+| ------------------------- | ------- | ------ |
+| Meta                      | 95 %    | 95 %   |
+| Con este método           | 98,0 %  | 96,0 % |
+
+Con subtítulos simulados, que empiezan hasta 0,4 s antes o después, las 40 canciones pasan de 99,3 a 99,8 % de líneas que empiezan a menos de 0,5 s en español, y de 96,3 a 99,3 % en inglés.
+
+Tarda medio segundo en una canción de 4 minutos. La más larga que se acepta, de 20 minutos y 5000 palabras, tardó 51 s; se puede cancelar en cualquier momento.
+
+## Contrato IPC
+
+```
+KaraokeSong           itemId, title, thumbnail, ms, source, marks, reviewed, missing
+KaraokeOptions        written, draft, prepared
+KaraokePrepRequest    itemId, lyrics: { kind: "written" } | { kind: "pasted", text } | { kind: "draft" }
+KaraokePrep           runId, itemId, title, stage, progress, eta, missing, error
+KaraokeLyrics         itemId, source, marks: "words" | "lines", reviewed, lines: LyricLine[]
+LyricLine             start, end, words: { text, start, end }[], sure
+LyricLineEdit         text, start
+SingState             runId, itemId, phase, ms, at, why, error
+SingOrder             do: "play" | "pause" | "seek" (ms) | "volume" (music, voice) | "alive" | "stop"
+DepId                 + "karaoke"
+ErrorCode             + "karaoke_missing" | "karaoke_failed" | "no_lyrics" | "lyrics_too_long" | "song_too_long" | "song_damaged"
+
+karaoke_songs()                       → KaraokeSong[]
+karaoke_options(itemId)               → KaraokeOptions
+karaoke_prepare(request)              → KaraokePrep
+karaoke_cancel(runId)
+karaoke_preps()                       → KaraokePrep[]
+karaoke_install(runId)                → DepsReport
+karaoke_lyrics(itemId)                → KaraokeLyrics
+karaoke_save_lyrics(itemId, lines)    → KaraokeLyrics
+karaoke_paste_lyrics(itemId, text)    → KaraokeLyrics
+karaoke_remove(itemId)
+karaoke_sing(itemId, music, voice)    → SingState
+karaoke_order(runId, order)
+karaoke://prep                        KaraokePrep
+karaoke://songs                       (sin datos: hay que volver a pedir la lista)
+karaoke://sing                        SingState
+```
+
+- La interfaz manda el id de la entrada, nunca una ruta. La carpeta de una canción se busca en Rust.
+- `karaoke_options` y `karaoke_prepare` son las únicas que preguntan al sitio.
+- `at` es la hora en que sonaba `ms`: entre dos avisos, la ventana avanza sola.
+
+## Cantar
+
+- Una canción a la vez. Abrir otra cierra la anterior, y su programa termina antes de que empiece el nuevo.
+- **`alive` lo dice solo la ventana**, mientras se ve la pantalla de cantar. ymd lo reenvía y nunca lo dice por su cuenta. Sin él, el programa se pausa a los 2 s y se cierra a los 30.
+- **Con la ventana escondida o minimizada no suena nada.** La página puede no enterarse, así que lo dice la ventana de Tauri: el núcleo manda `pause` y no deja pasar ni `play` ni `alive` hasta que se vuelva a ver. Además se mira en cada orden, por si un sistema no avisa.
+- Cerrar la ventana, salir de ymd o que ymd se corte termina el programa: ya nadie le puede dar órdenes.
+
+## Errores
+
+| Código                                                        | Cuándo                                                                                             |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `karaoke_missing`, `separator_missing`, `transcriber_missing` | Falta algo por instalar. `missing` dice cuánto pesa todo junto                                     |
+| `no_lyrics`                                                   | No hay subtítulos escritos, o no hay ni una palabra                                                |
+| `lyrics_too_long`                                             | Más de 20 000 caracteres o 5000 palabras                                                           |
+| `song_too_long`                                               | Dura más de 20 minutos                                                                             |
+| `song_damaged`                                                | Lo preparado falta, está dañado o es de otra versión: hay que preparar la canción de nuevo         |
+| `karaoke_failed`                                              | El programa falló, tardó demasiado o dijo algo que no encaja. También si no lo hay para el sistema |
+
+## Seguridad y rendimiento
+
+| #   | Requisito                                                                                                                                      | Prueba                                                                                                                                           |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| S1  | Con la ventana escondida la canción se pausa, diga lo que diga la página. En la parte 2, eso cierra también el micrófono                       | `a_hidden_window_does_not_keep_the_song_going`, `one_that_cannot_be_told_to_pause_is_closed`, `a_window_that_says_nothing_is_not_in_view`        |
+| S3  | El programa no usa la red                                                                                                                      | CI de `ymd-karaoke`                                                                                                                              |
+| S4  | El programa solo se instala si coincide con la suma que lleva ymd, y no se ejecuta uno que ymd no instaló                                      | `a_karaoke_program_ymd_did_not_install_is_not_run`                                                                                               |
+| S5  | Una letra es solo texto, con límite y sin caracteres invisibles. No llega a ningún programa ni a ningún registro                               | `pasted_lyrics_are_only_text`, `what_cannot_be_seen_is_taken_out`                                                                                |
+| S6  | Lo que dice o deja el programa se trata como ajeno: tiene límite de tamaño y de tiempo. Si se cuelga, se cierra                                | `a_program_that_misbehaves_ends_the_song`, `a_program_that_misbehaves_does_not_prepare_a_song`, `what_is_not_a_song_says_why_without_quoting_it` |
+| S7  | Sin `unsafe`, `unwrap` ni `expect` propios. Cada programa recibe una lista de argumentos                                                       | Clippy                                                                                                                                           |
+| P1  | Preparar una canción de 4 minutos en 2 minutos o menos                                                                                         | Pendiente de medir con el programa real                                                                                                          |
+| P5  | Sin cantar ni preparar nada no hay ningún proceso abierto                                                                                      | `a_song_that_is_over_does_not_hold_the_program`, `canceling_stops_the_program_that_is_at_work`                                                   |
+| P6  | 12 MB en disco por canción                                                                                                                     | Pendiente de medir con el programa real                                                                                                          |
+| P9  | Poner la letra a tiempo se puede parar en cualquier momento, y no pasa de 60 MB de memoria, además de los 40 MB del sonido mientras se escucha | `it_stops_when_it_is_no_longer_wanted`                                                                                                           |

@@ -10,6 +10,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - Cada formato es un archivo aparte, con el formato en el nombre, como `Concierto (480p).mp4`. Si ya lo tenías en la PC, te lo envía sin descargarlo otra vez.
 - Lo que pides con un botón trae otro, **Pedir siempre así**, para que todo llegue en ese formato. Reemplaza al comando `/formato`, que ya no existe. El que tenías elegido se conserva.
 
+- **Karaoke**: un add-on nuevo para cantar las canciones de tu **Catálogo**. Suena la música sin la voz y la letra se marca al ritmo. Todo se hace en tu PC.
+- **Karaoke**: la letra sale de los subtítulos que escribió una persona. Si no los hay, la pegas tú o empiezas con un borrador, y ymd pone cada palabra en su momento. Puedes corregir una línea sin tocar las demás.
+- **Karaoke**: una canción se prepara una sola vez y se puede cantar aunque borres su archivo. Al esconder o minimizar ymd, se pausa.
+
 ### Correcciones
 
 - **Telegram**: si un video en 4K no cabe por Telegram, el bot ya puede ofrecerte uno en 1440p o 1080p. Antes lo más alto era 720p.
