@@ -3,15 +3,89 @@
 
 use super::{browser_exe, cookies, default_browser, native_host, native_registry};
 use crate::model::{Browser, CmdResult, CommandError, ErrorCode, ExtensionStatus, ExtensionSync};
-use crate::paths::AppPaths;
-use std::path::PathBuf;
+use crate::paths::{self, AppPaths};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+/// The folder of the extension that comes with ymd, to load it without the store. Of `folders`,
+/// the first that has an extension: an empty one (no extension built yet) does not count.
+///
+/// The browser reads that folder every time it starts, and the one inside an AppImage goes away
+/// when ymd closes. From that `mount` it is a copy in ymd's data, made again when ymd brings
+/// another one. May block (disk).
+pub fn folder(
+    data_dir: &Path,
+    folders: impl IntoIterator<Item = PathBuf>,
+    mount: Option<&Path>,
+) -> Option<PathBuf> {
+    let mut folders = folders.into_iter();
+    let found = folders.find(|d| d.join("manifest.json").is_file())?;
+    if !mount.is_some_and(|mount| paths::is_inside(&found, mount)) {
+        return Some(found);
+    }
+    let copy = data_dir.join("extension");
+    Some(match keep(&found, &copy) {
+        Ok(()) => copy,
+        Err(e) => {
+            // It works until ymd closes.
+            log::warn!("extension: cannot copy it to {}: {e}", copy.display());
+            found
+        }
+    })
+}
+
+/// Makes `copy` have the files of `folder`, all of them or none.
+fn keep(folder: &Path, copy: &Path) -> io::Result<()> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut files = Vec::new();
+    read_into(&mut files, folder, Path::new(""))?;
+    // The browser may have left something else there.
+    let is_there = |(name, bytes): &(PathBuf, Vec<u8>)| {
+        std::fs::read(copy.join(name)).is_ok_and(|there| there == *bytes)
+    };
+    if files.iter().all(is_there) {
+        return Ok(());
+    }
+    let draft = copy.with_extension("new");
+    clear(&draft)?;
+    for (name, bytes) in &files {
+        let file = draft.join(name);
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(file, bytes)?;
+    }
+    clear(copy)?;
+    std::fs::rename(&draft, copy)
+}
+
+/// Adds every file under `folder/inside`, by its path from `folder`.
+fn read_into(files: &mut Vec<(PathBuf, Vec<u8>)>, folder: &Path, inside: &Path) -> io::Result<()> {
+    for entry in std::fs::read_dir(folder.join(inside))? {
+        let entry = entry?;
+        let name = inside.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            read_into(files, folder, &name)?;
+        } else {
+            let bytes = std::fs::read(entry.path())?;
+            files.push((name, bytes));
+        }
+    }
+    Ok(())
+}
+
+fn clear(dir: &Path) -> io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
 
 /// State of the cookie bridge: host registration per browser, the extension that comes with ymd
-/// and the last sync it delivered. Of `folders`, the first that has an extension: an empty one (no
-/// extension built yet) does not count. May block (disk, registry).
-pub fn status(paths: &AppPaths, folders: impl IntoIterator<Item = PathBuf>) -> ExtensionStatus {
-    let mut folders = folders.into_iter();
-    let extension_dir = folders.find(|d| d.join("manifest.json").is_file());
+/// (its [`folder`]) and the last sync it delivered. May block (disk, registry).
+pub fn status(paths: &AppPaths, extension_dir: Option<PathBuf>) -> ExtensionStatus {
     let bundled_version = extension_dir
         .as_deref()
         .and_then(native_host::manifest_version);
@@ -67,24 +141,12 @@ pub async fn open_page(browser: Option<Browser>, store: bool) -> CmdResult<()> {
     .await
     .map_err(CommandError::unknown)??;
     let args = open_page_args(args, store);
-    let mut cmd = crate::process::command(&program);
-    // The browser must outlive this call (and ymd).
-    cmd.kill_on_drop(false)
-        .args(&args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    let mut child = cmd.spawn().map_err(|e| {
+    crate::process::launch(&program, &args).map_err(|e| {
         CommandError::new(
             ErrorCode::BinaryMissing,
             format!("{}: {e}", program.display()),
         )
-    })?;
-    // Reap it whenever it exits.
-    tokio::spawn(async move {
-        let _ = child.wait().await;
-    });
-    Ok(())
+    })
 }
 
 /// Launch arguments for [`open_page`]: the store page goes last (after `open -a App`
@@ -100,6 +162,99 @@ fn open_page_args(mut args: Vec<String>, store: bool) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::auth::native_host::{STORE_EXTENSION_ID, STORE_LISTING_URL};
+
+    /// The extension as the AppImage in `mount` brings it.
+    fn bring(mount: &Path, version: &str, files: &[&str]) -> PathBuf {
+        let folder = mount.join("usr").join("lib").join("ymd").join("extension");
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(folder.join("chunks")).unwrap();
+        for name in files {
+            std::fs::write(folder.join(name), version).unwrap();
+        }
+        let manifest = format!("{{\"version\":\"{version}\"}}");
+        std::fs::write(folder.join("manifest.json"), manifest).unwrap();
+        folder
+    }
+
+    #[test]
+    fn an_installed_ymd_gives_its_own_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, mount) = (root.path().join("data"), root.path().join("mount"));
+        let bundled = bring(&root.path().join("opt"), "1.5.0", &["popup.js"]);
+        // A build without the extension yet leaves an empty folder.
+        let empty = root.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        std::fs::create_dir(&mount).unwrap();
+        for mount in [None, Some(mount.as_path())] {
+            let folders = [empty.clone(), bundled.clone()];
+            assert_eq!(folder(&data, folders, mount), Some(bundled.clone()));
+        }
+        assert_eq!(folder(&data, [empty], None), None);
+        assert!(!data.exists());
+    }
+
+    #[test]
+    fn the_folder_of_an_appimage_outlives_it() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, mount) = (root.path().join("data"), root.path().join(".mount_ymd"));
+        let bundled = bring(&mount, "1.5.0", &["popup.js", "chunks/a.js"]);
+        let copy = folder(&data, [bundled], Some(&mount)).unwrap();
+        std::fs::remove_dir_all(&mount).unwrap();
+        assert_eq!(copy, data.join("extension"));
+        assert_eq!(
+            native_host::manifest_version(&copy).as_deref(),
+            Some("1.5.0")
+        );
+        let chunk = copy.join("chunks").join("a.js");
+        assert_eq!(std::fs::read_to_string(chunk).unwrap(), "1.5.0");
+    }
+
+    #[test]
+    fn a_new_ymd_brings_its_extension_to_the_same_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, mount) = (root.path().join("data"), root.path().join(".mount_ymd"));
+        let get = |bundled| folder(&data, [bundled], Some(&mount)).unwrap();
+        let copy = get(bring(&mount, "1.5.0", &["popup.js", "chunks/a.js"]));
+        // What an interrupted copy leaves does not get in the way.
+        std::fs::create_dir_all(data.join("extension.new").join("chunks")).unwrap();
+        assert_eq!(
+            get(bring(&mount, "1.6.0", &["popup.js", "chunks/b.js"])),
+            copy
+        );
+        let text = |name: &str| std::fs::read_to_string(copy.join(name)).ok();
+        assert_eq!(text("popup.js").as_deref(), Some("1.6.0"));
+        assert_eq!(text("chunks/b.js").as_deref(), Some("1.6.0"));
+        assert_eq!(text("chunks/a.js"), None);
+        let left: Vec<_> = std::fs::read_dir(&data).unwrap().flatten().collect();
+        assert_eq!(left.len(), 1, "{left:?}");
+    }
+
+    #[test]
+    fn a_copy_is_only_made_again_when_something_is_missing() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, mount) = (root.path().join("data"), root.path().join(".mount_ymd"));
+        let bundled = bring(&mount, "1.5.0", &["popup.js"]);
+        let get = || folder(&data, [bundled.clone()], Some(&mount)).unwrap();
+        let copy = get();
+        // What the browser adds there.
+        std::fs::write(copy.join("of-the-browser"), "").unwrap();
+        get();
+        assert!(copy.join("of-the-browser").exists());
+        std::fs::remove_file(copy.join("popup.js")).unwrap();
+        get();
+        assert!(copy.join("popup.js").exists());
+    }
+
+    /// Without room or permission for the copy, the one it brings works until ymd closes.
+    #[test]
+    fn without_a_copy_there_is_still_a_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, mount) = (root.path().join("data"), root.path().join(".mount_ymd"));
+        std::fs::write(&data, "a file, not a folder").unwrap();
+        let bundled = bring(&mount, "1.5.0", &["popup.js"]);
+        let given = folder(&data, [bundled.clone()], Some(&mount));
+        assert_eq!(given, Some(bundled));
+    }
 
     #[test]
     fn store_page_goes_last() {

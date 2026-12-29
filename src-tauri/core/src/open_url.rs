@@ -41,6 +41,12 @@ pub fn valid_open_url(raw: &str) -> Option<String> {
     (host.contains('.') && labels_ok && !is_ip).then(|| s.to_string())
 }
 
+/// Address of the web page in `raw`, for a browser: nothing in it can be taken for more than that.
+pub fn web_page(raw: &str) -> Option<String> {
+    let page = url::Url::parse(raw).ok()?;
+    matches!(page.scheme(), "https" | "http").then(|| page.into())
+}
+
 /// The link after [`OPEN_URL_FLAG`] in a command line, when it is a valid one.
 pub fn parse_open_url_arg(args: &[String]) -> Option<String> {
     let i = args.iter().position(|a| a == OPEN_URL_FLAG)?;
@@ -127,6 +133,35 @@ fn keep_stdio_private() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_web_page_goes_to_the_browser() {
+        for (raw, page) in [
+            ("https://galexbh.dev", "https://galexbh.dev/"),
+            (
+                "http://192.168.1.5:8096/a b?c=\"d\"",
+                "http://192.168.1.5:8096/a%20b?c=%22d%22",
+            ),
+            (
+                "https://t.me/ymd_bot?start=x_1",
+                "https://t.me/ymd_bot?start=x_1",
+            ),
+        ] {
+            assert_eq!(web_page(raw).as_deref(), Some(page));
+        }
+        for raw in [
+            "",
+            "--help",
+            "/usr/bin/true",
+            "file:///usr/bin/true",
+            "ssh://host",
+            "javascript:alert(1)",
+            r"C:\Windows\System32\calc.exe",
+            r"\\host\share\a.exe",
+        ] {
+            assert_eq!(web_page(raw), None, "{raw}");
+        }
+    }
 
     #[test]
     fn accepts_plain_web_links() {

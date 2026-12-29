@@ -1,11 +1,12 @@
 use super::{blocking, State};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 use ymd_core::auth::extension;
 use ymd_core::model::{
     Browser, BrowserInfo, CmdResult, CommandError, CookieFileInfo, CookieSource, CookieTestResult,
     ExtensionStatus, SiteCredential,
 };
+use ymd_core::paths::{self, AppPaths};
 
 #[tauri::command]
 pub async fn browsers_detect() -> CmdResult<Vec<BrowserInfo>> {
@@ -55,16 +56,25 @@ pub async fn credentials_delete(
     state.delete_account(extractor).await
 }
 
-/// State of the cookie bridge, for Ajustes.
-#[tauri::command]
-pub async fn extension_status(app: AppHandle, state: State<'_>) -> CmdResult<ExtensionStatus> {
+/// Where the extension that comes with ymd is. May block (disk).
+pub fn extension_folder(app: &AppHandle, paths: &AppPaths) -> Option<PathBuf> {
     // Dev builds prefer the live `extension/dist`; release uses the bundled copy.
     let live = cfg!(debug_assertions)
         .then(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../extension/dist"));
     let bundled = app.path().resource_dir().ok().map(|r| r.join("extension"));
+    let folders = live.into_iter().chain(bundled);
+    extension::folder(&paths.data_dir, folders, paths::mount().as_deref())
+}
+
+/// State of the cookie bridge, for Ajustes.
+#[tauri::command]
+pub async fn extension_status(app: AppHandle, state: State<'_>) -> CmdResult<ExtensionStatus> {
     let paths = state.core.paths();
-    blocking(move || CmdResult::Ok(extension::status(&paths, live.into_iter().chain(bundled))))
-        .await
+    blocking(move || {
+        let folder = extension_folder(&app, &paths);
+        CmdResult::Ok(extension::status(&paths, folder))
+    })
+    .await
 }
 
 /// Opens a browser to set the extension up, or its page in the store.

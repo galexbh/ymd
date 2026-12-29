@@ -79,6 +79,8 @@ export const api = {
 
   /** opens a finished download or one of ymd's folders with the system's default app */
   openItem: (target: OpenTarget) => invoke<void>("open_item", { target }),
+  /** opens a web page in the default browser; anything but http(s) is refused */
+  openLink: (url: string) => invoke<void>("open_link", { url }),
 
   // history
   historyQuery: (query: HistoryQuery) => invoke<HistoryPage>("history_query", { query }),

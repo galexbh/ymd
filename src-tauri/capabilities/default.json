@@ -15,17 +15,6 @@
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
-    {
-      "identifier": "opener:allow-open-url",
-      "allow": [
-        {
-          "url": "https://*"
-        },
-        {
-          "url": "http://*"
-        }
-      ]
-    },
     "opener:allow-reveal-item-in-dir",
     "dialog:allow-open",
     "notification:allow-is-permission-granted",

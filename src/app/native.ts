@@ -2,7 +2,7 @@
 // Every call is guarded so a missing plugin (tests, mock mode) degrades quietly.
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-dialog";
-import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api } from "../ipc/commands";
 import type { OpenTarget } from "../ipc/types";
 
@@ -25,7 +25,7 @@ export async function openItem(target: OpenTarget): Promise<void> {
 
 /** Open a web page in the default browser. */
 export async function openExternal(url: string): Promise<void> {
-  await openUrl(url);
+  await api.openLink(url);
 }
 
 export async function showInFolder(path: string): Promise<void> {

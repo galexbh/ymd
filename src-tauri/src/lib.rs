@@ -181,15 +181,19 @@ fn start(tauri: &mut tauri::App) -> anyhow::Result<()> {
     }
 
     // Cookie bridge: (re)register the native-messaging host so it points at this ymd, which the
-    // browser starts later, when this one may be closed.
+    // browser starts later, when this one may be closed. And the extension this ymd brings, for a
+    // browser that loads it from its folder.
     let bridge_paths = state.core.paths();
-    std::thread::spawn(move || match paths::current_program() {
-        Ok(exe) => {
-            let targets = auth::native_registry::register(&bridge_paths.data_dir, &exe);
-            let n = targets.iter().filter(|t| t.registered).count();
-            log::info!("cookie bridge: host registered for {n} browser(s)");
+    std::thread::spawn(move || {
+        match paths::current_program() {
+            Ok(exe) => {
+                let targets = auth::native_registry::register(&bridge_paths.data_dir, &exe);
+                let n = targets.iter().filter(|t| t.registered).count();
+                log::info!("cookie bridge: host registered for {n} browser(s)");
+            }
+            Err(e) => log::warn!("cookie bridge: cannot resolve the executable: {e}"),
         }
-        Err(e) => log::warn!("cookie bridge: cannot resolve the executable: {e}"),
+        commands::auth::extension_folder(&handle, &bridge_paths);
     });
 
     tauri::async_runtime::spawn(async move { state.keep_up() });
@@ -209,7 +213,12 @@ pub fn run() {
             }
             shell::focus_main(app);
         }))
-        .plugin(tauri_plugin_opener::init())
+        // The links of the interface go through `open_link`.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_os::init())
@@ -241,6 +250,7 @@ pub fn run() {
             commands::jobs::jobs_resume,
             commands::jobs::jobs_discard_pending,
             commands::open::open_item,
+            commands::open::open_link,
             commands::history::history_query,
             commands::history::history_delete,
             commands::history::history_clear,

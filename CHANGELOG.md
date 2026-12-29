@@ -4,6 +4,11 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Correcciones
+
+- **Linux (AppImage)**: funciona con un yt-dlp instalado con `apt` o `pip`. Antes no arrancaba, porque recibía la configuración que la AppImage prepara para ymd. Por lo mismo, en un Linux reciente podían no abrirse los enlaces, los archivos ni las carpetas.
+- **Linux (AppImage)**: la carpeta para cargar la extensión sin la tienda ya no desaparece al cerrar ymd, y se pone al día con cada versión. Si la habías cargado así, cárgala una vez más desde **Ajustes**.
+
 ## [0.17.0] - 2026-12-28
 
 ### Novedades

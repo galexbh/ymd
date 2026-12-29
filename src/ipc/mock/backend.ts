@@ -842,6 +842,8 @@ export class MockBackend {
         return null;
       case "open_item":
         return this.openItem(a.target as OpenTarget);
+      case "open_link":
+        return this.openLink(String(a.url));
       // history
       case "history_query":
         return this.historyQuery(a.query as HistoryQuery);
@@ -2122,13 +2124,15 @@ export class MockBackend {
   }
 
   /** What the person does in Telegram once ymd opens it. */
-  private openUrl(url: string): void {
+  private openLink(url: string): null {
+    if (!/^https?:\/\//i.test(url)) throw commandError("unknown", "only a web page can be opened");
     if (url.startsWith("https://t.me/botfather")) {
       this.clock.setTimeout(() => (this.clipboard = MOCK_BOT_KEY), BOTFATHER_MS);
     }
     this.clock.setTimeout(() => {
       if (url === this.telegram.link) this.pressStart();
     }, START_MS);
+    return null;
   }
 
   private telegramSend(itemId: number): TelegramSend {
@@ -2352,9 +2356,6 @@ export class MockBackend {
         // the real plugin rejects when the clipboard holds no text
         if (this.clipboard === null) throw "The clipboard contents were not available";
         return this.clipboard;
-      case "plugin:opener|open_url":
-        this.openUrl(String(a.url));
-        return null;
       default:
         // opener, notification|notify, window/webview calls, ...: succeed silently.
         return null;

@@ -36,7 +36,7 @@ describe("shell", () => {
     expect(link).toHaveTextContent("galexbh.dev");
     await user.click(link);
     await tick(0);
-    const urls = calls(be, "plugin:opener|open_url").map((c) => c.args?.url);
+    const urls = calls(be, "open_link").map((c) => c.args?.url);
     expect(urls).toEqual(["https://galexbh.dev/"]);
   });
 

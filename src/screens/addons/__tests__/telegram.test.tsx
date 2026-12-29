@@ -30,7 +30,7 @@ async function copy({ be, tick }: Harness, text: string) {
   await tick(0);
 }
 
-const opened = ({ be }: Harness) => calls(be, "plugin:opener|open_url").map((c) => c.args!.url);
+const opened = ({ be }: Harness) => calls(be, "open_link").map((c) => c.args!.url);
 const looks = ({ be }: Harness) => calls(be, "telegram_look_for_key").length;
 
 describe("Telegram", () => {

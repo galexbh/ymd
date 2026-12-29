@@ -115,7 +115,7 @@ describe("Ajustes → Cuentas: origen de las cookies", () => {
     expect(within(row).getByText("no instalado")).toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: "Descargar Firefox" }));
     await tick(0);
-    const opened = calls(be, "plugin:opener|open_url");
+    const opened = calls(be, "open_link");
     expect(opened).toHaveLength(1);
     expect(JSON.stringify(opened[0])).toContain("mozilla.org/firefox");
   });
@@ -238,7 +238,7 @@ describe("Ajustes → Cuentas: sitios compatibles", () => {
     const { be, user } = await renderApp({ route: "settings", section: "accounts" });
     await user.click(screen.getByRole("button", { name: "Ver la lista oficial" }));
     await user.click(screen.getByRole("button", { name: "Abrir los issues de yt-dlp" }));
-    const urls = calls(be, "plugin:opener|open_url").map((c) => c.args?.url);
+    const urls = calls(be, "open_link").map((c) => c.args?.url);
     expect(urls).toEqual([
       "https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md",
       "https://github.com/yt-dlp/yt-dlp/issues",

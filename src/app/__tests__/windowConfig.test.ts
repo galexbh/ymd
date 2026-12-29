@@ -42,11 +42,10 @@ describe("window configuration", () => {
   it("grants no bundled permission sets and no way to open a path", () => {
     const ids = permissions.map((p) => (typeof p === "string" ? p : p.identifier));
     expect(ids.filter((id) => id.endsWith(":default"))).toEqual([]);
-    // files and folders open through `open_item`, which looks the path up itself
-    expect(ids).not.toContain("opener:allow-open-path");
-    expect(permissions).toContainEqual({
-      identifier: "opener:allow-open-url",
-      allow: [{ url: "https://*" }, { url: "http://*" }],
-    });
+    // files and folders open through `open_item`, which looks the path up itself, and links
+    // through `open_link`, which only takes web pages
+    expect(ids.filter((id) => id.startsWith("opener:"))).toEqual([
+      "opener:allow-reveal-item-in-dir",
+    ]);
   });
 });
