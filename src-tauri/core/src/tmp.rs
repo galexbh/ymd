@@ -70,33 +70,43 @@ pub(crate) async fn remove_dir_retrying(dir: &Path) -> bool {
     false
 }
 
-/// Items of a playlist this job has saved, in the format of yt-dlp's download archive.
-const SAVED_ITEMS: &str = "saved.txt";
-/// The copy yt-dlp gets. It adds lines to its archive, some before ymd has recorded the file.
-const SKIP_ITEMS: &str = "skip.txt";
+/// Items of a playlist the job of `dir` has saved, so that it does not go through them again when it
+/// is resumed.
+pub(crate) fn saved_items(dir: &Path) -> PathBuf {
+    dir.join("saved.txt")
+}
 
-/// Notes a saved playlist item, so a resumed job does not go through it again. One that does not
-/// say its site and its id cannot be told from the others.
-pub(crate) fn note_saved(dir: &Path, site: Option<&str>, id: Option<&str>) -> io::Result<()> {
+/// Notes a video in `list`, in the format of yt-dlp's download archive. One that does not say its
+/// site and its id cannot be told from the others.
+pub(crate) fn note_saved(list: &Path, site: Option<&str>, id: Option<&str>) -> io::Result<()> {
     let (Some(site), Some(id)) = (site, id) else {
         return Ok(());
     };
-    let mut list = File::options()
-        .create(true)
-        .append(true)
-        .open(dir.join(SAVED_ITEMS))?;
-    writeln!(list, "{} {id}", site.to_lowercase())
+    let line = format!("{} {id}\n", site.to_lowercase());
+    let mut list = File::options().create(true).append(true).open(list)?;
+    // At once: other downloads can be noting theirs.
+    list.write_all(line.as_bytes())
+}
+
+/// The archive for yt-dlp to skip what is in `list`, if there is one. It is a copy: yt-dlp adds
+/// lines to its archive before ymd has recorded the file, and even if it can't.
+pub(crate) fn skip_list(dir: &Path, list: &Path) -> io::Result<Option<PathBuf>> {
+    let skip = dir.join("skip.txt");
+    match std::fs::copy(list, &skip) {
+        Ok(_) => Ok(Some(skip)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// Leaves `dir` ready for yt-dlp to go on from where it was killed; nothing to do in a new one.
-/// `audio` is the format of an audio preset and `aria2c` says who downloads this time. Returns
-/// the archive with the playlist items that are already saved, if there are any.
+/// `audio` is the format of an audio preset and `aria2c` says who downloads this time.
 pub(crate) fn prepare(
     dir: &Path,
     output_dir: &Path,
     audio: Option<AudioFormat>,
     aria2c: bool,
-) -> io::Result<Option<PathBuf>> {
+) -> io::Result<()> {
     drop_partial_copies(dir, output_dir)?;
     let files = files_under(dir)?;
     if !aria2c {
@@ -105,13 +115,7 @@ pub(crate) fn prepare(
     if let Some(format) = audio {
         drop_half_converted(&files, format)?;
     }
-    let saved = dir.join(SAVED_ITEMS);
-    if !saved.exists() {
-        return Ok(None);
-    }
-    let skip = dir.join(SKIP_ITEMS);
-    std::fs::copy(saved, &skip)?;
-    Ok(Some(skip))
+    Ok(())
 }
 
 /// Deletes from `output_dir` the files yt-dlp was still copying there from `dir`, which it does

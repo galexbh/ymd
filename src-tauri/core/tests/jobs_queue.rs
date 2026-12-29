@@ -1476,6 +1476,45 @@ async fn a_file_that_could_not_be_filed_is_told() {
     assert_eq!((done.stage, done.not_filed), (JobStage::Done, false));
 }
 
+/// yt-dlp notes in its archive what it downloaded, and from then on it skips it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_archive_only_has_what_is_in_the_catalog() {
+    let h = harness(1);
+    h.env.settings.lock().unwrap().use_download_archive = true;
+    let full = |full: bool| *h.env.catalog_full.lock().unwrap() = full;
+    let archive = h.root.join("archive.txt");
+    let titles = || -> Vec<_> { h.catalog().into_iter().map(|i| i.title).collect() };
+    // From another day.
+    std::fs::write(&archive, "youtube another\n").unwrap();
+    let noted = || std::fs::read_to_string(&archive).unwrap().lines().count();
+
+    full(true);
+    let one = h.start("fake://success", "mp4-1080").await;
+    assert!(h.wait_terminal(&one.id).await.not_filed);
+    assert_eq!(noted(), 1);
+    full(false);
+    let again = h.start("fake://success", "mp4-1080").await;
+    assert!(!h.wait_terminal(&again.id).await.not_filed);
+    assert_eq!((titles().len(), noted()), (1, 2));
+    // Now it is.
+    let skipped = h.start("fake://success", "mp4-1080").await;
+    assert_eq!(h.wait_terminal(&skipped.id).await.filepath, None);
+
+    // The first of a playlist does not fit, and the rest do.
+    let mut r = req("fake://playlist-hang", "mp3-320");
+    r.playlist_items = Some(vec![4, 6, 9]);
+    full(true);
+    let list = h.jobs.enqueue(r).await.unwrap();
+    h.second_item(&list.id).await;
+    h.jobs.pause(&[list.id]);
+    assert!(h.wait_stage(&list.id, JobStage::Paused).await.not_filed);
+    full(false);
+    h.jobs.unpause(&[list.id]);
+    assert!(!h.wait_terminal(&list.id).await.not_filed);
+    assert_eq!(titles()[1..], ["Fake Item 4", "Fake Item 6", "Fake Item 9"]);
+    assert_eq!(noted(), 5);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn resuming_clears_what_yt_dlp_would_take_for_finished() {
     let h = harness(1);
