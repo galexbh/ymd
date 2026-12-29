@@ -70,7 +70,7 @@ HistoryItem.transcript: bool                 OpenTarget { kind: "transcript", id
 
 - **Instalación:** `DepId` `transcriber`. Son dos archivos, programa y modelo, y solo cuenta como instalado con los dos y si los puso ymd. ymd lleva su versión, tamaño y SHA-256 en `deps/transcriber.rs`: no pregunta a GitHub ni acepta una copia del sistema. Una versión nueva llega con una de ymd, y si el modelo es el mismo no se vuelve a descargar.
 - **Descarga:** solo HTTPS, se corta si llegan más bytes de los previstos, reserva el espacio antes de empezar y se puede cancelar (`deps_cancel`). No se cambia ni se quita con transcripciones en curso o en cola. Cambiar la carpeta de herramientas cancela la instalación.
-- **Modelo:** Parakeet Ultra Q8, de NVIDIA, CC BY 4.0. Conoce 25 idiomas europeos y no dice cuál oyó. Está en la carpeta de herramientas, junto al programa.
+- **Modelo:** Parakeet Ultra Q8, de Moondream, hecho a partir de un modelo de NVIDIA, CC BY 4.0. Conoce 25 idiomas europeos y no dice cuál oyó. Está en la carpeta de herramientas, junto al programa.
 - **Audio:** ffmpeg lo saca en PCM mono de 16 bits a 16 kHz, unos 115 MB por hora, en `tmp/<runId>/`. Pone silencio donde el archivo no tiene audio, para no perder los tiempos.
 - **Ejecución:** prioridad baja. 2 minutos como mucho hasta `ready` y 5 sin que avance, sin contar el tiempo que el equipo está suspendido. Hay éxito solo con `done` y código 0.
 - **Fallo de la gráfica:** ante un error `gpu`, o si muere o se cuelga mientras la usaba, repite una vez con `--backend cpu`.

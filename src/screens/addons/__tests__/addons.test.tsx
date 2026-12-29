@@ -26,7 +26,7 @@ describe("Add-ons", () => {
     expect(within(about).getByText("Subtítulos y texto")).toBeInTheDocument();
     expect(within(about).getByText("Todo en tu equipo")).toBeInTheDocument();
     expect(within(about).getByText(/709,1\sMiB/)).toBeInTheDocument();
-    expect(within(about).getByText(/CC BY 4.0/)).toBeInTheDocument();
+    expect(within(about).getByText(/Moondream.*NVIDIA.*CC BY 4\.0/)).toBeInTheDocument();
     expect(screen.getByTestId("addon-install-transcriber")).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Transcriptor" })).toBeNull();
