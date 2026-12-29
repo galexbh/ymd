@@ -4,6 +4,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Cambios
+
+- **Telegram**: los mensajes reenviados a tu bot también cuentan como pedidos. Y el enlace puede venir en el texto de una foto o un video, no solo en un mensaje de texto.
+
 ## [0.18.0] - 2026-12-29
 
 ### Novedades

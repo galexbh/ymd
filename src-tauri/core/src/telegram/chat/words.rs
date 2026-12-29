@@ -40,13 +40,6 @@ impl Words {
         )
     }
 
-    pub fn forwarded(self) -> &'static str {
-        self.pick(
-            "No tomo pedidos de mensajes reenviados. Copia el enlace y mándamelo.",
-            "I don’t take requests from forwarded messages. Copy the link and send it to me.",
-        )
-    }
-
     pub fn too_many(self, most: usize) -> String {
         match self.english {
             true => format!("There are {most} unfinished requests. Send it again when one ends."),

@@ -294,11 +294,14 @@ impl Chat {
             return false;
         }
         let words = self.words();
-        if message.forward_origin.is_some() {
-            self.say(words.forwarded(), Vec::new());
+        // A forwarded one counts too: it was this person who sent it here.
+        let Some(text) = message.text.or(message.caption) else {
+            // Of an album only one has the text, and the rest need no answer.
+            if message.media_group_id.is_none() {
+                self.say(words.help(), Vec::new());
+            }
             return true;
-        }
-        let text = message.text.unwrap_or_default();
+        };
         if asks_for_format(&text) {
             self.offer_formats();
             return true;

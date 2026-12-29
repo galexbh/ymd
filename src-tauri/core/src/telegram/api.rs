@@ -98,8 +98,12 @@ pub struct Message {
     pub from: Option<Person>,
     pub chat: Chat,
     pub text: Option<String>,
+    /// The text of one with a photo, a video or another file.
+    pub caption: Option<String>,
     /// It is from another chat.
     pub forward_origin: Option<IgnoredAny>,
+    /// It is one of several photos or videos sent together: each one comes on its own.
+    pub media_group_id: Option<IgnoredAny>,
 }
 
 /// Somebody pressed a button of the bot.
