@@ -324,6 +324,15 @@ impl Pc {
         serde_json::from_slice(&std::fs::read(notes).unwrap()).unwrap()
     }
 
+    /// The message of the first order is known. Closed before Telegram answers with its number, ymd
+    /// writes another one the next time.
+    async fn knows_its_message(&self) {
+        eventually("its message is known", || {
+            self.notes()["chat"]["orders"][0]["message"].is_i64()
+        })
+        .await;
+    }
+
     /// Nothing is left to do of what was asked for.
     async fn has_no_orders(&self) {
         eventually("nothing under way", || {
@@ -381,10 +390,9 @@ async fn a_link_comes_back_as_a_file() {
     let app = pc.linked().await;
     pc.ana_says(&page("slow/30"));
     let (first, buttons) = pc.hears("N.º 000001").await;
+    // It says how it goes by then.
     assert!(
-        ["En cola", "Descargando 0"]
-            .iter()
-            .any(|s| first.contains(s)),
+        ["En cola", "Descargando"].iter().any(|s| first.contains(s)),
         "{first}"
     );
     assert_eq!(buttons[0]["text"], "Cancelar");
@@ -539,16 +547,46 @@ async fn it_obeys_only_the_linked_account() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_forwarded_message_is_not_an_order() {
+async fn a_forwarded_message_is_an_order_too() {
     let pc = Pc::new();
     let app = pc.linked().await;
-    pc.server.message(json!({
-        "message_id": 1, "text": page("success"), "forward_origin": { "type": "user" },
-        "from": { "id": ANA, "is_bot": false, "first_name": "Ana" },
-        "chat": { "id": ANA, "type": "private" },
-    }));
-    pc.hears("No tomo pedidos de mensajes reenviados").await;
-    assert!(app.jobs.list().is_empty());
+    let forwards = |id: i64, what: Value| {
+        let mut message = json!({
+            "message_id": id, "forward_origin": { "type": "channel" },
+            "from": { "id": ANA, "is_bot": false, "first_name": "Ana" },
+            "chat": { "id": ANA, "type": "private" },
+        });
+        let fields = message.as_object_mut().unwrap();
+        fields.extend(what.as_object().unwrap().clone());
+        pc.server.message(message);
+    };
+    forwards(100, json!({ "text": page("success/one") }));
+    // An album: the text goes with one of its photos.
+    let caption = format!("La nueva: {}", page("success/two"));
+    forwards(
+        101,
+        json!({ "caption": caption, "photo": [], "media_group_id": "7" }),
+    );
+    forwards(102, json!({ "photo": [], "media_group_id": "7" }));
+    pc.gets(2).await;
+    pc.has_no_orders().await;
+    assert_eq!(app.jobs.list().len(), 2);
+    let helped = |pc: &Pc| {
+        let said = pc.said().into_iter();
+        said.filter(|(text, _)| text.starts_with("Mándame el enlace"))
+            .count()
+    };
+    assert_eq!(helped(&pc), 0, "the rest of the album needs no answer");
+
+    // The same checks as for any other.
+    forwards(103, json!({ "text": "http://192.168.1.1/admin" }));
+    pc.hears("Este enlace no es compatible").await;
+    // What has no link in sight, although there is one behind its text.
+    let hidden = json!([{ "type": "text_link", "offset": 0, "length": 4, "url": page("success") }]);
+    forwards(104, json!({ "text": "aquí", "entities": hidden }));
+    forwards(105, json!({ "photo": [] }));
+    eventually("two answers", || helped(&pc) == 2).await;
+    assert_eq!(app.jobs.list().len(), 2);
     close(app).await;
 }
 
@@ -1019,7 +1057,7 @@ async fn a_download_left_half_way_goes_on() {
     let pc = Pc::new();
     let app = pc.linked().await;
     pc.ana_says(&page("hang-once"));
-    pc.hears("Fake Video").await;
+    pc.knows_its_message().await;
     pc.hangs().await;
     close(app).await;
     let app = pc.open(|_| {}).await;
