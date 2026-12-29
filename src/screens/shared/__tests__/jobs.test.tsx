@@ -133,6 +133,16 @@ describe("download card", () => {
     expect(within(filed).queryByRole("status")).toBeNull();
   });
 
+  it.each([
+    ["best", "Mejor calidad"],
+    ["other-mp3-320", "MP3 320 kbps"],
+    ["fit-480", "MP4 480p"],
+    ["other-gone", "Video"],
+  ])("names the format of %s, also when the bot asked for it", async (presetId, name) => {
+    const { el } = await card("downloading", { presetId });
+    expect(within(el).getByText(name)).toBeInTheDocument();
+  });
+
   it("shows a failure with its fix, which folds away", async () => {
     const { el } = await card("error", { error: { code: "unknown", detail: "ERROR: roto" } });
     expect(within(el).getByText("ERROR: roto")).toBeInTheDocument();
