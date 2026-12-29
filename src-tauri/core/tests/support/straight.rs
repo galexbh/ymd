@@ -59,6 +59,8 @@ struct State {
     open: usize,
     /// It was told to leave, and has not entered again.
     out: bool,
+    /// The data of the app are of no use.
+    refusing: bool,
     delay: Duration,
     last: i64,
 }
@@ -98,6 +100,11 @@ impl Servers {
     pub fn next(&self, what: u32, reply: Reply) {
         let mut state = self.state.lock().unwrap();
         state.replies.entry(what).or_default().push_back(reply);
+    }
+
+    /// Whether they stop taking the data of the app.
+    pub fn refuse_data(&self, refusing: bool) {
+        self.state.lock().unwrap().refusing = refusing;
     }
 
     /// From now on, they take this long to answer.
@@ -258,10 +265,16 @@ impl Servers {
     /// Does it, and says what it answers.
     fn answer(&self, what: u32, body: &[u8]) -> Option<Vec<u8>> {
         let mut state = self.state.lock().unwrap();
-        if state.out && [PART, COVER, MESSAGE].contains(&what) {
+        let error = match what {
+            HELLO if state.refusing => Some((400, "CONNECTION_API_ID_INVALID")),
+            PART | COVER | MESSAGE if state.out => Some((401, "AUTH_KEY_UNREGISTERED")),
+            _ => None,
+        };
+        if let Some((error_code, name)) = error {
+            let error_message = name.into();
             let error = types::RpcError {
-                error_code: 401,
-                error_message: "AUTH_KEY_UNREGISTERED".into(),
+                error_code,
+                error_message,
             };
             return Some(enums::RpcError::from(error).to_bytes());
         }

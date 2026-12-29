@@ -375,13 +375,7 @@ async fn taking_them_away_stops_what_needs_them() {
 async fn data_that_stop_working_leave_the_bot_alone() {
     let h = harness();
     h.with_api().await;
-    let refusal = || {
-        for _ in 0..2 {
-            let refusal = Reply::Error(400, "CONNECTION_API_ID_INVALID");
-            h.straight.next(HELLO, refusal);
-        }
-    };
-    refusal();
+    h.straight.refuse_data(true);
     let video = h.save_large("a.mp4");
     let send = h.send(video).await;
     assert_eq!(h.failure(&send).await.0, ErrorCode::TelegramApi);
@@ -398,6 +392,7 @@ async fn data_that_stop_working_leave_the_bot_alone() {
     eventually("it is remembered", remembered).await;
 
     // With others, all of it works again.
+    h.straight.refuse_data(false);
     h.telegram.set_api(ID, HASH).await.unwrap();
     let send = h.send(video).await;
     assert_eq!(h.end(&send).await.stage, Stage::Done);
@@ -405,9 +400,7 @@ async fn data_that_stop_working_leave_the_bot_alone() {
     // An audio gets there all the same, in parts.
     let audio = h.save("largo.mp3", "");
     h.enlarge("largo.mp3", 60_000_000);
-    // The connections that were left with the ones before.
-    h.telegram.set_api(ID, HASH).await.unwrap();
-    refusal();
+    h.straight.refuse_data(true);
     let send = h.send(audio).await;
     let last = h.end(&send).await;
     assert_eq!((last.stage, last.parts), (Stage::Done, 2));
@@ -438,7 +431,8 @@ async fn after_a_cut_it_goes_on_from_there() {
     h.straight.answers_after(Duration::from_millis(5));
     let item = h.save_large("a.mp4");
     let send = h.send(item).await;
-    for n in [20, 50, 80] {
+    // More times than it tries in the same place.
+    for n in [15, 30, 45, 60, 75, 90] {
         eventually("it goes on", || h.straight.asked_for(PART) >= n).await;
         h.straight.next(PART, Reply::HangUp);
     }
@@ -447,7 +441,21 @@ async fn after_a_cut_it_goes_on_from_there() {
     h.arrived(0, "a.mp4");
     // Only what was on its way goes twice.
     let asked = h.straight.asked_for(PART);
-    assert!((PARTS + 3..=PARTS + 9).contains(&asked), "{asked}");
+    assert!((PARTS + 6..=PARTS + 18).contains(&asked), "{asked}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_does_not_try_for_ever_in_the_same_place() {
+    let h = harness();
+    h.with_api().await;
+    for _ in 0..20 {
+        h.straight.next(PART, Reply::HangUp);
+    }
+    let item = h.save_large("a.mp4");
+    let send = h.send(item).await;
+    assert_eq!(h.failure(&send).await.0, ErrorCode::TelegramUnreachable);
+    assert!(h.straight.asked_for(PART) <= 8);
+    assert_eq!(h.straight.messages().len(), 0);
 }
 
 /// The answer of the message is lost, and nobody knows whether it did its work: it is asked for

@@ -855,10 +855,7 @@ async fn if_the_api_stops_working_it_is_offered_smaller() {
     let pc = Pc::new();
     let app = pc.linked().await;
     app.telegram.set_api("7654321", API_HASH).await.unwrap();
-    for _ in 0..2 {
-        let refusal = straight::Reply::Error(400, "CONNECTION_API_ID_INVALID");
-        pc.straight.next(straight::HELLO, refusal);
-    }
+    pc.straight.refuse_data(true);
     pc.server.person_presses(ANA, 1, "format:mp4-1080");
     pc.hears("Listo: lo que pidas").await;
     pc.ana_says(&page("sized/50000001"));

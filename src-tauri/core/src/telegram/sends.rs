@@ -348,6 +348,7 @@ impl Telegram {
             self.pace.tries
         };
         let mut waits = self.pace.waits().take(tries);
+        let mut before = way.sent();
         loop {
             let mut shown = -1.0;
             let progress = |bytes: u64| {
@@ -377,6 +378,12 @@ impl Telegram {
                 }
                 return Ok(());
             };
+            // While it gets further each time, it is not that it can't: a large file takes long
+            // enough for several cuts.
+            if way.sent() > before {
+                waits = self.pace.waits().take(tries);
+            }
+            before = way.sent();
             let pause = match &failure {
                 Failure::Unreachable { whole: false, .. } => waits.next(),
                 Failure::Wait(asked) if *asked <= self.pace.longest => {

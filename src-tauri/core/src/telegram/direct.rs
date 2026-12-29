@@ -838,6 +838,16 @@ mod tests {
         }
     }
 
+    /// With the real servers, and data that are made up.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "it needs the network"]
+    async fn live_telegram_refuses_made_up_data() {
+        let app = App::parse("1", &"0".repeat(32)).unwrap();
+        let key = Key::parse("123456789:AAExampleExampleExample-Example_Exa").unwrap();
+        let refused = Login::new(None, &app, &key).await.err();
+        assert_eq!(refused, Some(Failure::App));
+    }
+
     #[test]
     fn each_kind_has_its_name() {
         for (name, kind) in [
