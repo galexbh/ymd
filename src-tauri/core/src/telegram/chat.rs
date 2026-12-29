@@ -61,7 +61,7 @@ pub struct Memory {
     #[serde(skip)]
     seen_to: bool,
     #[serde(skip)]
-    stops: errands::Stops,
+    runs: errands::Runs,
     #[serde(skip)]
     qualities: menu::Qualities,
     #[serde(skip)]
