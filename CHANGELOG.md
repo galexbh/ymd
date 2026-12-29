@@ -4,6 +4,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Karaoke**: **Buscar la letra** la encuentra aunque el sitio de la canción no la tenga. Pregunta a [LRCLIB](https://lrclib.net), una base de letras abierta, y te enseña las primeras líneas de cada una para que elijas la de tu canción. Solo se envía el título y el artista que ves en el campo, y solo al pulsar **Buscar**.
+
 ## [0.20.1] - 2026-12-29
 
 ### Novedades

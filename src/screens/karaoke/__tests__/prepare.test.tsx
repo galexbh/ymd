@@ -73,11 +73,12 @@ describe("the dialog", () => {
     const dialog = await ask(app);
     expect(dialog.getByRole("status")).toHaveTextContent("Buscando si el sitio tiene la letra");
     expect(dialog.getByRole("button", { name: "Preparar" })).toBeDisabled();
-    const written = dialog.getByRole("radio", { name: /^Usar la letra del sitio/ });
-    expect(written).toBeDisabled();
+    const written = dialog.getByRole("radio", { name: /^Buscar la letra/ });
+    expect(written).not.toBeChecked();
     await app.tick(900);
     expect(written).toBeChecked();
-    expect(dialog.getByRole("status")).toHaveTextContent("La escribió una persona, en español");
+    expect(dialog.queryByRole("textbox")).toBeNull();
+    expect(dialog.getByRole("status")).toHaveTextContent("la escribió una persona, en español");
     expect(dialog.getByRole("radio", { name: /^Empezar con un borrador/ })).toBeEnabled();
     await app.user.click(dialog.getByRole("button", { name: "Preparar" }));
     expect(requests(app)).toEqual([{ itemId: app.item.id, lyrics: { kind: "written" } }]);
@@ -88,7 +89,7 @@ describe("the dialog", () => {
     const app = await catalog({ scenario: "complete" });
     const dialog = await ask(app);
     expect(dialog.getAllByRole("radio").map((way) => way.getAttribute("value"))).toEqual([
-      "written",
+      "search",
       "pasted",
       "draft",
     ]);
@@ -105,7 +106,7 @@ describe("the dialog", () => {
     });
     const dialog = await ask(await catalog());
     await waitFor(() =>
-      expect(dialog.getByRole("status")).toHaveTextContent("No se encontró en el sitio"),
+      expect(dialog.getByRole("status")).toHaveTextContent("El sitio de la canción no la tiene"),
     );
     const checked = dialog.getAllByRole("radio").filter((way) => (way as HTMLInputElement).checked);
     expect(checked).toEqual([]);
@@ -142,10 +143,10 @@ describe("the dialog", () => {
       prepared: false,
     });
     const dialog = await ask(await catalog());
-    expect(dialog.getByRole("radio", { name: /^Pegar la letra/ })).toBeChecked();
-    expect(dialog.getByRole("radio", { name: /^Usar la letra/ })).toBeDisabled();
+    expect(dialog.getByRole("radio", { name: /^Pegar la letra/ })).toBeEnabled();
+    expect(dialog.getByRole("radio", { name: /^Buscar la letra/ })).toBeEnabled();
     const draft = dialog.getByRole("radio", { name: /^Empezar con un borrador/ });
-    expect(draft).toBeDisabled();
+    await waitFor(() => expect(draft).toBeDisabled());
     expect(draft.closest("label")).toHaveTextContent("hace falta el Transcriptor");
   });
 
@@ -153,8 +154,136 @@ describe("the dialog", () => {
     vi.spyOn(api, "karaokeOptions").mockRejectedValue({ code: "network", detail: "no route" });
     const dialog = await ask(await catalog());
     expect(await dialog.findByText("Se perdió la conexión")).toBeInTheDocument();
-    expect(dialog.getByRole("radio", { name: /^Pegar la letra/ })).toBeChecked();
+    fireEvent.click(dialog.getByRole("radio", { name: /^Pegar la letra/ }));
     expect(dialog.getByRole("textbox")).toBeInTheDocument();
+  });
+});
+
+describe("looking for the lyrics in LRCLIB", () => {
+  const finds = ({ be }: App) => calls(be, "karaoke_find").map((c) => c.args);
+  /** The dialog of a song whose site has none. */
+  async function looking(app: App) {
+    vi.spyOn(api, "karaokeOptions").mockResolvedValue({
+      written: null,
+      draft: true,
+      prepared: false,
+    });
+    const dialog = await ask(app);
+    await app.user.click(dialog.getByRole("radio", { name: /^Buscar la letra/ }));
+    const words = dialog.getByRole("textbox", { name: "Título y artista" });
+    const search = dialog.getByRole("button", { name: "Buscar" });
+    return { dialog, words, search, start: dialog.getByRole("button", { name: "Preparar" }) };
+  }
+  const says = (dialog: Awaited<ReturnType<typeof ask>>, text: string | RegExp) =>
+    waitFor(() => expect(dialog.getByText(text)).toBeInTheDocument());
+
+  it("asks for nothing until somebody presses the button, and only with what they see", async () => {
+    const app = await catalog();
+    const { dialog, words, search, start } = await looking(app);
+    expect(words).toHaveValue(TITLE);
+    expect(words).toHaveAccessibleDescription(/solo le llega lo que escribas aquí/);
+    await app.tick(5000);
+    expect(finds(app)).toEqual([]);
+    expect(start).toBeDisabled();
+    fireEvent.change(words, { target: { value: "  " } });
+    expect(search).toBeDisabled();
+    fireEvent.change(words, { target: { value: "Paraguas" } });
+    await app.user.click(search);
+    expect(search).toBeDisabled();
+    await app.tick(500);
+    expect(finds(app)).toEqual([{ itemId: app.item.id, words: "Paraguas" }]);
+    await says(dialog, "Se encontraron 3. Elige la de tu canción.");
+  });
+
+  it("proposes the one that lasts the same, and another one can be chosen", async () => {
+    const app = await catalog();
+    const { dialog, search, start } = await looking(app);
+    await app.user.click(search);
+    await app.tick(500);
+    const first = await dialog.findByRole("radio", { name: /^Paraguas · Martes de Lluvia/ });
+    expect(first).toBeChecked();
+    expect(first).toHaveAccessibleName(/Dura lo mismo.*Esta noche el papel se despierta/);
+    const live = dialog.getByRole("radio", { name: /en vivo/ });
+    expect(live).toHaveAccessibleName(/Dura 0:41 más/);
+    expect(dialog.getByRole("radio", { name: /Lado B/ })).toHaveAccessibleName(/Dura 0:08 menos/);
+    await app.user.click(live);
+    await app.user.click(start);
+    expect(requests(app)).toEqual([{ itemId: app.item.id, lyrics: { kind: "found", id: 4101 } }]);
+    // A person wrote them, and somebody saw that they are of this song.
+    await app.tick(8000);
+    expect(await screen.findByText("Lista para cantar")).toBeInTheDocument();
+  });
+
+  it("chooses nothing when all of them last something else", async () => {
+    const app = await catalog();
+    const { dialog, search, start } = await looking(app);
+    vi.spyOn(api, "karaokeFind").mockResolvedValue([
+      {
+        id: 1,
+        title: "Paraguas",
+        artist: "",
+        ms: 0,
+        longer: -62_000,
+        likely: false,
+        preview: ["la la"],
+      },
+    ]);
+    await app.user.click(search);
+    const one = await dialog.findByRole("radio", { name: /^Paraguas.*No dice cuánto dura/ });
+    expect(one).not.toBeChecked();
+    expect(start).toBeDisabled();
+    await app.user.click(one);
+    expect(start).toBeEnabled();
+  });
+
+  it("says when there are none and why it could not look", async () => {
+    const app = await catalog();
+    const { dialog, words, search, start } = await looking(app);
+    fireEvent.change(words, { target: { value: "zzz" } });
+    await app.user.type(words, "{Enter}");
+    await app.tick(500);
+    await says(dialog, /LRCLIB no la tiene con esas palabras/);
+    for (const [code, text] of [
+      ["rate_limited", /LRCLIB está ocupado/],
+      ["network", /LRCLIB no respondió/],
+      ["file_changed", "El archivo cambió o ya no está"],
+    ] as const) {
+      app.be.karaoke.setFindFails(code);
+      await app.user.click(search);
+      await app.tick(500);
+      await says(dialog, text);
+      expect(start).toBeDisabled();
+    }
+    app.be.karaoke.setFindFails(null);
+    fireEvent.change(words, { target: { value: "Paraguas" } });
+    await app.user.click(search);
+    await app.tick(500);
+    await says(dialog, /Se encontraron 3/);
+  });
+
+  it("looks for others when the ones of the site are not good, and goes back", async () => {
+    const app = await catalog();
+    const dialog = await ask(app);
+    await app.tick(900);
+    await app.user.click(dialog.getByRole("button", { name: "Buscar otra" }));
+    const start = dialog.getByRole("button", { name: "Preparar" });
+    expect(start).toBeDisabled();
+    expect(dialog.getByRole("textbox", { name: "Título y artista" })).toBeInTheDocument();
+    await app.user.click(dialog.getByRole("button", { name: "Usar la del sitio" }));
+    expect(dialog.queryByRole("textbox")).toBeNull();
+    await app.user.click(start);
+    expect(requests(app)).toEqual([{ itemId: app.item.id, lyrics: { kind: "written" } }]);
+  });
+
+  it("the answer of the site takes nothing away from who is looking", async () => {
+    const app = await catalog();
+    const dialog = await ask(app);
+    await app.user.click(dialog.getByRole("radio", { name: /^Buscar la letra/ }));
+    const words = dialog.getByRole("textbox", { name: "Título y artista" });
+    fireEvent.change(words, { target: { value: "Paraguas" } });
+    await app.tick(900);
+    expect(words).toHaveValue("Paraguas");
+    expect(dialog.getByRole("button", { name: "Usar la del sitio" })).toBeInTheDocument();
   });
 });
 

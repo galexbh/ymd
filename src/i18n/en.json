@@ -740,10 +740,25 @@
       "missing": "It also needs the Separator. It downloads {{size}}, only once.",
       "start": "Prepare",
       "startMissing": "Download and prepare",
-      "written": {
-        "name": "Use the lyrics of the site",
-        "hint": "A person wrote them, in {{language}}. You can sing as soon as the song is ready.",
-        "none": "They were not found on the site of the song."
+      "search": {
+        "name": "Find the lyrics",
+        "site": "The site has them: a person wrote them, in {{language}}. You can sing as soon as the song is ready.",
+        "hint": "The site of the song doesn’t have them. You can look in LRCLIB, an open lyrics database.",
+        "elsewhere": "Look in LRCLIB, an open lyrics database.",
+        "other": "Look for others",
+        "back": "Use the ones on the site",
+        "words": "Title and artist",
+        "privacy": "LRCLIB only gets what you write here, when you press Search.",
+        "go": "Search",
+        "none": "LRCLIB has nothing with those words. Try only the title, or paste the lyrics.",
+        "results_one": "One was found. Check that it is your song.",
+        "results_other": "{{count}} were found. Choose the one of your song.",
+        "busy": "LRCLIB is busy. Wait a moment and search again.",
+        "failed": "LRCLIB didn’t answer. Check your connection and search again.",
+        "same": "Same length",
+        "longer": "{{time}} longer",
+        "shorter": "{{time}} shorter",
+        "unknown": "It doesn’t say its length"
       },
       "pasted": {
         "name": "Paste the lyrics",
@@ -775,7 +790,8 @@
       "about": {
         "draft": "This is a draft: ymd wrote what it heard. Correct what doesn’t match.",
         "pasted": "These are the lyrics you pasted. Listen if each line comes in on time, and correct what doesn’t match.",
-        "written": "Somebody wrote these lyrics on the site of the song. If something doesn’t match, correct it."
+        "written": "Somebody wrote these lyrics on the site of the song. If something doesn’t match, correct it.",
+        "found": "These lyrics are from LRCLIB, where people write them. If something doesn’t match, correct it."
       },
       "keys": "What you change is timed by itself when you save. Enter adds a line; the ones you leave empty are removed.",
       "wholeLines": "This song marks the whole line, not each word.",
@@ -1172,7 +1188,7 @@
         },
         "offline": {
           "title": "All on your computer",
-          "body": "The song is prepared and played on your PC. The site is only asked for the lyrics, and only when preparing."
+          "body": "The song is prepared and played on your PC. Its site is asked for the lyrics and, if you look for them, so is LRCLIB."
         }
       },
       "needs": "The Separator. If it is missing, it downloads with the first song."

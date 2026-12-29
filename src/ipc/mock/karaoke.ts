@@ -10,6 +10,7 @@ import {
   type DepsReport,
   type ErrorCode,
   type HistoryItem,
+  type KaraokeFound,
   type KaraokeLyrics,
   type KaraokeOptions,
   type KaraokePrep,
@@ -23,7 +24,15 @@ import {
   type SingState,
 } from "../types";
 import type { MockClock, TimerId } from "./clock";
-import { DEP_CATALOG, PAPER_NIGHT, SONG_MS, SONG_SEED, lyricLine, type SongSeed } from "./fixtures";
+import {
+  DEP_CATALOG,
+  FOUND,
+  PAPER_NIGHT,
+  SONG_MS,
+  SONG_SEED,
+  lyricLine,
+  type SongSeed,
+} from "./fixtures";
 
 export interface KaraokeHost {
   clock: MockClock;
@@ -39,6 +48,8 @@ export interface KaraokeHost {
 
 /** What the site takes to say whether it has lyrics. */
 const LOOK_MS = 900;
+/** And LRCLIB, to look for some. */
+const FIND_MS = 500;
 /** Each stage of a preparation: its steps, and what each one takes. */
 const STAGES: [KaraokePrepStage, number, number][] = [
   ["lyrics", 1, 600],
@@ -74,6 +85,7 @@ export class MockKaraoke {
   private lastOrder = 0;
   private ticking: TimerId | null = null;
   private refuses: ErrorCode | null = null;
+  private noFind: ErrorCode | null = null;
   private nextRun = 1;
 
   constructor(private readonly host: KaraokeHost) {}
@@ -96,6 +108,11 @@ export class MockKaraoke {
   /** What opening a song fails with from now on; null = it works. */
   setSingFails(code: ErrorCode | null): void {
     this.refuses = code;
+  }
+
+  /** What looking for lyrics fails with from now on; null = it works. */
+  setFindFails(code: ErrorCode | null): void {
+    this.noFind = code;
   }
 
   /** The song stops by itself: the speakers were unplugged, or the program broke. */
@@ -143,6 +160,8 @@ export class MockKaraoke {
         return this.list();
       case "karaoke_options":
         return this.options(Number(a.itemId));
+      case "karaoke_find":
+        return this.lookFor(Number(a.itemId), String(a.words));
       case "karaoke_prepare":
         return this.prepare(a.request as KaraokePrepRequest);
       case "karaoke_cancel":
@@ -208,6 +227,14 @@ export class MockKaraoke {
       draft: site || this.host.installed("transcriber"),
       prepared: this.songs.some((p) => p.song.itemId === itemId),
     };
+  }
+
+  /** LRCLIB has something for any words but `zzz`. */
+  private async lookFor(itemId: number, words: string): Promise<KaraokeFound[]> {
+    if (!this.host.item(itemId)) throw commandError("file_changed", "it is no longer there");
+    await new Promise<void>((resolve) => this.host.clock.setTimeout(resolve, FIND_MS));
+    if (this.noFind) throw commandError(this.noFind, "LRCLIB does not answer");
+    return !words.trim() || words.includes("zzz") ? [] : copy(FOUND);
   }
 
   private prepare({ itemId, lyrics }: KaraokePrepRequest): KaraokePrep {
@@ -306,7 +333,7 @@ export class MockKaraoke {
   private prepared(item: HistoryItem, source: LyricsSource, seed: Partial<SongSeed> = {}) {
     const lines = copy(PAPER_NIGHT);
     // A program that listens is not sure of everything.
-    if (source === "written") lines.forEach((line) => (line.sure = true));
+    if (source === "written" || source === "found") lines.forEach((line) => (line.sure = true));
     const { itemId, title, thumbnail } = { ...item, itemId: item.id };
     const marks = seed.marks ?? "words";
     const reviewed = seed.reviewed ?? false;

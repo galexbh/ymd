@@ -5,6 +5,7 @@
 //! `voice` next to the programs.
 #![cfg(feature = "test-support")]
 
+use httpmock::prelude::*;
 use pretty_assertions::assert_eq;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -68,6 +69,8 @@ struct FakeEnv {
     separator: Mutex<Separator>,
     transcriber: Mutex<Transcriber>,
     history: History,
+    /// Where LRCLIB is. Nobody answers there, but in the tests that need it.
+    lrclib: String,
     told: Mutex<Vec<Told>>,
 }
 
@@ -104,6 +107,9 @@ impl KaraokeEnv for FakeEnv {
     }
     fn history(&self) -> &History {
         &self.history
+    }
+    fn lrclib(&self) -> &str {
+        &self.lrclib
     }
     fn prep(&self, prep: &KaraokePrep) {
         self.told.lock().unwrap().push(Told::Prep(prep.clone()));
@@ -144,6 +150,8 @@ impl Drop for Harness {
 const READY: &str = r#"{"type":"ready","protocol":1,"total":100}"#;
 const DONE: &str = r#"{"type":"done"}"#;
 const LYRICS: &str = "Ya no quiero volver\na la casa sin ti";
+/// An LRCLIB where nobody answers.
+const NOBODY: &str = "http://127.0.0.1:9";
 
 /// What the transcriber says when it hears `words`, each one with its time.
 fn says(words: &[(u64, u64, &str)]) -> String {
@@ -169,6 +177,11 @@ const HEARD: [(u64, u64, &str); 9] = [
 ];
 
 fn harness() -> Harness {
+    harness_at(NOBODY.into())
+}
+
+/// With an LRCLIB of its own.
+fn harness_at(lrclib: String) -> Harness {
     let limits = Limits {
         ready: Duration::from_secs(3),
         quiet: Duration::from_secs(1),
@@ -177,10 +190,10 @@ fn harness() -> Harness {
         prepare: limits,
         sing: limits,
     };
-    harness_with(shared(), patience)
+    harness_with(shared(), patience, lrclib)
 }
 
-fn harness_with(ffmpeg: PathBuf, patience: Patience) -> Harness {
+fn harness_with(ffmpeg: PathBuf, patience: Patience, lrclib: String) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
     for name in ["tmp", "Música", "bin", "site"] {
@@ -206,6 +219,7 @@ fn harness_with(ffmpeg: PathBuf, patience: Patience) -> Harness {
         history: History::open(&root.join("history.sqlite3")).unwrap(),
         root: root.clone(),
         ffmpeg,
+        lrclib,
         told: Mutex::default(),
     });
     let turn = Arc::new(Semaphore::new(1));
@@ -640,6 +654,293 @@ async fn the_lyrics_come_from_the_best_source() {
         (LyricsMarks::Lines, 9800)
     );
     h.is_idle().await;
+}
+
+/// LRCLIB looks in the names of the albums too, and there a song that is not the one can last the
+/// same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_has_the_name_that_was_looked_for_goes_first() {
+    let server = MockServer::start_async().await;
+    let song = |id: u64, title: &str, artist: &str, seconds: f64| {
+        let mut song = record(id, seconds, &format!("letra {id}"), None);
+        song["trackName"] = title.into();
+        song["artistName"] = artist.into();
+        song
+    };
+    let all = json!([
+        song(1, "Otra cosa", "Ana", 100.0),
+        song(2, "La Canción (en vivo)", "Ana", 100.0),
+        song(3, "La canción", "Luis", 100.0),
+        song(4, "La canción", "Ana", 140.0),
+        song(5, "LA CANCION", "Ána", 101.0),
+    ]);
+    server.mock(|when, then| {
+        when.path("/api/search");
+        then.status(200).json_body(all);
+    });
+    let h = harness_at(server.base_url());
+    let item = h.save("a");
+    let found = h.karaoke.find(item, "Ana: La canción").await.unwrap();
+    let all: Vec<_> = found.iter().map(|f| (f.id, f.likely)).collect();
+    assert_eq!(
+        all,
+        [(5, true), (4, false), (3, true), (2, false), (1, false)]
+    );
+}
+
+/// The lyrics of the test, in LRC and sung `late` milliseconds after what they say.
+fn synced(late: u64) -> String {
+    let at = |ms: u64| {
+        let ms = ms - late;
+        format!(
+            "[{:02}:{:02}.{:02}]",
+            ms / 60_000,
+            ms / 1000 % 60,
+            ms / 10 % 100
+        )
+    };
+    format!(
+        "{} Ya no quiero volver\n{} a la casa sin ti",
+        at(10_000),
+        at(13_000)
+    )
+}
+
+fn record(id: u64, seconds: f64, plain: &str, synced: Option<&str>) -> Value {
+    json!({
+        "id": id, "name": "x", "trackName": format!("Canción {id}"), "artistName": "Ana\u{202e}",
+        "albumName": "y", "duration": seconds, "instrumental": false,
+        "plainLyrics": plain, "syncedLyrics": synced,
+    })
+}
+
+/// Only the words that somebody wrote go to LRCLIB, and what comes back is in order.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lyrics_are_looked_for_with_the_words_that_somebody_wrote() {
+    let server = MockServer::start_async().await;
+    let all = json!([
+        record(1, 180.0, "otra versión", None),
+        record(2, 101.0, "Ya no quiero volver\na la casa sin ti", None),
+        // The same words, and it says when.
+        record(3, 102.5, "", Some(&synced(2000))),
+        record(4, 99.0, "", None),
+        json!({ "id": 5, "trackName": "Instrumental", "duration": 100.0, "plainLyrics": null }),
+        json!({ "id": "not a number" }),
+        record(6, 100.0, "Otra letra\nde la misma duración\ny más", None),
+        json!({ "id": 7, "plainLyrics": "sin nada más" }),
+    ]);
+    let search = server.mock(|when, then| {
+        when.method(GET)
+            .path("/api/search")
+            .query_param("q", "ya no & quiero")
+            .header(
+                "user-agent",
+                concat!(
+                    "ymd v",
+                    env!("CARGO_PKG_VERSION"),
+                    " (https://github.com/Sakuori/ymd)"
+                ),
+            )
+            .is_true(|request| {
+                let names = request
+                    .headers_vec()
+                    .iter()
+                    .map(|(name, _)| name.to_lowercase());
+                let mut names: Vec<_> = names.collect();
+                names.sort();
+                names == ["accept", "host", "user-agent"] && request.query_params().len() == 1
+            });
+        then.status(200).json_body(all);
+    });
+    let anything = server.mock(|_, then| {
+        then.status(500);
+    });
+    let h = harness_at(server.base_url());
+    let item = h.save("a");
+
+    // Neither the options nor preparing it ask for anything.
+    h.karaoke.options(item).await.unwrap();
+    let prep = h.pasted(item).await;
+    h.until(&prep, Stage::Done).await;
+    assert_eq!(h.karaoke.find(item, " \n\t").await.unwrap().len(), 0);
+    assert_eq!((search.calls(), anything.calls()), (0, 0));
+
+    let found = h
+        .karaoke
+        .find(item, "  ya no\n&\u{202e} quiero ")
+        .await
+        .unwrap();
+    let all: Vec<_> = found.iter().map(|f| (f.id, f.longer)).collect();
+    assert_eq!(all, [(3, 2480), (6, -20), (1, 79_980), (7, -100_020)]);
+    assert_eq!(
+        (
+            found[0].title.as_str(),
+            found[0].artist.as_str(),
+            found[0].ms
+        ),
+        ("Canción 3", "Ana", 102_500)
+    );
+    assert_eq!(
+        found[0].preview,
+        ["Ya no quiero volver", "a la casa sin ti"]
+    );
+    assert_eq!((found[1].preview.len(), found[3].title.as_str()), (2, ""));
+    assert_eq!((search.calls(), anything.calls()), (1, 0));
+    h.is_idle().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_lyrics_that_somebody_chose_get_the_times_of_the_song() {
+    let server = MockServer::start_async().await;
+    let serve = |id: u64, record: Value| {
+        server.mock(|when, then| {
+            when.method(GET).path(format!("/api/get/{id}"));
+            then.status(200).json_body(record);
+        });
+    };
+    serve(1, record(1, 100.0, "no se usa", Some(&synced(0))));
+    serve(2, record(2, 98.0, LYRICS, None));
+    serve(3, record(3, 160.0, "", Some(&synced(4000))));
+    serve(4, record(4, 100.0, "", None));
+    let h = harness_at(server.base_url());
+    let item = h.save("a");
+    let made = async |id| {
+        let prep = h.prepare(item, From::Found { id }).await;
+        h.until(&prep, Stage::Done).await;
+        let lyrics = h.karaoke.lyrics(item).await.unwrap();
+        assert_eq!(
+            (lyrics.source, lyrics.reviewed),
+            (LyricsSource::Found, false)
+        );
+        assert_eq!(text(&lyrics), ["Ya no quiero volver", "a la casa sin ti"]);
+        (lyrics.marks, lyrics.lines[0].start, lyrics.lines[1].start)
+    };
+    // With somebody who listens, what they say of the time is only a help.
+    for id in [1, 2, 3] {
+        let (marks, first, second) = made(id).await;
+        assert_eq!(marks, LyricsMarks::Words, "{id}");
+        assert!(first.abs_diff(10_000) <= 100, "{id}: {first}");
+        assert!(second.abs_diff(13_000) <= 200, "{id}: {second}");
+    }
+    let prep = h.prepare(item, From::Found { id: 4 }).await;
+    assert_eq!(h.error(&prep).await.0, ErrorCode::NoLyrics);
+
+    // Without, they are enough if the song is the same one.
+    *h.env.transcriber.lock().unwrap() = Transcriber::Missing;
+    assert_eq!(made(1).await, (LyricsMarks::Lines, 10_000, 13_000));
+    for id in [2, 3] {
+        let prep = h.prepare(item, From::Found { id }).await;
+        assert_eq!(
+            h.error(&prep).await.0,
+            ErrorCode::TranscriberMissing,
+            "{id}"
+        );
+    }
+    h.is_idle().await;
+}
+
+/// S6: what LRCLIB answers is from strangers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_lrclib_that_misbehaves_only_says_so() {
+    let server = MockServer::start_async().await;
+    let other = MockServer::start_async().await;
+    let elsewhere = other.mock(|_, then| {
+        then.status(200)
+            .json_body(json!([record(1, 100.0, LYRICS, None)]));
+    });
+    let answers = |words: &str, answer: &dyn Fn(httpmock::Then) -> httpmock::Then| {
+        server.mock(|when, then| {
+            when.path("/api/search").query_param("q", words);
+            answer(then);
+        });
+    };
+    answers("title-busy", &|then| {
+        then.status(429).header("Retry-After", "60")
+    });
+    answers("title-down", &|then| {
+        then.status(500).body("<h1>secret</h1>")
+    });
+    answers("title-moved", &|then| {
+        then.status(302).header("Location", other.url("/"))
+    });
+    answers("title-odd", &|then| then.status(200).body("<html>"));
+    answers("title-huge", &|then| {
+        then.status(200).body(" ".repeat(4 * 1024 * 1024 + 1))
+    });
+    let h = harness_at(server.base_url());
+    let item = h.save("a");
+    for (words, code) in [
+        ("title-busy", ErrorCode::RateLimited),
+        ("title-down", ErrorCode::KaraokeFailed),
+        ("title-moved", ErrorCode::KaraokeFailed),
+        ("title-odd", ErrorCode::KaraokeFailed),
+        ("title-huge", ErrorCode::KaraokeFailed),
+    ] {
+        let Err(e) = h.karaoke.find(item, words).await else {
+            panic!("{words}: it is taken");
+        };
+        assert_eq!(e.code, code, "{words}: {}", e.detail);
+        assert!(
+            !e.detail.contains(words) && !e.detail.contains("secret"),
+            "{}",
+            e.detail
+        );
+    }
+    assert_eq!(elsewhere.calls(), 0);
+    // Those that are gone, and nobody there.
+    let prep = h.prepare(item, From::Found { id: 9 }).await;
+    assert_eq!(h.error(&prep).await.0, ErrorCode::NoLyrics);
+    let alone = harness();
+    let item = alone.save("a");
+    let Err(e) = alone.karaoke.find(item, "secreto").await else {
+        panic!("nobody answers");
+    };
+    assert_eq!(e.code, ErrorCode::Network);
+    assert!(!e.detail.contains("secreto"), "{}", e.detail);
+    h.is_idle().await;
+}
+
+/// The real one still answers as this expects, with a song that is in the public domain.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "asks lrclib.net"]
+async fn real_lrclib_smoke() {
+    let h = harness_at(ymd_core::karaoke::lrclib::LRCLIB.into());
+    let item = h.save("a");
+    let found = h.karaoke.find(item, "Cielito Lindo").await.unwrap();
+    for one in &found {
+        println!("{} · {} · {} ms", one.title, one.artist, one.ms);
+    }
+    assert!((1..=5).contains(&found.len()));
+    let prep = h.prepare(item, From::Found { id: found[0].id }).await;
+    h.until(&prep, Stage::Done).await;
+    let lyrics = h.karaoke.lyrics(item).await.unwrap();
+    assert_eq!(lyrics.source, LyricsSource::Found);
+    assert!(lyrics.lines.len() > 2);
+}
+
+/// Canceled, it does not wait for LRCLIB.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_song_is_canceled_while_its_lyrics_come() {
+    let server = MockServer::start_async().await;
+    server.mock(|when, then| {
+        when.path("/api/get/1");
+        then.status(200)
+            .delay(Duration::from_secs(5))
+            .json_body(record(1, 100.0, LYRICS, None));
+    });
+    let h = harness_at(server.base_url());
+    let item = h.save("a");
+    let prep = h.prepare(item, From::Found { id: 1 }).await;
+    h.until(&prep, Stage::Lyrics).await;
+    let started = Instant::now();
+    h.karaoke.cancel(&prep.run_id);
+    h.until(&prep, Stage::Canceled).await;
+    h.is_idle().await;
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
 }
 
 /// What the site has is for the whole song.
@@ -1335,7 +1636,7 @@ async fn the_real_programs_prepare_and_sing() {
     ) else {
         return;
     };
-    let h = harness_with(ffmpeg, Patience::default());
+    let h = harness_with(ffmpeg, Patience::default(), NOBODY.into());
     *h.env.karaoke.lock().unwrap() = Program::Ready(program);
     *h.env.separator.lock().unwrap() = Separator::Ready(separator::Engine {
         exe: var("YMD_TEST_SEPARATOR").expect("the separator"),

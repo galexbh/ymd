@@ -4,13 +4,14 @@
 //! A text is only a text, whoever it comes from: it has a limit, and what cannot be seen or could
 //! turn the line around is taken out. It is private until the song is sung, so no error quotes it.
 
-use super::timing::{self, Heard, Known};
+use super::timing::{self, Heard, Known, Placed};
 use crate::history::songs::Lyrics;
 use crate::model::{
     CmdResult, CommandError, ErrorCode, LyricLine, LyricLineEdit, LyricWord, LyricsMarks,
     LyricsSource,
 };
 use crate::transcribe::cues::{self, Cue};
+use std::time::Duration;
 
 /// The most that the lyrics of a song can have.
 pub const CHARS_MAX: usize = 20_000;
@@ -21,6 +22,14 @@ const LINE_CHARS: usize = 60;
 /// The lines of a draft are shorter, and end where whoever sings takes a breath, in milliseconds.
 const DRAFT_CHARS: usize = 42;
 const BREATH: u64 = 800;
+/// The longest that a line takes when nobody says when it ends, and what each of its words adds. In
+/// milliseconds.
+const LINE: u64 = 1_000;
+const SLOW: u64 = 700;
+/// How many lines have to be as far from their times as the rest, and what is as far: the lyrics are
+/// of this same recording, that begins sooner or later. In milliseconds.
+const TOGETHER: f64 = 0.6;
+const APART: u64 = 500;
 /// When fewer of its words than this were heard where they are, a song is marked by lines.
 const BY_WORDS: f64 = 0.6;
 
@@ -45,7 +54,7 @@ fn is_hidden(c: char) -> bool {
 
 /// A line as it is sung: its words with a space between them. What goes in brackets is not sung,
 /// be it `[Chorus]` or the time of the line.
-fn clean(line: &str) -> String {
+pub fn clean(line: &str) -> String {
     let mut text = String::with_capacity(line.len());
     let mut rest = line;
     while let Some((before, mark)) = rest.split_once('[') {
@@ -102,6 +111,81 @@ pub fn pasted(text: &str) -> CmdResult<Vec<String>> {
     lines.retain(|line| !line.is_empty());
     check(lines.iter().map(String::as_str))?;
     Ok(lines)
+}
+
+/// The moment that a mark of LRC says, `01:02.30`, in milliseconds.
+fn moment(mark: &str) -> Option<u64> {
+    let (minutes, seconds) = mark.trim().split_once(':')?;
+    let digits = |text: &str| text.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+    if !digits(seconds) {
+        return None;
+    }
+    let minutes = u64::from(minutes.parse::<u16>().ok()?);
+    let seconds = Duration::try_from_secs_f64(seconds.parse().ok()?).ok()?;
+    Some(minutes * 60_000 + u64::try_from(seconds.as_millis()).ok()?)
+}
+
+/// Without the times that some put inside a line, `<01:02.30>`.
+fn without_moments(line: &str) -> String {
+    let mut parts = line.split('<');
+    let mut text = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        match part.split_once('>') {
+            Some((mark, rest)) if moment(mark).is_some() => text.push_str(rest),
+            _ => {
+                text.push('<');
+                text.push_str(part);
+            }
+        }
+    }
+    text
+}
+
+/// The lines of lyrics in the format LRC, each one with when it begins and ends. A line with several
+/// times is sung in each of them, and one without words ends the one before. Nothing if no line says
+/// when it is sung.
+pub fn synced(text: &str) -> CmdResult<Option<Vec<(String, u64, u64)>>> {
+    let mut marks: Vec<(u64, String)> = Vec::new();
+    let mut chars = 0;
+    for line in text.lines() {
+        let (mut rest, mut moments) = (line.trim_start(), Vec::new());
+        while let Some((mark, after)) = rest.strip_prefix('[').and_then(|m| m.split_once(']')) {
+            let Some(at) = moment(mark) else { break };
+            moments.push(at);
+            rest = after.trim_start();
+        }
+        let words = clean(&without_moments(rest));
+        for at in moments {
+            chars += words.chars().count() + 1;
+            if chars > CHARS_MAX {
+                return Err(too_long());
+            }
+            marks.push((at, words.clone()));
+        }
+    }
+    marks.sort_by_key(|(at, _)| *at);
+    let mut lines = Vec::with_capacity(marks.len());
+    let mut later = marks.iter();
+    while let Some((start, text)) = later.next() {
+        if !text.contains(char::is_alphanumeric) {
+            continue;
+        }
+        let next = later.as_slice().iter().map(|(at, _)| *at);
+        let words = u64::try_from(text.split_whitespace().count()).unwrap_or(u64::MAX);
+        // The last one, or one before a part without voice, does not say when it ends.
+        let longest = start + LINE + SLOW * words;
+        let end = next.into_iter().find(|at| at > start);
+        lines.push((
+            text.clone(),
+            *start,
+            end.map_or(longest, |at| at.min(longest)),
+        ));
+    }
+    if lines.is_empty() {
+        return Ok(None);
+    }
+    check(lines.iter().map(|(text, ..)| text.as_str()))?;
+    Ok(Some(lines))
 }
 
 /// The lines as somebody leaves them, and where each one begins, if they say so. One without words
@@ -243,17 +327,70 @@ pub fn timed(
     wanted: &dyn Fn() -> bool,
 ) -> Option<Lyrics> {
     let placed = timing::place(lines, heard, total, wanted)?;
+    Some(marked(source, placed))
+}
+
+fn marked(source: LyricsSource, placed: Placed) -> Lyrics {
     let marks = if placed.sure < BY_WORDS {
         LyricsMarks::Lines
     } else {
         LyricsMarks::Words
     };
-    Some(Lyrics {
+    Lyrics {
         source,
         marks,
         reviewed: false,
         lines: short(placed.lines),
-    })
+    }
+}
+
+/// The same for lyrics whose lines say when they are sung, in a recording that could be another one
+/// or begin at another moment.
+///
+/// First they are looked for without believing it. If most lines are as early or as late as the
+/// others, it is the same recording, and their times help to find the rest.
+pub fn found(
+    lines: &[(String, u64, u64)],
+    heard: &Heard,
+    total: u64,
+    wanted: &dyn Fn() -> bool,
+) -> Option<Lyrics> {
+    let around = |late: i64| -> Vec<Known<'_>> {
+        let at = |ms: u64| ms.saturating_add_signed(late).min(total);
+        let known = lines.iter();
+        known
+            .map(|(text, start, end)| Known::Around(text, at(*start), at(*end)))
+            .collect()
+    };
+    let source = LyricsSource::Found;
+    if heard.ears.is_empty() {
+        let mut lyrics = timed(source, &around(0), heard, total, wanted)?;
+        lyrics.marks = LyricsMarks::Lines;
+        return Some(lyrics);
+    }
+    let free: Vec<Known<'_>> = lines.iter().map(|(text, ..)| Known::Free(text)).collect();
+    let placed = timing::place(&free, heard, total, wanted)?;
+    match late(lines, &placed.lines) {
+        Some(late) => timed(source, &around(late), heard, total, wanted),
+        None => Some(marked(source, placed)),
+    }
+}
+
+/// How much later than they say the lines are sung, if most of them agree.
+fn late(lines: &[(String, u64, u64)], placed: &[LyricLine]) -> Option<i64> {
+    let mut late: Vec<i64> = lines
+        .iter()
+        .zip(placed)
+        .filter(|(_, placed)| placed.sure)
+        .filter_map(|((_, start, _), placed)| {
+            let (says, sung) = (i64::try_from(*start), i64::try_from(placed.start));
+            Some(sung.ok()? - says.ok()?)
+        })
+        .collect();
+    late.sort_unstable();
+    let middle = *late.get(late.len() / 2)?;
+    let same = late.iter().filter(|late| late.abs_diff(middle) <= APART);
+    (same.count() as f64 >= lines.len() as f64 * TOGETHER).then_some(middle)
 }
 
 #[cfg(test)]

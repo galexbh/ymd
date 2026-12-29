@@ -269,6 +269,7 @@ pub fn run() {
             commands::separate::separations_list,
             commands::karaoke::karaoke_songs,
             commands::karaoke::karaoke_options,
+            commands::karaoke::karaoke_find,
             commands::karaoke::karaoke_prepare,
             commands::karaoke::karaoke_cancel,
             commands::karaoke::karaoke_preps,

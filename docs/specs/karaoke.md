@@ -16,18 +16,20 @@ La parte 1 salió en la 0.20.0, para Windows y Linux. La descarga del programa v
 
 Conserva los números de la spec completa. Los que faltan son de las partes 2 y 3.
 
-| #   | Requisito                                                                                                                                                                                  | Prueba                                                                                                                                  |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| F1  | Si una persona escribió los subtítulos de la canción, se usan. Si no, ymd pregunta: **Pegar la letra** o **Empezar con un borrador**                                                       | `the_lyrics_come_from_the_best_source`                                                                                                  |
-| F2  | La letra pegada o corregida se pone a tiempo sola, sin oír otra vez la canción. Las líneas que nadie tocó conservan sus tiempos, y la que recibe un comienzo empieza ahí                   | `corrected_lyrics_keep_the_time`, `a_line_with_a_time_of_its_own_keeps_it`                                                              |
-| F9  | Sin micrófono se canta: letra y música, sin puntos                                                                                                                                         | `the_window_gives_the_orders_and_only_it_says_that_it_is_there`                                                                         |
-| F11 | **Quitar de Karaoke** borra lo preparado, no la canción. Sacarla del Catálogo también. Descargarla otra vez no la quita                                                                    | `what_leaves_the_catalog_leaves_karaoke`, `a_song_is_of_its_entry_and_leaves_with_it`, `a_song_stays_when_its_file_is_downloaded_again` |
-| F12 | Una canción preparada se canta aunque su archivo ya no esté. Si se prepara de nuevo y falla, queda la que había                                                                            | `a_song_is_prepared_once_and_does_not_need_its_file_any_more`, `a_song_that_is_prepared_again_takes_the_place_of_the_other_one`         |
-| F13 | Una línea en la que no se está seguro de cada palabra se marca entera. Si es así en casi toda la canción, se marca por líneas                                                              | `a_line_is_sure_when_most_of_it_was_heard`, `a_song_that_nobody_could_hear_is_marked_by_lines`                                          |
-| F14 | Quitar el add-on borra solo el programa. Las canciones y su letra siguen ahí al instalarlo otra vez. Mientras se canta o se prepara una canción no se puede quitar, como los demás add-ons | `removing_karaoke_leaves_the_songs`, `the_songs_wait_for_the_program_to_come_back`, `a_song_that_is_over_does_not_hold_the_program`     |
-| F15 | Karaoke y el Separador se instalan de una vez. El Transcriptor se pide después, y solo si el sitio no trae las palabras: pesa unos 750 MB                                                  | `what_is_not_installed_is_said_all_together`                                                                                            |
+| #   | Requisito                                                                                                                                                                                                                                                                                                                                                                        | Prueba                                                                                                                                  |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| F1  | Si una persona escribió los subtítulos de la canción, se usan. Si no, ymd pregunta: **Buscar la letra** en LRCLIB, **Pegar la letra** o **Empezar con un borrador**                                                                                                                                                                                                              | `the_lyrics_come_from_the_best_source`                                                                                                  |
+| F2  | La letra pegada o corregida se pone a tiempo sola, sin oír otra vez la canción. Las líneas que nadie tocó conservan sus tiempos, y la que recibe un comienzo empieza ahí                                                                                                                                                                                                         | `corrected_lyrics_keep_the_time`, `a_line_with_a_time_of_its_own_keeps_it`                                                              |
+| F16 | **Buscar la letra** pregunta a [LRCLIB](https://lrclib.net) con el título y el artista, que se pueden corregir antes. Enseña hasta 5, con sus dos primeras líneas y cuánto dura cada una frente al archivo. Van primero las que llevan el título y el artista buscados, porque LRCLIB mira también el nombre del disco. Si la primera dura lo mismo, la propone; si no, no elige | `lyrics_are_looked_for_with_the_words_that_somebody_wrote`, `prepare.test.tsx`                                                          |
+| F17 | La letra que se eligió se pone a tiempo como las demás, y cuenta como escrita por una persona: se canta sin revisarla                                                                                                                                                                                                                                                            | `the_lyrics_that_somebody_chose_get_the_times_of_the_song`                                                                              |
+| F9  | Sin micrófono se canta: letra y música, sin puntos                                                                                                                                                                                                                                                                                                                               | `the_window_gives_the_orders_and_only_it_says_that_it_is_there`                                                                         |
+| F11 | **Quitar de Karaoke** borra lo preparado, no la canción. Sacarla del Catálogo también. Descargarla otra vez no la quita                                                                                                                                                                                                                                                          | `what_leaves_the_catalog_leaves_karaoke`, `a_song_is_of_its_entry_and_leaves_with_it`, `a_song_stays_when_its_file_is_downloaded_again` |
+| F12 | Una canción preparada se canta aunque su archivo ya no esté. Si se prepara de nuevo y falla, queda la que había                                                                                                                                                                                                                                                                  | `a_song_is_prepared_once_and_does_not_need_its_file_any_more`, `a_song_that_is_prepared_again_takes_the_place_of_the_other_one`         |
+| F13 | Una línea en la que no se está seguro de cada palabra se marca entera. Si es así en casi toda la canción, se marca por líneas                                                                                                                                                                                                                                                    | `a_line_is_sure_when_most_of_it_was_heard`, `a_song_that_nobody_could_hear_is_marked_by_lines`                                          |
+| F14 | Quitar el add-on borra solo el programa. Las canciones y su letra siguen ahí al instalarlo otra vez. Mientras se canta o se prepara una canción no se puede quitar, como los demás add-ons                                                                                                                                                                                       | `removing_karaoke_leaves_the_songs`, `the_songs_wait_for_the_program_to_come_back`, `a_song_that_is_over_does_not_hold_the_program`     |
+| F15 | Karaoke y el Separador se instalan de una vez. El Transcriptor se pide después, y solo si el sitio no trae las palabras: pesa unos 750 MB                                                                                                                                                                                                                                        | `what_is_not_installed_is_said_all_together`                                                                                            |
 
-**Fuera de alcance:** buscar letras en internet, archivos de UltraStar, canciones de más de 20 minutos y archivos que no estén en el Catálogo.
+**Fuera de alcance:** buscar la letra sin que nadie lo pida, enviar letras a LRCLIB, archivos de UltraStar, canciones de más de 20 minutos y archivos que no estén en el Catálogo.
 
 ## Etapas
 
@@ -47,11 +49,12 @@ Conserva los números de la spec completa. Los que faltan son de las partes 2 y 
 
 ## De dónde sale la letra
 
-| Lo que se elige     | Texto                                                               | Quién dice cuándo se canta cada palabra                                                 |
-| ------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Subtítulos escritos | El del sitio                                                        | El Transcriptor, cerca de donde dice cada subtítulo. Sin él, los subtítulos, por líneas |
-| Letra pegada        | El pegado                                                           | El Transcriptor o, si no está, lo que reconoció el sitio                                |
-| Borrador            | Lo que oye el Transcriptor o, si no está, lo que reconoció el sitio | Lo mismo                                                                                |
+| Lo que se elige     | Texto                                                               | Quién dice cuándo se canta cada palabra                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Subtítulos escritos | El del sitio                                                        | El Transcriptor, cerca de donde dice cada subtítulo. Sin él, los subtítulos, por líneas                                                                 |
+| Letra de LRCLIB     | El que eligió la persona                                            | El Transcriptor o lo que reconoció el sitio, con la ayuda de los tiempos que traiga. Sin ninguno, esos tiempos, por líneas, si la canción dura lo mismo |
+| Letra pegada        | El pegado                                                           | El Transcriptor o, si no está, lo que reconoció el sitio                                                                                                |
+| Borrador            | Lo que oye el Transcriptor o, si no está, lo que reconoció el sitio | Lo mismo                                                                                                                                                |
 
 De una sección de un video no se piden subtítulos: los del sitio son del video entero.
 
@@ -66,6 +69,8 @@ La letra ya se conoce, así que no hay que adivinarla, solo encontrarla en la ca
 
 El tiempo de cada subtítulo escrito por una persona sirve de guía: un estribillo repetido no se confunde con otro.
 
+Los tiempos de LRCLIB pueden ser de otra grabación, o de la misma con otro comienzo. Por eso la letra se coloca primero sin creerlos. Si al menos 6 de cada 10 líneas llevan el mismo adelanto o atraso, con medio segundo de margen, es la misma grabación: se corrige esa diferencia y los tiempos sirven de guía. Si no, se dejan.
+
 ### Mediciones
 
 Con 40 canciones de JamendoLyrics, marcadas a mano. Los valores del método se eligieron con la mitad de ellas; esto es de la otra mitad:
@@ -77,6 +82,15 @@ Con 40 canciones de JamendoLyrics, marcadas a mano. Los valores del método se e
 
 Con subtítulos simulados, que empiezan hasta 0,4 s antes o después, las 40 canciones pasan de 99,3 a 99,8 % de líneas que empiezan a menos de 0,5 s en español, y de 96,3 a 99,3 % en inglés.
 
+Con los tiempos de LRCLIB simulados sobre las 40 canciones, con errores de hasta 0,4 s, las líneas que empiezan a menos de 0,5 s son:
+
+| Líneas a tiempo                        | Español | Inglés |
+| -------------------------------------- | ------- | ------ |
+| Sin sus tiempos, como una letra pegada | 99,3 %  | 96,3 % |
+| La misma grabación                     | 99,7 %  | 98,4 % |
+| La misma, que empieza 2,3 s después    | 99,7 %  | 98,4 % |
+| Otra versión, un 8 % más lenta         | 99,3 %  | 96,3 % |
+
 Tarda medio segundo en una canción de 4 minutos. La más larga que se acepta, de 20 minutos y 5000 palabras, tardó 51 s; se puede cancelar en cualquier momento.
 
 ## Contrato IPC
@@ -84,7 +98,8 @@ Tarda medio segundo en una canción de 4 minutos. La más larga que se acepta, d
 ```
 KaraokeSong           itemId, title, thumbnail, ms, source, marks, reviewed, missing
 KaraokeOptions        written, draft, prepared
-KaraokePrepRequest    itemId, lyrics: { kind: "written" } | { kind: "pasted", text } | { kind: "draft" }
+KaraokePrepRequest    itemId, lyrics: { kind: "written" } | { kind: "found", id } | { kind: "pasted", text } | { kind: "draft" }
+KaraokeFound          id, title, artist, ms, longer, likely, preview: string[]
 KaraokePrep           runId, itemId, title, stage, progress, eta, missing, error
 KaraokeLyrics         itemId, source, marks: "words" | "lines", reviewed, lines: LyricLine[]
 LyricLine             start, end, words: { text, start, end }[], sure
@@ -96,6 +111,7 @@ ErrorCode             + "karaoke_missing" | "karaoke_failed" | "no_lyrics" | "ly
 
 karaoke_songs()                       → KaraokeSong[]
 karaoke_options(itemId)               → KaraokeOptions
+karaoke_find(itemId, words)           → KaraokeFound[]
 karaoke_prepare(request)              → KaraokePrep
 karaoke_cancel(runId)
 karaoke_preps()                       → KaraokePrep[]
@@ -112,7 +128,7 @@ karaoke://sing                        SingState
 ```
 
 - La interfaz manda el id de la entrada, nunca una ruta. La carpeta de una canción se busca en Rust.
-- `karaoke_options` y `karaoke_prepare` son las únicas que preguntan al sitio.
+- `karaoke_options` y `karaoke_prepare` son las únicas que preguntan al sitio. A LRCLIB solo le preguntan `karaoke_find` y preparar una letra suya, que se pide por su número: ymd no guarda lo que se buscó.
 - `karaoke_order` dice si la canción recibe la orden. No la recibe si ya terminó, ni para seguir sonando mientras nadie ve la ventana.
 - `at` es la hora en que sonaba `ms`: entre dos avisos, la ventana avanza sola.
 - El Transcriptor hace el borrador sin preguntar al sitio, así que la ventana lo ofrece antes de que `karaoke_options` responda.
@@ -131,7 +147,8 @@ karaoke://sing                        SingState
 | Código                                                        | Cuándo                                                                                             |
 | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `karaoke_missing`, `separator_missing`, `transcriber_missing` | Falta algo por instalar. `missing` dice cuánto pesa todo junto                                     |
-| `no_lyrics`                                                   | No hay subtítulos escritos, o no hay ni una palabra                                                |
+| `network`, `rate_limited`                                     | LRCLIB no responde, o pide esperar                                                                 |
+| `no_lyrics`                                                   | No hay subtítulos escritos, LRCLIB ya no tiene esa letra, o no hay ni una palabra                  |
 | `lyrics_too_long`                                             | Más de 20 000 caracteres o 5000 palabras                                                           |
 | `song_too_long`                                               | Dura más de 20 minutos                                                                             |
 | `song_damaged`                                                | Lo preparado falta, está dañado o es de otra versión: hay que preparar la canción de nuevo         |
@@ -139,15 +156,17 @@ karaoke://sing                        SingState
 
 ## Seguridad y rendimiento
 
-| #   | Requisito                                                                                                                                      | Prueba                                                                                                                                           |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| S1  | Con la ventana escondida la canción se pausa, diga lo que diga la página. En la parte 2, eso cierra también el micrófono                       | `a_hidden_window_does_not_keep_the_song_going`, `one_that_cannot_be_told_to_pause_is_closed`, `a_window_that_says_nothing_is_not_in_view`        |
-| S3  | El programa no usa la red                                                                                                                      | CI de `ymd-karaoke`                                                                                                                              |
-| S4  | El programa solo se instala si coincide con la suma que lleva ymd, y no se ejecuta uno que ymd no instaló                                      | `a_karaoke_program_ymd_did_not_install_is_not_run`                                                                                               |
-| S5  | Una letra es solo texto, con límite venga de donde venga, y sin caracteres invisibles. No llega a ningún programa ni a ningún registro         | `pasted_lyrics_are_only_text`, `what_cannot_be_seen_is_taken_out`                                                                                |
-| S6  | Lo que dice o deja el programa se trata como ajeno: tiene límite de tamaño y de tiempo. Si se cuelga, se cierra                                | `a_program_that_misbehaves_ends_the_song`, `a_program_that_misbehaves_does_not_prepare_a_song`, `what_is_not_a_song_says_why_without_quoting_it` |
-| S7  | Sin `unsafe`, `unwrap` ni `expect` propios. Cada programa recibe una lista de argumentos                                                       | Clippy                                                                                                                                           |
-| P1  | Preparar una canción de 4 minutos en 2 minutos o menos                                                                                         | Pendiente de medir con el programa real                                                                                                          |
-| P5  | Sin cantar ni preparar nada no hay ningún proceso abierto                                                                                      | `a_song_that_is_over_does_not_hold_the_program`, `canceling_stops_the_program_that_is_at_work`                                                   |
-| P6  | 12 MB en disco por canción                                                                                                                     | Pendiente de medir con el programa real                                                                                                          |
-| P9  | Poner la letra a tiempo se puede parar en cualquier momento, y no pasa de 60 MB de memoria, además de los 40 MB del sonido mientras se escucha | `it_stops_when_it_is_no_longer_wanted`                                                                                                           |
+| #   | Requisito                                                                                                                                                                                            | Prueba                                                                                                                                           |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| S1  | Con la ventana escondida la canción se pausa, diga lo que diga la página. En la parte 2, eso cierra también el micrófono                                                                             | `a_hidden_window_does_not_keep_the_song_going`, `one_that_cannot_be_told_to_pause_is_closed`, `a_window_that_says_nothing_is_not_in_view`        |
+| S3  | El programa no usa la red                                                                                                                                                                            | CI de `ymd-karaoke`                                                                                                                              |
+| S4  | El programa solo se instala si coincide con la suma que lleva ymd, y no se ejecuta uno que ymd no instaló                                                                                            | `a_karaoke_program_ymd_did_not_install_is_not_run`                                                                                               |
+| S5  | Una letra es solo texto, con límite venga de donde venga, y sin caracteres invisibles. No llega a ningún programa ni a ningún registro                                                               | `pasted_lyrics_are_only_text`, `what_cannot_be_seen_is_taken_out`                                                                                |
+| S6  | Lo que dice o deja el programa se trata como ajeno: tiene límite de tamaño y de tiempo. Si se cuelga, se cierra                                                                                      | `a_program_that_misbehaves_ends_the_song`, `a_program_that_misbehaves_does_not_prepare_a_song`, `what_is_not_a_song_says_why_without_quoting_it` |
+| S8  | LRCLIB solo recibe lo que se escribe en el campo, al pulsar **Buscar**, y el número de la letra elegida. Como cualquier sitio, ve la dirección de red. Ni el título ni la letra llegan a un registro | `lyrics_are_looked_for_with_the_words_that_somebody_wrote`, `an_lrclib_that_misbehaves_only_says_so`                                             |
+| S9  | Lo que contesta LRCLIB se trata como ajeno: 4 MB y 20 s como mucho, sin seguir redirecciones, y es solo texto con los límites de S5. Si está ocupado, no se insiste                                  | `an_lrclib_that_misbehaves_only_says_so`, `what_has_no_times_or_makes_no_sense_is_not_timed_lyrics`, `a_song_is_canceled_while_its_lyrics_come`  |
+| S7  | Sin `unsafe`, `unwrap` ni `expect` propios. Cada programa recibe una lista de argumentos                                                                                                             | Clippy                                                                                                                                           |
+| P1  | Preparar una canción de 4 minutos en 2 minutos o menos                                                                                                                                               | Pendiente de medir con el programa real                                                                                                          |
+| P5  | Sin cantar ni preparar nada no hay ningún proceso abierto                                                                                                                                            | `a_song_that_is_over_does_not_hold_the_program`, `canceling_stops_the_program_that_is_at_work`                                                   |
+| P6  | 12 MB en disco por canción                                                                                                                                                                           | Pendiente de medir con el programa real                                                                                                          |
+| P9  | Poner la letra a tiempo se puede parar en cualquier momento, y no pasa de 60 MB de memoria, además de los 40 MB del sonido mientras se escucha                                                       | `it_stops_when_it_is_no_longer_wanted`                                                                                                           |

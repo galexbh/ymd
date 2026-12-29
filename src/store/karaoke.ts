@@ -256,9 +256,9 @@ export function resetKaraokeStore() {
   });
 }
 
-/** Somebody has to look at its lyrics before singing it: no person wrote them where they are. */
+/** Somebody has to look at its lyrics before singing it: ymd wrote them, or put a text in time. */
 export const toReview = (song: Pick<KaraokeSong, "source" | "reviewed">) =>
-  song.source !== "written" && !song.reviewed;
+  (song.source === "pasted" || song.source === "draft") && !song.reviewed;
 
 /** Whether a song is being prepared, or waits its turn: the files of its add-ons can't change. */
 export const isPreparing = (byItem: Record<number, KaraokePrep>) =>

@@ -143,8 +143,13 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: /^Más acciones de Martes de Lluvia/ }).click();
     await page.getByRole("menuitem", { name: "Cantar" }).click();
     await page.clock.runFor(1000);
-    await expect(page.getByRole("radio", { name: /^Usar la letra del sitio/ })).toBeChecked();
+    await expect(page.getByRole("radio", { name: /^Buscar la letra/ })).toBeChecked();
     await shot("preparar");
+    await page.getByRole("button", { name: "Buscar otra" }).click();
+    await page.getByRole("button", { name: "Buscar", exact: true }).click();
+    await page.clock.runFor(600);
+    await expect(page.getByRole("radio", { name: /Dura lo mismo/ })).toBeChecked();
+    await shot("buscar");
   });
 
   test(`ajustes — red — ${colorScheme}`, async ({ page, app }) => {
