@@ -1,17 +1,32 @@
 //! Looking at a link, and the queue of downloads.
 
-use super::{blocking, App, Event};
+use super::{blocking, App, Core, Event};
 use crate::diagnostics::{elapsed_ms, wire_name, MSG_PROBE};
 use crate::model::{CmdResult, CommandError, Job, JobId, PendingJob, ProbeResult};
 use std::sync::Arc;
 use std::time::Instant;
 use tracing::Instrument;
 
+impl Core {
+    pub(super) async fn ask_about(&self, url: &str) -> CmdResult<ProbeResult> {
+        let tools = self.tools().await;
+        // yt-dlp gets a throwaway copy of the jar (deleted when `_jar` drops).
+        let (accounts, paths) = (self.accounts(), self.paths());
+        let (auth, _jar) = blocking(move || {
+            crate::auth::cookies::ephemeral_args(&accounts.args(None), &paths.tmp_dir())
+        })
+        .await?;
+        let settings = self.settings();
+        crate::ytdlp::probe::probe(url, &tools, &settings.network, &auth).await
+    }
+}
+
 impl App {
     /// What there is to download at `url`.
     pub async fn probe(&self, url: &str) -> CmdResult<ProbeResult> {
         let started = Instant::now();
         let result = self
+            .core
             .ask_about(url.trim())
             .instrument(tracing::info_span!("probe"))
             .await;
@@ -30,18 +45,6 @@ impl App {
             ),
         }
         result
-    }
-
-    async fn ask_about(&self, url: &str) -> CmdResult<ProbeResult> {
-        let tools = self.core.tools().await;
-        // yt-dlp gets a throwaway copy of the jar (deleted when `_jar` drops).
-        let core = Arc::clone(&self.core);
-        let (auth, _jar) = blocking(move || {
-            crate::auth::cookies::ephemeral_args(&core.auth_args(None), &core.paths().tmp_dir())
-        })
-        .await?;
-        let settings = self.core.settings();
-        crate::ytdlp::probe::probe(url, &tools, &settings.network, &auth).await
     }
 
     pub async fn remove_job(&self, id: &JobId) -> CmdResult<()> {

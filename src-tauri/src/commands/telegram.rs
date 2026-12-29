@@ -33,6 +33,12 @@ pub async fn telegram_stop_linking(state: State<'_>) -> CmdResult<()> {
     Ok(())
 }
 
+/// Listens to the chat again, after something stopped it.
+#[tauri::command]
+pub async fn telegram_listen(state: State<'_>) -> CmdResult<TelegramStatus> {
+    state.telegram.listen().await
+}
+
 /// Deletes the key, and stops everything that uses it.
 #[tauri::command]
 pub async fn telegram_off(state: State<'_>) -> CmdResult<TelegramStatus> {

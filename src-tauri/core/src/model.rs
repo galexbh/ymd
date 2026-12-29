@@ -165,6 +165,9 @@ pub struct FormatInfo {
     pub abr: Option<f64>,
     pub filesize: Option<u64>,
     pub note: Option<String>,
+    /// Of sound. The window has no use for it.
+    #[serde(skip)]
+    pub channels: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -479,7 +482,7 @@ pub struct Clip {
 pub struct EnqueueRequest {
     pub url: String,
     pub preset_id: String,
-    /// `None` = single video (`--no-playlist`). `Some(vec![])` = whole playlist.
+    /// `None` = only one video, whatever the link is. `Some(vec![])` = whole playlist.
     pub playlist_items: Option<Vec<u32>>,
     pub output_dir: Option<String>,
     /// Transient secrets: kept in memory for this job only, never persisted.
@@ -983,6 +986,9 @@ pub struct TelegramStatus {
     /// Why there is no bot any more, or why the wait for the account goes on. With an account, why
     /// it has to be linked again the next time ymd opens.
     pub trouble: Option<ErrorCode>,
+    /// Why it takes no requests from the chat now. Without a connection it tries again by itself;
+    /// for any other reason, once it is asked to.
+    pub chat_trouble: Option<ErrorCode>,
     /// Bytes of the largest file it takes.
     pub file_limit: u64,
     /// Bytes of each part of an audio that is larger.

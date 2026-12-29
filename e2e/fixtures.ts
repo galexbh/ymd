@@ -29,6 +29,15 @@ export async function openApp(page: Page, opts: OpenOptions = {}): Promise<void>
   await page.waitForFunction(() => Boolean(window.__YMD_MOCK__));
 }
 
+/** The chat with the Telegram bot stops for a reason, with the add-on already on. */
+export async function troubleChat(page: Page, code: string): Promise<void> {
+  await page.evaluate(
+    (reason) =>
+      (window.__YMD_MOCK__ as { troubleChat: (code: string) => void }).troubleChat(reason),
+    code,
+  );
+}
+
 export const test = base.extend<{ app: { open: (o?: OpenOptions) => Promise<void> } }>({
   app: async ({ page }, use) => {
     await use({ open: (o) => openApp(page, o) });

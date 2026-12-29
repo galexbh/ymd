@@ -48,5 +48,7 @@ expression: args
 - "--sponsorblock-remove"
 - "sponsor,selfpromo"
 - "--no-playlist"
+- "--playlist-items"
+- "1"
 - "--"
 - "https://www.youtube.com/watch?v=YE7VzlLtp-4"

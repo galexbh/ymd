@@ -1,19 +1,23 @@
-//! Telegram: the person's own bot, that takes files of the catalog to their phone.
+//! Telegram: the person's own bot, that takes to their phone what they ask for in its chat, and
+//! files of the catalog.
 //!
-//! - Off, ymd does not connect to Telegram, and nothing here listens on any port. On, it
-//!   connects to send a file, and to ask for messages only while it waits for the account to be
-//!   linked ([`link`]).
+//! - Off, ymd does not connect to Telegram, and nothing here listens on any port. On, it asks for
+//!   the messages of the bot, one request at a time: to find out which account is theirs
+//!   ([`link`]), and then what it asks for ([`chat`]).
 //! - The key of the bot ([`key`]) is in the keychain and in memory. It is never in a file, in a
 //!   log or in what the window gets. Without a keychain it lasts until ymd closes.
-//! - `auth/telegram.json` has what is no secret: the name of the bot and the account it writes
-//!   to. It is what tells ymd, when it starts, that Telegram is on, without asking the keychain.
-//! - A file is sent ([`sends`]) because its entry of the catalog was chosen in ymd, and only to
-//!   the linked account.
+//! - `auth/telegram.json` has what is no secret: the name of the bot, the account it writes to,
+//!   and what that account asked for that is not finished. It is what tells ymd, when it starts,
+//!   that Telegram is on, without asking the keychain.
+//! - A file is sent ([`sends`]) because its entry of the catalog was chosen in ymd or asked for in
+//!   the chat, and only to the linked account.
 
 pub mod api;
+mod chat;
 pub mod key;
 pub mod link;
 pub mod media;
+mod news;
 mod sends;
 
 use crate::addon::runs::Runs;
@@ -21,14 +25,17 @@ use crate::addon::{blocking, Gone};
 use crate::deps::Tools;
 use crate::history::History;
 use crate::model::{
-    CmdResult, CommandError, ErrorCode, TelegramAccount, TelegramSend, TelegramStage,
-    TelegramStatus,
+    CmdResult, CommandError, EnqueueRequest, ErrorCode, Job, JobId, ProbeResult, Settings,
+    TelegramAccount, TelegramSend, TelegramStage, TelegramStatus,
 };
 use anyhow::Context;
 use api::{Api, Failure};
 use key::{Key, KeyStore, Print};
+use news::News;
 use serde::{Deserialize, Serialize};
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{watch, Semaphore};
@@ -36,9 +43,13 @@ use tokio::sync::{watch, Semaphore};
 /// The bot gets the icon of ymd.
 const PICTURE: &[u8] = include_bytes!("bot.jpg");
 
+/// What takes its time.
+pub type Later<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
 /// Everything Telegram needs from the outside world; faked in tests.
 pub trait TelegramEnv: Send + Sync + 'static {
-    fn tools(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Tools> + Send + '_>>;
+    fn settings(&self) -> Arc<Settings>;
+    fn tools(&self) -> Later<'_, Tools>;
     /// Whether ymd speaks English: the bot does too.
     fn english(&self) -> bool;
     fn tmp_dir(&self) -> PathBuf;
@@ -51,6 +62,16 @@ pub trait TelegramEnv: Send + Sync + 'static {
     fn clear_clipboard(&self);
     fn status(&self, status: &TelegramStatus);
     fn send(&self, send: &TelegramSend);
+
+    /// Puts a link in the queue of downloads. How it goes is told with [`Telegram::heard`].
+    fn download(&self, request: EnqueueRequest) -> Later<'_, CmdResult<Job>>;
+    /// A download of the list, if it is still there.
+    fn job(&self, id: &JobId) -> Option<Job>;
+    /// Goes on with a download that was left half way when ymd closed, if nobody did.
+    fn resume(&self, id: JobId) -> Later<'_, CmdResult<()>>;
+    fn cancel(&self, id: JobId) -> Later<'_, CmdResult<()>>;
+    /// What the site says there is at a link.
+    fn probe<'a>(&'a self, url: &'a str) -> Later<'a, CmdResult<ProbeResult>>;
 }
 
 /// How long it waits for things.
@@ -67,6 +88,8 @@ pub struct Pace {
     pub link: Duration,
     /// Before asking again for a bot that works for another program.
     pub busy: Duration,
+    /// Between two changes of the message that says how a request goes.
+    pub edit: Duration,
 }
 
 impl Default for Pace {
@@ -78,6 +101,7 @@ impl Default for Pace {
             stall: Duration::from_secs(60),
             link: Duration::from_secs(10 * 60),
             busy: Duration::from_secs(30),
+            edit: Duration::from_secs(5),
         }
     }
 }
@@ -94,6 +118,8 @@ impl Pace {
 struct Notes {
     bot: String,
     account: Option<TelegramAccount>,
+    #[serde(default)]
+    chat: chat::Memory,
 }
 
 /// The bot in use.
@@ -103,8 +129,25 @@ struct Session {
     key: Option<Arc<Key>>,
     /// It is in the keychain.
     kept: bool,
+    /// It asks for the messages of the chat.
+    listening: bool,
+    /// Why it does not get them.
+    chat_trouble: Option<ErrorCode>,
     /// Dropped with it, which stops what is done with the bot.
     alive: watch::Sender<()>,
+}
+
+impl Session {
+    fn new(notes: Notes, key: Option<Arc<Key>>, kept: bool) -> Self {
+        Self {
+            notes,
+            key,
+            kept,
+            listening: false,
+            chat_trouble: None,
+            alive: watch::Sender::new(()),
+        }
+    }
 }
 
 /// The wait for the account.
@@ -167,11 +210,17 @@ pub struct Telegram {
     api: OnceLock<Result<Api, String>>,
     state: Mutex<State>,
     /// Held while the bot changes.
-    changing: tokio::sync::Mutex<()>,
+    changing: Arc<tokio::sync::Mutex<()>>,
     /// Each one with how far it got.
     runs: Runs<TelegramSend, Option<sends::Sent>>,
     /// Held by the file on its way: they go one at a time.
     turn: Arc<Semaphore>,
+    /// How the downloads that were asked for in the chat go.
+    downloads: News<Job>,
+    /// And their files, once they are on their way.
+    files: Arc<News<TelegramSend>>,
+    /// Until when Telegram asked not to write.
+    quiet: Mutex<Option<tokio::time::Instant>>,
 }
 
 /// What is wrong, for the window.
@@ -215,15 +264,23 @@ impl Telegram {
             ..State::default()
         };
         let announce = Arc::clone(&env);
+        let files = Arc::<News<TelegramSend>>::default();
+        let news = Arc::clone(&files);
         Arc::new(Self {
             env,
             service: service.to_owned(),
             pace,
             api: OnceLock::new(),
             state: Mutex::new(state),
-            changing: tokio::sync::Mutex::default(),
-            runs: Runs::new(move |send| announce.send(send)),
+            changing: Arc::default(),
+            runs: Runs::new(move |send| {
+                announce.send(send);
+                news.tell(&send.run_id, || send.clone());
+            }),
             turn: Arc::new(Semaphore::new(1)),
+            downloads: News::default(),
+            files,
+            quiet: Mutex::default(),
         })
     }
 
@@ -247,6 +304,19 @@ impl Telegram {
     fn chat(&self) -> Option<i64> {
         let state = self.state();
         Some(state.session.as_ref()?.notes.account.as_ref()?.id)
+    }
+
+    /// Does `work` for as long as the bot in use is.
+    fn while_in_use(&self, work: impl Future<Output = ()> + Send + 'static) {
+        let alive = self.state().session.as_ref().map(|s| s.alive.subscribe());
+        let Some(alive) = alive else { return };
+        tokio::spawn(async move {
+            tokio::select! {
+                biased;
+                () = Gone::new(alive).wait() => {}
+                () = work => {}
+            }
+        });
     }
 
     /// Changes something and announces it.
@@ -297,7 +367,11 @@ impl Telegram {
                 return Err(error(failure));
             }
         };
-        let notes = Notes { bot, account: None };
+        let notes = Notes {
+            bot,
+            account: None,
+            chat: chat::Memory::default(),
+        };
         let key = Arc::new(key);
         let (env, saved) = (Arc::clone(&self.env), Arc::clone(&key));
         let (notes, kept) = blocking(move || {
@@ -316,12 +390,7 @@ impl Telegram {
         self.change(|state| {
             state.trouble = None;
             state.useless = None;
-            state.session = Some(Session {
-                notes,
-                key: Some(key),
-                kept,
-                alive: watch::Sender::new(()),
-            });
+            state.session = Some(Session::new(notes, Some(key), kept));
         });
         Ok(self.status())
     }
@@ -440,10 +509,11 @@ impl Telegram {
             Some(session.alive.subscribe())
         });
         let Some(gone) = gone else { return };
+        self.attend(key);
         // The wait ends here, and with it the task this runs in.
         let (me, key) = (Arc::clone(self), Arc::clone(key));
         tokio::spawn(async move {
-            if let Err(e) = me.remember_account().await {
+            if let Err(e) = me.write_down().await {
                 log::warn!("telegram: cannot remember the account: {}", e.detail);
                 me.change(|state| {
                     // It may be off by now, or be another bot.
@@ -461,43 +531,33 @@ impl Telegram {
         });
     }
 
-    /// Writes down whose the bot is, unless it is off by now or nothing of it is kept.
-    async fn remember_account(&self) -> CmdResult<()> {
-        let _one = self.changing.lock().await;
+    /// Writes down whose the bot is and what they asked for, unless it is off by now or nothing of
+    /// it is kept.
+    async fn write_down(&self) -> CmdResult<()> {
+        let one = Arc::clone(&self.changing).lock_owned().await;
         let json = match &self.state().session {
             Some(session) if session.kept => json(&session.notes)?,
             _ => return Ok(()),
         };
         let env = Arc::clone(&self.env);
-        blocking(move || Ok(write_notes(env.as_ref(), &json)?)).await
+        blocking(move || {
+            // Until it is written, even if nobody waits for it any more: turning it off deletes
+            // the file, and it must not come back.
+            let _one = one;
+            Ok(write_notes(env.as_ref(), &json)?)
+        })
+        .await
     }
 
-    /// Dresses the bot and says hello. It works the same without it.
+    /// Says hello and gives the bot its picture. It works the same without it.
     async fn greet(&self, key: &Key, chat: i64) {
         let Ok(api) = self.api() else { return };
-        let (hello, short, long) = match self.env.english() {
-            true => (
-                "Done: this account is linked with ymd. The files you send from the Catalog will \
-                 arrive here.",
-                "Files from ymd, on your computer.",
-                "The files you send from ymd, on your computer, arrive here.",
-            ),
-            false => (
-                "Listo: esta cuenta quedó vinculada con ymd. Aquí llegarán los archivos que \
-                 envíes desde el Catálogo.",
-                "Archivos de ymd, en tu computadora.",
-                "Aquí llegan los archivos que envías desde ymd, en tu computadora.",
-            ),
-        };
         let tell = |what: &str, failure: Failure| {
             let e = error(failure);
             log::warn!("telegram: {what} failed: {}", e.detail);
         };
-        if let Err(e) = api.write(key, chat, hello).await {
+        if let Err(e) = api.write(key, chat, self.words().linked(), &[]).await {
             tell("saying hello", e);
-        }
-        if let Err(e) = api.describe(key, short, long).await {
-            tell("describing the bot", e);
         }
         if let Err(e) = api.portrait(key, PICTURE).await {
             tell("giving the bot its picture", e);
@@ -508,7 +568,7 @@ impl Telegram {
     /// let it, it says so and stays as it was, to try again.
     pub async fn off(self: &Arc<Self>) -> CmdResult<TelegramStatus> {
         let mut kept = self.cut();
-        let _one = self.changing.lock().await;
+        let one = self.changing.lock().await;
         // A key that was being checked.
         kept |= self.cut();
         let env = Arc::clone(&self.env);
@@ -522,6 +582,8 @@ impl Telegram {
             let env = Arc::clone(&self.env);
             let session = blocking(move || Ok(remembered(env.as_ref()))).await?;
             self.change(|state| state.session = session);
+            drop(one);
+            self.wake().await;
             return Err(e);
         }
         Ok(self.status())
@@ -535,6 +597,8 @@ impl Telegram {
             state.session.take()
         });
         self.runs.take_out(|_| true);
+        // It was that bot which had to wait.
+        *self.quiet.lock().unwrap_or_else(|e| e.into_inner()) = None;
         session.is_some_and(|session| session.kept)
     }
 }
@@ -553,6 +617,7 @@ fn status(state: &State) -> TelegramStatus {
         link: state.waiting.as_ref().map(|w| w.address.clone()),
         kept: session.is_none_or(|s| s.kept),
         trouble: state.trouble,
+        chat_trouble: session.and_then(|s| s.chat_trouble),
         file_limit: media::FILE_LIMIT,
         part_size: media::PART_SIZE,
     }
@@ -570,12 +635,7 @@ fn remembered(env: &dyn TelegramEnv) -> Option<Session> {
         }
     };
     match serde_json::from_slice(&bytes) {
-        Ok(notes) => Some(Session {
-            notes,
-            key: None,
-            kept: true,
-            alive: watch::Sender::new(()),
-        }),
+        Ok(notes) => Some(Session::new(notes, None, true)),
         Err(_) => {
             log::warn!("telegram: what it remembers is damaged");
             None

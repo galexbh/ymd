@@ -1,8 +1,10 @@
-// Turning Telegram on: the two steps, how ymd finds the key, and what can go wrong.
+// Turning Telegram on: the two steps, how ymd finds the key, and what can go wrong, also with the
+// chat once it is on.
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { calls, renderApp, type Harness } from "../../../app/__tests__/harness";
 import { MOCK_BOT_KEY, type MockBackendOptions } from "../../../ipc/mock";
+import type { ErrorCode } from "../../../ipc/types";
 
 const card = () => screen.getByTestId("addon-telegram");
 const dialog = () => screen.getByRole("dialog", { name: "Telegram" });
@@ -33,12 +35,122 @@ async function copy({ be, tick }: Harness, text: string) {
 const opened = ({ be }: Harness) => calls(be, "open_link").map((c) => c.args!.url);
 const looks = ({ be }: Harness) => calls(be, "telegram_look_for_key").length;
 
+const LISTEN_MS = 600;
+
+/** The account is linked, and the chat stopped for a reason. */
+async function openStopped(code: ErrorCode) {
+  const app = await open({ telegram: "on" });
+  act(() => app.be.troubleChat(code));
+  return app;
+}
+
+describe("the chat of Telegram", () => {
+  it("says how to ask for a file, and what comes back", async () => {
+    await open({ telegram: "on" });
+    expect(dialog()).toHaveAccessibleDescription(/^Comparte con tu bot el enlace/);
+    const text = dialog().textContent;
+    expect(text).toContain("con ymd abierto o en segundo plano");
+    expect(text).toContain("Telegram guarda tus enlaces hasta 24 h");
+    expect(text).toContain("Escribe /formato en el chat y elige uno de Ajustes → Preajustes.");
+    expect(text).toContain("50 MB. Un audio más grande llega en partes.");
+    expect(within(dialog()).queryByRole("alert")).toBeNull();
+  });
+
+  it("names the command of the chat in the language of ymd", async () => {
+    await open({ telegram: "on", settings: { language: "en" } });
+    expect(within(dialog()).getByText(/Type \/format in the chat/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["telegram_busy", "Otro programa está usando tu bot"],
+    ["telegram_failed", "ymd dejó de recibir tus enlaces"],
+  ] as const)("stopped by %s, it is told and can be connected again", async (code, title) => {
+    const app = await openStopped(code);
+    expect(within(dialog()).getByRole("alert")).toHaveTextContent(title);
+    expect(within(card()).getByText("No recibe enlaces")).toBeInTheDocument();
+    expect(within(card()).queryByText("Activado")).toBeNull();
+
+    await press(app, "Volver a conectar");
+    expect(button("Volver a conectar")).toBeDisabled();
+    expect(button("Volver a conectar")).toHaveAttribute("aria-busy", "true");
+    await app.tick(LISTEN_MS);
+    expect(calls(app.be, "telegram_listen")).toHaveLength(1);
+    expect(within(dialog()).queryByRole("alert")).toBeNull();
+    expect(within(card()).getByText("Activado")).toBeInTheDocument();
+    // The button that was pressed is gone.
+    expect(button("Abrir el chat")).toHaveFocus();
+  });
+
+  it("says when it could not connect again, and lets the person try once more", async () => {
+    const app = await openStopped("telegram_busy");
+    app.be.setTelegramListenFails("telegram_failed");
+    await press(app, "Volver a conectar");
+    await app.tick(LISTEN_MS);
+    const alert = within(dialog()).getByRole("alert");
+    expect(alert).toHaveTextContent("No se pudo volver a conectar");
+    expect(alert).toHaveTextContent("Telegram: it did not work");
+    expect(within(card()).getByText("No recibe enlaces")).toBeInTheDocument();
+
+    app.be.setTelegramListenFails(null);
+    await press(app, "Volver a conectar");
+    await app.tick(LISTEN_MS);
+    expect(within(dialog()).queryByRole("alert")).toBeNull();
+  });
+
+  it("a new reason takes the place of the attempt that failed", async () => {
+    const app = await openStopped("telegram_failed");
+    app.be.setTelegramListenFails("telegram_failed");
+    await press(app, "Volver a conectar");
+    await app.tick(LISTEN_MS);
+    act(() => app.be.troubleChat("telegram_key"));
+    const alert = within(dialog()).getByRole("alert");
+    expect(alert).toHaveTextContent("La clave de tu bot ya no funciona");
+    expect(alert).not.toHaveTextContent("No se pudo volver a conectar");
+  });
+
+  it("without a connection there is nothing to press, and the shelf does not alarm", async () => {
+    const app = await openStopped("telegram_unreachable");
+    const notice = within(dialog()).getByText("Sin conexión con Telegram");
+    expect(notice).toBeInTheDocument();
+    expect(within(dialog()).queryByRole("alert")).toBeNull();
+    expect(within(dialog()).queryByRole("button", { name: "Volver a conectar" })).toBeNull();
+    expect(within(card()).getByText("Activado")).toBeInTheDocument();
+    act(() => app.be.troubleChat(null));
+    expect(notice).not.toBeInTheDocument();
+  });
+
+  it("a key that stopped working is changed by turning it off and on", async () => {
+    const app = await openStopped("telegram_key");
+    const alert = within(dialog()).getByRole("alert");
+    expect(alert).toHaveTextContent("La clave de tu bot ya no funciona");
+    expect(within(alert).queryByRole("button")).toBeNull();
+    expect(within(card()).getByText("No recibe enlaces")).toBeInTheDocument();
+
+    await press(app, "Desactivar");
+    const ask = screen.getByRole("dialog", { name: "¿Desactivar Telegram?" });
+    await app.user.click(within(ask).getByRole("button", { name: "Desactivar" }));
+    await waitFor(() => expect(within(card()).getByText("Desactivado")).toBeInTheDocument());
+    await press(app, "Activar");
+    await copy(app, MOCK_BOT_KEY.replace("AAE", "BBE"));
+    await screen.findByRole("heading", { name: "Vincula tu cuenta" });
+    act(() => app.be.pressStart());
+    expect(within(card()).getByText("Activado")).toBeInTheDocument();
+    expect(within(dialog()).queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("Telegram", () => {
   it("says what it does, and that it uses the internet, before turning it on", async () => {
     const app = await open();
     expect(within(card()).getByText("Desactivado")).toBeInTheDocument();
     expect(dialog()).toHaveAccessibleDescription(/un bot de Telegram que es solo tuyo/);
     expect(within(dialog()).getByText("Este add-on usa internet")).toBeInTheDocument();
+    expect(
+      within(dialog()).getByText(/los enlaces y los archivos pasan por los servidores/),
+    ).toBeInTheDocument();
+    // What it is mostly for goes first.
+    const uses = within(dialog()).getAllByRole("heading", { level: 3 });
+    expect(uses.map((use) => use.textContent)).toEqual(["Desde el teléfono", "Desde el Catálogo"]);
     expect(within(dialog()).getByText("50 MB")).toBeInTheDocument();
     expect(button("Activar")).toHaveFocus();
     expect(looks(app)).toBe(0);

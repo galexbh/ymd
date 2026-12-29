@@ -271,6 +271,7 @@ pub fn run() {
             commands::telegram::telegram_set_key,
             commands::telegram::telegram_link,
             commands::telegram::telegram_stop_linking,
+            commands::telegram::telegram_listen,
             commands::telegram::telegram_off,
             commands::telegram::telegram_send,
             commands::telegram::telegram_cancel_send,

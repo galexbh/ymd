@@ -1,5 +1,6 @@
 //! What everything shares, and the real side of the ports of the queue, the add-ons and Telegram.
 
+use super::blocking;
 use super::shell::{Event, Shell};
 use crate::auth::keychain::SecretStore;
 use crate::deps::manager::DepsManager;
@@ -8,15 +9,15 @@ use crate::deps::transcriber::Transcriber;
 use crate::deps::translator::Translator;
 use crate::deps::Tools;
 use crate::history::History;
-use crate::jobs::JobEnv;
+use crate::jobs::{JobEnv, JobManager};
 use crate::model::{
-    EnqueueRequest, Job, JobId, PendingJob, Preset, QueueSchedule, SeparationJob, Settings,
-    TelegramSend, TelegramStatus, TranscriptJob,
+    CmdResult, CommandError, EnqueueRequest, Job, JobId, PendingJob, Preset, ProbeResult,
+    QueueSchedule, SeparationJob, Settings, TelegramSend, TelegramStatus, TranscriptJob,
 };
 use crate::paths::AppPaths;
 use crate::separate::{SeparateEnv, Separations};
 use crate::telegram::key::{KeyStore, SystemKeys};
-use crate::telegram::{Telegram, TelegramEnv};
+use crate::telegram::{Later, Telegram, TelegramEnv};
 use crate::transcribe::{TranscriptEnv, Transcripts};
 use crate::ytdlp::progress::SavedFile;
 use std::path::PathBuf;
@@ -34,15 +35,46 @@ pub struct Core {
     pub saving_settings: tokio::sync::Mutex<()>,
     paths: RwLock<Arc<AppPaths>>,
     settings: RwLock<Arc<Settings>>,
-    /// Told when a download replaces a file of the catalog. Weak: they own this `Core`.
+    /// Weak: they own this `Core`.
     works: OnceLock<Works>,
 }
 
-/// What works on files of the catalog.
+/// The queue, and what works on files of the catalog.
 struct Works {
+    jobs: Weak<JobManager>,
     transcripts: Weak<Transcripts>,
     separations: Weak<Separations>,
     telegram: Weak<Telegram>,
+}
+
+/// What says which accounts yt-dlp may use.
+pub(super) struct Accounts {
+    settings: Arc<Settings>,
+    paths: Arc<AppPaths>,
+    keychain: Arc<dyn SecretStore>,
+}
+
+impl Accounts {
+    fn any(&self) -> bool {
+        match self.keychain.list() {
+            Ok(accounts) => !accounts.is_empty(),
+            Err(e) => {
+                log::warn!("accounts: cannot read them, going on without: {e:#}");
+                false
+            }
+        }
+    }
+
+    /// May block: the keychain can wait for the person to unlock it.
+    pub(super) fn args(&self, req: Option<&EnqueueRequest>) -> Vec<String> {
+        crate::auth::args_for(
+            &self.settings.cookies,
+            &self.paths,
+            self.any(),
+            &Core::helper_exe(),
+            req,
+        )
+    }
 }
 
 impl Core {
@@ -66,14 +98,17 @@ impl Core {
         }
     }
 
-    /// Who works on files of the catalog, to be told when one leaves it.
+    /// Who works on top of it: the files of the catalog are theirs too, and the chat of Telegram
+    /// uses the queue.
     pub(super) fn serves(
         &self,
+        jobs: &Arc<JobManager>,
         transcripts: &Arc<Transcripts>,
         separations: &Arc<Separations>,
         telegram: &Arc<Telegram>,
     ) {
         let works = Works {
+            jobs: Arc::downgrade(jobs),
             transcripts: Arc::downgrade(transcripts),
             separations: Arc::downgrade(separations),
             telegram: Arc::downgrade(telegram),
@@ -159,23 +194,20 @@ impl Core {
     pub fn helper_exe() -> PathBuf {
         std::env::current_exe().unwrap_or_else(|_| PathBuf::from("ymd"))
     }
-    pub fn has_credentials(&self) -> bool {
-        match self.keychain.list() {
-            Ok(accounts) => !accounts.is_empty(),
-            Err(e) => {
-                log::warn!("accounts: cannot read them, going on without: {e:#}");
-                false
-            }
+    pub(super) fn accounts(&self) -> Accounts {
+        Accounts {
+            settings: self.settings(),
+            paths: self.paths(),
+            keychain: Arc::clone(&self.keychain),
         }
     }
     pub fn auth_args(&self, req: Option<&EnqueueRequest>) -> Vec<String> {
-        crate::auth::args_for(
-            &self.settings().cookies,
-            &self.paths(),
-            self.has_credentials(),
-            &Self::helper_exe(),
-            req,
-        )
+        self.accounts().args(req)
+    }
+    /// The queue, while there is one.
+    fn queue(&self) -> CmdResult<Arc<JobManager>> {
+        let jobs = self.works.get().and_then(|works| works.jobs.upgrade());
+        jobs.ok_or_else(|| CommandError::unknown("ymd is closing"))
     }
 }
 
@@ -198,6 +230,9 @@ impl JobEnv for Core {
     }
     fn emit(&self, job: &Job) {
         self.shell.emit(Event::Job(job));
+        if let Some(telegram) = self.works.get().and_then(|w| w.telegram.upgrade()) {
+            telegram.heard(job);
+        }
     }
     fn schedule_changed(&self, start_at: Option<&str>) {
         let payload = QueueSchedule {
@@ -297,7 +332,10 @@ impl SeparateEnv for Core {
 
 /// Telegram's view of the live app.
 impl TelegramEnv for Core {
-    fn tools(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Tools> + Send + '_>> {
+    fn settings(&self) -> Arc<Settings> {
+        Core::settings(self)
+    }
+    fn tools(&self) -> Later<'_, Tools> {
         Box::pin(Core::tools(self))
     }
     fn english(&self) -> bool {
@@ -326,5 +364,26 @@ impl TelegramEnv for Core {
     }
     fn send(&self, send: &TelegramSend) {
         self.shell.emit(Event::TelegramSend(send));
+    }
+    fn download(&self, request: EnqueueRequest) -> Later<'_, CmdResult<Job>> {
+        Box::pin(async move { Ok(self.queue()?.enqueue(request).await?) })
+    }
+    fn job(&self, id: &JobId) -> Option<Job> {
+        self.queue().ok()?.job(id)
+    }
+    fn resume(&self, id: JobId) -> Later<'_, CmdResult<()>> {
+        Box::pin(async move {
+            let (jobs, history) = (self.queue()?, Arc::clone(&self.history));
+            let mut left = blocking(move || history.pending_list()).await?;
+            left.retain(|pending| pending.id == id);
+            jobs.resume(left).await;
+            Ok(())
+        })
+    }
+    fn cancel(&self, id: JobId) -> Later<'_, CmdResult<()>> {
+        Box::pin(async move { Ok(self.queue()?.cancel(&id).await?) })
+    }
+    fn probe<'a>(&'a self, url: &'a str) -> Later<'a, CmdResult<ProbeResult>> {
+        Box::pin(self.ask_about(url))
     }
 }

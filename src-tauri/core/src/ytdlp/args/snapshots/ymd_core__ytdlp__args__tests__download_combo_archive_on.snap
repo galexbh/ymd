@@ -45,5 +45,7 @@ expression: download_args(&s)
 - "--embed-thumbnail"
 - "--embed-metadata"
 - "--no-playlist"
+- "--playlist-items"
+- "1"
 - "--"
 - "https://www.youtube.com/watch?v=YE7VzlLtp-4"

@@ -48,5 +48,7 @@ expression: args
 - "--parse-metadata"
 - "post_process:%(artist,creator|)s:(?P<meta_artist>.*)"
 - "--no-playlist"
+- "--playlist-items"
+- "1"
 - "--"
 - "https://www.youtube.com/watch?v=YE7VzlLtp-4"

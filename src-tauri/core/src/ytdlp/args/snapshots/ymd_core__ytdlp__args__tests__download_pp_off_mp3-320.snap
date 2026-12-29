@@ -42,5 +42,7 @@ expression: args
 - "--audio-quality"
 - 320K
 - "--no-playlist"
+- "--playlist-items"
+- "1"
 - "--"
 - "https://www.youtube.com/watch?v=YE7VzlLtp-4"

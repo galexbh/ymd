@@ -21,6 +21,8 @@ export interface NoticeAction {
   label: string;
   onClick: () => void;
   primary?: boolean;
+  /** it is being done */
+  loading?: boolean;
   /** instead of the one `primary` gives, for an action that must not stand out as the advice */
   variant?: ButtonVariant;
 }
@@ -78,6 +80,7 @@ export function Notice({
                 variant={
                   a.variant ?? (a.primary ? (tone === "error" ? "secondary" : "primary") : "ghost")
                 }
+                loading={a.loading}
                 aria-label={named(a.label)}
                 onClick={a.onClick}
               >

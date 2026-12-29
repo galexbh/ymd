@@ -63,6 +63,9 @@ struct Task {
     item: Recording,
     /// Folder of its own, for whatever it leaves on the way.
     dir: PathBuf,
+    /// Nobody is looking at the window to ask for it again: without a connection it waits for as
+    /// long as it takes.
+    patient: bool,
     gone: Gone,
 }
 
@@ -78,12 +81,22 @@ impl Telegram {
 
     /// Queues a file of the catalog, or returns the run it already has.
     pub async fn send(self: &Arc<Self>, item_id: i64) -> CmdResult<TelegramSend> {
+        self.dispatch(item_id, JobId::new_v4(), false).await
+    }
+
+    /// The same, for a run whose number is known before it begins, to follow it from there.
+    pub(super) async fn dispatch(
+        self: &Arc<Self>,
+        item_id: i64,
+        run_id: JobId,
+        patient: bool,
+    ) -> CmdResult<TelegramSend> {
         let me = Arc::clone(self);
         let item = blocking(move || Ok(me.env.history().recording(item_id)?))
             .await?
             .ok_or_else(|| changed("it is no longer in the catalog"))?;
         let send = TelegramSend {
-            run_id: JobId::new_v4(),
+            run_id,
             item_id: item.id,
             title: item.title.clone(),
             stage: Stage::Queued,
@@ -105,6 +118,7 @@ impl Telegram {
             run_id: send.run_id,
             item,
             dir: self.env.tmp_dir().join(send.run_id.to_string()),
+            patient,
             gone,
         };
         tokio::spawn(Arc::clone(self).run(Arc::new(task), ticket));
@@ -124,6 +138,7 @@ impl Telegram {
 
     /// Stops everything and waits, not for long, until nothing is on its way.
     pub async fn shutdown(&self) {
+        self.hush();
         self.runs.close();
         self.stop_linking();
         self.runs.take_out(|_| true);
@@ -223,7 +238,7 @@ impl Telegram {
             // Each part weighs about the same.
             let done = move |share: f64| (n as f64 + share) / count as f64;
             tokio::select! {
-                sent = self.deliver(run_id, &key, &parcel, done) => sent?,
+                sent = self.deliver(task, &key, &parcel, done) => sent?,
                 () = gone() => return Err(Stop::Canceled),
             }
             let sent = Sent {
@@ -239,15 +254,20 @@ impl Telegram {
     /// Sends a file, and again when it did not get there.
     async fn deliver(
         &self,
-        run_id: &JobId,
+        task: &Task,
         key: &Key,
         parcel: &super::api::Parcel<'_>,
         done: impl Fn(f64) -> f64,
     ) -> Result<(), Stop> {
-        let api = self.api()?;
+        let (api, run_id) = (self.api()?, &task.run_id);
         let size = tokio::fs::metadata(parcel.file).await;
         let size = size.map_or(1, |file| file.len().max(1));
-        let mut waits = self.pace.waits().take(self.pace.tries);
+        let tries = if task.patient {
+            usize::MAX
+        } else {
+            self.pace.tries
+        };
+        let mut waits = self.pace.waits().take(tries);
         loop {
             let mut shown = -1.0;
             let progress = |bytes: u64| {

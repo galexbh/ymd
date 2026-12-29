@@ -3,6 +3,7 @@
 #![cfg(feature = "test-support")]
 
 #[path = "support/telegram.rs"]
+#[allow(dead_code)] // The other one uses the rest.
 mod server;
 
 use pretty_assertions::assert_eq;
@@ -15,12 +16,13 @@ use std::time::{Duration, Instant};
 use ymd_core::deps::Tools;
 use ymd_core::history::History;
 use ymd_core::model::{
-    CmdResult, ErrorCode, HistoryQuery, Job, JobStage, MediaKind, TelegramSend,
-    TelegramSendStage as Stage, TelegramStage, TelegramStatus,
+    CmdResult, CommandError, EnqueueRequest, ErrorCode, HistoryQuery, Job, JobId, JobStage,
+    MediaKind, ProbeResult, Settings, TelegramSend, TelegramSendStage as Stage, TelegramStage,
+    TelegramStatus,
 };
 use ymd_core::paths::exe_name;
 use ymd_core::telegram::key::KeyStore;
-use ymd_core::telegram::{Pace, Telegram, TelegramEnv};
+use ymd_core::telegram::{Later, Pace, Telegram, TelegramEnv};
 use ymd_core::ytdlp::progress::SavedFile;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
@@ -103,7 +105,10 @@ struct FakeEnv {
 }
 
 impl TelegramEnv for FakeEnv {
-    fn tools(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Tools> + Send + '_>> {
+    fn settings(&self) -> Arc<Settings> {
+        Arc::new(ymd_core::settings::defaults(&self.root, &self.root))
+    }
+    fn tools(&self) -> Later<'_, Tools> {
         let bin = self.root.join("bin");
         let bin = self.ffmpeg.get().cloned().unwrap_or(bin);
         Box::pin(async move {
@@ -142,6 +147,22 @@ impl TelegramEnv for FakeEnv {
     fn status(&self, status: &TelegramStatus) {
         self.statuses.lock().unwrap().push(status.clone());
     }
+    /// The chat is in `telegram_chat.rs`.
+    fn download(&self, _: EnqueueRequest) -> Later<'_, CmdResult<Job>> {
+        Box::pin(async { Err(CommandError::unknown("there is no queue here")) })
+    }
+    fn job(&self, _: &JobId) -> Option<Job> {
+        None
+    }
+    fn resume(&self, _: JobId) -> Later<'_, CmdResult<()>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn cancel(&self, _: JobId) -> Later<'_, CmdResult<()>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn probe<'a>(&'a self, _: &'a str) -> Later<'a, CmdResult<ProbeResult>> {
+        Box::pin(async { Err(CommandError::unknown("there is no yt-dlp here")) })
+    }
     fn send(&self, send: &TelegramSend) {
         if send.stage == Stage::Queued && self.leaving.load(Ordering::SeqCst) {
             self.history.delete(send.item_id).unwrap();
@@ -167,6 +188,7 @@ fn pace() -> Pace {
         stall: Duration::from_millis(1500),
         link: Duration::from_secs(20),
         busy: Duration::from_millis(500),
+        edit: Duration::from_millis(20),
     }
 }
 
@@ -202,6 +224,22 @@ fn harness_with(pace: Pace) -> Harness {
         telegram: Telegram::with_service(env.clone(), &server.url, pace),
         server,
         env,
+    }
+}
+
+/// What listens to the chat has the catalog open, and with it the folder would stay.
+impl Drop for Harness {
+    fn drop(&mut self) {
+        let closed = async {
+            self.telegram.shutdown().await;
+            while Arc::strong_count(&self.telegram) > 1 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        let closed = tokio::time::timeout(Duration::from_secs(5), closed);
+        let ended =
+            tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(closed));
+        assert!(ended.is_ok() || std::thread::panicking(), "it does not end");
     }
 }
 
@@ -248,10 +286,26 @@ impl Harness {
         self.server
             .person_says(ANA, &format!("/start {}", self.code()));
         eventually("linked", || self.stage() == TelegramStage::On).await;
+        self.settled().await;
+    }
+
+    /// The bot has everything it is given once it is linked, all at the same time, and ymd listens
+    /// to the chat.
+    async fn settled(&self) {
+        let given = [
+            "sendMessage",
+            "setMyCommands",
+            "setMyShortDescription",
+            "setMyDescription",
+            "setMyProfilePhoto",
+        ];
         eventually("dressed", || {
-            !self.server.asked_for("setMyProfilePhoto").is_empty()
+            let mut given = given.iter();
+            given.all(|method| !self.server.asked_for(method).is_empty())
         })
         .await;
+        eventually("it was read", || self.server.waiting() == 0).await;
+        self.until_listening().await;
     }
 
     fn song(&self, name: &str) -> PathBuf {
@@ -644,10 +698,7 @@ async fn pressing_start_links_the_account() {
     assert_eq!((status.link, status.trouble), (None, None));
     assert_eq!(status.account.map(|a| a.id), Some(ANA));
 
-    eventually("dressed", || {
-        !h.server.asked_for("setMyProfilePhoto").is_empty()
-    })
-    .await;
+    h.settled().await;
     let hello = &h.server.asked_for("sendMessage")[0].what;
     assert_eq!(hello["chat_id"], ANA);
     assert_eq!(hello.get("parse_mode"), None);
@@ -664,12 +715,12 @@ async fn pressing_start_links_the_account() {
     let (name, _, jpeg) = &portrait.files[0];
     assert_eq!((name.as_str(), &jpeg[..2]), ("picture", &[0xff, 0xd8][..]));
 
-    // It works once, and nobody listens any more.
+    // It works once: from here on the bot hears only that account.
     h.server.person_says(88, &format!("/start {code}"));
-    let before = h.server.asked_for("getUpdates").len();
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    eventually("it was read", || h.server.waiting() == 0).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(h.telegram.status().account.map(|a| a.id), Some(ANA));
-    assert_eq!(h.server.asked_for("getUpdates").len(), before);
+    assert_eq!(h.server.asked_for("sendMessage").len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

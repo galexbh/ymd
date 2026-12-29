@@ -1,6 +1,11 @@
 //! Asks about processes the tests leave behind, and ends them.
 
 pub fn kill(pid: u32) {
+    assert!(end(pid), "could not end {pid}");
+}
+
+/// Whether it was there to end.
+pub fn end(pid: u32) -> bool {
     let pid = pid.to_string();
     let (tool, args) = if cfg!(windows) {
         ("taskkill", vec!["/F", "/PID", &pid])
@@ -8,7 +13,7 @@ pub fn kill(pid: u32) {
         ("kill", vec!["-9", &pid])
     };
     let out = std::process::Command::new(tool).args(args).output();
-    assert!(out.unwrap().status.success(), "could not end {pid}");
+    out.unwrap().status.success()
 }
 
 pub fn is_alive(pid: u32) -> bool {

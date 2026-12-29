@@ -3,7 +3,7 @@
 //!
 //! The button sends a random code that only the address ymd opens has. It works once, for ten
 //! minutes, and a few wrong ones spoil it. Nobody else gets an answer. ymd asks for messages only
-//! while it waits here.
+//! while it waits here, and once there is an account ([`super::chat`]).
 
 use super::api::{Api, Failure, Message, Person, Update};
 use super::key::Key;
@@ -13,12 +13,12 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 /// How long a request waits for a message.
-const LONG_POLL: Duration = Duration::from_secs(25);
+pub(super) const LONG_POLL: Duration = Duration::from_secs(25);
 /// Wrong codes that spoil the good one.
 const WRONG_MAX: u32 = 5;
 /// Two programs that ask for the messages of a bot take turns at being told so. One time can be
 /// what was left of an earlier wait of ymd.
-const BUSY_MAX: u32 = 2;
+pub(super) const BUSY_MAX: u32 = 2;
 /// Characters of a name that are kept.
 const NAME_CHARS: usize = 64;
 
@@ -119,6 +119,7 @@ fn visitor(update: Update, code: &str) -> Visitor {
         chat,
         text,
         forward_origin,
+        ..
     } = message;
     let (Some(person), Some(text)) = (from, text) else {
         return Visitor::Nobody;
@@ -152,6 +153,7 @@ mod tests {
         Update {
             id: 1,
             message: Some(serde_json::from_value(message).unwrap()),
+            press: None,
         }
     }
 
@@ -201,10 +203,7 @@ mod tests {
             changed("/chat/id", json!(-100)),
             changed("/from/is_bot", json!(true)),
             forwarded,
-            Update {
-                id: 1,
-                message: None,
-            },
+            Update::default(),
         ] {
             let said = format!("{other:?}");
             assert!(matches!(visitor(other, "abc"), Visitor::Nobody), "{said}");

@@ -46,7 +46,7 @@ ymd owns the whole yt-dlp toolchain:
   - Transcripts saved next to a downloaded file, as `.srt` and plain text: the site's own captions or, without them, speech to text on the computer with an optional tool.
   - Translation of a transcript into 37 languages, on the computer with another optional tool, saved next to the original.
   - Voice and music apart, on the computer with another optional tool: the instrumental, only the voice or a karaoke video, saved next to the original.
-  - Sending a file to the user's phone, with an optional Telegram bot of their own. ymd talks to Telegram directly: there is no ymd server and no key shared by its users. It is the only add-on whose files leave the computer, and it says so before it is turned on.
+  - Downloads asked for from the user's phone, with an optional Telegram bot of their own: they share a link with the bot, it joins the queue like any other, and the file comes back in the chat. A file of the catalog can be sent there too. While it is on and ymd is open, ymd asks Telegram directly for new messages, and obeys only the linked account: there is no ymd server, no open port and no key shared by its users. It is the only add-on whose links and files leave the computer, and it says so before it is turned on.
   - Post-processing: embed thumbnail, metadata and subtitles; SponsorBlock.
   - Editable presets.
 - **Dependencies:**

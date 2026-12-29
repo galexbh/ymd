@@ -17,7 +17,7 @@ use crate::deps::{jsruntime, Tools};
 use crate::model::{
     AudioFormat, AudioOptions, Clip, IpVersion, MediaKind, NetworkSettings, Preset, VideoContainer,
 };
-use crate::settings::DEFAULT_FILENAME_TEMPLATE;
+use crate::settings::{fit_height, DEFAULT_FILENAME_TEMPLATE};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -60,7 +60,7 @@ pub struct DownloadSpec<'a> {
     pub output_dir: PathBuf,
     pub tmp_dir: PathBuf,
     pub filename_template: &'a str,
-    /// `None` = `--no-playlist`; `Some(empty)` = whole playlist; else `--playlist-items`.
+    /// `None` = one video; `Some(empty)` = whole playlist; else `--playlist-items`.
     pub playlist_items: Option<&'a [u32]>,
     /// `--download-archive <path>` when enabled.
     pub archive_file: Option<PathBuf>,
@@ -129,6 +129,11 @@ pub fn download_args(spec: &DownloadSpec) -> Vec<String> {
     };
     let template = match spec.clip {
         Some(clip) => with_clip_suffix(&template, clip),
+        None => template,
+    };
+    // Next to the video it is a copy of: with the same name, yt-dlp would take that one for it.
+    let template = match fit_height(&spec.preset.id) {
+        Some(height) => before_ext(&template, &format!(" ({height}p)")),
         None => template,
     };
     a.extend([
@@ -259,14 +264,31 @@ pub fn aria2c_args(limit_rate_mbps: Option<u32>) -> String {
     }
 }
 
+/// What a smaller copy is made of: something that says its size, as what was offered
+/// (`telegram::chat::fit`), because the rest can take several times more. In stereo: surround sound
+/// takes as much as the video.
+fn fit_format(height: u32) -> String {
+    let sized = ["filesize", "filesize_approx"].map(|size| {
+        format!(
+            "bv*[height<={height}][{size}>0]+ba[audio_channels<=?2][{size}>0]\
+             /b[height<={height}][{size}>0]"
+        )
+    });
+    format!(
+        "{}/bv*[height<={height}]+ba/b[height<={height}]",
+        sized.join("/")
+    )
+}
+
 /// `-f` / `-S` / merge or audio extraction for a preset.
 pub fn format_args(preset: &Preset) -> Vec<String> {
     match preset.kind {
         MediaKind::Video => {
             let v = &preset.video;
-            let format = match v.max_height {
-                Some(h) => format!("bv*[height<={h}]+ba/b[height<={h}]"),
-                None => s("bv*+ba/b"),
+            let format = match (fit_height(&preset.id), v.max_height) {
+                (Some(h), _) => fit_format(h),
+                (None, Some(h)) => format!("bv*[height<={h}]+ba/b[height<={h}]"),
+                (None, None) => s("bv*+ba/b"),
             };
             let sort = match v.container {
                 VideoContainer::Mp4 => "res,ext:mp4:m4a",
@@ -445,7 +467,8 @@ fn ranges(items: &[u32]) -> String {
 
 pub fn playlist_args(items: Option<&[u32]>) -> Vec<String> {
     match items {
-        None => vec![s("--no-playlist")],
+        // A link can be only a list, and then the first one has no say: it is limited to one.
+        None => ["--no-playlist", "--playlist-items", "1"].map(s).into(),
         Some([]) => vec![s("--yes-playlist")],
         Some(items) => {
             vec![s("--yes-playlist"), s("--playlist-items"), ranges(items)]

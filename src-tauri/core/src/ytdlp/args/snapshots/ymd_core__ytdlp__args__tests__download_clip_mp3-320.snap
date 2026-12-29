@@ -46,6 +46,8 @@ expression: download_args(&s)
 - "--parse-metadata"
 - "post_process:%(artist,creator|)s:(?P<meta_artist>.*)"
 - "--no-playlist"
+- "--playlist-items"
+- "1"
 - "--download-sections"
 - "*3-10"
 - "--force-keyframes-at-cuts"

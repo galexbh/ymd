@@ -22,6 +22,7 @@ use crate::model::{
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
@@ -159,6 +160,32 @@ pub fn builtin_presets() -> Vec<Preset> {
             "0",
         ),
     ]
+}
+
+/// Heights of the smaller copies of a video, the best one first: what the chat of Telegram offers
+/// when a video is too large for it. They are not in the settings.
+pub const FIT_HEIGHTS: [u32; 5] = [720, 480, 360, 240, 144];
+const FIT: &str = "fit-";
+
+/// The id of the preset for a smaller copy.
+pub fn fit_id(height: u32) -> String {
+    format!("{FIT}{height}")
+}
+
+/// The height, if `id` is the one of a smaller copy.
+pub fn fit_height(id: &str) -> Option<u32> {
+    let height = id.strip_prefix(FIT)?.parse().ok()?;
+    FIT_HEIGHTS.contains(&height).then_some(height)
+}
+
+/// The preset `id`: one of the person's, or the one of a smaller copy.
+pub fn preset<'a>(settings: &'a Settings, id: &str) -> Option<Cow<'a, Preset>> {
+    if let Some(preset) = settings.presets.iter().find(|p| p.id == id) {
+        return Some(Cow::Borrowed(preset));
+    }
+    let height = fit_height(id)?;
+    let name = format!("MP4 {height}p");
+    Some(Cow::Owned(video_preset(id, &name, Some(height))))
 }
 
 pub fn load(file: &Path, defaults: Settings) -> Settings {
@@ -534,6 +561,22 @@ fn value_at<'a>(doc: &'a mut Value, path: &[String]) -> Option<&'a mut Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_smaller_copy_has_a_preset() {
+        let settings = defaults(Path::new("v"), Path::new("a"));
+        let copy = preset(&settings, &fit_id(480)).unwrap();
+        assert_eq!(
+            (&*copy.name, copy.video.max_height),
+            ("MP4 480p", Some(480))
+        );
+        assert_eq!(preset(&settings, "best").unwrap().id, "best");
+        for id in ["fit-", "fit-481", "fit--480", "fit-480p", "480", "none"] {
+            assert!(preset(&settings, id).is_none(), "{id}");
+        }
+        // Nobody chooses it: it is not in the list.
+        assert!(settings.presets.iter().all(|p| fit_height(&p.id).is_none()));
+    }
 
     #[test]
     fn audio_quality_rules() {
