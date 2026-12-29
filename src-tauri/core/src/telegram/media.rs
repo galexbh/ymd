@@ -75,7 +75,7 @@ struct Format {
 }
 
 /// `file:` keeps a name with a colon from being read as another protocol.
-fn of(file: &Path) -> String {
+pub(super) fn of(file: &Path) -> String {
     format!("file:{}", file.to_string_lossy())
 }
 
@@ -294,24 +294,24 @@ pub fn parcel<'a>(
     let which = which.unwrap_or_default();
     let title = about.title.as_deref().unwrap_or(original.title);
     let title = title.chars().take(TITLE_CHARS).collect::<String>() + &which;
-    let extension = extension(original.path);
+    let extension = extension(original.name);
     let parts = part.map_or(1, |(_, of)| of);
     let duration = about.duration.map(|whole| whole / parts as f64);
     let artist = about.artist.as_ref();
     let what = match (original.kind, extension.as_str()) {
-        (MediaKind::Audio, "mp3" | "m4a") => What::Song {
+        (Some(MediaKind::Audio), "mp3" | "m4a") => What::Song {
             title,
             performer: artist.map(|who| who.chars().take(TITLE_CHARS).collect()),
             duration,
         },
-        (MediaKind::Video, "mp4") => What::Video {
+        (Some(MediaKind::Video), "mp4") => What::Video {
             caption: title,
             frame: about.frame,
             duration,
         },
         _ => What::Document,
     };
-    let stem = original.path.file_stem().unwrap_or_default();
+    let stem = original.name.file_stem().unwrap_or_default();
     let dot = if extension.is_empty() { "" } else { "." };
     let name = format!("{}{which}{dot}{extension}", stem.to_string_lossy());
     // They would end the name before its time.
@@ -326,11 +326,14 @@ pub fn parcel<'a>(
     }
 }
 
-/// The file of the catalog that is being sent.
+/// The file that is being sent.
 pub struct Original<'a> {
     pub path: &'a Path,
+    /// What its name is taken from.
+    pub name: &'a Path,
     pub title: &'a str,
-    pub kind: MediaKind,
+    /// Nothing if it is neither a song nor a video.
+    pub kind: Option<MediaKind>,
     pub about: About,
     pub picture: Option<Vec<u8>>,
     pub english: bool,
@@ -390,9 +393,10 @@ mod tests {
 
     fn original(name: &str, kind: MediaKind) -> Original<'_> {
         Original {
-            path: Path::new(name),
+            path: Path::new("/tmp/x"),
+            name: Path::new(name),
             title: "Del Catálogo",
-            kind,
+            kind: Some(kind),
             about: About {
                 duration: Some(100.0),
                 ..About::default()

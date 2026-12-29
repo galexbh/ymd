@@ -27,8 +27,10 @@ use ymd_core::model::{
     TelegramStatus,
 };
 use ymd_core::paths::exe_name;
+use ymd_core::separate::Separations;
 use ymd_core::telegram::key::{KeyStore, Secret};
 use ymd_core::telegram::{Later, Pace, Places, Telegram, TelegramEnv};
+use ymd_core::transcribe::Transcripts;
 use ymd_core::ytdlp::progress::SavedFile;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
@@ -173,6 +175,12 @@ impl TelegramEnv for FakeEnv {
     }
     fn probe<'a>(&'a self, _: &'a str) -> Later<'a, CmdResult<ProbeResult>> {
         Box::pin(async { Err(CommandError::unknown("there is no yt-dlp here")) })
+    }
+    fn separations(&self) -> CmdResult<Arc<Separations>> {
+        Err(CommandError::unknown("there are no add-ons here"))
+    }
+    fn transcripts(&self) -> CmdResult<Arc<Transcripts>> {
+        Err(CommandError::unknown("there are no add-ons here"))
     }
     fn send(&self, send: &TelegramSend) {
         if send.stage == Stage::Queued && self.leaving.load(Ordering::SeqCst) {

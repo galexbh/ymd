@@ -6,7 +6,7 @@ use crate::model::{CommandError, ErrorCode};
 use crate::process::run;
 use std::future::Future;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// A file on a sleeping or network drive takes a while to answer.
@@ -20,18 +20,63 @@ pub async fn ask(
     tools: &Tools,
     cancel: impl Future<Output = ()>,
 ) -> Result<run::Output, Stop> {
-    let missing = || CommandError::new(ErrorCode::FfmpegMissing, "FFmpeg is not installed");
+    let exe = exe_of(program, tools)?;
+    let done = run::output(&exe, args, Vec::new(), limit, cancel);
+    done.await.map_err(why)
+}
+
+/// Makes a video with FFmpeg, which looks in `dir` for the files that `args` only gives a name to.
+/// It takes minutes, so it leaves everything else go first. `progress` gets how much of it is made,
+/// in seconds.
+pub async fn make(
+    args: &[String],
+    dir: &Path,
+    limit: Duration,
+    tools: &Tools,
+    mut progress: impl FnMut(f64),
+    cancel: impl Future<Output = ()>,
+) -> Result<run::Output, Stop> {
+    let exe = exe_of("ffmpeg", tools)?;
+    let mut all: Vec<String> = ["-nostdin", "-v", "error", "-progress", "pipe:1"]
+        .map(String::from)
+        .to_vec();
+    all.extend_from_slice(args);
+    let done = run::work(&exe, &all, dir, limit, cancel, |said| {
+        if let Some(seconds) = made_in(said) {
+            progress(seconds);
+        }
+    });
+    done.await.map_err(why)
+}
+
+/// The last time that FFmpeg said it got to, in seconds.
+fn made_in(said: &[u8]) -> Option<f64> {
+    // Each time it says a dozen of short lines.
+    let last = said.get(said.len().saturating_sub(1024)..)?;
+    let last = String::from_utf8_lossy(last);
+    let mut lines = last.lines().rev();
+    let time = lines.find_map(|line| line.strip_prefix("out_time_us="))?;
+    let time: f64 = time.trim().parse().ok()?;
+    (time > 0.0).then_some(time / 1_000_000.0)
+}
+
+fn missing() -> CommandError {
+    CommandError::new(ErrorCode::FfmpegMissing, "FFmpeg is not installed")
+}
+
+fn exe_of(program: &str, tools: &Tools) -> Result<PathBuf, CommandError> {
     let dir = tools.ffmpeg_dir.as_deref().ok_or_else(missing)?;
-    let exe = dir.join(crate::paths::exe_name(program));
-    run::output(&exe, args, Vec::new(), limit, cancel)
-        .await
-        .map_err(|e| match e {
-            run::Failure::Canceled => Stop::Canceled,
-            run::Failure::Start(_, e) if e.kind() == ErrorKind::NotFound => missing().into(),
-            // No site has anything to do with it.
-            run::Failure::Slow(..) => CommandError::unknown(e).into(),
-            e => CommandError::from(e).into(),
-        })
+    Ok(dir.join(crate::paths::exe_name(program)))
+}
+
+fn why(failure: run::Failure) -> Stop {
+    match failure {
+        run::Failure::Canceled => Stop::Canceled,
+        run::Failure::Start(_, e) if e.kind() == ErrorKind::NotFound => missing().into(),
+        // No site has anything to do with it.
+        run::Failure::Slow(..) => CommandError::unknown(failure).into(),
+        e => CommandError::from(e).into(),
+    }
 }
 
 /// How long `file` is, in milliseconds.
@@ -123,4 +168,24 @@ pub async fn samples(
     };
     let last = done.stderr.lines().last().unwrap_or("no reason given");
     Err(CommandError::new(code, format!("FFmpeg: {last}")).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_ffmpeg_says_of_how_far_it_got() {
+        let said = |text: &str| made_in(text.as_bytes());
+        let first = "frame=0\nout_time_us=N/A\nout_time=N/A\nprogress=continue\n";
+        assert_eq!(said(first), None);
+        let more = format!("{first}frame=9\nout_time_us=1500000\nout_time=00:00:01.500000\n");
+        assert_eq!(said(&more), Some(1.5));
+        let long = format!(
+            "{more}{}\nout_time_us=62000000\nprogress=end\n",
+            "x".repeat(5000)
+        );
+        assert_eq!(said(&long), Some(62.0));
+        assert_eq!(said(""), None);
+    }
 }
