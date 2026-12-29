@@ -2,6 +2,9 @@
 //! a fake Telegram and `fake-ytdlp`. Only the keychain and the window are of the test.
 #![cfg(feature = "test-support")]
 
+#[path = "support/process.rs"]
+#[allow(dead_code)] // It only ends some.
+mod process;
 #[path = "support/telegram.rs"]
 #[allow(dead_code)] // The other one uses the rest.
 mod server;
@@ -299,6 +302,23 @@ impl Pc {
         all.collect()
     }
 
+    /// The processes of the `hang` scenarios, which write themselves down in the folder of their
+    /// download.
+    fn hanging(&self) -> Vec<u32> {
+        let folders = std::fs::read_dir(self.root.join("data").join("tmp")).unwrap();
+        let lists = folders.map(|folder| folder.unwrap().path().join("pids.txt"));
+        let lists: Vec<_> = lists
+            .filter_map(|l| std::fs::read_to_string(l).ok())
+            .collect();
+        let pids = lists.iter().flat_map(|list| list.split_whitespace());
+        pids.map(|pid| pid.parse().unwrap()).collect()
+    }
+
+    /// The download is half way: before that, the next one would hang too.
+    async fn hangs(&self) {
+        eventually("it hangs", || self.hanging().len() == 2).await;
+    }
+
     fn notes(&self) -> Value {
         let notes = self.root.join("data").join("auth").join("telegram.json");
         serde_json::from_slice(&std::fs::read(notes).unwrap()).unwrap()
@@ -321,6 +341,17 @@ fn catalog(app: &App) -> Vec<HistoryItem> {
         offset: 0,
     };
     app.core.history.query(&all).unwrap().items
+}
+
+/// The runtime waits for what they say, and a test that fails would never end.
+impl Drop for Pc {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.hanging().into_iter().for_each(|pid| {
+                process::end(pid);
+            });
+        }
+    }
 }
 
 async fn link(pc: &Pc, app: &App) {
@@ -697,6 +728,7 @@ async fn the_window_can_pause_and_cancel_it() {
     let app = pc.linked().await;
     pc.ana_says(&page("hang"));
     pc.hears("Fake Video").await;
+    pc.hangs().await;
     let id = app.jobs.list()[0].id;
     app.jobs.pause(&[id]);
     pc.hears("En pausa").await;
@@ -946,6 +978,7 @@ async fn a_message_attended_to_by_halves_is_finished() {
     let app = pc.linked().await;
     pc.ana_says(&page("hang"));
     pc.hears("Fake Video").await;
+    pc.hangs().await;
     close(app).await;
     // As if the number of the next one had not been written down.
     let mut notes = pc.notes();
@@ -970,6 +1003,7 @@ async fn a_download_left_half_way_goes_on() {
     let app = pc.linked().await;
     pc.ana_says(&page("hang-once"));
     pc.hears("Fake Video").await;
+    pc.hangs().await;
     close(app).await;
     let app = pc.open(|_| {}).await;
     assert_eq!(pc.gets(1).await[0].1, "Fake Video.m4a");
@@ -1026,6 +1060,7 @@ async fn what_is_lost_is_told() {
     let app = pc.linked().await;
     pc.ana_says(&page("hang"));
     pc.hears("Fake Video").await;
+    pc.hangs().await;
     let id = app.jobs.list()[0].id;
     app.shutdown().await;
     app.core.history.pending_delete(&id).unwrap();
