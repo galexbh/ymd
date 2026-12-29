@@ -564,6 +564,16 @@ describe("Ajustes → Avanzado: carpeta de datos y diagnóstico", () => {
 });
 
 describe("Ajustes → Avanzado: actualización de ymd", () => {
+  it("a version without an installer for this system is not shown as an error", async () => {
+    await renderApp({ route: "settings", section: "advanced" });
+    act(() => useAppUpdate.setState({ status: "noPackage" }));
+    expect(await screen.findByTestId("app-update-no-package")).toHaveTextContent(
+      /no tiene instalador para tu sistema/,
+    );
+    expect(screen.queryByText("No se pudo buscar la actualización")).toBeNull();
+    act(() => resetAppUpdate());
+  });
+
   it("shows the release notes formatted, not as raw Markdown", async () => {
     await renderApp({ route: "settings", section: "advanced" });
     act(() =>
