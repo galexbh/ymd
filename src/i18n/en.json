@@ -1112,6 +1112,7 @@
   "addons": {
     "description": "Features you can add to ymd. Open one to see what it does; you can remove it whenever you like.",
     "notInstalled": "Not installed",
+    "newVersion": "New version",
     "unavailable": "Not available",
     "facts": {
       "size": "Space it takes",

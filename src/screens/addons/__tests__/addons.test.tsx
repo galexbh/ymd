@@ -146,6 +146,10 @@ describe("Add-ons", () => {
     const flag = "Hay un add-on con una versión nueva";
     expect(within(screen.getByTestId("nav-addons")).getByLabelText(flag)).toBeInTheDocument();
     expect(within(screen.getByTestId("nav-deps")).queryByRole("img")).toBeNull();
+    expect(screen.getByTestId("nav-addons").title).toContain(flag);
+    // the card says which one it is
+    expect(screen.getByTestId("addon-transcriber")).toHaveTextContent("Versión nueva");
+    expect(screen.getByTestId("addon-separator")).not.toHaveTextContent("Versión nueva");
     await open(user);
     await user.click(screen.getByTestId("addon-update-transcriber"));
     await tick(0);

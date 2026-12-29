@@ -137,21 +137,31 @@ export function AddonsScreen() {
 }
 
 /** Its state for the chip, and the progress of an install under way. */
-function useAddon({ id, state, canInstall }: Addon) {
+function useAddon({ id, state, canInstall, updateAvailable }: Addon) {
   const { t } = useTranslation();
   const progress = useDeps((st) => st.progress[id]);
   const busy = useDeps((st) => st.busy[id]);
   const live = isInstalling(progress) ? progress : null;
   const installing = !!live || busy === "install" || state === "installing";
   const present = !installing && isPresent({ state });
-  return { live, installing, present, chip: chip(t, { installing, present, canInstall }) };
+  const update = updateAvailable;
+  return { live, installing, present, chip: chip(t, { installing, present, canInstall, update }) };
 }
 
 function chip(
   t: TFunction,
-  { installing, present, canInstall }: Record<"installing" | "present" | "canInstall", boolean>,
+  {
+    installing,
+    present,
+    canInstall,
+    update,
+  }: Record<"installing" | "present" | "canInstall" | "update", boolean>,
 ) {
   if (installing) return { stage: "downloading" as const, label: t("deps.state.installing") };
+  // the dot of the rail leads here: this is the one it talks about
+  if (present && update) {
+    return { stage: "downloading" as const, label: t("addons.newVersion"), icon: RefreshCw };
+  }
   if (present) return { stage: "done" as const, label: t("deps.state.installed") };
   const label = canInstall ? t("addons.notInstalled") : t("addons.unavailable");
   return { stage: "queued" as const, label, icon: CircleDashed };

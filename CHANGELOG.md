@@ -6,6 +6,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ### Correcciones
 
+- **Add-ons**: cuando un add-on tiene una versión nueva, su tarjeta lo dice. Antes solo salía un punto rojo en el panel lateral y no se sabía de cuál era. El punto ya no es rojo, y al pasar el mouse dice qué significa.
 - **Ajustes → Avanzado → ymd**: si la versión nueva no tiene instalador para tu sistema, como pasa a veces en Mac, **Buscar actualización** lo dice. Antes salía un error.
 - **Linux**: otro programa de la misma PC ya no puede cortarle a ymd las notificaciones y el llavero del sistema, ni hacer que gaste memoria de más (RUSTSEC-2026-0740 y RUSTSEC-2026-0741).
 
