@@ -1871,6 +1871,14 @@ impl Pc {
         files.unwrap()
     }
 
+    /// The folder of the only thing that is being made.
+    fn workshop(&self) -> PathBuf {
+        let tmp = std::fs::read_dir(self.root.join("data").join("tmp")).unwrap();
+        let folders: Vec<_> = tmp.map(|folder| folder.unwrap().path()).collect();
+        assert_eq!(folders.len(), 1, "{folders:?}");
+        folders[0].clone()
+    }
+
     /// What is under way was seen to, and its folders are gone.
     async fn has_no_errands(&self) {
         eventually("nothing is being made", || {
@@ -2350,12 +2358,19 @@ async fn what_was_being_made_goes_on_when_ymd_opens() {
     let message = || pc.notes()["chat"]["errands"][0]["message"].clone();
     eventually("its message is known", || message().is_i64()).await;
     let its = message();
+    let first = pc.workshop();
     close(app).await;
+    // Windows can take long to let go of it: here it is still there when ymd opens.
+    eventually("its folder is gone", || !first.exists()).await;
+    std::fs::create_dir(&first).unwrap();
     // The one that was waiting is gone with ymd.
     std::fs::remove_file(&half).unwrap();
 
     let app = pc.open(|_| {}).await;
     eventually("it begins again", || half.exists()).await;
+    // It is not in the one that was on its way out, that could take its captions with it.
+    assert_eq!(std::fs::read_dir(&first).unwrap().count(), 0);
+    std::fs::remove_dir(&first).unwrap();
     assert_eq!(pc.files().len(), 1);
     std::fs::remove_file(&half).unwrap();
     assert_eq!(pc.gets(2).await[1].1, "b.es.mp4");

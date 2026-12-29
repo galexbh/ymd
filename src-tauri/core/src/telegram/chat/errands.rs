@@ -65,9 +65,18 @@ pub struct Errand {
     arrived: bool,
 }
 
-/// What stops each one of the errands under way.
+/// The errands under way.
 #[derive(Debug, Default)]
-pub struct Stops(HashMap<JobId, watch::Sender<()>>);
+pub struct Runs(HashMap<JobId, Run>);
+
+#[derive(Debug)]
+struct Run {
+    /// Its folder in `tmp/`. Another one each time that the errand begins: the one of the last time
+    /// can still be on its way out.
+    dir: JobId,
+    /// Dropped with it, which stops it.
+    _stop: watch::Sender<()>,
+}
 
 /// How the captions get in the picture.
 #[derive(Clone, Copy)]
@@ -93,10 +102,10 @@ impl Drop for Workshop {
 }
 
 impl Telegram {
-    /// The errands under way: each one has a folder in `tmp/`.
+    /// The folders in `tmp/` of the errands under way.
     pub(in crate::telegram) fn errands(&self) -> Vec<JobId> {
-        let ids = self.memory(|chat| chat.errands.iter().map(|errand| errand.id).collect());
-        ids.unwrap_or_default()
+        let dirs = self.memory(|chat| chat.runs.0.values().map(|run| run.dir).collect());
+        dirs.unwrap_or_default()
     }
 }
 
@@ -137,21 +146,23 @@ impl Chat {
     /// Begins an errand that is written down.
     pub(super) fn set_to(&self, errand: Errand) {
         let (stop, gone) = watch::channel(());
+        let dir = JobId::new_v4();
+        let run = Run { dir, _stop: stop };
         self.telegram
-            .memory(|chat| chat.stops.0.insert(errand.id, stop));
+            .memory(|chat| chat.runs.0.insert(errand.id, run));
         let me = self.clone();
         self.telegram
-            .while_in_use(async move { me.see_to_errand(errand, Gone::new(gone)).await });
+            .while_in_use(async move { me.see_to_errand(errand, dir, Gone::new(gone)).await });
     }
 
     /// Whether there was one to stop.
     pub(super) fn stop_errand(&self, id: &JobId) -> bool {
-        let stop = self.telegram.memory(|chat| chat.stops.0.remove(id));
-        stop.flatten().is_some()
+        let run = self.telegram.memory(|chat| chat.runs.0.remove(id));
+        run.flatten().is_some()
     }
 
     /// Takes an errand to its end.
-    async fn see_to_errand(&self, errand: Errand, gone: Gone) {
+    async fn see_to_errand(&self, errand: Errand, dir: JobId, gone: Gone) {
         let (telegram, words, started) = (&self.telegram, self.words(), Instant::now());
         let (me, id) = (self.clone(), errand.item);
         let item = blocking(move || Ok(me.telegram.env.history().recording(id)?)).await;
@@ -164,10 +175,10 @@ impl Chat {
             _ if errand.arrived => Ok(End::Arrived),
             Ok(Some(item)) => {
                 card.title = Some(item.title.clone());
-                let (chat, card, id) = (self, &mut card, errand.id);
+                let (chat, card) = (self, &mut card);
                 let work = Work {
                     chat,
-                    id,
+                    dir,
                     item,
                     card,
                     gone,
@@ -200,7 +211,7 @@ impl Chat {
         let arrived = matches!(end, End::Arrived);
         telegram
             .note(|chat| {
-                chat.stops.0.remove(&errand.id);
+                chat.runs.0.remove(&errand.id);
                 let mut its = chat.errands.iter_mut();
                 if let Some(its) = its.find(|its| its.id == errand.id) {
                     its.arrived = arrived;
@@ -217,7 +228,8 @@ impl Chat {
 /// An errand under way.
 struct Work<'a> {
     chat: &'a Chat,
-    id: JobId,
+    /// [`Run::dir`].
+    dir: JobId,
     item: Recording,
     card: &'a mut Card,
     gone: Gone,
@@ -487,7 +499,7 @@ impl Work<'_> {
 
     fn dir(&self) -> PathBuf {
         let tmp = self.chat.telegram.env.tmp_dir();
-        tmp.join(self.id.to_string())
+        tmp.join(self.dir.to_string())
     }
 
     /// Makes the video with its captions.
