@@ -22,11 +22,23 @@ pub enum Karaoke {
     Unavailable,
 }
 
-/// What the package of each system is called, its kind, its bytes and its SHA-256. The program has
-/// no release yet: until it does there is nothing to take, and ymd offers nothing to install.
+/// What the package of each system is called, its kind, its bytes and its SHA-256. There is none for
+/// macOS: the library of the microphone does not open in some of the versions that ymd supports.
 fn package(platform: Platform) -> Option<(&'static str, ArchiveKind, u64, &'static str)> {
     match (platform.os, platform.arch) {
-        (Os::Windows | Os::Linux | Os::Macos, Arch::X86_64 | Arch::Aarch64) => None,
+        (Os::Windows, Arch::X86_64) => Some((
+            "x86_64-pc-windows-msvc.zip",
+            ArchiveKind::Zip,
+            1_058_331,
+            "e72d64f9c6e04c2dfaab28bd12d68c666067b0f62440d312802bb86b77de9cbe",
+        )),
+        (Os::Linux, Arch::X86_64) => Some((
+            "x86_64-unknown-linux-gnu.tar.gz",
+            ArchiveKind::TarGz,
+            1_046_859,
+            "cebe01f8491ee0692a85cf1a0ac567fd8d99cda6c3ff0a3b1775ef956e4a05d8",
+        )),
+        (Os::Macos, _) | (Os::Windows | Os::Linux, Arch::Aarch64) => None,
     }
 }
 
@@ -51,9 +63,12 @@ mod tests {
     fn every_pin_is_complete() {
         for os in [Os::Windows, Os::Linux, Os::Macos] {
             for arch in [Arch::X86_64, Arch::Aarch64] {
+                let here = arch == Arch::X86_64 && os != Os::Macos;
                 let Some((_, pin)) = program(Platform { os, arch }) else {
+                    assert!(!here, "{os:?} {arch:?}");
                     continue;
                 };
+                assert!(here, "{pin:?}");
                 let hex = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
                 assert!(pin.url.starts_with("https://"), "{pin:?}");
                 assert!(pin.url.ends_with(&*pin.name), "{pin:?}");

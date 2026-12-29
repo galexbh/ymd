@@ -826,12 +826,16 @@ async fn a_transcriber_ymd_did_not_install_is_not_run() {
     assert_eq!((program.calls(), speech.calls()), (1, 0));
 }
 
-/// S4: the same for the program of Karaoke. It has no release yet, so all of its entry is of the
-/// test.
+/// S4: the same for the program of Karaoke. There is none for every system, so all of its entry is
+/// of the test.
 #[tokio::test]
 async fn a_karaoke_program_ymd_did_not_install_is_not_run() {
     let e = env();
-    assert_eq!(e.mgr.karaoke(), Karaoke::Unavailable);
+    let expected = match karaoke::program(Platform::current()) {
+        Some(_) => Karaoke::Missing,
+        None => Karaoke::Unavailable,
+    };
+    assert_eq!(e.mgr.karaoke(), expected);
     let exe = exe_name(karaoke::EXE);
     let archive = tar_gz_bytes(&[(format!("./{exe}"), b"v0.1.0".to_vec())]);
     let mut spec = catalog::spec(DepId::Karaoke, Platform::current(), "");

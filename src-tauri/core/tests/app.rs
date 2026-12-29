@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 use ymd_core::app::catalog::Shown;
 use ymd_core::app::{App, Event, Folders, Shell};
 use ymd_core::auth::keychain::SecretStore;
+use ymd_core::deps::catalog::Platform;
 use ymd_core::deps::manifest::{Entry, Manifest};
+use ymd_core::deps::{karaoke, separator};
 use ymd_core::history::songs::{Lyrics, Song};
 use ymd_core::history::{History, PENDING_MAX_AGE_DAYS};
 use ymd_core::model::{
@@ -638,7 +640,7 @@ async fn removing_karaoke_leaves_the_songs() {
     assert!(folder.join("voice.opus").is_file());
 }
 
-/// There is no program for any system yet, and it says so.
+/// It says what is to be downloaded, all together, or that there is none for this system.
 #[tokio::test]
 async fn a_song_is_not_prepared_without_the_program() {
     let home = Home::new();
@@ -655,10 +657,17 @@ async fn a_song_is_not_prepared_without_the_program() {
     })
     .await;
     let last = shell.payloads("karaoke://prep").pop().unwrap();
-    assert_eq!(last["error"]["code"], json!("karaoke_failed"));
-    assert_eq!(last["missing"], json!(null));
-    // There is nothing to install for it.
-    assert!(app.install_karaoke_for(&run_id).await.is_err());
+    let system = Platform::current();
+    let Some((_, program)) = karaoke::program(system) else {
+        assert_eq!(last["error"]["code"], json!("karaoke_failed"));
+        assert_eq!(last["missing"], json!(null));
+        // There is nothing to install for it.
+        assert!(app.install_karaoke_for(&run_id).await.is_err());
+        return;
+    };
+    let voices = separator::program(system).unwrap().1.bytes + separator::fast_model().bytes;
+    assert_eq!(last["error"]["code"], json!("karaoke_missing"));
+    assert_eq!(last["missing"], json!(program.bytes + voices));
 }
 
 /// Its entry is another one, and what was asked of the old one is not about this file.
