@@ -6,6 +6,7 @@
 //! - An answer has a limit, and so has the silence before it.
 
 use super::key::Key;
+use super::parcel::{Parcel, What};
 use futures_util::stream;
 use reqwest::multipart::{Form, Part};
 use reqwest::redirect::Policy;
@@ -56,6 +57,8 @@ pub enum Failure {
     /// The bot may not write to that person.
     Blocked,
     TooLarge,
+    /// It does not accept the data of the person's app ([`super::app`]).
+    App,
     /// It asks for some time.
     Wait(Duration),
     /// The file to send could not be read to its end.
@@ -153,20 +156,6 @@ struct Answer {
 #[derive(Deserialize)]
 struct Parameters {
     retry_after: Option<u64>,
-}
-
-/// A file for a chat.
-pub struct Parcel<'a> {
-    pub chat: i64,
-    /// `sendAudio`, `sendVideo` or `sendDocument`, and the field the file goes in.
-    pub method: &'static str,
-    pub field: &'static str,
-    pub file: &'a std::path::Path,
-    pub name: String,
-    /// What Telegram should say of it.
-    pub about: Vec<(&'static str, String)>,
-    /// A JPEG.
-    pub picture: Option<&'a [u8]>,
 }
 
 pub struct Api {
@@ -319,18 +308,17 @@ impl Api {
         let broken = Arc::new(AtomicBool::new(false));
         let body = read(file, size, Arc::clone(&gone), Arc::clone(&broken));
         // A request takes what it sends, and this one may have to be made again.
+        let (method, field) = method(&parcel.what);
         let mut form = Form::new().text("chat_id", parcel.chat.to_string());
-        for (name, value) in &parcel.about {
-            form = form.text(*name, value.clone());
+        for (name, value) in about(&parcel.what) {
+            form = form.text(name, value);
         }
         if let Some(picture) = parcel.picture {
             let picture = Part::bytes(picture.to_vec()).file_name("cover.jpg");
             form = form.part("thumbnail", picture);
         }
         let file = Part::stream_with_length(body, size).file_name(parcel.name.clone());
-        let request = self
-            .post(key, parcel.method)
-            .multipart(form.part(parcel.field, file));
+        let request = self.post(key, method).multipart(form.part(field, file));
         let asked = self.answer(key, request.send());
         tokio::pin!(asked);
         let mut tick = tokio::time::interval(TICK);
@@ -419,6 +407,47 @@ impl Api {
             Err(_) => Err(Failure::Refused(format!("it answered {status}"))),
         }
     }
+}
+
+/// What sends it, and the field the file goes in.
+fn method(what: &What) -> (&'static str, &'static str) {
+    match what {
+        What::Song { .. } => ("sendAudio", "audio"),
+        What::Video { .. } => ("sendVideo", "video"),
+        What::Document => ("sendDocument", "document"),
+    }
+}
+
+/// What Telegram should say of it.
+fn about(what: &What) -> Vec<(&'static str, String)> {
+    let mut said = Vec::new();
+    let duration = match what {
+        What::Song {
+            title,
+            performer,
+            duration,
+        } => {
+            said.push(("title", title.clone()));
+            said.extend(performer.iter().map(|who| ("performer", who.clone())));
+            duration
+        }
+        What::Video {
+            caption,
+            frame,
+            duration,
+        } => {
+            said.push(("caption", caption.clone()));
+            said.push(("supports_streaming", "true".into()));
+            if let Some((width, height)) = frame {
+                said.push(("width", width.to_string()));
+                said.push(("height", height.to_string()));
+            }
+            duration
+        }
+        What::Document => &None,
+    };
+    said.extend(duration.map(|secs| ("duration", format!("{secs:.0}"))));
+    said
 }
 
 /// A field of an update, if it is there and makes sense.

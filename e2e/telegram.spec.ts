@@ -2,13 +2,19 @@
 // smallest window shows. The simulated person does what each step asks.
 import { expect, test, troubleChat } from "./fixtures";
 
+/** Not the key of any bot. */
+const KEY = "123456789:AAExampleExampleExample-Example_Exa";
+
 test("from creating the bot to sending a file", async ({ page, app }) => {
   await app.open();
   await page.getByTestId("nav-addons").click();
   await page.getByTestId("addon-telegram").click();
   const dialog = page.getByRole("dialog", { name: "Telegram" });
   await dialog.getByRole("button", { name: "Activar" }).click();
+  await expect(dialog.getByRole("radio", { name: "Con bot", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(dialog.getByRole("heading", { name: "Crea tu bot" })).toBeVisible();
+  await expect(dialog.getByText("Paso 1 de 2")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Abrir BotFather" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(dialog.getByRole("heading", { name: "Vincula tu cuenta" })).toBeVisible();
@@ -27,6 +33,45 @@ test("from creating the bot to sending a file", async ({ page, app }) => {
   await expect(page.getByText("Enviado a Telegram")).toBeVisible();
 });
 
+test("with the API of Telegram, a large video goes too", async ({ page, app }) => {
+  await app.open();
+  await page.getByTestId("nav-addons").click();
+  await page.getByTestId("addon-telegram").click();
+  const dialog = page.getByRole("dialog", { name: "Telegram" });
+  await dialog.getByRole("button", { name: "Activar" }).click();
+  await page.keyboard.press("ArrowRight");
+  await expect(dialog.getByRole("radio", { name: "Con bot y API" })).toBeChecked();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByText("Paso 1 de 3")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Abrir BotFather" })).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await expect(dialog.getByRole("heading", { name: "Configura la API" })).toBeVisible();
+  await expect(dialog.getByText("Paso 2 de 3")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Abrir my.telegram.org" })).toBeFocused();
+  await dialog.getByLabel("api_id").fill("1234567");
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("api_hash")).toBeFocused();
+  await page.keyboard.type("corto");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText("Telegram no acepta esos datos");
+  await dialog.getByLabel("api_hash").fill("0123456789abcdef0123456789abcdef");
+  await page.keyboard.press("Enter");
+
+  await expect(dialog.getByText("Clave y API guardadas")).toBeVisible();
+  await expect(dialog.getByText("Paso 3 de 3")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Abrir mi bot" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByText("En uso: archivos de hasta unos 2 GB.")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByTestId("nav-catalog").click();
+  const video = page.getByTestId(/^catalog-row-/).first();
+  await video.getByRole("button", { name: /^Más acciones de / }).click();
+  await page.getByRole("menuitem", { name: "Enviar a Telegram", exact: true }).click();
+  await expect(page.getByText("Enviado a Telegram")).toBeVisible();
+});
+
 test("every step fits in the smallest window", async ({ page, app }) => {
   await page.setViewportSize({ width: 880, height: 560 });
   await app.open();
@@ -42,10 +87,33 @@ test("every step fits in the smallest window", async ({ page, app }) => {
     return button;
   };
   await (await main("Activar")).click();
+  await dialog.getByRole("radio", { name: "Con bot y API" }).check();
+  await (await main("Continuar")).click();
   await dialog.getByRole("button", { name: "Pegar la clave a mano" }).click();
   await expect(dialog.getByLabel("Clave del bot")).toBeFocused();
   await main("Abrir BotFather");
+  await dialog.getByLabel("Clave del bot").fill(KEY);
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("heading", { name: "Configura la API" })).toBeVisible();
+  await main("Abrir my.telegram.org");
+  await main("Guardar");
 });
+
+for (const api of ["off", "on", "refused"] as const) {
+  test(`the card fits in the smallest window with the API ${api}`, async ({ page, app }) => {
+    await page.setViewportSize({ width: 880, height: 560 });
+    await app.open({ telegram: "on", api });
+    await page.getByTestId("nav-addons").click();
+    await page.getByTestId("addon-telegram").click();
+    const dialog = page.getByRole("dialog", { name: "Telegram" });
+    const name = api === "on" ? "Quitar la API" : "Configurar";
+    const action = dialog.getByRole("button", { name });
+    await action.scrollIntoViewIfNeeded();
+    // It scrolls whole pixels, and the button may start in the middle of one.
+    await expect(action).toBeInViewport({ ratio: 0.95 });
+    expect(await dialog.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);
+  });
+}
 
 test("once on, it says how to ask from the phone without scrolling", async ({ page, app }) => {
   await page.setViewportSize({ width: 880, height: 560 });

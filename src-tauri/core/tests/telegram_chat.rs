@@ -8,10 +8,14 @@ mod process;
 #[path = "support/telegram.rs"]
 #[allow(dead_code)] // The other one uses the rest.
 mod server;
+#[path = "support/straight.rs"]
+#[allow(dead_code)] // The same.
+mod straight;
 
 use pretty_assertions::assert_eq;
 use serde_json::{json, Value};
 use server::{Asked, Reply};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -25,27 +29,29 @@ use ymd_core::model::{
     Language, ProbeResult, Settings, SiteCredential, TelegramSend, TelegramStage, TelegramStatus,
 };
 use ymd_core::paths::{exe_name, AppPaths};
-use ymd_core::telegram::key::KeyStore;
-use ymd_core::telegram::{Later, Pace, Telegram, TelegramEnv};
+use ymd_core::telegram::key::{KeyStore, Secret};
+use ymd_core::telegram::{Later, Pace, Places, Telegram, TelegramEnv};
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 const KEY: &str = "123456789:AAExampleExampleExample-Example_Exa";
+const API_HASH: &str = "0123456789abcdef0123456789abcdef";
 const ANA: i64 = 77;
 
+/// Whether it is locked, too.
 #[derive(Default)]
-struct FakeKeys(Mutex<Option<String>>, AtomicBool);
+struct FakeKeys(Mutex<HashMap<&'static str, String>>, AtomicBool);
 
 impl KeyStore for FakeKeys {
-    fn get(&self) -> anyhow::Result<Option<String>> {
-        Ok(self.0.lock().unwrap().clone())
+    fn get(&self, which: Secret) -> anyhow::Result<Option<String>> {
+        Ok(self.0.lock().unwrap().get(which.entry()).cloned())
     }
-    fn set(&self, key: &str) -> anyhow::Result<()> {
-        *self.0.lock().unwrap() = Some(key.into());
+    fn set(&self, which: Secret, secret: &str) -> anyhow::Result<()> {
+        self.0.lock().unwrap().insert(which.entry(), secret.into());
         Ok(())
     }
-    fn delete(&self) -> anyhow::Result<()> {
+    fn delete(&self, which: Secret) -> anyhow::Result<()> {
         anyhow::ensure!(!self.1.load(Ordering::SeqCst), "it is locked");
-        *self.0.lock().unwrap() = None;
+        self.0.lock().unwrap().remove(which.entry());
         Ok(())
     }
 }
@@ -139,6 +145,7 @@ impl SecretStore for NoAccounts {
 struct Pc {
     root: PathBuf,
     server: server::Telegram,
+    straight: straight::Servers,
     keys: Arc<FakeKeys>,
     pace: Pace,
     _dir: tempfile::TempDir,
@@ -184,6 +191,7 @@ impl Pc {
         Self {
             root,
             server: server::Telegram::start(),
+            straight: straight::Servers::start(),
             keys: Arc::default(),
             pace: pace(),
             _dir: dir,
@@ -214,7 +222,11 @@ impl Pc {
         let app = App::with_telegram(core, |core| {
             let keys = Arc::clone(&self.keys);
             let env = Arc::new(Env { core, keys });
-            Telegram::with_service(env, &self.server.url, self.pace)
+            let places = Places {
+                api: self.server.url.clone(),
+                direct: Some(self.straight.address),
+            };
+            Telegram::at(env, places, self.pace)
         });
         app.telegram.wake().await;
         app
@@ -816,6 +828,48 @@ async fn a_video_that_does_not_fit_is_offered_smaller() {
         .find(|i| i.seq == Some(2))
         .unwrap();
     assert_eq!(copy.preset_name, "MP4 480p");
+    close(app).await;
+}
+
+/// With the data of an app there is another way, and no need of a smaller one.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_the_api_it_arrives_as_it_is() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    app.telegram.set_api("7654321", API_HASH).await.unwrap();
+    pc.server.person_presses(ANA, 1, "format:mp4-1080");
+    pc.hears("Listo: lo que pidas").await;
+    pc.ana_says(&page("sized/50000001"));
+    eventually("it arrives", || !pc.straight.messages().is_empty()).await;
+    let names = pc.straight.names();
+    assert_eq!(names, ["Fake Video.mp4"]);
+    pc.has_no_orders().await;
+    assert!(pc.files().is_empty());
+    assert!(pc.said().iter().all(|(text, _)| !text.contains("Pesa")));
+    close(app).await;
+}
+
+/// Until Telegram does not take them any more.
+#[tokio::test(flavor = "multi_thread")]
+async fn if_the_api_stops_working_it_is_offered_smaller() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    app.telegram.set_api("7654321", API_HASH).await.unwrap();
+    for _ in 0..2 {
+        let refusal = straight::Reply::Error(400, "CONNECTION_API_ID_INVALID");
+        pc.straight.next(straight::HELLO, refusal);
+    }
+    pc.server.person_presses(ANA, 1, "format:mp4-1080");
+    pc.hears("Listo: lo que pidas").await;
+    pc.ana_says(&page("sized/50000001"));
+    let (text, buttons) = pc.hears("Pesa").await;
+    assert!(
+        text.contains("un bot puede enviar hasta 50\u{a0}MB"),
+        "{text}"
+    );
+    pc.ana_presses(&buttons[0]);
+    pc.gets(1).await;
+    pc.has_no_orders().await;
     close(app).await;
 }
 

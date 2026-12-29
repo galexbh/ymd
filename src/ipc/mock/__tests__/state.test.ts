@@ -13,6 +13,7 @@ import type {
 import {
   getMockBackend,
   installMockBackend,
+  MOCK_API,
   resetMockBackend,
   sanitizeSettings,
   thumbnail,
@@ -339,6 +340,47 @@ describe("mock backend — transcripts", () => {
     await be.manualClock.advanceAsync(5000);
     const [run] = await api.transcriptsList();
     expect(run).toMatchObject({ source: null, error: { code: "no_captions" } });
+  });
+});
+
+describe("mock backend — the API of Telegram", () => {
+  it("raises the limit of a file until it is removed, refused or turned off", async () => {
+    const be = installMockBackend({ scenario: "ready", clock: "manual", telegram: "on" });
+    const setUp = async () => {
+      const done = api.telegramSetApi(` ${MOCK_API.id} `, MOCK_API.hash.toUpperCase());
+      await be.manualClock.advanceAsync(2000, 500);
+      return done;
+    };
+    const large = { api: "on", fileLimit: 2_000_000_000, partSize: 1_900_000_000 };
+    const small = { fileLimit: 50_000_000, partSize: 48_000_000 };
+    expect(await setUp()).toMatchObject(large);
+    expect(await api.telegramForgetApi()).toMatchObject({ stage: "on", api: "off", ...small });
+    await setUp();
+    be.refuseTelegramApi();
+    expect(await api.telegramStatus()).toMatchObject({ stage: "on", api: "refused", ...small });
+    await setUp();
+    expect(await api.telegramOff()).toMatchObject({ stage: "off", api: "off", ...small });
+  });
+
+  it.each([
+    ["", MOCK_API.hash],
+    ["0", MOCK_API.hash],
+    ["-5", MOCK_API.hash],
+    ["2147483648", MOCK_API.hash],
+    ["12a", MOCK_API.hash],
+    [MOCK_API.id, ""],
+    [MOCK_API.id, MOCK_API.hash.slice(1)],
+    [MOCK_API.id, "z".repeat(32)],
+  ])("refuses what can't be the data of an app: %j, %j", async (id, hash) => {
+    installMockBackend({ scenario: "ready", clock: "manual", telegram: "on" });
+    await expect(api.telegramSetApi(id, hash)).rejects.toMatchObject({ code: "telegram_api" });
+    expect((await api.telegramStatus()).api).toBe("off");
+  });
+
+  it("needs a bot", async () => {
+    installMockBackend({ scenario: "ready", clock: "manual" });
+    const set = api.telegramSetApi(MOCK_API.id, MOCK_API.hash);
+    await expect(set).rejects.toMatchObject({ code: "telegram_key" });
   });
 });
 

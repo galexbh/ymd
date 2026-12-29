@@ -68,11 +68,11 @@ import { useNav } from "../../store/nav";
 import { useReceive } from "../../store/receive";
 import { depById, isPresent, isReady, useDeps } from "../../store/deps";
 import { useSeparations } from "../../store/separations";
-import { useTelegram } from "../../store/telegram";
+import { API_LIMIT, useTelegram } from "../../store/telegram";
 import { useTranscripts } from "../../store/transcripts";
 import { useErrorFixes } from "../shared/errorFixes";
 import { ScreenHeader } from "../shared/ScreenHeader";
-import { historyPresetName, megabytes } from "../shared/labels";
+import { historyPresetName, limitSize } from "../shared/labels";
 import { SeqFigure } from "../shared/SeqFigure";
 import screen from "../shared/screen.module.css";
 import { focusUrlField } from "../receive/ingest";
@@ -628,7 +628,12 @@ function CatalogRow({ item }: { item: HistoryItem }) {
           hint: !tooLarge
             ? undefined
             : item.kind === "video"
-              ? t("telegram.send.tooLarge", { size: megabytes(telegram.fileLimit) })
+              ? t(
+                  telegram.api !== "on" && item.size! <= API_LIMIT
+                    ? "telegram.send.needsApi"
+                    : "telegram.send.tooLarge",
+                  { size: limitSize(telegram.fileLimit) },
+                )
               : t("telegram.send.parts", { count: Math.ceil(item.size! / telegram.partSize) }),
           onSelect: () =>
             void useTelegram

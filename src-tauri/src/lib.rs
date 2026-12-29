@@ -269,6 +269,8 @@ pub fn run() {
             commands::telegram::telegram_status,
             commands::telegram::telegram_look_for_key,
             commands::telegram::telegram_set_key,
+            commands::telegram::telegram_set_api,
+            commands::telegram::telegram_forget_api,
             commands::telegram::telegram_link,
             commands::telegram::telegram_stop_linking,
             commands::telegram::telegram_listen,

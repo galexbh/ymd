@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { calls, choose, more, openMore, renderApp } from "../../../app/__tests__/harness";
 import type { MockBackendOptions } from "../../../ipc/mock";
 import type { HistoryItem } from "../../../ipc/types";
+import { useHistory } from "../../../store/history";
 import { useNav } from "../../../store/nav";
 
 const LIMIT = 50_000_000;
@@ -82,11 +83,40 @@ describe("Enviar a Telegram", () => {
     const app = await catalog();
     const menu = await openMore(app, app.movie.title);
     const item = within(menu).getByRole("menuitem", { name: /^Enviar a Telegram/ });
-    expect(item).toHaveTextContent("Pesa más de 50 MB");
+    expect(item).toHaveTextContent("Pesa más de 50 MB: hace falta la API");
     expect(item).toHaveAttribute("aria-disabled", "true");
     await app.user.click(item);
     expect(menu).toBeInTheDocument();
     expect(calls(app.be, "telegram_send")).toHaveLength(0);
+  });
+
+  it("with the API of Telegram, a large file goes whole", async () => {
+    const app = await catalog({ telegramApi: "on" });
+    for (const item of [app.movie, app.long]) {
+      const menu = await openMore(app, item.title);
+      await app.user.click(within(menu).getByRole("menuitem", { name: "Enviar a Telegram" }));
+      await app.tick(1);
+      expect(row(item)).not.toHaveTextContent(/partes/);
+    }
+    expect(calls(app.be, "telegram_send")).toHaveLength(2);
+  });
+
+  it("not even the API takes a video of more than 2 GB", async () => {
+    const app = await catalog({ telegramApi: "on" });
+    act(() =>
+      useHistory.setState(({ items }) => ({
+        items: items.map((h) => (h.id === app.movie.id ? { ...h, size: 2_100_000_000 } : h)),
+      })),
+    );
+    const reason = async () => {
+      const menu = await openMore(app, app.movie.title);
+      return within(menu).getByRole("menuitem", { name: /^Enviar a Telegram/ });
+    };
+    expect(await reason()).toHaveTextContent(/Pesa más de 2 GB$/);
+    // Without it there is no point in asking for it.
+    await app.user.keyboard("{Escape}");
+    act(() => app.be.refuseTelegramApi());
+    expect(await reason()).toHaveTextContent(/Pesa más de 50 MB$/);
   });
 
   it("goes one at a time, and each can be canceled", async () => {
@@ -151,6 +181,13 @@ describe("Enviar a Telegram", () => {
     await app.user.click(said.getByRole("button", { name: /^Abrir el chat/ }));
     expect(calls(app.be, "open_link")).toHaveLength(1);
     expect(said.getByRole("button", { name: /^Reintentar/ })).toBeInTheDocument();
+  });
+
+  it("an API that Telegram refuses leads to Add-ons", async () => {
+    const said = await fail(await catalog({ telegramApi: "on" }), "telegram_api");
+    expect(said.getByText("Telegram no acepta los datos de la API")).toBeInTheDocument();
+    expect(said.queryByRole("button", { name: /^Reintentar/ })).toBeNull();
+    expect(said.getByRole("button", { name: /^Abrir Add-ons/ })).toBeInTheDocument();
   });
 
   it("a key that is of no use leads to Add-ons, and can be dismissed", async () => {

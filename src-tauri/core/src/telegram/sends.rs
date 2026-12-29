@@ -5,6 +5,8 @@
 //! - `queued → preparing → sending → done`. Without a connection it is `waiting`, and tries again
 //!   by itself, each time after a longer pause. It does not when Telegram had the whole file and
 //!   did not answer: it could arrive twice.
+//! - What is too large for the bot goes straight to Telegram's servers, if there are the data for it.
+//!   When Telegram does not take them any more, an audio goes in parts, as without them.
 //! - Asked again after a failure, a long audio goes on from the part that is missing.
 //! - A run is in the list while there is something to do or to say about it, and leaving it is what
 //!   stops the work, as in `separate`.
@@ -12,14 +14,19 @@
 //!   goes when the run ends.
 
 use super::api::Failure;
-use super::{error, media, Key, Telegram};
+use super::app::App;
+use super::direct::Upload;
+use super::parcel::Parcel;
+use super::{error, media, Key, Session, Telegram};
 use crate::addon::files::Stamp;
 use crate::addon::runs::{self, Job, Started, Ticket};
 use crate::addon::{blocking, changed, Gone, Stop, SHUTDOWN_LIMIT};
+use crate::deps::Tools;
 use crate::diagnostics::{elapsed_ms, wire_name};
 use crate::history::Recording;
 use crate::model::{
-    CmdResult, CommandError, ErrorCode, JobId, MediaKind, TelegramSend, TelegramSendStage as Stage,
+    CmdResult, CommandError, ErrorCode, JobId, MediaKind, TelegramApi, TelegramSend,
+    TelegramSendStage as Stage,
 };
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -67,6 +74,32 @@ struct Task {
     /// long as it takes.
     patient: bool,
     gone: Gone,
+}
+
+/// How a file gets there.
+enum Way {
+    /// The Bot API, which is enough for most.
+    Bot,
+    /// Straight to Telegram's servers, with the data of the app. With what there is of a file that
+    /// was cut half way.
+    Direct(Arc<App>, Option<Upload>),
+}
+
+impl Way {
+    fn limits(&self) -> media::Limits {
+        match self {
+            Self::Bot => media::BOT,
+            Self::Direct(..) => media::DIRECT,
+        }
+    }
+
+    /// Bytes that are not sent again.
+    fn sent(&self) -> u64 {
+        match self {
+            Self::Direct(_, Some(upload)) => upload.sent(),
+            _ => 0,
+        }
+    }
 }
 
 impl Telegram {
@@ -146,6 +179,10 @@ impl Telegram {
         if idle.await.is_err() {
             log::warn!("telegram: closing without waiting any longer");
         }
+        let goodbye = self.state().session.as_mut().and_then(Session::log_out);
+        if let Some(goodbye) = goodbye {
+            goodbye.say().await;
+        }
     }
 
     async fn run(self: Arc<Self>, task: Arc<Task>, ticket: Ticket) {
@@ -181,7 +218,6 @@ impl Telegram {
         let (run_id, path) = (&task.run_id, Path::new(&task.item.filepath));
         self.runs
             .advance(run_id, |send| send.stage = Stage::Preparing)?;
-        let chat = self.chat().ok_or(Stop::Canceled)?;
         let (me, its) = (Arc::clone(self), Arc::clone(task));
         let stamp = blocking(move || {
             // It could leave before the run was in the list, for `forget_gone` to find it.
@@ -197,23 +233,15 @@ impl Telegram {
             Ok(Some(stamp))
         });
         let stamp = stamp.await?.ok_or(Stop::Canceled)?;
-        let size = stamp.size();
-        if size > media::FILE_LIMIT && task.item.kind == MediaKind::Video {
+        let kind = task.item.kind;
+        if stamp.size() > self.limits().file && kind == MediaKind::Video {
             return Err(error(Failure::TooLarge).into());
         }
         let key = self.key().await?;
         let tools = self.env.tools().await;
         let gone = || task.gone.clone().wait();
-        let (kind, about) = (task.item.kind, media::look(path, &tools, gone()).await?);
+        let about = media::look(path, &tools, gone()).await?;
         let picture = media::picture(path, kind, &about, &task.dir, &tools, gone()).await?;
-        let parts = match size > media::FILE_LIMIT {
-            true => media::cut(path, size, about.duration, &task.dir, &tools, gone).await?,
-            false => Vec::new(),
-        };
-        let files = match parts.is_empty() {
-            true => vec![path],
-            false => parts.iter().map(PathBuf::as_path).collect(),
-        };
         let original = media::Original {
             path,
             title: &task.item.title,
@@ -221,6 +249,57 @@ impl Telegram {
             about,
             picture,
             english: self.env.english(),
+        };
+        loop {
+            let sent = match self.way(stamp.size()).await {
+                Ok(way) => {
+                    self.hand_over(task, &key, &original, stamp, &tools, way)
+                        .await
+                }
+                Err(e) => Err(e.into()),
+            };
+            match sent {
+                // Now there is another way, or other data: an audio can still get there.
+                Err(Stop::Failed(e))
+                    if e.code == ErrorCode::TelegramApi && kind == MediaKind::Audio => {}
+                ended => return ended,
+            }
+        }
+    }
+
+    /// How a file of `size` gets there: with the bot alone, unless it is too large for it and there
+    /// is another way.
+    async fn way(self: &Arc<Self>, size: u64) -> CmdResult<Way> {
+        if size <= media::BOT.file || self.status().api != TelegramApi::On {
+            return Ok(Way::Bot);
+        }
+        Ok(Way::Direct(self.app().await?, None))
+    }
+
+    /// Sends a file, in as many parts as it takes.
+    async fn hand_over(
+        self: &Arc<Self>,
+        task: &Task,
+        key: &Key,
+        original: &media::Original<'_>,
+        stamp: Stamp,
+        tools: &Tools,
+        mut way: Way,
+    ) -> Result<(), Stop> {
+        let chat = self.chat().ok_or(Stop::Canceled)?;
+        let gone = || task.gone.clone().wait();
+        let (run_id, path, size) = (&task.run_id, original.path, stamp.size());
+        let (limits, duration) = (way.limits(), original.about.duration);
+        let parts = match size > limits.file {
+            true if original.kind == MediaKind::Video => {
+                return Err(error(Failure::TooLarge).into());
+            }
+            true => media::cut(path, size, limits, duration, &task.dir, tools, gone).await?,
+            false => Vec::new(),
+        };
+        let files = match parts.is_empty() {
+            true => vec![path],
+            false => parts.iter().map(PathBuf::as_path).collect(),
         };
         let count = files.len();
         // What an earlier run had sent, if it is still the same file in the same parts.
@@ -234,11 +313,11 @@ impl Telegram {
         })?;
         for (n, file) in files.into_iter().enumerate().skip(already) {
             let part = (count > 1).then_some((n, count));
-            let parcel = media::parcel(file, &original, part, chat);
+            let parcel = media::parcel(file, original, part, chat);
             // Each part weighs about the same.
             let done = move |share: f64| (n as f64 + share) / count as f64;
             tokio::select! {
-                sent = self.deliver(task, &key, &parcel, done) => sent?,
+                sent = self.deliver(task, key, &parcel, &mut way, done) => sent?,
                 () = gone() => return Err(Stop::Canceled),
             }
             let sent = Sent {
@@ -253,13 +332,14 @@ impl Telegram {
 
     /// Sends a file, and again when it did not get there.
     async fn deliver(
-        &self,
+        self: &Arc<Self>,
         task: &Task,
         key: &Key,
-        parcel: &super::api::Parcel<'_>,
-        done: impl Fn(f64) -> f64,
+        parcel: &Parcel<'_>,
+        way: &mut Way,
+        done: impl Fn(f64) -> f64 + Sync,
     ) -> Result<(), Stop> {
-        let (api, run_id) = (self.api()?, &task.run_id);
+        let run_id = &task.run_id;
         let size = tokio::fs::metadata(parcel.file).await;
         let size = size.map_or(1, |file| file.len().max(1));
         let tries = if task.patient {
@@ -280,9 +360,22 @@ impl Telegram {
                         .advance(run_id, |send| send.progress = Some(percent / 100.0));
                 }
             };
-            let failure = match api.send(key, parcel, progress).await {
-                Ok(()) => return Ok(()),
-                Err(failure) => failure,
+            let sent = match way {
+                Way::Bot => self.api()?.send(key, parcel, progress).await,
+                Way::Direct(app, upload) => {
+                    let sent = self.send_straight(app, key, parcel, upload, progress).await;
+                    if sent == Err(Failure::App) {
+                        self.refuse(Some(app));
+                    }
+                    sent
+                }
+            };
+            let Err(failure) = sent else {
+                // Another part is another file.
+                if let Way::Direct(_, upload) = way {
+                    *upload = None;
+                }
+                return Ok(());
             };
             let pause = match &failure {
                 Failure::Unreachable { whole: false, .. } => waits.next(),
@@ -301,8 +394,27 @@ impl Telegram {
             tokio::time::sleep(pause).await;
             self.runs.advance(run_id, |send| {
                 send.stage = Stage::Sending;
-                send.progress = Some(done(0.0));
+                send.progress = Some(done(way.sent() as f64 / size as f64));
             })?;
         }
+    }
+
+    /// Goes on with `upload`, or begins it.
+    async fn send_straight(
+        &self,
+        app: &Arc<App>,
+        key: &Key,
+        parcel: &Parcel<'_>,
+        upload: &mut Option<Upload>,
+        progress: impl FnMut(u64) + Send,
+    ) -> Result<(), Failure> {
+        let login = self.login(app, key).await?;
+        let upload = match upload {
+            Some(upload) => upload,
+            None => upload.insert(Upload::open(parcel.file).await?),
+        };
+        login
+            .send(app, parcel, upload, self.pace.stall, progress)
+            .await
     }
 }

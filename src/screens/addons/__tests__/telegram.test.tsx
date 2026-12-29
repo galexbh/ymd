@@ -1,10 +1,11 @@
-// Turning Telegram on: the two steps, how ymd finds the key, and what can go wrong, also with the
-// chat once it is on.
+// Turning Telegram on: how to use it, its steps, how ymd finds the key, and what can go wrong, also
+// with the chat once it is on.
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { calls, renderApp, type Harness } from "../../../app/__tests__/harness";
-import { MOCK_BOT_KEY, type MockBackendOptions } from "../../../ipc/mock";
+import { MOCK_API, MOCK_BOT_KEY, type MockBackendOptions } from "../../../ipc/mock";
 import type { ErrorCode } from "../../../ipc/types";
+import { useNav } from "../../../store/nav";
 
 const card = () => screen.getByTestId("addon-telegram");
 const dialog = () => screen.getByRole("dialog", { name: "Telegram" });
@@ -18,9 +19,11 @@ async function open(options: MockBackendOptions = {}) {
 }
 
 /** Up to the first step. */
-async function start(options?: MockBackendOptions) {
+async function start(options?: MockBackendOptions, way = "Con bot") {
   const app = await open(options);
   await press(app, "Activar");
+  await app.user.click(within(dialog()).getByRole("radio", { name: way }));
+  await press(app, "Continuar");
   await screen.findByRole("heading", { name: "Crea tu bot" });
   return app;
 }
@@ -131,6 +134,7 @@ describe("the chat of Telegram", () => {
     await app.user.click(within(ask).getByRole("button", { name: "Desactivar" }));
     await waitFor(() => expect(within(card()).getByText("Desactivado")).toBeInTheDocument());
     await press(app, "Activar");
+    await press(app, "Continuar");
     await copy(app, MOCK_BOT_KEY.replace("AAE", "BBE"));
     await screen.findByRole("heading", { name: "Vincula tu cuenta" });
     act(() => app.be.pressStart());
@@ -151,7 +155,9 @@ describe("Telegram", () => {
     // What it is mostly for goes first.
     const uses = within(dialog()).getAllByRole("heading", { level: 3 });
     expect(uses.map((use) => use.textContent)).toEqual(["Desde el teléfono", "Desde el Catálogo"]);
-    expect(within(dialog()).getByText("50 MB")).toBeInTheDocument();
+    expect(
+      within(dialog()).getByText("50 MB. Con la API de Telegram, unos 2 GB"),
+    ).toBeInTheDocument();
     expect(button("Activar")).toHaveFocus();
     expect(looks(app)).toBe(0);
   });
@@ -296,6 +302,7 @@ describe("Telegram", () => {
 
     await app.user.click(card());
     await press(app, "Activar");
+    await press(app, "Continuar");
     await screen.findByRole("heading", { name: "Vincula tu cuenta" });
     await waitFor(() => expect(app.be.snapshot().telegram.link).not.toBeNull());
     await app.user.keyboard("{Escape}");
@@ -355,7 +362,7 @@ describe("Telegram", () => {
     const app = await open({ telegram: "on" });
     await press(app, "Desactivar");
     let ask = screen.getByRole("dialog", { name: "¿Desactivar Telegram?" });
-    expect(ask).toHaveAccessibleDescription(/borra la clave de este equipo/);
+    expect(ask).toHaveAccessibleDescription(/borra tus claves de este equipo/);
     await app.user.click(within(ask).getByRole("button", { name: "Cancelar" }));
     expect(calls(app.be, "telegram_off")).toHaveLength(0);
 
@@ -374,9 +381,225 @@ describe("Telegram", () => {
     await press(app, "Desactivar");
     const ask = screen.getByRole("dialog", { name: "¿Desactivar Telegram?" });
     await app.user.click(within(ask).getByRole("button", { name: "Desactivar" }));
-    expect(await within(ask).findByText("No se pudo borrar la clave")).toBeInTheDocument();
+    expect(await within(ask).findByText("No se pudieron borrar tus claves")).toBeInTheDocument();
     app.be.setTelegramOffFails(false);
     await app.user.click(within(ask).getByRole("button", { name: "Desactivar" }));
     await waitFor(() => expect(within(card()).getByText("Desactivado")).toBeInTheDocument());
+  });
+});
+
+const API_MS = 1500;
+const heading = (name: string) => within(dialog()).getByRole("heading", { name });
+const said = (text: string | RegExp) => within(dialog()).getByText(text);
+const idField = () => within(dialog()).getByLabelText("api_id");
+const hashField = () => within(dialog()).getByLabelText("api_hash");
+
+async function fill({ user }: Harness, id = MOCK_API.id, hash = MOCK_API.hash) {
+  await user.clear(idField());
+  await user.type(idField(), id);
+  await user.clear(hashField());
+  await user.type(hashField(), hash);
+}
+
+/** Up to the step of the API. */
+async function startApi(options?: MockBackendOptions) {
+  const app = await start(options, "Con bot y API");
+  await copy(app, MOCK_BOT_KEY);
+  await screen.findByRole("heading", { name: "Configura la API" });
+  return app;
+}
+
+describe("how to use Telegram", () => {
+  it("is asked before anything else, with what each way gives and asks for", async () => {
+    const app = await open();
+    await press(app, "Activar");
+    const group = within(dialog()).getByRole("radiogroup", { name: "¿Cómo quieres usarlo?" });
+    expect(group).toHaveAccessibleDescription(/ymd nunca entra a tu cuenta personal/);
+    const bot = within(group).getByRole("radio", { name: "Con bot" });
+    const large = within(group).getByRole("radio", { name: "Con bot y API" });
+    expect(bot).toBeChecked();
+    expect(bot).toHaveFocus();
+    expect(bot).toHaveAccessibleDescription(/hasta 50 MB.*en partes.*en 2 pasos/);
+    expect(large).toHaveAccessibleDescription(/unos 2 GB.*my\.telegram\.org.*en 3 pasos/);
+
+    await app.user.keyboard("{ArrowDown}");
+    expect(large).toBeChecked();
+    expect(large).toHaveFocus();
+    expect(looks(app)).toBe(0);
+    await app.user.keyboard("{Enter}");
+    expect(heading("Crea tu bot")).toBeInTheDocument();
+    expect(said("Paso 1 de 3")).toBeInTheDocument();
+  });
+
+  it("with only the bot there are two steps, and no word of the API", async () => {
+    const app = await start();
+    expect(said("Paso 1 de 2")).toBeInTheDocument();
+    await copy(app, MOCK_BOT_KEY);
+    await screen.findByRole("heading", { name: "Vincula tu cuenta" });
+    expect(said("Paso 2 de 2")).toBeInTheDocument();
+    expect(said("Clave guardada")).toBeInTheDocument();
+  });
+
+  it("is remembered by whoever leaves it half way", async () => {
+    const app = await startApi();
+    await press(app, "Cancelar");
+    act(() => useNav.getState().navigate("catalog"));
+    act(() => useNav.getState().navigate("addons"));
+    await app.user.click(card());
+    await press(app, "Vincular");
+    expect(heading("Configura la API")).toBeInTheDocument();
+  });
+
+  it("starts from the beginning once turned off", async () => {
+    const app = await startApi();
+    await press(app, "Cancelar");
+    await app.user.click(card());
+    await press(app, "Desactivar");
+    const ask = screen.getByRole("dialog", { name: "¿Desactivar Telegram?" });
+    await app.user.click(within(ask).getByRole("button", { name: "Desactivar" }));
+    await waitFor(() => expect(within(card()).getByText("Desactivado")).toBeInTheDocument());
+    await press(app, "Activar");
+    expect(within(dialog()).getByRole("radio", { name: "Con bot" })).toBeChecked();
+  });
+});
+
+describe("the API of Telegram", () => {
+  it("is the step between the bot and the account", async () => {
+    const app = await startApi();
+    expect(said("Paso 2 de 3")).toBeInTheDocument();
+    expect(button("Abrir my.telegram.org")).toHaveFocus();
+    await press(app, "Abrir my.telegram.org");
+    expect(opened(app)).toEqual(["https://my.telegram.org"]);
+
+    expect(hashField()).toHaveAttribute("type", "password");
+    expect(hashField()).toHaveAttribute("autocomplete", "off");
+    expect(idField()).toHaveAttribute("inputmode", "numeric");
+    expect(button("Guardar")).toBeDisabled();
+    await fill(app);
+    await press(app, "Guardar");
+    expect(button("Guardar")).toHaveAttribute("aria-busy", "true");
+    await app.tick(API_MS);
+    expect(heading("Vincula tu cuenta")).toBeInTheDocument();
+    expect(said("Paso 3 de 3")).toBeInTheDocument();
+    expect(said("Clave y API guardadas")).toBeInTheDocument();
+    await waitFor(() => expect(button("Abrir mi bot")).toHaveFocus());
+
+    act(() => app.be.pressStart());
+    expect(said("2 GB. Los audios y los videos llegan enteros.")).toBeInTheDocument();
+    expect(said("En uso: archivos de hasta unos 2 GB.")).toBeInTheDocument();
+  });
+
+  it("gives a name for the app that Telegram takes, to copy", async () => {
+    const app = await startApi();
+    // Only letters and digits, from 5 to 32.
+    const name = said(/^ymd[a-z0-9]{5}$/).textContent!;
+    await app.user.click(button(`Copiar ${name}`));
+    expect(await navigator.clipboard.readText()).toBe(name);
+  });
+
+  it.each([
+    ["telegram_api", "Telegram no acepta esos datos"],
+    ["telegram_unreachable", "No se pudo conectar con Telegram"],
+    ["telegram_failed", "Algo falló con Telegram"],
+  ] as const)("says what went wrong (%s) and lets the person try again", async (code, title) => {
+    const app = await startApi();
+    app.be.setTelegramApiFails(code);
+    await fill(app);
+    await press(app, "Guardar");
+    await app.tick(API_MS);
+    expect(within(dialog()).getByRole("alert")).toHaveTextContent(title);
+    // What was typed stays, to correct it.
+    expect(idField()).toHaveValue(MOCK_API.id);
+    expect(button("Guardar")).toBeEnabled();
+
+    app.be.setTelegramApiFails(null);
+    await press(app, "Guardar");
+    expect(within(dialog()).queryByRole("alert")).toBeNull();
+    await app.tick(API_MS);
+    expect(heading("Vincula tu cuenta")).toBeInTheDocument();
+  });
+
+  it("data that was not copied whole is told without a wait", async () => {
+    const app = await startApi();
+    await fill(app, MOCK_API.id, MOCK_API.hash.slice(1));
+    await press(app, "Guardar");
+    expect(await within(dialog()).findByRole("alert")).toHaveTextContent(/api_hash tiene 32/);
+  });
+
+  it("can be left out half way", async () => {
+    const app = await startApi();
+    await press(app, "Seguir solo con el bot");
+    expect(heading("Vincula tu cuenta")).toBeInTheDocument();
+    expect(said("Paso 2 de 2")).toBeInTheDocument();
+    expect(said("Clave guardada")).toBeInTheDocument();
+    await waitFor(() => expect(button("Abrir mi bot")).toHaveFocus());
+    expect(calls(app.be, "telegram_set_api")).toHaveLength(0);
+  });
+
+  it("without a keychain it says how long the data lasts", async () => {
+    await startApi({ noKeychain: true });
+    expect(said(/duran hasta que cierres ymd/)).toBeInTheDocument();
+  });
+
+  it("can be set up later from the card, and removed", async () => {
+    const app = await open({ telegram: "on" });
+    expect(said("Para enviar archivos de hasta unos 2 GB. Es opcional.")).toBeInTheDocument();
+    await press(app, "Configurar");
+    expect(heading("Configura la API")).toBeInTheDocument();
+    expect(within(dialog()).queryByText(/^Paso/)).toBeNull();
+    expect(within(dialog()).queryByRole("button", { name: "Seguir solo con el bot" })).toBeNull();
+    await press(app, "Cancelar");
+    expect(button("Abrir el chat")).toHaveFocus();
+
+    await press(app, "Configurar");
+    await fill(app);
+    await press(app, "Guardar");
+    await app.tick(API_MS);
+    expect(said("En uso: archivos de hasta unos 2 GB.")).toBeInTheDocument();
+    expect(button("Abrir el chat")).toHaveFocus();
+    // The data is nowhere in the window, nor in what ymd announces.
+    expect(document.body.innerHTML).not.toContain(MOCK_API.hash);
+    expect(JSON.stringify(app.be.events)).not.toContain(MOCK_API.hash);
+
+    await press(app, "Quitar la API");
+    await waitFor(() => expect(button("Configurar")).toBeInTheDocument());
+    expect(said(/^50 MB\. Un audio más grande/)).toBeInTheDocument();
+    expect(app.be.snapshot().telegram).toMatchObject({ stage: "on", api: "off" });
+    await press(app, "Configurar");
+    expect(idField()).toHaveValue("");
+    expect(hashField()).toHaveValue("");
+  });
+
+  it("says when Telegram stops taking it, and the bot goes on", async () => {
+    const app = await open({ telegram: "on", telegramApi: "on" });
+    act(() => app.be.refuseTelegramApi());
+    expect(said("Telegram rechazó los datos de la API")).toBeInTheDocument();
+    expect(said(/ymd vuelve a 50 MB por archivo/)).toBeInTheDocument();
+    expect(said(/^50 MB\. Un audio más grande/)).toBeInTheDocument();
+    expect(within(card()).getByText("Activado")).toBeInTheDocument();
+    await press(app, "Configurar");
+    expect(heading("Configura la API")).toBeInTheDocument();
+    await press(app, "Cancelar");
+
+    await press(app, "Seguir solo con el bot");
+    await waitFor(() =>
+      expect(screen.queryByText("Telegram rechazó los datos de la API")).toBeNull(),
+    );
+    expect(button("Configurar")).toBeInTheDocument();
+    expect(button("Abrir el chat")).toHaveFocus();
+  });
+
+  it.each([
+    ["on", "Quitar la API"],
+    ["refused", "Seguir solo con el bot"],
+  ] as const)("a keychain that does not let go of it is told (%s)", async (telegramApi, name) => {
+    const app = await open({ telegram: "on", telegramApi });
+    app.be.setTelegramOffFails(true);
+    await press(app, name);
+    expect(await within(dialog()).findByText("No se pudo quitar la API")).toBeInTheDocument();
+    app.be.setTelegramOffFails(false);
+    await press(app, name);
+    await waitFor(() => expect(button("Configurar")).toBeInTheDocument());
+    expect(screen.queryByText("No se pudo quitar la API")).toBeNull();
   });
 });

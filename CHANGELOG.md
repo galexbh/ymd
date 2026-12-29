@@ -4,6 +4,14 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Telegram**: tu bot puede enviar archivos de hasta unos 2 GB, enteros. Hasta ahora el tope era de 50 MB. Los videos en MP4 se ven en el chat, y los de MKV y WebM llegan como archivo.
+- Al activar el add-on eliges **Con bot**, que es lo de siempre, o **Con bot y API**. Lo segundo pide registrarte una vez en my.telegram.org con tu número, y ymd te dice qué poner. Si ya usas el add-on, está en su tarjeta, en **API de Telegram → Configurar**, y no hace falta otro bot.
+- ymd entra a Telegram como tu bot, nunca con tu cuenta personal. Los datos de la API son tuyos y se guardan en el llavero del sistema. Si Telegram los rechaza algún día, ymd lo dice y sigue con el bot y sus 50 MB.
+- Si se corta internet a mitad de un archivo grande, el envío sigue por donde iba.
+- Los archivos de más de 50 MB van directo a los servidores de Telegram y no usan el proxy del sistema.
+
 ## [0.18.1] - 2026-12-29
 
 ### Cambios

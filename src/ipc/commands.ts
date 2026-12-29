@@ -126,6 +126,11 @@ export const api = {
   /** looks at the clipboard, once, for the key of a bot, and uses it; the key does not come here */
   telegramLookForKey: () => invoke<TelegramStatus>("telegram_look_for_key"),
   telegramSetKey: (key: string) => invoke<TelegramStatus>("telegram_set_key", { key }),
+  /** uses the data of the person's own Telegram app, once Telegram accepts them */
+  telegramSetApi: (apiId: string, apiHash: string) =>
+    invoke<TelegramStatus>("telegram_set_api", { apiId, apiHash }),
+  /** deletes them; the bot stays */
+  telegramForgetApi: () => invoke<TelegramStatus>("telegram_forget_api"),
   /** waits for the start button of the bot to be pressed, at the address in `link` */
   telegramLink: () => invoke<TelegramStatus>("telegram_link"),
   /** stops waiting for it; the bot stays */

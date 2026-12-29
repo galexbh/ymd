@@ -19,7 +19,6 @@ use crate::model::{
 };
 use crate::settings;
 use crate::telegram::api::{Button, Failure};
-use crate::telegram::media;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -326,7 +325,10 @@ impl Chat {
         };
         match (ended.stage, ended.error) {
             (TelegramSendStage::Done, _) => End::Arrived,
-            (TelegramSendStage::Error, Some(e)) if e.code == ErrorCode::TelegramTooLarge => {
+            // It could go whole until Telegram stopped taking the data of the app.
+            (TelegramSendStage::Error, Some(e))
+                if matches!(e.code, ErrorCode::TelegramTooLarge | ErrorCode::TelegramApi) =>
+            {
                 self.offer(order, item, card).await
             }
             (TelegramSendStage::Error, Some(e)) => self.stays(card, e.code),
@@ -359,14 +361,15 @@ impl Chat {
         let settings = telegram.env.settings();
         let preset = settings::preset(&settings, &order.preset);
         let below = preset.and_then(|preset| preset.video.max_height);
+        let limit = telegram.limits().file;
         let copy = match telegram.env.probe(&order.url).await {
-            Ok(probe) => fit::best(&probe, below, media::FILE_LIMIT),
+            Ok(probe) => fit::best(&probe, below, limit),
             Err(e) => {
                 log::warn!("telegram: no smaller copy: {}", e.detail);
                 None
             }
         };
-        let text = words.too_large(file.len(), media::FILE_LIMIT, order.seq);
+        let text = words.too_large(file.len(), limit, order.seq);
         let text = words.under(card.title.as_deref(), &text);
         let button = copy.and_then(|copy| {
             let text = words.smaller(copy.height, copy.size);

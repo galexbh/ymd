@@ -46,7 +46,7 @@ ymd owns the whole yt-dlp toolchain:
   - Transcripts saved next to a downloaded file, as `.srt` and plain text: the site's own captions or, without them, speech to text on the computer with an optional tool.
   - Translation of a transcript into 37 languages, on the computer with another optional tool, saved next to the original.
   - Voice and music apart, on the computer with another optional tool: the instrumental, only the voice or a karaoke video, saved next to the original.
-  - Downloads asked for from the user's phone, with an optional Telegram bot of their own: they share a link with the bot, it joins the queue like any other, and the file comes back in the chat. A file of the catalog can be sent there too. While it is on and ymd is open, ymd asks Telegram directly for new messages, and obeys only the linked account: there is no ymd server, no open port and no key shared by its users. It is the only add-on whose links and files leave the computer, and it says so before it is turned on.
+  - Downloads asked for from the user's phone, with an optional Telegram bot of their own: they share a link with the bot, it joins the queue like any other, and the file comes back in the chat. A file of the catalog can be sent there too. While it is on and ymd is open, ymd asks Telegram directly for new messages, and obeys only the linked account: there is no ymd server, no open port and no key shared by its users. A bot takes files of up to 50 MB; whoever wants larger ones registers an app of their own with Telegram, and those files go straight to its servers, up to about 2 GB, still as the bot and never as the person. It is the only add-on whose links and files leave the computer, and it says so before it is turned on.
   - Post-processing: embed thumbnail, metadata and subtitles; SponsorBlock.
   - Editable presets.
 - **Dependencies:**
@@ -57,7 +57,7 @@ ymd owns the whole yt-dlp toolchain:
 - **Constraints:**
   - Arguments are always passed to yt-dlp as an argv list, never through a shell.
   - Saved site passwords live only in the OS keychain and never go to disk or into process arguments.
-  - The key of the Telegram bot lives only in the OS keychain. Without one it lasts until ymd closes. It is never shown again, logged or sent to the interface.
+  - The key of the Telegram bot, and the `api_id` and `api_hash` of the person's own Telegram app if they gave them, live only in the OS keychain. Without one they last until ymd closes. They are never shown again, logged or sent to the interface. What being logged in takes is only in memory, and ends when the bot is turned off or ymd closes.
   - The cookie copy the extension keeps is stored encrypted in ymd's user-only data folder, and can be deleted in one click.
   - The one-shot video password and 2FA code typed for a single download are passed as arguments to that one yt-dlp run only, and are never stored.
   - GPL binaries are downloaded at runtime and not bundled in the installer.
