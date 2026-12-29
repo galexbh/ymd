@@ -11,7 +11,7 @@ pub async fn open_item(state: State<'_>, target: OpenTarget) -> CmdResult<()> {
     let state = Arc::clone(&state);
     blocking(move || match state.shown(&target)? {
         Shown::Opened(path) if appimage::is_own() => {
-            appimage::open(path).map_err(CommandError::unknown)
+            appimage::open_path(path).map_err(CommandError::unknown)
         }
         Shown::Opened(path) => {
             tauri_plugin_opener::open_path(path, None::<&str>).map_err(CommandError::unknown)
@@ -31,7 +31,7 @@ pub async fn open_link(url: String) -> CmdResult<()> {
         let page = open_url::web_page(&url)
             .ok_or_else(|| CommandError::unknown("only a web page can be opened"))?;
         if appimage::is_own() {
-            appimage::open(page).map_err(CommandError::unknown)
+            appimage::open_page(&page).map_err(CommandError::unknown)
         } else {
             tauri_plugin_opener::open_url(page, None::<&str>).map_err(CommandError::unknown)
         }

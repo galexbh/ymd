@@ -44,9 +44,19 @@ pub fn leave_out(cmd: &mut Command) {
     cmd.current_dir(home.unwrap_or_else(|| PathBuf::from("/")));
 }
 
-/// Opens a file, a folder or a link with the default app of a Linux desktop.
-pub fn open(target: impl AsRef<OsStr>) -> std::io::Result<()> {
-    let target = target.as_ref();
+/// Opens a file or a folder with the default app of a Linux desktop.
+pub fn open_path(path: impl AsRef<Path>) -> std::io::Result<()> {
+    // Once `xdg-open` runs, nobody hears that there is nothing there.
+    path.as_ref().metadata()?;
+    open(path.as_ref().as_os_str())
+}
+
+/// Opens a web page with the default browser of a Linux desktop.
+pub fn open_page(address: &str) -> std::io::Result<()> {
+    open(OsStr::new(address))
+}
+
+fn open(target: &OsStr) -> std::io::Result<()> {
     super::launch("xdg-open", [target])
         .or_else(|_| super::launch("gio", [OsStr::new("open"), target]))
 }
@@ -137,6 +147,14 @@ mod tests {
         for name in ITS_OWN {
             assert_eq!(changed(name, OsStr::new("1"), Path::new("/m")), Some(None));
         }
+    }
+
+    #[test]
+    fn a_file_that_is_not_there_is_told() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let told = open_path(root.path().join("moved.mp4")).map_err(|e| e.kind());
+        assert_eq!(told, Err(std::io::ErrorKind::NotFound));
+        Ok(())
     }
 
     /// AppRun names its folder with the links resolved, and `APPDIR` may not: `TMPDIR` can be one.
