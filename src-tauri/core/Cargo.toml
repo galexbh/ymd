@@ -75,3 +75,5 @@ insta = { version = "1", features = ["yaml", "json"] }
 httpmock = "0.9"
 tempfile = "3"
 pretty_assertions = "1"
+# The server of the rooms that the tests talk to.
+tokio = { version = "1", features = ["net"] }

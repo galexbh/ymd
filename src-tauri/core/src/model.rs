@@ -644,6 +644,8 @@ pub enum ErrorCode {
     RoomLimit,
     /// There is no server to open rooms in.
     RoomServerMissing,
+    /// The copy of the song that there is here is another version than that of the host.
+    RoomOtherVersion,
     /// Telegram does not accept the key of the bot, or it is no longer in the keychain.
     TelegramKey,
     /// Another program gets the messages of the bot.
@@ -1593,6 +1595,17 @@ impl std::fmt::Debug for Room {
         room.field("room_id", &self.room_id);
         room.field("phase", &self.phase).finish_non_exhaustive()
     }
+}
+
+/// What the song of a room is sung with, which is the same for everybody. Its places are those of the
+/// copy of this computer, if it has one that is the same song. No `Debug`: it has the lyrics.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomSheet {
+    pub ms: u64,
+    pub marks: LyricsMarks,
+    pub lines: Vec<LyricLine>,
+    pub notes: Vec<KaraokeNote>,
 }
 
 /// How somebody sings their turn in a room. The song, the difficulty and the name are those of the

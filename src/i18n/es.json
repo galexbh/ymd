@@ -217,6 +217,10 @@
       "title": "Todavía no tienes un servidor para tus salas",
       "action": "Pulsa Conectar con Cloudflare y ymd lo monta en tu cuenta."
     },
+    "room_other_version": {
+      "title": "Tu copia es otra versión de la canción",
+      "action": "Descarga la misma que tiene quien creó la sala, o quédate a mirar."
+    },
     "telegram_key": {
       "title": "Telegram no acepta la clave de tu bot",
       "action": "Abre Telegram en Add-ons, desactívalo y vuelve a activarlo con una clave nueva."

@@ -1,4 +1,3 @@
-use super::turns::Ended;
 use super::*;
 use crate::model::{CmdResult, ErrorCode, RoomCharacter, RoomCopy, RoomTurnState, SingVerdict};
 use crate::rooms::say::{Turn, TurnState};
@@ -49,6 +48,8 @@ struct Party {
     cut: Option<u8>,
     /// Those that heard something, with the turn, or that had to be quiet.
     heard: Vec<(u8, Option<u32>)>,
+    /// Those that were told that a turn is over.
+    over: Vec<(u8, u32)>,
 }
 
 impl Party {
@@ -61,6 +62,7 @@ impl Party {
             singer: None,
             cut: None,
             heard: Vec::new(),
+            over: Vec::new(),
         };
         party.server(0, comes(0, &[0], &[]));
         for id in 1..many {
@@ -126,7 +128,7 @@ impl Party {
             };
             match one {
                 Do::Ask(ToServer::Singer { id }) => self.singer = id,
-                Do::Say(to, said) => {
+                Do::Say(to, said) | Do::SayLast(to, said) => {
                     for id in others(to) {
                         let to_do = self.all[usize::from(id)].said(who, said.clone());
                         self.does(id, to_do);
@@ -161,6 +163,7 @@ impl Party {
                 }
                 Do::Hear(go, _) => self.heard.push((who, Some(go.turn))),
                 Do::Hush => self.heard.push((who, None)),
+                Do::Over(go) => self.over.push((who, go.turn)),
                 Do::Ask(_) | Do::Close => {}
             }
         }
@@ -278,8 +281,10 @@ fn they_sing_by_turns() {
     assert_eq!(party.heard, [(0, Some(go.turn)), (2, Some(go.turn))]);
     party.ends(1, go, Ended::Sung(GOOD));
     assert_eq!(party.table()[0], (1, Done, Some(8420)));
-    // Its end can still be on its way.
+    // Its end is still heard.
     assert_eq!(party.heard.len(), 2);
+    party.over.sort();
+    assert_eq!(party.over, [(0, go.turn), (2, go.turn)]);
     assert_eq!(party.singer, Some(0));
     let go = party.begin(0);
     assert_eq!(party.table()[1], (0, Singing, None));
@@ -480,6 +485,8 @@ fn a_room_that_started_over_has_nobody_else() {
     party.server(2, FromServer::read(again).unwrap());
     let guest = party.all[2].room();
     assert_eq!((guest.me, guest.people.len()), (1, 1));
+    // They still have the song.
+    assert_eq!(guest.people[0].copy, RoomCopy::Ready);
 }
 
 /// F6: the points stay, and whoever was singing starts again.

@@ -65,6 +65,7 @@ const ERROR_CODES = {
   room_unreachable: true,
   room_limit: true,
   room_server_missing: true,
+  room_other_version: true,
   telegram_key: true,
   telegram_busy: true,
   telegram_blocked: true,

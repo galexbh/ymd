@@ -354,6 +354,8 @@ export type ErrorCode =
   | "room_limit"
   /** there is no server to open rooms in */
   | "room_server_missing"
+  /** the copy of the song that there is here is another version than that of the host */
+  | "room_other_version"
   /** Telegram does not accept the key of the bot, or it is no longer in the keychain */
   | "telegram_key"
   /** another program gets the messages of the bot */
@@ -1011,6 +1013,16 @@ export interface Room {
   playing: boolean;
   /** nobody hears who sings here: only their points go out */
   muted: boolean;
+}
+
+/** What the song of a room is sung with, which is the same for everybody. Its places are those of the
+ * copy of this computer, if it has one that is the same song. */
+export interface RoomSheet {
+  /** how long the song is, in milliseconds */
+  ms: number;
+  marks: LyricsMarks;
+  lines: LyricLine[];
+  notes: KaraokeNote[];
 }
 
 /** How somebody sings their turn in a room. The song, the difficulty and the name are those of the

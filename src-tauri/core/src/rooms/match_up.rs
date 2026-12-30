@@ -12,8 +12,8 @@
 
 /// Milliseconds of each value.
 const STEP: f64 = 100.0;
-/// How far one can begin from the other, in values: two minutes.
-const FURTHEST: usize = 1200;
+/// How far one can begin from the other, in values: a minute. The program that plays them takes no more.
+const FURTHEST: usize = 600;
 /// How much of the song of the host has to be in the other copy.
 const COVERED: f64 = 0.9;
 /// The values of each stretch, and of the shortest song that can be told from another one.
@@ -253,7 +253,7 @@ mod tests {
         for (seed, bpm) in [(1, 92.0), (2, 121.0), (3, 174.0), (4, 66.0)] {
             let whole = song(seed, bpm, 200);
             let host = loudness(&whole, 0.0);
-            for ms in [0, 5, 20, 45, 50, 55, 80, 95, 100, 730, 15_335, 61_000] {
+            for ms in [0, 5, 20, 45, 50, 55, 80, 95, 100, 730, 15_335, 59_000] {
                 // A copy that begins later, one that begins sooner, and one that ends sooner.
                 let later = after(ms, &whole);
                 let found = match_up(&host, &loudness(&later, 0.0));

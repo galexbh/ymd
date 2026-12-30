@@ -44,8 +44,7 @@ impl State {
         }
     }
 
-    /// The host changes the song, or takes it away. The table starts again. How the copy of the host
-    /// goes is still to be told ([`State::copy`]).
+    /// The host changes the song, or takes it away. The table starts again.
     pub fn choose(
         &mut self,
         song: Option<(Chosen, Arc<Sheet>, Arc<[String]>)>,
@@ -63,6 +62,7 @@ impl State {
         to_do.push(Do::Tell(ALL, self.song_now()));
         if let Some(song) = &self.song {
             to_do.push(Do::Hand(ALL, song.number, Arc::clone(&song.texts)));
+            to_do.push(Do::Look);
         }
         to_do.extend(self.tells_table());
         Ok(to_do)

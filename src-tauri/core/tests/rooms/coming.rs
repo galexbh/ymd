@@ -1,0 +1,363 @@
+//! Coming into a room, being in it, losing it and leaving it.
+
+use super::server::{a_moment, Answer, Server};
+use super::ymd::{together, Ymd};
+use pretty_assertions::assert_eq;
+use std::time::Duration;
+use ymd_core::model::{ErrorCode, Room, RoomCharacter, RoomMe, RoomOut, RoomPhase};
+
+const OVER: RoomPhase = RoomPhase::Out {
+    why: RoomOut::Over,
+    until: None,
+};
+
+fn names(room: &Room) -> Vec<&str> {
+    room.people.iter().map(|person| &*person.name).collect()
+}
+
+/// S1.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nothing_connects_by_itself() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    // Having songs, looking at an invitation and not being in a room ask nobody for anything.
+    ana.has(1, 0);
+    ana.rooms.songs_changed();
+    assert!(ana.rooms.room().is_none());
+    let invitation = {
+        let there = ana.opens().await;
+        ana.rooms.leave().await;
+        there
+    };
+    let before = server.requests().len();
+    assert_eq!(
+        beto.rooms.read(&invitation).unwrap(),
+        "ymd-rooms.ana.workers.dev"
+    );
+    beto.rooms.leave().await;
+    assert!(beto.rooms.get_song().is_err() && beto.rooms.start().is_err());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Nor does whoever left.
+    assert_eq!(server.requests().len(), before);
+    assert_eq!(before, 1);
+    assert!(ana.rooms.room().is_none());
+}
+
+/// F2: the host lets everybody in, one by one, and puts somebody out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn who_is_put_out_hears_nothing_more() {
+    let server = Server::new().await;
+    let (ana, beto, caro) = (
+        Ymd::new("Ana", &server),
+        Ymd::new("Beto", &server),
+        Ymd::new("Caro", &server),
+    );
+    let invitation = ana.opens().await;
+    let character = Some(RoomCharacter {
+        id: "xolo-1".into(),
+        version: 1,
+    });
+    let me = RoomMe {
+        name: "  Beto \u{202e}\n".into(),
+        character: character.clone(),
+    };
+    beto.rooms.join(&invitation, me).await.unwrap();
+    let room = ana.until("a knock", |room| !room.knocks.is_empty()).await;
+    assert_eq!(
+        (&*room.knocks[0].name, &room.knocks[0].character),
+        ("Beto", &character)
+    );
+    // Not this time.
+    ana.rooms.answer(room.knocks[0].call, false).unwrap();
+    let refused = RoomPhase::Out {
+        why: RoomOut::Refused,
+        until: None,
+    };
+    beto.until("refused", |room| room.phase == refused).await;
+    beto.rooms.leave().await;
+    together_with(&ana, &invitation, &[&beto, &caro]).await;
+    for ymd in [&ana, &beto, &caro] {
+        assert_eq!(names(&ymd.room()), ["Ana", "Beto", "Caro"]);
+        assert_eq!(ymd.room().invitation.is_some(), ymd.name == "Ana");
+    }
+
+    assert!(beto.rooms.put_out(2).is_err(), "only the host");
+    ana.rooms.put_out(1).unwrap();
+    let out = RoomPhase::Out {
+        why: RoomOut::PutOut,
+        until: None,
+    };
+    beto.until("out", |room| room.phase == out).await;
+    caro.until("without them", |room| room.people.len() == 2)
+        .await;
+    let new = ana.room().invitation.unwrap();
+    assert_ne!(new, invitation);
+    // What they had is of no use, and who stays is still there.
+    beto.rooms.leave().await;
+    let no = beto.rooms.join(&invitation, beto.me()).await.unwrap_err();
+    assert_eq!(no.code, ErrorCode::RoomNotFound);
+    assert!(beto.rooms.room().is_none());
+    caro.rooms.listen(true).unwrap();
+    ana.until("Caro is there", |room| room.people[1].listens)
+        .await;
+    assert_eq!(server.cuts(), [""; 0]);
+}
+
+/// The same as `together`, in a room that is open already.
+async fn together_with(host: &Ymd, invitation: &str, guests: &[&Ymd]) {
+    for guest in guests {
+        let many = host.room().people.len();
+        guest.rooms.join(invitation, guest.me()).await.unwrap();
+        let room = host.until("a knock", |room| !room.knocks.is_empty()).await;
+        host.rooms.answer(room.knocks[0].call, true).unwrap();
+        host.until("they are in", |room| room.people.len() > many)
+            .await;
+    }
+    for guest in guests {
+        guest
+            .until("everybody", |room| room.people.len() == guests.len() + 1)
+            .await;
+    }
+}
+
+/// F6, for a guest and for the host. What happened meanwhile is told to whoever comes back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cut_does_not_end_the_room() {
+    let server = Server::new().await;
+    let (ana, beto, caro) = (
+        Ymd::new("Ana", &server),
+        Ymd::new("Beto", &server),
+        Ymd::new("Caro", &server),
+    );
+    let item = ana.has(1, 0);
+    beto.has(1, 0);
+    caro.has(1, 0);
+    together(&[&ana, &beto, &caro]).await;
+    server.is_down(true);
+    server.cut(1).await;
+    beto.until("lost", |room| room.phase == RoomPhase::Lost)
+        .await;
+    let away = |room: &Room| room.people[1].away_until.is_some();
+    ana.until("Beto is away", away).await;
+    caro.until("Beto is away", away).await;
+    ana.rooms.song(Some(item)).await.unwrap();
+    server.is_down(false);
+    let room = beto.is_in().await;
+    assert_eq!(room.me, 1);
+    for ymd in [&ana, &beto, &caro] {
+        ymd.is_ready(3).await;
+        assert!(!away(&ymd.room()));
+    }
+
+    server.is_down(true);
+    server.cut(0).await;
+    ana.until("lost", |room| room.phase == RoomPhase::Lost)
+        .await;
+    caro.until("Ana is away", |room| room.people[0].away_until.is_some())
+        .await;
+    // Without the host nobody orders, and she can do nothing either.
+    let e = ana.rooms.start().unwrap_err();
+    assert_eq!(e.code, ErrorCode::RoomUnreachable);
+    caro.rooms.listen(true).unwrap();
+    let me = RoomMe {
+        name: "Carolina".into(),
+        character: None,
+    };
+    caro.rooms.me(&me).unwrap();
+    server.is_down(false);
+    ana.is_in().await;
+    for ymd in [&ana, &beto, &caro] {
+        let is = |room: &Room| {
+            let caro = &room.people[2];
+            (&*caro.name, caro.listens, room.people[0].away_until) == ("Carolina", true, None)
+        };
+        ymd.until("Caro listens", is).await;
+        assert_eq!(names(&ymd.room()), ["Ana", "Beto", "Carolina"]);
+    }
+    assert_eq!(server.cuts(), [""; 0]);
+}
+
+/// Cloudflare can start the object of a room again. The host opens it as it was, and the others knock
+/// with the invitation they had.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_server_that_forgot_the_room_gets_it_again() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    let item = ana.has(1, 0);
+    beto.has(1, 0);
+    together(&[&ana, &beto]).await;
+    ana.rooms.song(Some(item)).await.unwrap();
+    beto.is_ready(2).await;
+    let invitation = ana.room().invitation;
+    server.forgets().await;
+    beto.until("at the door", |room| room.phase == RoomPhase::Waiting)
+        .await;
+    let room = ana.until("a knock", |room| !room.knocks.is_empty()).await;
+    assert_eq!((room.phase, room.invitation), (RoomPhase::In, invitation));
+    ana.rooms.answer(room.knocks[0].call, true).unwrap();
+    for ymd in [&ana, &beto] {
+        let room = ymd.is_ready(2).await;
+        assert_eq!(names(&room), ["Ana", "Beto"]);
+        assert!(room.song.is_some());
+    }
+    assert_eq!(server.cuts(), [""; 0]);
+}
+
+/// Whoever opens it ends it, and nobody looks for it any more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_room_ends_when_the_host_leaves() {
+    let server = Server::new().await;
+    let (ana, beto, caro) = (
+        Ymd::new("Ana", &server),
+        Ymd::new("Beto", &server),
+        Ymd::new("Caro", &server),
+    );
+    together(&[&ana, &beto, &caro]).await;
+    let again = ana.rooms.open(ana.me()).await.unwrap_err();
+    assert_eq!(again.detail, "there is a room already");
+    // A guest only leaves.
+    beto.rooms.leave().await;
+    ana.until("Beto left", |room| room.people.len() == 2).await;
+    ana.rooms.leave().await;
+    assert!(ana.rooms.room().is_none());
+    caro.until("over", |room| room.phase == OVER).await;
+    let before = server.requests().len();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(server.requests().len(), before);
+    // It is still shown until they leave, and then there can be another one.
+    caro.rooms.leave().await;
+    assert!(caro.rooms.room().is_none());
+    caro.opens().await;
+}
+
+/// It is looked for during a time, and not for ever.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_connection_that_does_not_come_back_ends_the_room() {
+    let server = Server::new().await;
+    let patience = ymd_core::rooms::link::Patience {
+        lost: Duration::from_millis(600),
+        ..super::ymd::hurry()
+    };
+    let ana = Ymd::at("Ana", server.origin(), patience);
+    ana.opens().await;
+    server.is_down(true);
+    server.cut(0).await;
+    let lost = RoomPhase::Out {
+        why: RoomOut::Lost,
+        until: None,
+    };
+    ana.until("lost for good", |room| room.phase == lost).await;
+    assert!(ana.rooms.start().is_err());
+}
+
+/// F7, before coming in and once inside.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_daily_limit_is_told() {
+    let server = Server::new().await;
+    let ana = Ymd::new("Ana", &server);
+    ana.opens().await;
+    let limit = Answer {
+        status: 429,
+        headers: String::new(),
+        body: "error code: 1027".into(),
+    };
+    server.answers(Some(limit));
+    server.cut(0).await;
+    let is = |room: &Room| {
+        matches!(
+            room.phase,
+            RoomPhase::Out {
+                why: RoomOut::Limit,
+                ..
+            }
+        )
+    };
+    let room = ana.until("the limit", is).await;
+    let tomorrow = chrono::Utc::now().date_naive() + chrono::Days::new(1);
+    let midnight = tomorrow.and_time(chrono::NaiveTime::MIN).and_utc();
+    let RoomPhase::Out { until, .. } = room.phase else {
+        unreachable!()
+    };
+    assert_eq!(until, Some(midnight.timestamp_millis()));
+    ana.rooms.leave().await;
+    let e = ana.rooms.open(ana.me()).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::RoomLimit);
+    assert_eq!(e.detail, midnight.to_rfc3339());
+    assert!(ana.rooms.room().is_none());
+}
+
+/// S6: neither what is pasted nor what a server answers takes ymd anywhere else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_invitation_cannot_lead_elsewhere() {
+    let (server, other) = (Server::new().await, Server::new().await);
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    let invitation = ana.opens().await;
+    let pieces = invitation.split_once('#').unwrap().1;
+    for place in [
+        "http://ymd-rooms.ana.workers.dev/",
+        "https://ymd-rooms.ana.workers.dev.evil.com/",
+        "https://evil.com/",
+        "https://ana@evil.workers.dev:8443/",
+        "https://127.0.0.1/",
+    ] {
+        let bad = format!("{place}#{pieces}");
+        for e in [
+            beto.rooms.read(&bad).unwrap_err(),
+            beto.rooms.join(&bad, beto.me()).await.unwrap_err(),
+        ] {
+            assert_eq!(e.code, ErrorCode::RoomInvitation, "{place}");
+            assert!(!e.detail.contains(pieces) && !e.detail.contains("evil"));
+        }
+    }
+    assert_eq!(server.requests().len(), 1);
+    for status in [301, 302, 307, 308] {
+        server.answers(Some(Answer {
+            status,
+            headers: format!(
+                "Location: {}/v1/rooms/{}\r\n",
+                other.origin(),
+                "a".repeat(22)
+            ),
+            body: String::new(),
+        }));
+        let e = beto.rooms.join(&invitation, beto.me()).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::RoomUnreachable, "{status}");
+    }
+    a_moment().await;
+    assert_eq!(other.requests().len(), 0);
+}
+
+/// Each answer says what to do about it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn why_there_is_no_way_in_is_told() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    for (status, code) in [
+        (403, ErrorCode::RoomServerMissing),
+        (404, ErrorCode::RoomNotFound),
+        (200, ErrorCode::RoomUnreachable),
+        (500, ErrorCode::RoomUnreachable),
+        (503, ErrorCode::RoomUnreachable),
+    ] {
+        server.answers(Some(Answer {
+            status,
+            headers: String::new(),
+            body: "<html>".repeat(2000),
+        }));
+        let e = ana.rooms.open(ana.me()).await.unwrap_err();
+        assert_eq!(e.code, code, "{status}");
+        assert!(!e.detail.contains("127.0.0.1"), "{}", e.detail);
+        assert!(ana.rooms.room().is_none());
+    }
+    server.answers(None);
+    server.is_down(true);
+    let e = ana.rooms.open(ana.me()).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::RoomUnreachable);
+    server.is_down(false);
+    // Somebody who gets tired of waiting at the door.
+    let invitation = ana.opens().await;
+    beto.rooms.join(&invitation, beto.me()).await.unwrap();
+    ana.until("a knock", |room| room.knocks.len() == 1).await;
+    beto.rooms.leave().await;
+    ana.until("nobody", |room| room.knocks.is_empty()).await;
+}

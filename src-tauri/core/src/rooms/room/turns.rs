@@ -252,16 +252,17 @@ impl State {
         self.loses_turn().into_iter().collect()
     }
 
-    /// What was being sung is no longer in the table, or somebody left it. One that is done goes on:
-    /// here its end can still be on its way.
+    /// What was being sung is no longer in the table, somebody left it or it is done. Then what is
+    /// left to hear of it goes on.
     fn loses_turn(&mut self) -> Option<Do> {
         let go = self.go?;
-        let turn = self.turn(go.turn).map(|turn| turn.state);
-        if turn.is_some_and(|state| state != RoomTurnState::Left) {
-            return None;
-        }
+        let how = match self.turn(go.turn).map(|turn| turn.state) {
+            Some(RoomTurnState::Next | RoomTurnState::Singing) => return None,
+            Some(RoomTurnState::Done) => Do::Over(go),
+            Some(RoomTurnState::Left) | None => Do::Hush,
+        };
         self.go = None;
-        Some(Do::Hush)
+        Some(how)
     }
 
     /// The song came after the table: the best line of somebody is one of it.
@@ -355,7 +356,7 @@ impl State {
             (Ended::Failed, true) => self.stops(me, turn, true),
             (Ended::Sung(points), false) => {
                 self.done = Some((turn, points));
-                vec![Do::Say(HOST, Said::Sung { turn, points })]
+                vec![Do::SayLast(HOST, Said::Sung { turn, points })]
             }
             (Ended::Left | Ended::Failed, false) => {
                 let again = how == Ended::Failed;

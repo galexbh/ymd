@@ -25,6 +25,7 @@ use crate::model::{CommandError, JobId, Room, RoomOut, RoomPerson, RoomPhase, Si
 use people::{person, Call};
 use song::{copy_of, Song};
 use std::sync::Arc;
+pub use turns::Ended;
 
 /// How long the place of somebody without a connection waits, in milliseconds.
 const PLACE_WAITS: i64 = 2 * 60 * 1000;
@@ -35,6 +36,8 @@ pub enum Do {
     Ask(ToServer),
     /// Says something to somebody, or to [`ALL`].
     Say(u8, Said),
+    /// The same, once the voice that is on its way is out.
+    SayLast(u8, Said),
     /// The same, as the host.
     Tell(u8, Order),
     /// All that there is to know of the song, in its parts.
@@ -45,6 +48,8 @@ pub enum Do {
     Look,
     /// Somebody else sings this.
     Hear(Go, Beat),
+    /// Whoever sang this got to the end, and nothing more of it comes.
+    Over(Go),
     /// Nothing of the song sounds here any more, nor of who sings it.
     Hush,
     /// Leaves the server.
@@ -249,7 +254,11 @@ impl State {
             self.forget(id);
         }
         if self.person(me).is_none() {
-            let mine = person(me, &self.mine);
+            let mut mine = person(me, &self.mine);
+            mine.listens = self.listens == Some(true);
+            if let Some((_, copy, progress)) = self.copy {
+                mine.copy = copy_of(copy, progress);
+            }
             self.room.people.push(mine);
         }
         self.away.retain(|(id, _)| *id != me);

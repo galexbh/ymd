@@ -148,6 +148,15 @@ impl Invitation {
         whole.ok_or_else(|| wrong("a piece of it is missing"))
     }
 
+    /// To the same room, for who was not put out of it.
+    pub fn with_other_door(&self) -> CmdResult<Self> {
+        let door = Door::fresh()?;
+        Ok(Self {
+            door,
+            ..self.clone()
+        })
+    }
+
     pub fn link(&self) -> String {
         let (room, secret) = (self.room.text(), encode(&self.secret.0));
         let (server, door) = (self.server.as_str(), self.door.text());
