@@ -1156,6 +1156,7 @@
         "youAreHeard": "Te oyen",
         "youAreNot": "No te oyen",
         "youMayNot": "Quizá no te oyen",
+        "nobody": "Nadie te oye",
         "voiceOf": "Voz de {{name}}",
         "silent": "{{name}} apagó su voz",
         "waitFor": "Los demás te esperan.",

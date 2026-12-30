@@ -28,7 +28,7 @@ import { useStreak } from "../stage/useStreak";
 import { Answers } from "./Answers";
 import { leaveRoom, useAsk } from "./ask";
 import { answer } from "./invitation";
-import { hostOf, performerOf, personOf } from "./people";
+import { hostOf, isAnyoneThere, performerOf, personOf } from "./people";
 import { RoomPlayer, isGone } from "./player";
 import { Queue } from "./Queue";
 import { RoomResults } from "./Results";
@@ -196,8 +196,11 @@ export function Performance({
   const stopped = phase === "paused" || phase === "failed";
   const plays = goes && !stopped && phase !== "gone";
 
-  /** Their voice goes out, and nothing says that it gets there. */
-  const doubt = singing && plays && room.unheard && !room.muted ? "youMayNot" : null;
+  /** Their voice goes out, and nobody is there, or nothing says that it gets to them. */
+  const unheard = !isAnyoneThere(room) ? "nobody" : room.unheard ? "youMayNot" : null;
+  const doubt = singing && plays && !room.muted ? unheard : null;
+  const isMute = doubt === "nobody" || !!other?.muted;
+  const hears = doubt === "youMayNot" ? WifiOff : isMute ? EarOff : mine ? Mic : Ear;
 
   const [leaving, setLeaving] = useState(false);
   const out = () => {
@@ -458,7 +461,7 @@ export function Performance({
         )}
         {plays && turn && phase !== "coming" && (
           <div className={cx(k.mic, s.hears)} data-doubt={!!doubt || undefined}>
-            <Icon icon={doubt ? WifiOff : mine ? Mic : other?.muted ? EarOff : Ear} size={16} />
+            <Icon icon={hears} size={16} />
             <span>
               {mine
                 ? t(`karaoke.room.sing.${doubt ?? (room.muted ? "youAreNot" : "youAreHeard")}`)

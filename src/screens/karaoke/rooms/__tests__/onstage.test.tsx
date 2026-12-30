@@ -523,6 +523,24 @@ describe("without connection", () => {
     expect(within(stage()).getAllByRole("status")[2]).toBeEmptyDOMElement();
   });
 
+  it("does not say that somebody hears while nobody else is there", async () => {
+    const room = await singing();
+    const says = (text: string) => screen.queryByText(text, { ignore: "[role=status]" });
+    await room.others((rooms) => rooms.loses(1));
+    expect(says("Te oyen")).toBeVisible();
+    await room.others((rooms) => rooms.loses(2));
+    expect(says("Nadie te oye")).toBeVisible();
+    expect(says("Te oyen")).toBeNull();
+    expect(within(stage()).getAllByRole("status")[2]).toHaveTextContent("Nadie te oye");
+    expect(phase()).toBe("playing");
+    // It is known for sure, whatever the server answers.
+    await room.others((rooms) => rooms.setUnheard(true));
+    expect(says("Nadie te oye")).toBeVisible();
+    await room.others((rooms) => [rooms.setUnheard(false), rooms.returns(2)]);
+    expect(says("Te oyen")).toBeVisible();
+    expect(within(stage()).getAllByRole("status")[2]).toBeEmptyDOMElement();
+  });
+
   it("goes on with the own turn where it was, with its points", async () => {
     const room = await singing();
     const before = points();

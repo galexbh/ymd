@@ -1156,6 +1156,7 @@
         "youAreHeard": "They hear you",
         "youAreNot": "They don't hear you",
         "youMayNot": "They may not hear you",
+        "nobody": "Nobody hears you",
         "voiceOf": "{{name}}'s voice",
         "silent": "{{name}} is muted",
         "waitFor": "The others are waiting for you.",

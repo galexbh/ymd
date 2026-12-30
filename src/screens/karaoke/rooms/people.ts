@@ -14,6 +14,10 @@ export const isAway = ({ awayUntil }: RoomPerson) => awayUntil !== null;
 /** Nothing of theirs is missing to begin. */
 export const isReady = (one: RoomPerson) => one.copy.kind === "ready" && !isAway(one);
 
+/** Somebody else is there with the song, and hears who sings. */
+export const isAnyoneThere = ({ people, me }: Pick<Room, "people" | "me">): boolean =>
+  people.some((one) => one.id !== me && isReady(one));
+
 /** Those who sing, and then those who only listen. Whoever is not in `order` yet goes after the
  * others, as they came. */
 export function lineOf(people: RoomPerson[], order: number[]): RoomPerson[] {
