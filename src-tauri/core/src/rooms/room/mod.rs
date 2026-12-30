@@ -19,7 +19,7 @@ use super::parts::Parts;
 use super::say::{self, Card, Chosen, Order, Points, Said};
 use super::sheet::Sheet;
 use super::trust;
-use super::wire::{FromServer, Seat, ToServer, Why, ALL, HOST};
+use super::wire::{FromServer, Seat, ToServer, Why, ALL, HOST, PLACE_WAITS};
 use crate::karaoke::share::Beat;
 use crate::model::{
     CommandError, JobId, Room, RoomCopy, RoomOut, RoomPerson, RoomPhase, RoomSong, SingDifficulty,
@@ -30,9 +30,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use turns::Begun;
 pub use turns::Ended;
-
-/// How long the place of somebody without a connection waits, in milliseconds.
-const PLACE_WAITS: i64 = 2 * 60 * 1000;
 
 /// What there is to do after something happens, in this order.
 pub enum Do {
@@ -112,6 +109,11 @@ fn empty(room_id: JobId, server: String) -> Room {
         muted: false,
         unheard: false,
     }
+}
+
+/// When the place of somebody stops waiting for them, if they have `left` seconds at `now`.
+fn waits_until(now: i64, left: i64) -> i64 {
+    now.saturating_add(left.saturating_mul(1000))
 }
 
 fn wrong(why: &str) -> CommandError {
@@ -199,9 +201,10 @@ impl State {
                 }
                 let left = i64::try_from(left).unwrap_or(0).saturating_mul(1000);
                 self.room.ends_at = now.saturating_add(left);
-                // Nobody says since when. They have that at most.
-                let until = now.saturating_add(PLACE_WAITS);
-                self.away = away.into_iter().map(|id| (id, until)).collect();
+                let away = away.into_iter();
+                self.away = away
+                    .map(|one| (one.id, waits_until(now, one.left)))
+                    .collect();
                 self.comes_in(you, &people, door)
             }
             // The host calls at no door.
@@ -215,7 +218,7 @@ impl State {
             FromServer::Joined { id, call } => self.joined(id, call, door),
             FromServer::Away { id } => {
                 self.away.retain(|(other, _)| *other != id);
-                self.away.push((id, now.saturating_add(PLACE_WAITS)));
+                self.away.push((id, waits_until(now, PLACE_WAITS)));
                 self.shows_away();
                 self.cut(id)
             }

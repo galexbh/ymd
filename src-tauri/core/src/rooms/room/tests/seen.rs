@@ -1,6 +1,6 @@
 //! What each one sees of the others.
 
-use super::party::Party;
+use super::party::{comes, Party};
 use super::*;
 use pretty_assertions::assert_eq;
 
@@ -96,4 +96,29 @@ fn whoever_is_not_heard_for_now_goes_on() {
     party.all[1].quiet(true);
     party.cut(1);
     assert!(!party.all[1].room().unheard);
+}
+
+/// F6: whoever comes in late sees the same time as the others for who lost the connection. The server
+/// says it, so it is never more than what it can be.
+#[test]
+fn how_long_a_place_waits_is_the_same_for_everybody() {
+    let mut party = Party::of(3);
+    let until = |state: &State| -> Vec<_> {
+        let people = state.room().people.iter();
+        people.map(|person| person.away_until).collect()
+    };
+    party.all[0].server(FromServer::Away { id: 1 }, None, 5000);
+    assert_eq!(until(&party.all[0]), [None, Some(125_000), None]);
+    // 28 seconds later.
+    let late = |left: i64| {
+        let mut late = State::new("s".into(), None, &card("Eva"));
+        late.server(comes(3, &[0, 1, 2, 3], &[(1, left)]), None, 33_000);
+        late.ordered(HOST, party.all[0].people());
+        until(&late)
+    };
+    assert_eq!(late(92), [None, Some(125_000), None]);
+    assert_eq!(late(0), [None, Some(33_000), None]);
+    assert_eq!(late(-7), late(0));
+    assert_eq!(late(i64::MIN), late(0));
+    assert_eq!(late(i64::MAX), late(120));
 }

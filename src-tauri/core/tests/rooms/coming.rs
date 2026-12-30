@@ -1,5 +1,6 @@
 //! Coming into a room, being in it, losing it and leaving it.
 
+use super::hostile::Guest;
 use super::server::{a_moment, Answer, Server, KEY};
 use super::way::Way;
 use super::ymd::{hurry, together, Ymd};
@@ -251,6 +252,26 @@ async fn a_cut_does_not_end_the_room() {
         assert_eq!(names(&ymd.room()), ["Ana", "Beto", "Carolina"]);
     }
     assert_eq!(server.cuts(), [""; 0]);
+}
+
+/// F6: whoever comes in late sees the same time as the others for who lost the connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn whoever_comes_in_late_sees_how_long_a_place_waits() {
+    let server = Server::new().await;
+    let (ana, caro) = (Ymd::new("Ana", &server), Ymd::new("Caro", &server));
+    let invitation = ana.opens().await;
+    let eva = Guest::comes(&ana, &server, "Eva").await;
+    drop(eva);
+    let is_away = |room: &Room| room.people.len() > 1 && room.people[1].away_until.is_some();
+    let until = |room: Room| room.people[1].away_until.unwrap();
+    let seen = until(ana.until("Eva is away", is_away).await);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    caro.rooms.join(&invitation, caro.me()).await.unwrap();
+    let room = ana.until("a knock", |room| !room.knocks.is_empty()).await;
+    ana.rooms.answer(room.knocks[0].call, true).unwrap();
+    let late = until(caro.until("Eva is away", is_away).await);
+    // The server says it in whole seconds.
+    assert!((late - seen).abs() < 2000, "{late} and {seen}");
 }
 
 /// Cloudflare can start the object of a room again. The host opens it as it was, and the others knock

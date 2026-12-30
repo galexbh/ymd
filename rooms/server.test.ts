@@ -653,12 +653,31 @@ describe("coming and going", () => {
     host.says({ t: "singer", id: ana.id });
     ana.socket.losesConnection();
     await comesIn(host).then(({ socket }) => {
-      expect(socket.told("in")[0].away).toEqual([ana.id]);
+      expect(socket.told("in")[0].away).toEqual([{ id: ana.id, left: 120 }]);
       socket.says({ t: "leave" });
     });
     await pass(125 * SECOND, host, beto.socket);
     expect(host.told("left").at(-1)).toEqual({ t: "left", id: ana.id });
     expect((await call(`Seat ${ana.seat}`)).status).toBe(404);
+  });
+
+  it("whoever comes in late is told how long the seat of who is away still waits", async () => {
+    const host = await openRoom();
+    const [ana, beto] = [await comesIn(host), await comesIn(host)];
+    ana.socket.losesConnection();
+    await pass(28_500, host, beto.socket);
+    const awayFor = (socket: FakeSocket) => socket.told("in")[0].away;
+    // Whole seconds, as those of the room.
+    const { socket } = await comesIn(host);
+    expect(awayFor(socket)).toEqual([{ id: ana.id, left: 92 }]);
+    // Also whoever comes back, and of each one their own.
+    beto.socket.losesConnection();
+    await pass(10 * SECOND, host, socket);
+    const back = await connect(`Seat ${beto.seat}`);
+    expect(awayFor(back)).toEqual([{ id: ana.id, left: 81 }]);
+    // The room looks every 5 seconds, so a seat can be there for a while without any time.
+    await pass(83 * SECOND, host, socket, back);
+    expect(awayFor((await comesIn(host)).socket)).toEqual([{ id: ana.id, left: 0 }]);
   });
 
   it("a second connection with the same seat replaces the first", async () => {

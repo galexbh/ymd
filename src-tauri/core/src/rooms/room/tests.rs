@@ -475,7 +475,7 @@ fn who_the_host_does_not_know_is_put_out() {
     host.knock(12, Some(card("Caro")));
     host.answer(12, true).unwrap();
     host.lost();
-    let to_do = host.server(comes(0, &[0, 1, 2], &[1]), Some(&door), 0);
+    let to_do = host.server(comes(0, &[0, 1, 2], &[(1, 92)]), Some(&door), 0);
     assert!(matches!(&to_do[0], Do::Ask(ToServer::Open { door: said }) if said == door.text()));
     assert_eq!(puts_out(&to_do, &door), [1, 2]);
     assert_eq!(host.room().people.len(), 1);
