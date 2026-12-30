@@ -123,12 +123,14 @@ fn who_left_is_told_by_the_host_and_looked_at() {
     let long = "a".repeat(300);
     let said = [
         gone(1, "Not Guest 1", "xolo-1"),
+        // The host did not say yet who that is.
+        gone(5, "Eva", "xolo-1"),
         gone(300, "Be\u{202e}to\n", "../../a"),
         gone(301, &long, "xolo-1"),
     ];
     let more = (302..400).map(|id| gone(id, "Eva", "xolo-1"));
     let gone: Vec<_> = said.into_iter().chain(more).collect();
-    let turns = [1, 300, 301, 399].map(|who| Turn {
+    let turns = [1, 5, 300, 301, 399].map(|who| Turn {
         turn: who.into(),
         who,
         state: TurnState::Done,
@@ -146,11 +148,17 @@ fn who_left_is_told_by_the_host_and_looked_at() {
     guest.ordered(HOST, Order::Gone { gone });
     assert_eq!(guest.gone.len(), GONE_MAX);
     guest.ordered(HOST, table);
-    let names = [(1, "Guest 1"), (300, "Beto"), (301, &long[..40]), (399, "")];
+    let names = [
+        (1, "Guest 1"),
+        (5, ""),
+        (300, "Beto"),
+        (301, &long[..40]),
+        (399, ""),
+    ];
     assert_eq!(whose(guest), names);
     let turns = guest.room().turns.iter();
     let has: Vec<_> = turns.map(|turn| turn.character.is_some()).collect();
-    assert_eq!(has, [false, false, true, false]);
+    assert_eq!(has, [false, false, false, true, false]);
 }
 
 /// S7: whatever they are called, each one fits in a message. Both in one would not.
