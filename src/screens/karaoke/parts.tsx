@@ -18,6 +18,7 @@ export function Head({
   title,
   length,
   singer,
+  begun = true,
   who,
   points,
   streak,
@@ -25,6 +26,8 @@ export function Head({
   title: string;
   length: number;
   singer: Singer;
+  /** what the player has is of this turn, and not of one before */
+  begun?: boolean;
   /** who sings with points, and what is said under their name */
   who: { name: string; note: string } | null;
   points: number;
@@ -32,14 +35,16 @@ export function Head({
   streak: number | null;
 }) {
   const { t } = useTranslation();
-  const second = usePlace(singer, (ms) => Math.floor(Math.min(ms, length) / 1000));
+  const second = usePlace(singer, (ms) => (begun ? Math.floor(Math.min(ms, length) / 1000) : 0));
   const line = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const draw = () =>
-      line.current?.style.setProperty("--done", String(Math.min(1, singer.heard() / length)));
+    const draw = () => {
+      const done = begun ? Math.min(1, singer.heard() / length) : 0;
+      line.current?.style.setProperty("--done", String(done));
+    };
     draw();
     return singer.onFrame(draw);
-  }, [singer, length]);
+  }, [singer, length, begun]);
   return (
     <header className={s.head} data-tauri-drag-region="deep">
       {who && (

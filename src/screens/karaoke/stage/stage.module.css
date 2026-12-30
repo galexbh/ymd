@@ -23,6 +23,10 @@
   background: var(--sing-ink);
   box-shadow: 0 7px 16px var(--shadow-sing);
 }
+/* Nobody is singing. */
+.notes:empty {
+  display: none;
+}
 .notes::before,
 .notes::after {
   content: "";
