@@ -27,7 +27,7 @@ use crate::deps::separator::{self, Separator};
 use crate::deps::transcriber::{self, Transcriber};
 use crate::deps::Tools;
 use crate::diagnostics::{elapsed_ms, wire_name};
-use crate::history::songs::Song;
+use crate::history::songs::{Lyrics, Song};
 use crate::history::Recording;
 use crate::model::{
     CmdResult, CommandError, ErrorCode, JobId, KaraokeLyricsFrom, KaraokePrep, KaraokePrepRequest,
@@ -81,8 +81,21 @@ pub fn needs_transcriber(stage: Stage) -> bool {
     needs_karaoke(stage) || stage == Stage::Timing
 }
 
+/// The words that somebody already has, from the song that was just prepared: its folder and how long
+/// it is. If it is not the song that they are of, nothing is saved. It may block.
+pub struct Given(Box<Words>);
+
+type Words = dyn FnOnce(&Path, u64) -> CmdResult<Lyrics> + Send;
+
+impl Given {
+    pub fn new(words: impl FnOnce(&Path, u64) -> CmdResult<Lyrics> + Send + 'static) -> Self {
+        Self(Box::new(words))
+    }
+}
+
 /// Where somebody wants the words from.
 enum From {
+    Given(Given),
     Written,
     /// Of LRCLIB.
     Found(u64),
@@ -110,6 +123,7 @@ enum Text {
         same: bool,
     },
     Lines(Vec<String>),
+    Given(Given),
     /// What is heard.
     Draft,
 }
@@ -142,7 +156,20 @@ impl Karaoke {
             }
             KaraokeLyricsFrom::Draft => From::Draft,
         };
-        let item = self.recording(req.item_id).await?;
+        self.queues(req.item_id, from).await
+    }
+
+    /// The same for a song whose words are already known. Nobody has to hear it.
+    pub async fn prepare_with(
+        self: &Arc<Self>,
+        item_id: i64,
+        given: Given,
+    ) -> CmdResult<KaraokePrep> {
+        self.queues(item_id, From::Given(given)).await
+    }
+
+    async fn queues(self: &Arc<Self>, item_id: i64, from: From) -> CmdResult<KaraokePrep> {
+        let item = self.recording(item_id).await?;
         let prep = KaraokePrep {
             run_id: JobId::new_v4(),
             item_id: item.id,
@@ -372,6 +399,7 @@ impl Karaoke {
             let wanted = || me.is_wanted(&run_id);
             library::keep_heard(&folder, &heard)?;
             let lines = match text {
+                Text::Given(Given(words)) => return words(&folder, total).map(Some),
                 Text::Lines(lines) => lines,
                 Text::Draft => lyrics::draft(heard.ears.first().map_or(&[], Vec::as_slice))?,
                 Text::Captions(captions) => {
@@ -489,6 +517,9 @@ impl Karaoke {
         tools: &Tools,
         total: u64,
     ) -> Result<(LyricsSource, Text, Ear), Stop> {
+        if let From::Given(given) = from {
+            return Ok((LyricsSource::Room, Text::Given(given), Ear::Nobody));
+        }
         let gone = || task.gone.clone().wait();
         let transcriber = self.env.transcriber().await;
         let whole = |what: &str| {
@@ -538,7 +569,7 @@ impl Karaoke {
                 (LyricsSource::Found, text)
             }
             From::Pasted(lines) => (LyricsSource::Pasted, Text::Lines(lines)),
-            From::Written | From::Draft => (LyricsSource::Draft, Text::Draft),
+            From::Given(_) | From::Written | From::Draft => (LyricsSource::Draft, Text::Draft),
         };
         let missing = transcriber == Transcriber::Missing;
         let ear = match transcriber {

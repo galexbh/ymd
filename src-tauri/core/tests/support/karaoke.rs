@@ -10,7 +10,14 @@
 //! - `until <order>` waits for that order, and `orders` answers all of them as the real program does.
 //!   Both add each one to the file `orders` next to the program, and end it when nobody can give any
 //!   more;
-//! - `voice <from> <to> <note> <level>` hears that note from one place of the song to the other.
+//! - `voice <from> <to> <note> <level>` hears that note from one place of the song to the other;
+//! - `performs <ms>` is somebody who sings the song well, for others too, and `follows` plays what
+//!   comes of them: see [`live`]. They note what they are told in `orders` and in `heard`.
+//!
+//! With a file `loudness` next to it, every song that it prepares is that loud.
+
+#[path = "karaoke_live.rs"]
+mod live;
 
 use crate::{append, arg_value, note_pid, say, sleep_forever};
 use serde_json::{json, Value};
@@ -25,6 +32,8 @@ song 100000
 
 const SINGS: &str = r#"{"type":"ready","protocol":1,"ms":100000}
 orders"#;
+
+const HEARS: &str = "follows";
 
 const LISTENS: &str = r#"{"type":"ready","protocol":1}
 {"type":"voice","note":57.12,"level":0.61}
@@ -48,6 +57,7 @@ pub fn karaoke(me: Option<&Path>, argv: &[String]) -> i32 {
     let usual = match does {
         "prepare" => PREPARES,
         "sing" => SINGS,
+        "hear" => HEARS,
         "listen" => LISTENS,
         "delay" => MEASURES,
         "devices" => FINDS,
@@ -75,6 +85,14 @@ pub fn karaoke(me: Option<&Path>, argv: &[String]) -> i32 {
                 return 0;
             }
             ("voice", what) => sing(what),
+            ("performs", step) => {
+                live::performs(argv, step.parse().expect("milliseconds"), &orders);
+                return 0;
+            }
+            ("follows", _) => {
+                live::follows(argv, &me.with_file_name("heard").to_string_lossy());
+                return 0;
+            }
             _ => say(line),
         }
     }
@@ -100,10 +118,14 @@ fn leave_song(me: &Path, argv: &[String], ms: u64) {
         .map(|n| if n.is_some() { 93 } else { 0 })
         .collect();
     let notes = NOTES.iter().filter(|(_, to, _)| *to <= ms);
+    let loudness = std::fs::read(me.with_file_name("loudness"));
+    let loudness: Value = loudness.map_or(json!([0, 0.31]), |text| {
+        serde_json::from_slice(&text).expect("how loud it is")
+    });
     // More than ymd reads of it.
     let sheet = json!({
         "version": 1, "ms": ms, "notes": notes.collect::<Vec<_>>(), "bpm": null, "beats": null,
-        "melody": { "pitch": pitch, "sure": sure }, "loudness": [0, 0.31],
+        "melody": { "pitch": pitch, "sure": sure }, "loudness": loudness,
     });
     std::fs::write(out.join("song.json"), sheet.to_string()).expect("the song");
 }

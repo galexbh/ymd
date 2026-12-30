@@ -12,6 +12,10 @@ use std::fmt;
 /// The packets of sound that there are in a beat, and the moments of who sings that fit in it.
 pub const PACKETS: usize = 5;
 pub const NOTES: usize = 4;
+/// The milliseconds of sound of a beat.
+const LASTS: u64 = 100;
+/// What was sung and its sound is still to come: some tenths of a second.
+const AHEAD: usize = 64;
 /// Each beat tells the last lines that are over again, so that one that gets lost takes none with it.
 pub const LINES: usize = 4;
 /// The beats that can wait to be heard: a minute.
@@ -81,10 +85,15 @@ pub struct Beat {
     pub opus: Vec<Packet>,
 }
 
-/// Makes the beats of who sings here.
+/// Makes the beats of who sings here. Their voice is known some tenths of a second later than its
+/// notes and its points, so those wait for the beat that has the sound of their place.
 #[derive(Default)]
 pub struct Maker {
     notes: VecDeque<Voice>,
+    /// The points that there are from a place on, with the line that gave them.
+    scores: VecDeque<(u64, SingScore)>,
+    /// What the last beat had.
+    score: Option<SingScore>,
     lines: VecDeque<LineVerdict>,
 }
 
@@ -95,23 +104,49 @@ fn keep<T>(list: &mut VecDeque<T>, one: T, most: usize) {
     list.push_back(one);
 }
 
+/// Takes the first one, if it `is`.
+fn next<T>(list: &mut VecDeque<T>, is: impl FnOnce(&T) -> bool) -> Option<T> {
+    if list.front().is_some_and(is) {
+        list.pop_front()
+    } else {
+        None
+    }
+}
+
 impl Maker {
     pub fn voice(&mut self, voice: Voice) {
-        keep(&mut self.notes, voice, NOTES);
+        keep(&mut self.notes, voice, AHEAD);
     }
 
-    pub fn line(&mut self, line: LineVerdict) {
-        keep(&mut self.lines, line, LINES);
+    /// The points at a place. The same ones as before are no news.
+    pub fn score(&mut self, ms: u64, score: &SingScore) {
+        let last = self.scores.back().map(|(_, score)| score);
+        if last.or(self.score.as_ref()) != Some(score) {
+            keep(&mut self.scores, (ms, score.clone()), AHEAD);
+        }
     }
 
     /// The points start again, from another place.
     pub fn restart(&mut self) {
-        self.notes.clear();
-        self.lines.clear();
+        *self = Self::default();
     }
 
-    pub fn beat(&mut self, ms: u64, score: Option<&SingScore>, mut opus: Vec<Packet>) -> Beat {
+    /// What goes with the sound of a place.
+    pub fn beat(&mut self, ms: u64, mut opus: Vec<Packet>) -> Beat {
         opus.truncate(PACKETS);
+        let until = ms.saturating_add(LASTS);
+        while let Some((_, score)) = next(&mut self.scores, |(at, _)| *at < until) {
+            let last = self.score.as_ref().and_then(|score| score.last);
+            if let Some(line) = score.last.filter(|line| Some(*line) != last) {
+                keep(&mut self.lines, line, LINES);
+            }
+            self.score = Some(score);
+        }
+        let mut notes = VecDeque::new();
+        while let Some(voice) = next(&mut self.notes, |voice| voice.ms < until) {
+            keep(&mut notes, voice, NOTES);
+        }
+        let score = self.score.as_ref();
         Beat {
             ms,
             paused: false,
@@ -120,7 +155,7 @@ impl Maker {
             hits: score.map_or(0, |score| score.hits),
             best: score.and_then(|score| score.best),
             lines: self.lines.iter().copied().collect(),
-            notes: self.notes.drain(..).collect(),
+            notes: notes.into(),
             opus,
         }
     }
@@ -196,27 +231,34 @@ mod tests {
     #[test]
     fn a_beat_has_what_was_sung_since_the_last_one() {
         let mut maker = Maker::default();
-        for ms in 0..6 {
-            maker.voice(voice(ms));
-            maker.line(line(ms as u32));
-        }
-        let score = SingScore {
-            points: 700,
+        let score = |points, last| SingScore {
+            points,
             hits: 9,
-            last: Some(line(5)),
+            last,
             best: Some(1),
             record: false,
         };
+        for n in 0..6 {
+            maker.voice(voice(n));
+            let points = n as u32 * 100;
+            maker.score(n, &score(points, Some(line(n as u32))));
+            maker.score(n, &score(points, Some(line(n as u32))));
+        }
+        // It was already sung, and its sound is still to come.
+        maker.voice(voice(200));
+        maker.score(200, &score(700, Some(line(6))));
         let packet = Packet(vec![1; 60]);
-        let beat = maker.beat(100, Some(&score), vec![packet; 9]);
-        assert_eq!((beat.points, beat.hits, beat.best), (700, 9, Some(1)));
+        let beat = maker.beat(100, vec![packet; 9]);
+        assert_eq!((beat.points, beat.hits, beat.best), (500, 9, Some(1)));
         assert_eq!(beat.notes, [2, 3, 4, 5].map(voice));
         assert_eq!(beat.lines, [2, 3, 4, 5].map(line));
         assert_eq!(beat.opus.len(), PACKETS);
-        let next = maker.beat(200, None, vec![]);
-        assert_eq!((next.notes.len(), next.lines.len()), (0, 4));
+        let next = maker.beat(200, vec![]);
+        assert_eq!((next.points, next.notes), (700, vec![voice(200)]));
+        assert_eq!(next.lines, [3, 4, 5, 6].map(line));
+        assert_eq!(maker.beat(300, vec![]).points, 700);
         maker.restart();
-        assert_eq!(maker.beat(0, None, vec![]), Beat::default());
+        assert_eq!(maker.beat(0, vec![]), Beat::default());
     }
 
     /// Of what comes in, nothing is seen before it is heard, and each line is told once although
