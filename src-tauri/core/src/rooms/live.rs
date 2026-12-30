@@ -70,6 +70,8 @@ struct Inner {
     chosen: Option<i64>,
     /// What is heard of who sings somewhere else.
     heard: Option<turn::Heard>,
+    /// When something of somebody else was opened here for the last time.
+    opened: Option<Instant>,
     getting: Option<Getting>,
 }
 
@@ -105,6 +107,7 @@ impl Live {
             own: None,
             chosen: None,
             heard: None,
+            opened: None,
             getting: None,
         };
         let live = Self {
@@ -225,7 +228,7 @@ impl Live {
             Do::Hear(go, beat) => self.hears(inner, go, beat),
             Do::Over(go) => self.hears_end(inner, go),
             Do::Hush => {
-                inner.heard = None;
+                self.stops_hearing(inner);
                 self.queue.hush();
                 self.karaoke.hush();
             }

@@ -85,6 +85,7 @@ impl State {
             self.shows_copy(id);
         }
         (self.go, self.done, self.copy, self.again) = (None, None, None, None);
+        self.begun = None;
         vec![Do::Hush]
     }
 

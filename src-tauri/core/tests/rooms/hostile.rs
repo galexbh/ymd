@@ -16,8 +16,12 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
-use ymd_core::model::{RoomCopy, RoomOut, RoomPhase};
+use ymd_core::karaoke::share::Beat;
+use ymd_core::model::{
+    Room, RoomCopy, RoomOut, RoomPhase, RoomTurnState as Turn, SingDifficulty, SingOrder, SingPhase,
+};
 use ymd_core::rooms::accept::accept;
+use ymd_core::rooms::beat::{self, Go};
 use ymd_core::rooms::invite::{encode, Invitation, ServerName};
 use ymd_core::rooms::link::{Entry, Link, News};
 use ymd_core::rooms::parts;
@@ -305,7 +309,7 @@ async fn a_stream_of_songs_is_not_all_read() {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     // Whatever it was, they do not have it, and that is only known after reading it.
-    let title = |room: &ymd_core::model::Room| {
+    let title = |room: &Room| {
         let song = room.song.as_ref()?;
         let read = room.people.iter().any(|p| p.copy == RoomCopy::Missing);
         (read || song.error.is_some()).then(|| song.title.clone())
@@ -351,26 +355,101 @@ async fn what_the_server_repeats_is_not_heard() {
         other("bbbb"),
         first.clone(),
         second.clone(),
-        // A host that comes again is another one.
-        says(&mut again, 3),
         other("cccc"),
         first.clone(),
         second.clone(),
+        // A host that comes again is another one.
+        says(&mut again, 3),
     ] {
         ws.send(message).await.unwrap();
     }
+    let mut hears = async |until| {
+        let mut heard = Vec::new();
+        while heard.last() != Some(&until) {
+            if let News::Ordered(0, Order::Song { song, .. }) = news.recv().await.unwrap() {
+                heard.push(song);
+            }
+        }
+        heard
+    };
+    assert_eq!(hears(3).await, [1, 2, 3]);
     // Nor in another connection, once there is no place for them.
     drop(ws);
     let mut ws = server.came.recv().await.unwrap();
     for message in [first, second, says(&mut host, 4)] {
         ws.send(message).await.unwrap();
     }
-    let mut heard = Vec::new();
-    while heard.last() != Some(&4) {
-        if let News::Ordered(0, Order::Song { song, .. }) = news.recv().await.unwrap() {
-            heard.push(song);
+    assert_eq!(hears(4).await, [4]);
+    link.leave().await;
+}
+
+/// S7 and F16: who sings says with every beat that they begin again, and the song does not open each time.
+/// Whoever closes it does not hear it again in that turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn who_sings_does_not_open_the_song_again_and_again() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    let item = ana.has(1, 0);
+    beto.has(1, 0);
+    together(&[&ana, &beto]).await;
+    let mut eva = Guest::comes(&ana, &server, "Eva").await;
+    ana.rooms.song(Some(item)).await.unwrap();
+    for ymd in [&ana, &beto] {
+        let ready = |room: &Room| {
+            let me = room.people.iter().find(|person| person.id == room.me);
+            me.is_some_and(|me| me.copy == RoomCopy::Ready) && room.people.len() == 3
+        };
+        ymd.until("ready", ready).await;
+    }
+    let who = [eva.id, eva.id];
+    ana.rooms.turns(&who, SingDifficulty::Normal).unwrap();
+    ana.rooms.start().unwrap();
+    let room = beto.until("playing", |room| room.playing).await;
+    let turns: Vec<_> = room.turns.iter().map(|turn| turn.turn).collect();
+    let opened = |ymd: &Ymd| {
+        let opens = ymd.states(|state| state.remote && state.phase == SingPhase::Loading);
+        let runs: BTreeSet<_> = opens.iter().map(|state| state.run_id.to_string()).collect();
+        runs.len()
+    };
+    for time in 0..60_u8 {
+        let (turn, ms) = (turns[0], u64::from(time) * 100);
+        let beat = Beat {
+            ms,
+            ..Beat::default()
+        };
+        let beat = beat::write(Go { turn, time }, &beat);
+        assert!(eva.says(Channel::Voice, &beat).await);
+        tokio::time::sleep(Duration::from_millis(60)).await;
+    }
+    for ymd in [&ana, &beto] {
+        assert!((1..=2).contains(&opened(ymd)), "{}", opened(ymd));
+    }
+
+    ana.rooms.skip(turns[0]).unwrap();
+    beto.until("the next turn", |room| room.turns[0].state == Turn::Left)
+        .await;
+    let before = [&ana, &beto].map(opened);
+    let mut closed = false;
+    for tenth in 0..60_u64 {
+        // Every two seconds they begin again.
+        let (turn, time) = (turns[1], u8::try_from(tenth / 20).unwrap());
+        let ms = tenth * 100;
+        let beat = Beat {
+            ms,
+            ..Beat::default()
+        };
+        let beat = beat::write(Go { turn, time }, &beat);
+        assert!(eva.says(Channel::Voice, &beat).await);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if !closed && opened(&beto) > before[1] {
+            let song = beto.states(|state| state.remote).pop().unwrap();
+            assert!(beto.order(&song, SingOrder::Stop));
+            closed = true;
         }
     }
-    assert_eq!(heard, [1, 2, 3, 4]);
-    link.leave().await;
+    assert!(closed);
+    let after = [&ana, &beto].map(opened);
+    assert_eq!(after[1], before[1] + 1);
+    assert!(after[0] > before[0] + 1, "{after:?}");
+    assert_eq!(server.cuts(), [""; 0]);
 }

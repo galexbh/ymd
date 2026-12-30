@@ -28,6 +28,7 @@ use people::{person, turns_away, Call, Told};
 use song::{copy_of, Song};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use turns::Begun;
 pub use turns::Ended;
 
 /// How long the place of somebody without a connection waits, in milliseconds.
@@ -78,8 +79,8 @@ pub struct State {
     singer: Option<u8>,
     /// What is being sung, here or somewhere else.
     go: Option<Go>,
-    /// How many times something began to be sung here.
-    times: u8,
+    /// How the turn that is sung began, here or somewhere else.
+    begun: Option<Begun>,
     /// What was done in the last turn from here, until the table of the host has it.
     done: Option<(u32, Points)>,
     /// A turn that somebody has to sing again, and the number it had.
@@ -130,7 +131,7 @@ impl State {
             turns: 0,
             singer: None,
             go: None,
-            times: 0,
+            begun: None,
             done: None,
             again: None,
             copy: None,

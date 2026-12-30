@@ -641,6 +641,83 @@ fn a_new_song_starts_the_table_again() {
     assert_eq!(party.table(), []);
 }
 
+/// S7: each time that a turn begins, the song opens in every computer. It goes forward, and not without
+/// end.
+#[test]
+fn a_turn_does_not_begin_without_end() {
+    let mut party = Party::of(3);
+    party.choose();
+    party.play(&[1, 2]);
+    let first = party.begin(1);
+    party.sings(1, first);
+    let again = party.begin(1);
+    party.sings(1, again);
+    assert!(again.turn == first.turn && again.time > first.time);
+    party.heard.clear();
+    party.sings(1, first);
+    assert_eq!(party.heard, [], "what was sung before is not");
+    party.sings(1, again);
+    assert_eq!(party.heard.len(), 2);
+    // To fail is to begin again too, with another number.
+    party.ends(1, again, Ended::Failed);
+    let other = party.begin(1);
+    assert_ne!(other.turn, first.turn);
+    party.sings(1, other);
+    let mut last = other;
+    for _ in 3..10 {
+        last = party.begin(1);
+        party.sings(1, last);
+    }
+    assert!(party.all[1].begin().is_err());
+    // Somebody whose ymd is another one does not get further.
+    party.heard.clear();
+    let time = 200;
+    party.sings(1, Go { time, ..last });
+    assert_eq!(party.heard, []);
+    party.sings(1, last);
+    assert_eq!(party.heard.len(), 2);
+    // It is only that turn, and only this time.
+    party.orders(|host| host.skip(last.turn));
+    let next = party.begin(2);
+    party.sings(2, next);
+    party.ends(2, next, Ended::Left);
+    party.orders(State::start);
+    party.heard.clear();
+    let go = party.begin(1);
+    party.sings(1, go);
+    assert_eq!(party.heard.len(), 2);
+}
+
+/// F16: whoever closes what they hear is not made to hear it by who sings.
+#[test]
+fn what_somebody_closed_does_not_open_again_in_that_turn() {
+    let mut party = Party::of(3);
+    party.choose();
+    party.play(&[1, 1]);
+    let first = party.begin(1);
+    party.sings(1, first);
+    party.all[2].closes_ears(first);
+    party.heard.clear();
+    party.sings(1, first);
+    let again = party.begin(1);
+    party.sings(1, again);
+    party.ends(1, again, Ended::Failed);
+    let other = party.begin(1);
+    party.sings(1, other);
+    let heard = |party: &Party, who| {
+        party
+            .heard
+            .iter()
+            .any(|(id, go)| *id == who && go.is_some())
+    };
+    assert!(heard(&party, 0) && !heard(&party, 2));
+    // The next turn is another thing, although it is of the same person.
+    party.ends(1, other, Ended::Left);
+    let next = party.begin(1);
+    party.sings(1, next);
+    assert!(heard(&party, 2));
+}
+
 #[test]
 fn a_beat_can_only_be_of_the_song() {
     let mut party = Party::of(2);

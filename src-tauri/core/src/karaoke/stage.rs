@@ -182,6 +182,8 @@ struct Place {
     volume: Volume,
     /// The last one of them that was closed, or that ended.
     over: Option<JobId>,
+    /// The last one of them that the person closed.
+    unwanted: Option<JobId>,
 }
 
 impl Place {
