@@ -5,7 +5,7 @@ import { leftText, listed, missingAloud, missingText, siteName } from "../words"
 
 beforeEach(() => void setupI18n("es"));
 const person = (name: string, copy: RoomCopy, awayUntil: number | null = null): RoomPerson => ({
-  ...{ id: 1, name, character: null, awayUntil, listens: false, copy },
+  ...{ id: 1, name, character: null, awayUntil, listens: false, muted: false, copy },
 });
 
 describe("what a room says", () => {

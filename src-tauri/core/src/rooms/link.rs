@@ -3,7 +3,8 @@
 //! - It begins as a request of HTTP with the client that ymd uses for everything, so it has its same
 //!   TLS and goes through the same proxy, and it follows nobody anywhere else.
 //! - If it is lost it comes back by itself, each time after a longer wait, until there is no place to
-//!   come back to. Whoever leaves says so, and it closes at once.
+//!   come back to. That is counted from the last time that there was one, and it tries once more right
+//!   at the end. Whoever leaves says so, and it closes at once.
 //! - The server can lose the room and start it again. Then a guest has no place in it, and knocks
 //!   again. What was heard before is still not heard again: a server can say that it is another room.
 //! - What goes out is sealed here, and what comes in is opened here: nobody else has the keys.
@@ -192,6 +193,7 @@ impl Link {
             address,
             entry,
             seat: None,
+            was_there: false,
             me: AtomicU8::new(wire::HOST),
             sealer: Sealer::new(Arc::clone(&key))?,
             opener: Opener::new(Arc::clone(&key)),
@@ -221,6 +223,8 @@ struct Line {
     address: String,
     entry: Entry,
     seat: Option<Seat>,
+    /// The server had a place for them in this connection, inside or at the door.
+    was_there: bool,
     /// The number of whoever is here.
     me: AtomicU8,
     sealer: Sealer,
@@ -262,11 +266,15 @@ impl Line {
                         let since = Instant::now();
                         let ended = self.talk(socket).await;
                         self.queue.down();
-                        // One that goes right away is still the same trouble.
-                        if since.elapsed() >= self.patience.silence {
-                            (lost, wait) = (None, self.patience.wait);
+                        // Their place waits for all of its time again.
+                        if std::mem::take(&mut self.was_there) {
+                            lost = None;
                         }
                         lost.get_or_insert_with(Instant::now);
+                        // One that goes right away is still the same trouble.
+                        if since.elapsed() >= self.patience.longest_wait {
+                            wait = self.patience.wait;
+                        }
                         match ended {
                             Ended::Lost => Refused::Unreachable("the connection does not last"),
                             Ended::TooMuch => Refused::TooMuch,
@@ -292,18 +300,18 @@ impl Line {
                 | Refused::Full
                 | Refused::TooMuch => false,
             };
-            let time = lost.is_some_and(|lost| lost.elapsed() + wait < self.patience.lost);
-            if !looks || !time {
+            let time = lost.map(|lost| self.patience.lost.saturating_sub(lost.elapsed()));
+            let Some(time) = time.filter(|time| looks && !time.is_zero()) else {
                 // Nobody listens any more, or they know.
                 let _ = self.news.send(News::Gone(refused)).await;
                 return;
-            }
+            };
             if refused == Refused::NotFound {
                 self.seat = None;
             }
             tokio::select! {
                 () = left(&mut leaves) => return,
-                () = sleep(wait) => {}
+                () = sleep(wait.min(time)) => {}
             }
             wait = (wait * 2).min(self.patience.longest_wait);
         }
@@ -376,6 +384,7 @@ impl Line {
             opener: &mut self.opener,
             me: &self.me,
             seat: &mut self.seat,
+            was_there: &mut self.was_there,
             news: &self.news,
         };
         let ended = tokio::select! {
@@ -478,6 +487,7 @@ struct Hears<'a> {
     opener: &'a mut Opener,
     me: &'a AtomicU8,
     seat: &'a mut Option<Seat>,
+    was_there: &'a mut bool,
     news: &'a mpsc::Sender<News>,
 }
 
@@ -515,8 +525,9 @@ impl Hears<'_> {
         match &said {
             FromServer::In { you, seat, .. } => {
                 self.me.store(*you, Ordering::Relaxed);
-                *self.seat = Some(seat.clone());
+                (*self.seat, *self.was_there) = (Some(seat.clone()), true);
             }
+            FromServer::Wait => *self.was_there = true,
             FromServer::Knock { call, card } => {
                 return Some(News::Knock(*call, self.card(card)));
             }

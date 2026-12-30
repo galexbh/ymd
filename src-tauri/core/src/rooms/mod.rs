@@ -344,7 +344,7 @@ impl Rooms {
 
     // ───────────── What happens in the rest of ymd ─────────────
 
-    /// There are other songs in Karaoke.
+    /// There are other songs in Karaoke, or other entries in the catalog.
     pub fn songs_changed(&self) {
         if let Ok(live) = self.live() {
             live.songs_changed();

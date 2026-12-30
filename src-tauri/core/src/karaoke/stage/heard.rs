@@ -4,6 +4,8 @@
 //!   its place.
 //! - What is seen of who sings waits for its voice to be heard. The window gets it as if it were sung
 //!   here, with `remote`.
+//! - Until something of them is heard it is still being opened: they count «3, 2, 1», and nothing is
+//!   wrong. A voice can only be lost after that.
 
 use super::{now, reason, On, Place, Stage, Told, ORDERS};
 use crate::addon::program::Failure;
@@ -194,7 +196,8 @@ impl Stage {
         };
         let state = &mut heard.state;
         match news {
-            News::Ready => (state.phase, state.why) = (SingPhase::Paused, Some(SingPause::Waiting)),
+            News::Ready => return,
+            News::Paused(_, SingPause::Waiting) if state.phase == SingPhase::Loading => return,
             News::Paused(ms, why) => {
                 (state.phase, state.why) = (SingPhase::Paused, Some(why));
                 state.ms = heard.copy.place(ms);

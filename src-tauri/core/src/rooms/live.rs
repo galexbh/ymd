@@ -264,10 +264,7 @@ impl Live {
     pub fn mute(self: &Arc<Self>, muted: bool) {
         self.queue.mute(muted);
         self.voice.send_replace(!muted);
-        self.happens(|state| {
-            state.mute(muted);
-            Vec::new()
-        });
+        self.happens(|state| state.mute(muted));
     }
 
     /// Puts somebody out, and changes the invitation.
@@ -403,7 +400,7 @@ impl Live {
         }
     }
 
-    /// The songs of this computer are others.
+    /// The songs of this computer are others, or the entries of the catalog are.
     pub fn songs_changed(&self) {
         self.look.put(());
     }

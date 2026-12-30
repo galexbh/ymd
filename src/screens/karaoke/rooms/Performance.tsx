@@ -151,7 +151,7 @@ export function Performance({
   /** they are singing, or about to */
   const goes = here || (!!turn && !mine && turn.state === "singing");
   /** they began, and nothing of what they sing was heard yet */
-  const silent = tail < 0 || (state?.why === "waiting" && state.ms === 0);
+  const silent = tail < 0 || state?.phase === "loading";
   const waited = goes && !singing && !deaf && silent;
   const late = useLate(waited, COMES_MS);
   const phase = over

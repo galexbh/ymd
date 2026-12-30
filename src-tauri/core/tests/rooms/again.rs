@@ -148,3 +148,48 @@ async fn a_long_pause_can_be_skipped_or_cut() {
     ana.sings().await;
     beto.hears().await;
 }
+
+/// F5: whoever hears is not told that something is wrong while «3, 2, 1» goes by. Only of a voice that
+/// was heard, and no longer comes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_voice_that_did_not_begin_is_not_a_lost_one() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    // The place where the own copy begins is not that of the song.
+    let item = beto.has(1, 730);
+    ana.has(1, 0);
+    let all = [&beto, &ana];
+    together(&all).await;
+    chooses(&all, item).await;
+    ana.does("sing", "performs 200");
+    plays(&all, &[1]).await;
+    let song = ana.begins().await.unwrap();
+    beto.sees(|state| state.remote).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let phases = |ymd: &Ymd| -> Vec<_> {
+        let states = ymd.states(|state| state.remote).into_iter();
+        states.map(|state| (state.phase, state.why)).collect()
+    };
+    assert!(phases(&beto)
+        .iter()
+        .all(|how| *how == (SingPhase::Loading, None)));
+    ana.order(&song, SingOrder::Play { microphone: true });
+    beto.hears().await;
+    let how = phases(&beto);
+    let begins = how
+        .iter()
+        .position(|(phase, _)| *phase == SingPhase::Playing);
+    let before = &how[..begins.unwrap()];
+    assert!(
+        before.iter().all(|how| *how == (SingPhase::Loading, None)),
+        "{before:?}"
+    );
+    server.is_dumb(true);
+    let lost = |state: &SingState| state.remote && state.why == Some(SingPause::Waiting);
+    beto.sees(lost).await;
+    assert_eq!(
+        phases(&beto).pop(),
+        Some((SingPhase::Paused, Some(SingPause::Waiting)))
+    );
+    server.is_dumb(false);
+}

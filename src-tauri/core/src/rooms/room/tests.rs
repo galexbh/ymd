@@ -1,5 +1,6 @@
 mod cuts;
 mod party;
+mod seen;
 
 use super::*;
 use crate::model::{CmdResult, ErrorCode, RoomCharacter, RoomCopy, RoomTurnState, SingVerdict};

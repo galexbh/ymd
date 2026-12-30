@@ -121,7 +121,7 @@ interface Turn extends SingTurn {
   shared: boolean;
 }
 
-/** A run that was closed where it was. */
+/** A song that was closed after a long pause. */
 interface Left {
   sing: SingState;
   turn: Turn | null;
@@ -288,18 +288,17 @@ export class MockKaraoke {
     this.watched.set(runId, tell);
   }
 
-  /** Opens it for a turn of a room. With `goesOn` it is the one that was closed after a long pause,
-   * where it was. */
+  /** Opens it for a turn of a room. With `goesOn`, where it was if it was closed after a long pause. */
   async openShared(
     itemId: number,
     turn: SingTurn,
-    goesOn: boolean,
     ends: (how: SharedEnd) => void,
+    goesOn: boolean,
   ): Promise<SingState> {
     if (this.refuses) throw commandError(this.refuses, "it could not be opened");
     const left = goesOn && this.left?.turn?.shared ? this.left : null;
     const state = left
-      ? this.resume(itemId, left)
+      ? this.goOn(itemId, left)
       : this.begin(itemId, { ...turn, ...FRESH, shared: true });
     this.ends = ends;
     return state;
@@ -323,7 +322,8 @@ export class MockKaraoke {
     const { sing } = this;
     if (sing?.runId !== runId || !this.isPlaying) return "aside";
     if (ms === null) {
-      if (sing.phase !== "paused") this.setSing({ phase: "paused", why: "waiting" });
+      // Until something of them is heard, nothing was lost.
+      if (sing.phase === "playing") this.setSing({ phase: "paused", why: "waiting" });
       return "on";
     }
     this.speak(ms);
@@ -618,12 +618,12 @@ export class MockKaraoke {
   private async open({ itemId, turn, after }: SingRequest): Promise<SingState> {
     if (this.refuses) throw commandError(this.refuses, "it could not be opened");
     const { hasVoice } = this.find(itemId).song;
-    const left = after && this.left?.sing.runId === after ? this.left : null;
-    if (left) return this.resume(itemId, left);
+    const { left } = this;
+    if (after && left?.sing.runId === after && !left.turn?.shared) return this.goOn(itemId, left);
     return this.begin(itemId, hasVoice && turn ? { ...turn, ...FRESH } : null);
   }
 
-  private resume(itemId: number, { sing, turn }: Left): SingState {
+  private goOn(itemId: number, { sing, turn }: Left): SingState {
     const score = sing.score && { ...sing.score, last: null };
     return this.begin(itemId, turn, { ms: sing.ms, score });
   }
@@ -725,8 +725,9 @@ export class MockKaraoke {
       if (!this.sing || !this.isPlaying) return;
       const quiet = (this.host.clock.now() - this.lastOrder) / this.host.speed;
       if (quiet >= CLOSE_MS) {
-        // In a room the turn is still theirs, and the others only know that it is in pause.
         this.left = { sing: this.sing, turn: this.turn };
+        // In a room it is still their turn, and nobody is told anything else.
+        this.ends = null;
         return this.setSing({ phase: "ended", why: "silence" });
       }
       if (this.sing.phase === "playing") {

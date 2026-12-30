@@ -206,6 +206,40 @@ describe("mock backend: a room of this computer", () => {
     expect(now().turns[0].score!.points).toBeGreaterThan(9000);
   });
 
+  it("a long pause closes the song, and the turn goes on where it was", async () => {
+    const app = await host();
+    const { tick, after, now, luis, heard } = app;
+    await choose(app);
+    await api.roomTurns([0, luis], "normal");
+    await api.roomStart();
+    const [{ turn }] = now().turns;
+    const { runId } = await after(api.roomSing(HOW));
+    await api.karaokeOrder(runId, { do: "play", microphone: true });
+    for (let n = 0; n < 6; n++) {
+      await tick(1500);
+      await api.karaokeOrder(runId, { do: "alive" });
+    }
+    await api.karaokeOrder(runId, { do: "pause" });
+    await tick(31_000);
+    const closed = heard[heard.length - 1];
+    expect(closed).toMatchObject({ runId, phase: "ended", why: "silence", microphone: false });
+    expect(closed.score!.points).toBeGreaterThan(0);
+    expect(now().turns[0]).toMatchObject({ turn, state: "singing" });
+    const again = await after(api.roomSing(HOW));
+    expect(again.runId).not.toBe(runId);
+    expect(again).toMatchObject({ ms: closed.ms, score: { points: closed.score!.points } });
+    expect(now().turns[0]).toMatchObject({ turn, state: "singing" });
+    // Once it is over, nothing of it is left.
+    await api.karaokeOrder(again.runId, { do: "pause" });
+    await tick(31_000);
+    await api.roomSkip(turn);
+    expect(statesOf(now())).toEqual(["Ana left", "Luis next"]);
+    await api.roomStop();
+    await api.roomTurns([0], "normal");
+    await api.roomStart();
+    expect(await after(api.roomSing(HOW))).toMatchObject({ ms: 0 });
+  });
+
   it("what fails while somebody sings here is sung again", async () => {
     const app = await host();
     const { be, after, now, luis } = app;
@@ -284,12 +318,43 @@ describe("mock backend: a room of this computer", () => {
     expect(heard).toHaveLength(until);
   });
 
+  it("a voice that did not begin is not a lost one", async () => {
+    const app = await host();
+    const { rooms, tick, luis, heard } = app;
+    await choose(app);
+    await api.roomTurns([luis], "normal");
+    await api.roomStart();
+    rooms.begin();
+    rooms.setStuck(true);
+    await tick(3000);
+    const { length } = heard;
+    expect(length).toBeGreaterThan(0);
+    expect(heard.map(({ phase, why }) => [phase, why])).toEqual(heard.map(() => ["loading", null]));
+    rooms.setStuck(false);
+    await tick(1500);
+    expect(heard[length]).toMatchObject({ phase: "playing", why: null });
+  });
+
   it("the name, the character and whether they are heard can change", async () => {
     const { now } = await host();
     await api.roomMe({ name: "Ani", character: null });
     await api.roomMute(true);
-    expect(now().people[0]).toMatchObject({ name: "Ani", character: null });
+    expect(now().people[0]).toMatchObject({ name: "Ani", character: null, muted: true });
     expect(now().muted).toBe(true);
+  });
+
+  it("who left is still who they were in the table, and who is not heard is known", async () => {
+    const app = await host();
+    const { rooms, now, luis } = app;
+    const { character } = ROOM_PEOPLE[1];
+    await choose(app);
+    await api.roomTurns([luis, 0], "normal");
+    await api.roomStart();
+    rooms.mutes(luis, true);
+    expect(now().people[1].muted).toBe(true);
+    rooms.finish();
+    rooms.leave(luis);
+    expect(now().turns.map((turn) => turn.character)).toEqual([character, ANA.character]);
   });
 });
 

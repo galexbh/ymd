@@ -69,6 +69,8 @@ pub struct State {
     told: BTreeMap<u8, Told>,
     /// What they said of only listening, if they did.
     listens: Option<bool>,
+    /// The same of their voice.
+    mutes: Option<bool>,
     /// Those without a connection, known or not, and until when their place waits.
     away: Vec<(u8, i64)>,
     song: Option<Song>,
@@ -131,6 +133,7 @@ impl State {
             calls: Vec::new(),
             told: BTreeMap::new(),
             listens: None,
+            mutes: None,
             away: Vec::new(),
             song: None,
             before: None,
@@ -296,9 +299,11 @@ impl State {
             if let Some((song, copy, progress)) = self.copy {
                 self.copy_is(me, song, copy_of(copy, progress));
             }
-            self.told.entry(me).or_default().listens = self.listens == Some(true);
+            let told = self.told.entry(me).or_default();
+            told.listens = self.listens == Some(true);
+            told.muted = self.room.muted;
             let mut mine = person(me, &self.mine, self.copy_of(me));
-            mine.listens = self.listens == Some(true);
+            (mine.listens, mine.muted) = (self.listens == Some(true), self.room.muted);
             self.room.people.push(mine);
         }
         self.away.retain(|(id, _)| *id != me);
@@ -368,6 +373,9 @@ impl State {
         if let Some(listens) = self.listens {
             to_do.push(Do::Say(to, Said::Listens { listens }));
         }
+        if let Some(muted) = self.mutes {
+            to_do.push(Do::Say(to, Said::Mutes { muted }));
+        }
         if let Some((song, state, progress)) = self.copy {
             let copy = Said::Copy {
                 song,
@@ -386,6 +394,10 @@ impl State {
         match said {
             Said::Card(card) if self.is_host() => self.meets_again(from, &trust::card(&card)),
             Said::Listens { listens } => self.listens(from, listens),
+            Said::Mutes { muted } => {
+                self.mutes(from, muted);
+                Vec::new()
+            }
             Said::Copy {
                 song,
                 state,
@@ -421,9 +433,12 @@ impl State {
         }
     }
 
-    /// Whether the voice goes out with the points.
-    pub fn mute(&mut self, muted: bool) {
-        self.room.muted = muted;
+    /// Whether the voice goes out with the points. Everybody is told, or they would think that
+    /// something is wrong.
+    pub fn mute(&mut self, muted: bool) -> Vec<Do> {
+        (self.room.muted, self.mutes) = (muted, Some(muted));
+        self.mutes(self.room.me, muted);
+        vec![Do::Say(ALL, Said::Mutes { muted })]
     }
 }
 
