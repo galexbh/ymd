@@ -4,6 +4,7 @@
 use super::server::{Server, KEY};
 use pretty_assertions::assert_eq;
 use serde_json::{json, Value};
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -54,6 +55,14 @@ pub struct Env {
     /// What was asked to be downloaded.
     pub downloads: Mutex<Vec<(JobId, String)>>,
     rooms: OnceLock<std::sync::Weak<Rooms>>,
+    /// The real program and what it is told for nothing to sound, in the place of the fake one.
+    pub real: OnceLock<Real>,
+}
+
+pub struct Real {
+    pub karaoke: PathBuf,
+    /// What the microphone hears.
+    pub voice: PathBuf,
 }
 
 impl Env {
@@ -79,7 +88,11 @@ impl KaraokeEnv for Env {
         })
     }
     fn karaoke(&self) -> Later<'_, Program> {
-        let exe = self.root.join("bin").join(exe_name("ymd-karaoke"));
+        let fake = || self.root.join("bin").join(exe_name("ymd-karaoke"));
+        let exe = self
+            .real
+            .get()
+            .map_or_else(fake, |real| real.karaoke.clone());
         Box::pin(async { Program::Ready(exe) })
     }
     fn separator(&self) -> Later<'_, Separator> {
@@ -126,6 +139,17 @@ impl KaraokeEnv for Env {
         self.tell(Told::Voice(*voice));
     }
     fn check(&self, _: &SoundCheck) {}
+    fn pretend(&self) -> Vec<OsString> {
+        let mut pretend = self.pretend_to_hear();
+        if let Some(real) = self.real.get() {
+            pretend.extend(["--microphone-file".into(), real.voice.clone().into()]);
+        }
+        pretend
+    }
+    fn pretend_to_hear(&self) -> Vec<OsString> {
+        let silent = || ["--output", "silent"].map(OsString::from).to_vec();
+        self.real.get().map_or_else(Vec::new, |_| silent())
+    }
 }
 
 impl RoomsEnv for Env {
@@ -158,7 +182,8 @@ pub struct Ymd {
     pub karaoke: Arc<Karaoke>,
     pub rooms: Arc<Rooms>,
     pub name: &'static str,
-    server: Server,
+    /// To know when it has a door. Nobody can ask that to the real one.
+    server: Option<Server>,
     /// The last one: while the database is open, Windows does not delete it.
     _dir: tempfile::TempDir,
 }
@@ -257,6 +282,15 @@ impl Ymd {
     }
 
     pub fn with_patience(name: &'static str, server: &Server, patience: Patience) -> Self {
+        Self::at(name, server.origin(), Some(server.clone()), patience)
+    }
+
+    pub fn at(
+        name: &'static str,
+        origin: String,
+        server: Option<Server>,
+        patience: Patience,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_path_buf();
         for name in ["tmp", "Música", "bin", "karaoke"] {
@@ -274,10 +308,11 @@ impl Ymd {
             settings: Arc::new(ymd_core::settings::defaults(&root, &root)),
             history: History::open(&root.join("history.sqlite3")).unwrap(),
             root,
-            origin: server.origin(),
+            origin,
             told: Mutex::default(),
             downloads: Mutex::default(),
             rooms: OnceLock::new(),
+            real: OnceLock::new(),
         });
         let calm = Limits {
             ready: Duration::from_secs(20),
@@ -297,7 +332,7 @@ impl Ymd {
             karaoke,
             rooms,
             name,
-            server: server.clone(),
+            server,
         };
         ymd.does("sing", FAST);
         ymd
@@ -370,10 +405,8 @@ impl Ymd {
 
     /// The song is prepared too. This copy begins `later` than that of the others.
     pub fn has(&self, version: u64, later: u16) -> i64 {
-        let item = self.saves(JobId::new_v4(), 1);
-        let (folder, later) = (JobId::new_v4(), u64::from(later));
-        let place = self.env.root.join("karaoke").join(folder.to_string());
-        std::fs::create_dir(&place).unwrap();
+        let later = u64::from(later);
+        let (folder, place) = self.folder();
         for track in ["voice.opus", "instrumental.opus"] {
             std::fs::write(place.join(track), "the sound of the song").unwrap();
         }
@@ -393,6 +426,20 @@ impl Ymd {
             "loudness": loudness(version, usize::try_from(later).unwrap(), MS),
         });
         std::fs::write(place.join("song.json"), sheet.to_string()).unwrap();
+        self.keeps(folder, ms, lines(later))
+    }
+
+    /// Somewhere to put a song.
+    pub fn folder(&self) -> (JobId, PathBuf) {
+        let folder = JobId::new_v4();
+        let place = self.env.root.join("karaoke").join(folder.to_string());
+        std::fs::create_dir(&place).unwrap();
+        (folder, place)
+    }
+
+    /// The song in a folder is that of the catalog, with these words.
+    pub fn keeps(&self, folder: JobId, ms: u64, lines: Vec<LyricLine>) -> i64 {
+        let item = self.saves(JobId::new_v4(), 1);
         let song = Song {
             folder,
             ms,
@@ -401,7 +448,7 @@ impl Ymd {
                 source: LyricsSource::Pasted,
                 marks: LyricsMarks::Words,
                 reviewed: true,
-                lines: lines(later),
+                lines,
             },
         };
         assert!(self.env.history.save_song(item, &song).unwrap());
@@ -473,7 +520,8 @@ impl Ymd {
     /// Opens a room and gives its invitation.
     pub async fn opens(&self) -> String {
         let doors = || {
-            let passed = self.server.passed().into_iter();
+            let passed = self.server.as_ref().map(Server::passed);
+            let passed = passed.unwrap_or_default().into_iter();
             passed
                 .filter_map(|passed| passed.text)
                 .filter(|text| text.contains("\"open\""))
@@ -482,7 +530,7 @@ impl Ymd {
         let before = doors();
         let room = self.rooms.open(self.me()).await.unwrap();
         // The invitation is good once the server has its door.
-        while doors() == before {
+        while self.server.is_some() && doors() == before {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
         assert_eq!((room.phase, room.me, room.host), (RoomPhase::In, 0, true));
