@@ -181,6 +181,11 @@ async fn somebody_sang() -> (Server, String) {
     // One of their own is nobody else's.
     beto.rooms.me(&me("mine")).unwrap();
     ana.until("no character", |room| its(room).is_none()).await;
+    for muted in [true, false] {
+        beto.rooms.mute(muted).unwrap();
+        ana.until("their voice", |room| room.people[1].muted == muted)
+            .await;
+    }
     chooses(&[&ana, &beto], item).await;
     plays(&[&ana, &beto], &[1]).await;
     let song = beto.sings().await;
@@ -212,7 +217,7 @@ async fn the_song_never_goes_through_the_room() {
                 parts.add(part, said["data"].as_str().unwrap());
             }
             "song" | "people" | "turns" => assert_eq!(from, 0),
-            "card" | "copy" | "sung" | "stopped" | "listens" => {}
+            "card" | "copy" | "sung" | "stopped" | "listens" | "mutes" => {}
             other => panic!("{other}"),
         }
     }

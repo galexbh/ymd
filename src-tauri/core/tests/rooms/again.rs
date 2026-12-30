@@ -5,7 +5,7 @@ use super::ymd::{chooses, done, plays, together, Ymd};
 use pretty_assertions::assert_eq;
 use std::time::Duration;
 use ymd_core::model::{
-    Room, RoomPhase, RoomTurnState as Turn, SingDifficulty, SingOrder, SingPause, SingPhase,
+    JobId, Room, RoomPhase, RoomTurnState as Turn, SingDifficulty, SingOrder, SingPause, SingPhase,
     SingState,
 };
 
@@ -128,7 +128,15 @@ async fn a_long_pause_can_be_skipped_or_cut() {
     together(&all).await;
     chooses(&all, item).await;
     plays(&all, &[1, 0]).await;
-    beto.rests().await;
+    let closed = beto.rests().await;
+    let folders = std::fs::read_dir(beto.env.root.join("karaoke")).unwrap();
+    let folders = folders.map(|folder| folder.unwrap().file_name().into_string().unwrap());
+    let folders: Vec<JobId> = folders.filter_map(|name| name.parse().ok()).collect();
+    let waits = || {
+        let mut folders = folders.iter();
+        folders.any(|folder| beto.karaoke.waits(&closed.run_id, folder))
+    };
+    assert!(waits());
     // Without a connection it starts again, as with the song open.
     server.cut(1).await;
     ana.until("again", |room| room.turns[0].state == Turn::Next)
@@ -136,6 +144,7 @@ async fn a_long_pause_can_be_skipped_or_cut() {
     beto.is_in().await;
     beto.until("again", |room| room.turns[0].state == Turn::Next)
         .await;
+    assert!(!waits());
     let song = beto.sings().await;
     assert_eq!(song.ms, 0);
     assert!(beto.order(&song, SingOrder::Pause));
