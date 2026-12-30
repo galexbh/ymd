@@ -25,7 +25,8 @@ pub struct Together {
     pub microphone: Option<String>,
     /// How late a voice comes, in milliseconds.
     pub delay: i32,
-    /// The run of this same song that was closed after a long pause: it goes on from where it was.
+    /// The run of this same song that was closed after a long pause, or in [`Karaoke::rest`]: it goes on
+    /// from where it was.
     pub after: Option<JobId>,
     pub out: Out,
 }
@@ -74,7 +75,7 @@ impl Karaoke {
         })
     }
 
-    /// Whether what was sung for others with this run waits where it was, after a long pause.
+    /// Whether what was sung for others with this run waits where it was.
     pub fn waits(&self, run_id: &JobId, folder: &JobId) -> bool {
         self.stage.waits(run_id, folder)
     }
@@ -143,5 +144,10 @@ impl Karaoke {
     /// Nothing that is sung for others goes on, here or somewhere else.
     pub fn hush(&self) {
         self.stage.hush();
+    }
+
+    /// The same, but what is sung here waits where it is.
+    pub fn rest(&self) {
+        self.stage.rest();
     }
 }

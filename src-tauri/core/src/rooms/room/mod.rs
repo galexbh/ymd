@@ -56,6 +56,8 @@ pub enum Do {
     Over(Go),
     /// Nothing of the song sounds here any more, nor of who sings it.
     Hush,
+    /// The same, but what was being sung here waits where it was: [`State::resume`].
+    Rest,
     /// Leaves the server.
     Close,
 }
@@ -87,8 +89,6 @@ pub struct State {
     begun: Option<Begun>,
     /// What was done in the last turn from here, until the table of the host has it.
     done: Option<(u32, Points)>,
-    /// A turn that somebody has to sing again, and the number it had.
-    again: Option<(u32, u32)>,
     /// What everybody was told of the own copy.
     copy: Option<(u32, say::Copy, Option<f64>)>,
 }
@@ -110,6 +110,7 @@ fn empty(room_id: JobId, server: String) -> Room {
         turns: Vec::new(),
         playing: false,
         muted: false,
+        unheard: false,
     }
 }
 
@@ -143,7 +144,6 @@ impl State {
             go: None,
             begun: None,
             done: None,
-            again: None,
             copy: None,
         }
     }
@@ -257,8 +257,8 @@ impl State {
         self.before = before.or(self.before.take());
         self.told.clear();
         self.away.clear();
-        (self.seat, self.go, self.begun) = (None, None, None);
-        (self.done, self.again) = (None, None);
+        (self.seat, self.go) = (None, None);
+        (self.begun, self.done) = (None, None);
         vec![Do::Hush]
     }
 
@@ -272,6 +272,7 @@ impl State {
         }
         if !self.is_host() {
             self.room.people.clear();
+            self.go = None;
         }
         self.done = None;
     }
@@ -331,21 +332,30 @@ impl State {
             .map(|(_, until)| *until)
     }
 
-    /// The connection was lost, and it is being looked for. Whoever was singing has to start again.
+    /// While somebody sings here, nothing comes from the server, or it does again. The connection can
+    /// still go on by itself, and so does the song.
+    pub fn quiet(&mut self, quiet: bool) -> Vec<Do> {
+        self.room.unheard = quiet;
+        Vec::new()
+    }
+
+    /// The connection was lost, and it is being looked for. If whoever is here was singing, they go on
+    /// once they are back.
     pub fn lost(&mut self) -> Vec<Do> {
-        self.room.phase = RoomPhase::Lost;
+        (self.room.phase, self.room.unheard) = (RoomPhase::Lost, false);
         self.calls.clear();
         self.room.knocks.clear();
-        self.go = None;
-        if self.is_host() {
-            self.renew(HOST);
+        let me = self.room.me;
+        self.rests(me);
+        if !self.current().is_some_and(|turn| turn.who == me) {
+            self.go = None;
         }
-        vec![Do::Hush]
+        vec![Do::Rest]
     }
 
     /// There is no more room. With the daily limit, `until` is when it starts again.
     pub fn out(&mut self, why: RoomOut, until: Option<i64>) -> Vec<Do> {
-        self.room.phase = RoomPhase::Out { why, until };
+        (self.room.phase, self.room.unheard) = (RoomPhase::Out { why, until }, false);
         self.room.invitation = None;
         self.calls.clear();
         self.room.knocks.clear();

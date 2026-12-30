@@ -253,14 +253,16 @@ describe("mock backend: a room of this computer", () => {
     expect(now().turns[0].turn).not.toBe(turn);
   });
 
-  it("whoever loses the connection sings again if they come back, and leaves if not", async () => {
+  it("whoever loses the connection goes on if they come back, and leaves if not", async () => {
     const app = await host();
     const { rooms, tick, now, luis, heard } = app;
     await choose(app);
     await api.roomTurns([luis, 0], "normal");
     await api.roomStart();
+    const [{ turn }] = now().turns;
     rooms.begin();
     await tick(5000);
+    const { ms } = heard[heard.length - 1];
     rooms.loses(luis);
     expect(now().people[1].awayUntil).toBeGreaterThan(Date.now());
     expect(statesOf(now())).toEqual(["Luis next", "Ana next"]);
@@ -268,10 +270,47 @@ describe("mock backend: a room of this computer", () => {
     rooms.returns(luis);
     await tick(180_000);
     expect(now().people[1].awayUntil).toBeNull();
+    // It is the same turn, and it goes on where it was.
+    expect(now().turns[0]).toMatchObject({ turn, state: "next" });
+    rooms.begin();
+    await tick(1000);
+    expect(heard[heard.length - 1]).toMatchObject({ remote: true, phase: "playing" });
+    expect(heard[heard.length - 1].ms).toBeGreaterThanOrEqual(ms);
+    expect(now().turns[0]).toMatchObject({ turn, state: "singing" });
     rooms.loses(luis);
     await tick(121_000);
     expect(peopleOf(now())).toEqual(["Ana"]);
     expect(statesOf(now())).toEqual(["Luis left", "Ana next"]);
+  });
+
+  it("without a connection, what is sung here waits where it was", async () => {
+    const app = await host();
+    const { rooms, tick, after, now, luis, heard } = app;
+    await choose(app);
+    await api.roomTurns([0, luis], "normal");
+    await api.roomStart();
+    const [{ turn }] = now().turns;
+    const { runId } = await after(api.roomSing(HOW));
+    await api.karaokeOrder(runId, { do: "play", microphone: true });
+    for (let n = 0; n < 6; n++) {
+      await tick(1500);
+      await api.karaokeOrder(runId, { do: "alive" });
+    }
+    // First they are told, and the song goes on.
+    rooms.setUnheard(true);
+    expect(now()).toMatchObject({ unheard: true, phase: { kind: "in" } });
+    expect(heard[heard.length - 1].phase).toBe("playing");
+    rooms.lose();
+    expect(now()).toMatchObject({ unheard: false, phase: { kind: "lost" } });
+    const closed = heard[heard.length - 1];
+    expect(closed).toMatchObject({ runId, phase: "ended", why: "silence", microphone: false });
+    expect(closed.score!.points).toBeGreaterThan(0);
+    await expect(api.roomSing(HOW)).rejects.toMatchObject({ code: "unknown" });
+    rooms.recover();
+    expect(now().turns[0]).toMatchObject({ turn, state: "next", score: null });
+    const again = await after(api.roomSing(HOW));
+    expect(again).toMatchObject({ ms: closed.ms, score: { points: closed.score!.points } });
+    expect(now().turns[0]).toMatchObject({ turn, state: "singing" });
   });
 
   it("whoever only listens has no turn", async () => {

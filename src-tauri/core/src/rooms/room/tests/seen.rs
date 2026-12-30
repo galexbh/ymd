@@ -76,3 +76,24 @@ fn everybody_knows_who_is_not_heard() {
         .iter()
         .any(|person| person.id == 2 && person.muted));
 }
+
+/// Nothing comes from the server for a while: whoever sings knows it, and it is not to lose it.
+#[test]
+fn whoever_is_not_heard_for_now_goes_on() {
+    let mut party = Party::of(2);
+    party.choose();
+    party.play(&[1]);
+    let go = party.begin(1);
+    party.sings(1, go);
+    let to_do = party.all[1].quiet(true);
+    assert!(to_do.is_empty());
+    let room = party.all[1].room();
+    assert!(room.unheard && room.phase == RoomPhase::In);
+    assert!(party.all[1].is_now(go));
+    party.all[1].quiet(false);
+    assert!(!party.all[1].room().unheard);
+    // Without a connection, that is what there is to know.
+    party.all[1].quiet(true);
+    party.cut(1);
+    assert!(!party.all[1].room().unheard);
+}

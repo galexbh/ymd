@@ -4,6 +4,8 @@
 
 #[path = "rooms/server.rs"]
 mod server;
+#[path = "rooms/way.rs"]
+mod way;
 #[path = "rooms/ymd.rs"]
 mod ymd;
 

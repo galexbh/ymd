@@ -1,6 +1,7 @@
 //! Coming into a room, being in it, losing it and leaving it.
 
 use super::server::{a_moment, Answer, Server, KEY};
+use super::way::Way;
 use super::ymd::{hurry, together, Ymd};
 use pretty_assertions::assert_eq;
 use std::sync::Arc;
@@ -346,58 +347,128 @@ async fn a_connection_that_says_nothing_is_lost() {
     link.leave().await;
 }
 
-/// F6: whoever sings knows soon that nobody hears them, and only they ask so often. A song does not
-/// last as long as what the others wait.
+/// Somebody who sings all the time through a network that can stand still.
+struct Singing {
+    way: Way,
+    queue: Arc<Queue>,
+    news: tokio::sync::mpsc::Receiver<News>,
+    link: Link,
+}
+
+impl Singing {
+    async fn to(server: &Server, patience: Patience) -> Self {
+        let way = Way::to(server.origin().replace("http://", "")).await;
+        let name = ServerName::parse("a.b.workers.dev").unwrap();
+        let invitation = Invitation::fresh(name).unwrap();
+        let key = RoomKey::new(&invitation.room, &invitation.secret);
+        let room = invitation.room.text();
+        let address = format!("http://127.0.0.1:{}/v1/rooms/{room}", way.port);
+        let queue = Arc::new(Queue::default());
+        let entry = Entry::Host(KEY.into());
+        let link = Link::open(address, entry, key, Arc::clone(&queue), patience);
+        let (link, news) = link.unwrap();
+        Self {
+            way,
+            queue,
+            news,
+            link,
+        }
+    }
+
+    fn sings(&self) -> tokio::task::JoinHandle<()> {
+        let queue = Arc::clone(&self.queue);
+        tokio::spawn(async move {
+            let mut tenths = tokio::time::interval(Duration::from_millis(100));
+            loop {
+                tenths.tick().await;
+                queue.sing(Go { turn: 1, time: 1 }, Beat::default());
+            }
+        })
+    }
+
+    /// What is known of the connection next, if it is before a time.
+    async fn hears(&mut self, time: Duration) -> Option<&'static str> {
+        let next = async {
+            loop {
+                match self.news.recv().await.unwrap() {
+                    News::Quiet(true) => return "quiet",
+                    News::Quiet(false) => return "heard",
+                    News::Lost => return "lost",
+                    _ => {}
+                }
+            }
+        };
+        tokio::time::timeout(time, next).await.ok()
+    }
+}
+
+/// F6: whoever sings knows soon that they may not be heard, and it goes away as soon as something comes.
+/// The connection is only given up much later.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn whoever_sings_knows_soon_that_nobody_hears() {
     let real = Patience::default();
-    assert!(real.sung_silence < Duration::from_secs(10));
-    assert!(real.sung_heartbeat * 4 <= real.sung_silence);
+    assert!(real.sung_quiet < Duration::from_secs(10));
+    assert!(real.sung_quiet * 3 <= real.sung_silence && real.sung_silence < real.silence);
     let server = Server::new().await;
     let patience = Patience {
         heartbeat: Duration::from_secs(30),
         silence: Duration::from_secs(60),
-        sung_heartbeat: Duration::from_millis(200),
-        sung_silence: Duration::from_millis(1500),
+        sung_quiet: Duration::from_millis(2500),
+        sung_silence: Duration::from_secs(8),
         ..hurry()
     };
-    let invitation = Invitation::fresh(ServerName::parse("a.b.workers.dev").unwrap()).unwrap();
-    let key = RoomKey::new(&invitation.room, &invitation.secret);
-    let address = format!("{}/v1/rooms/{}", server.origin(), invitation.room.text());
-    let queue = Arc::new(Queue::default());
-    let entry = Entry::Host(KEY.into());
-    let (link, mut news) = Link::open(address, entry, key, Arc::clone(&queue), patience).unwrap();
-    // How long it takes to be lost, if it is before a time.
-    let mut lost = async |time: Duration| {
-        let since = std::time::Instant::now();
-        let lost = async { while !matches!(news.recv().await.unwrap(), News::Lost) {} };
-        let lost = tokio::time::timeout(time, lost).await;
-        lost.is_ok().then(|| since.elapsed())
-    };
+    let mut ana = Singing::to(&server, patience).await;
+    let secs = Duration::from_secs;
     // Longer than that without a word is nothing while nobody sings.
-    assert_eq!(lost(Duration::from_secs(2)).await, None);
-    let sings = async {
-        let mut tenths = tokio::time::interval(Duration::from_millis(100));
-        loop {
-            tenths.tick().await;
-            queue.sing(Go { turn: 1, time: 1 }, Beat::default());
-        }
+    assert_eq!(ana.hears(secs(4)).await, None);
+    let sings = ana.sings();
+    assert_eq!(ana.hears(secs(5)).await, None, "the server answers");
+
+    ana.way.stands(true);
+    assert_eq!(ana.hears(secs(6)).await, Some("quiet"));
+    // Once is enough.
+    assert_eq!(ana.hears(secs(1)).await, None);
+    ana.way.stands(false);
+    assert_eq!(ana.hears(secs(2)).await, Some("heard"));
+    assert_eq!(ana.hears(secs(4)).await, None, "it goes on");
+
+    ana.way.stands(true);
+    let since = std::time::Instant::now();
+    assert_eq!(ana.hears(secs(6)).await, Some("quiet"));
+    assert_eq!(ana.hears(secs(20)).await, Some("lost"));
+    assert!(since.elapsed() > secs(6), "{:?}", since.elapsed());
+    assert_eq!(server.cuts(), [""; 0]);
+    sings.abort();
+    ana.link.leave().await;
+}
+
+/// F6: what was said while the network stood still gets to the server at once. It takes nobody for
+/// somebody who says too much, and the song goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_network_that_stands_still_puts_nobody_out() {
+    let server = Server::new().await;
+    let mut ana = Singing::to(&server, Patience::default()).await;
+    let sings = ana.sings();
+    let voices = || {
+        let passed = server.passed().into_iter();
+        passed.filter(|passed| passed.sealed.is_some()).count()
     };
-    let turn = async {
-        assert_eq!(
-            lost(Duration::from_secs(4)).await,
-            None,
-            "the server answers"
-        );
-        server.is_dumb(true);
-        let time = lost(Duration::from_secs(20)).await.unwrap();
-        assert!(time < Duration::from_secs(8), "{time:?}");
-    };
-    tokio::select! {
-        () = sings => {}
-        () = turn => {}
-    }
-    link.leave().await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    ana.way.stands(true);
+    tokio::time::sleep(Duration::from_secs(9)).await;
+    let before = voices();
+    ana.way.stands(false);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(server.cuts(), [""; 0]);
+    let later = voices() - before;
+    // What was on its way, and then ten in a second. What waited for longer is no use.
+    assert!((40..=80).contains(&later), "{later}");
+    let wait = Duration::from_millis(10);
+    assert_eq!(ana.hears(wait).await, Some("quiet"));
+    assert_eq!(ana.hears(wait).await, Some("heard"));
+    assert_eq!(ana.hears(wait).await, None);
+    sings.abort();
+    ana.link.leave().await;
 }
 
 /// It is looked for during a time, and not for ever.

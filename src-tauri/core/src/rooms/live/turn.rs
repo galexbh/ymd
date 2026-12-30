@@ -51,8 +51,8 @@ fn ended(how: stage::Ended) -> Ended {
 }
 
 impl Live {
-    /// Whoever is here begins their turn, or goes on with it: after a long pause the program closes, and
-    /// the turn is still theirs. It is opened in pause, as any song.
+    /// Whoever is here begins their turn, or goes on with it: the program closes after a long pause and
+    /// when the connection is lost, and the turn is still theirs. It is opened in pause, as any song.
     pub async fn sing(self: &Arc<Self>, request: RoomSingRequest) -> CmdResult<SingState> {
         let RoomSingRequest {
             music,
@@ -70,7 +70,7 @@ impl Live {
                 inner.state.is_now(sung.go) && self.karaoke.waits(&sung.run_id, &own.folder)
             };
             let (go, after, to_do) = match inner.sung.filter(waits) {
-                Some(Run { go, run_id }) => (go, Some(run_id), Vec::new()),
+                Some(Run { go, run_id }) => (go, Some(run_id), inner.state.resume(go)?),
                 None => {
                     let (go, to_do) = inner.state.begin()?;
                     (go, None, to_do)
@@ -125,15 +125,19 @@ impl Live {
             }
         };
         let run_id = state.run_id;
-        let is_now = {
-            let mut inner = self.lock();
+        // The connection can be lost while it is opened, and even be back.
+        let goes_on = self.change(|inner| {
             inner.sung = Some(Run { go, run_id });
-            inner.state.is_now(go)
-        };
-        if !is_now {
-            // It is only an order for a song that was just opened.
-            let _ = self.karaoke.order(&run_id, SingOrder::Stop);
-            return Err(wrong("the turn is over"));
+            Ok(((), inner.state.resume(go)?))
+        });
+        if let Err(e) = goes_on {
+            if self.lock().state.is_now(go) {
+                self.karaoke.rest();
+            } else {
+                // It is only an order for a song that was just opened.
+                let _ = self.karaoke.order(&run_id, SingOrder::Stop);
+            }
+            return Err(e);
         }
         Ok(state)
     }

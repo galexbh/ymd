@@ -121,7 +121,7 @@ interface Turn extends SingTurn {
   shared: boolean;
 }
 
-/** A song that was closed after a long pause. */
+/** A song that was closed in the middle: after a long pause, or with no connection to the others. */
 interface Left {
   sing: SingState;
   turn: Turn | null;
@@ -145,7 +145,7 @@ export class MockKaraoke {
   private readonly watched = new Map<string, (run: KaraokePrep) => void>();
   private sing: SingState | null = null;
   private turn: Turn | null = null;
-  /** The run that was closed in a long pause, to go on with it. */
+  /** The run that was closed in the middle, to go on with it. */
   private left: Left | null = null;
   /** Who gets how a turn of a room ended. */
   private ends: ((how: SharedEnd) => void) | null = null;
@@ -288,7 +288,7 @@ export class MockKaraoke {
     this.watched.set(runId, tell);
   }
 
-  /** Opens it for a turn of a room. With `goesOn`, where it was if it was closed after a long pause. */
+  /** Opens it for a turn of a room. With `goesOn`, where it was if it was closed in the middle. */
   async openShared(
     itemId: number,
     turn: SingTurn,
@@ -343,6 +343,15 @@ export class MockKaraoke {
     this.ends = null;
     if (this.left?.turn?.shared) this.left = null;
     if (this.isPlaying && this.turn?.shared) this.clear();
+  }
+
+  /** There is no way to the others for now: what was heard is over, and what is sung here waits where
+   * it is. */
+  rest(): void {
+    if (!this.isPlaying || !this.turn?.shared) return;
+    if (this.sing!.remote) return this.clear();
+    this.stopTicking();
+    this.leaves();
   }
 
   // ───────────── commands ─────────────
@@ -724,12 +733,7 @@ export class MockKaraoke {
     this.ticking = this.host.clock.setTimeout(() => {
       if (!this.sing || !this.isPlaying) return;
       const quiet = (this.host.clock.now() - this.lastOrder) / this.host.speed;
-      if (quiet >= CLOSE_MS) {
-        this.left = { sing: this.sing, turn: this.turn };
-        // In a room it is still their turn, and nobody is told anything else.
-        this.ends = null;
-        return this.setSing({ phase: "ended", why: "silence" });
-      }
+      if (quiet >= CLOSE_MS) return this.leaves();
       if (this.sing.phase === "playing") {
         const ms = Math.min(SONG_MS, this.sing.ms + POSITION_MS);
         this.speak(ms);
@@ -745,6 +749,14 @@ export class MockKaraoke {
       }
       this.tick();
     }, POSITION_MS);
+  }
+
+  /** The program closes, and what it had waits. In a room it is still their turn, and nobody is told
+   * anything else. */
+  private leaves(): void {
+    this.left = { sing: this.sing!, turn: this.turn };
+    this.ends = null;
+    this.setSing({ phase: "ended", why: "silence", microphone: false });
   }
 
   /** What the microphone hears until `ms`: who sings follows the notes, more or less. */

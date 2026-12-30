@@ -1215,6 +1215,9 @@ export interface Room {
   playing: boolean;
   /** nobody hears who sings here: only their points go out */
   muted: boolean;
+  /** While somebody sings here, nothing comes from the server for some seconds: what they sing may
+   * not get to anybody now. The song goes on, and so does the connection if it can. */
+  unheard: boolean;
 }
 
 /** What the song of a room is sung with, which is the same for everybody. Its places are those of the

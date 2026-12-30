@@ -10,7 +10,8 @@
 //!   that is being tried is closed.
 //! - The points of a song are here too, with the lyrics that they are of. A song that was closed
 //!   after a long pause leaves them, for whoever opens it again right after with the same ones. One
-//!   that is for others waits like that too, and nobody hears that it ended.
+//!   that is for others waits like that too, also while there is no way to them, and nobody hears that
+//!   it ended.
 //! - A song can be sung for others ([`sharing`]), and there can be one that somebody else sings
 //!   ([`heard`]).
 //! - How it goes is told with its place held, so that it comes out in order and nothing is said of
@@ -150,6 +151,15 @@ impl On {
         }
     }
 
+    /// Whether it is sung for others, here or somewhere else.
+    fn is_shared(&self) -> bool {
+        match self {
+            Self::Song(song) => song.sharing.is_some(),
+            Self::Heard(_) => true,
+            Self::Trial(_) => false,
+        }
+    }
+
     /// The folder of the song that sounds.
     fn folder(&self) -> Option<&JobId> {
         match self {
@@ -160,7 +170,7 @@ impl On {
     }
 }
 
-/// A song that was closed after a long pause.
+/// A song that was closed after a long pause, or because the others no longer heard it.
 struct Kept {
     run_id: JobId,
     item_id: i64,
@@ -169,6 +179,21 @@ struct Kept {
     singer: Option<Singer>,
     /// It is sung for others.
     shared: bool,
+}
+
+impl Kept {
+    /// What is left of a song. The others know that it is in pause or that nothing comes of it, and
+    /// that is what it still is.
+    fn of(song: &mut Song) -> Self {
+        Self {
+            run_id: song.state.run_id,
+            item_id: song.state.item_id,
+            folder: song.folder,
+            ms: song.state.ms,
+            singer: song.singer.take(),
+            shared: song.sharing.take().is_some(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -446,8 +471,8 @@ impl Stage {
         self.lock().on.is_some()
     }
 
-    /// Whether the song that was sung for others with this run was closed after a long pause, and
-    /// waits where it was for whoever opens it again.
+    /// Whether the song that was sung for others with this run was closed in the middle, and waits
+    /// where it was for whoever opens it again.
     pub fn waits(&self, run_id: &JobId, folder: &JobId) -> bool {
         let place = self.lock();
         let kept = place.kept.as_ref().filter(|kept| kept.shared);
@@ -654,15 +679,7 @@ impl Stage {
             return;
         };
         if matches!(ended, Ok(End::Alone)) {
-            place.kept = Some(Kept {
-                run_id: *run_id,
-                item_id: song.state.item_id,
-                folder: song.folder,
-                ms: song.state.ms,
-                singer: song.singer.take(),
-                // The others know that it is in pause, and that is what it still is.
-                shared: song.sharing.take().is_some(),
-            });
+            place.kept = Some(Kept::of(&mut song));
         }
         self.end(*song, |state| match ended {
             Ok(End::Over) => {

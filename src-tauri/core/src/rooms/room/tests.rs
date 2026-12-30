@@ -337,9 +337,9 @@ fn what_comes_early_is_not_lost() {
     assert_eq!(guest.room().people[2].copy, RoomCopy::Checking);
 }
 
-/// F6: the points stay, and whoever was singing starts again.
+/// F6: the points stay, and whoever was singing goes on in the same turn.
 #[test]
-fn whoever_was_singing_starts_again() {
+fn whoever_was_singing_goes_on() {
     let mut party = Party::of(3);
     party.choose();
     party.play(&[1, 2]);
@@ -355,23 +355,28 @@ fn whoever_was_singing_starts_again() {
     assert_eq!(party.all[2].room().people[1].away_until, Some(120_000));
     let states = |state: &State| state.room().turns[0].state;
     assert_eq!((states(&party.all[0]), states(&party.all[2])), (Next, Next));
-    // What it was singing is of no turn, nor how it ended.
-    party.heard.clear();
-    party.sings(1, go);
-    assert_eq!(party.heard, []);
+    assert!(party.all[1].resume(go).is_err(), "nobody would hear it");
+    assert!(party.all[1].is_now(go), "but it waits");
 
     party.comes_back(1);
     assert_eq!(party.all[2].room().people[1].away_until, None);
     assert_eq!(party.table(), [(1, Next, None), (2, Next, None)]);
-    let go = party.begin(1);
+    party.heard.clear();
+    party.resumes(1, go);
     party.sings(1, go);
+    assert_eq!(party.heard, [(0, Some(go.turn)), (2, Some(go.turn))]);
+    assert_eq!(party.table(), [(1, Singing, None), (2, Next, None)]);
     // A cut that nobody noticed is the same.
     party.cut(1);
     party.comes_back(1);
     assert_eq!(party.table()[0], (1, Next, None));
+    // If what they sang does not wait any more, they start again.
+    let new = party.begin(1);
+    assert!(new.turn == go.turn && new.time > go.time);
+    party.sings(1, new);
+    assert!(party.all[1].resume(go).is_err());
     // If they had finished, it counts, although nobody had heard.
-    let go = party.begin(1);
-    party.sings(1, go);
+    let go = new;
     party.cut = Some(1);
     party.ends(1, go, Ended::Sung(GOOD));
     party.cut(1);
@@ -404,13 +409,18 @@ fn the_host_can_be_cut_too() {
     assert_eq!(party.table(), [(1, Done, Some(8420)), (0, Next, None)]);
     assert_eq!(party.singer, Some(0));
     assert_eq!(party.all[0].room().people.len(), 2);
-    // If it is the host who sings, they start again.
-    party.begin(0);
-    let before = party.all[0].room().turns[1].turn;
+    // If it is the host who sings, they go on too.
+    let go = party.begin(0);
     party.cut(0);
     party.comes_back(0);
     assert_eq!(party.table()[1], (0, Next, None));
-    assert_ne!(party.all[0].room().turns[1].turn, before);
+    party.resumes(0, go);
+    assert_eq!(party.table()[1], (0, Singing, None));
+    // Also if the server lost the room: the turn is of the host.
+    party.cut(0);
+    party.server(0, again(0, &[0]));
+    party.resumes(0, go);
+    assert_eq!(party.all[0].room().turns[1].state, Singing);
 }
 
 #[test]
@@ -687,13 +697,18 @@ fn a_turn_does_not_begin_without_end() {
         party.sings(1, last);
     }
     assert!(party.all[1].begin().is_err());
+    // To go on after a cut opens it again, so it is to begin.
+    party.cut(1);
+    party.comes_back(1);
+    assert!(party.all[1].resume(last).is_err());
+    party.heard.clear();
+    party.sings(1, last);
+    assert_eq!(party.heard, []);
     // Somebody whose ymd is another one does not get further.
     party.heard.clear();
     let time = 200;
     party.sings(1, Go { time, ..last });
     assert_eq!(party.heard, []);
-    party.sings(1, last);
-    assert_eq!(party.heard.len(), 2);
     // It is only that turn, and only this time.
     party.orders(|host| host.skip(last.turn));
     let next = party.begin(2);

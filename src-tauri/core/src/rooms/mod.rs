@@ -20,6 +20,7 @@ pub mod beat;
 pub mod calm;
 pub mod cloud;
 pub mod copies;
+mod flight;
 pub mod invite;
 pub mod link;
 pub mod live;

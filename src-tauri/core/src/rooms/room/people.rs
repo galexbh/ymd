@@ -251,10 +251,10 @@ impl State {
         self.leaves(id);
     }
 
-    /// Somebody lost the connection: if they were singing, they start again.
+    /// Somebody lost the connection: if they were singing, they go on once they are back.
     pub(super) fn cut(&mut self, id: u8) -> Vec<Do> {
         let mut to_do = self.hushes(id);
-        if self.is_host() && self.renew(id) {
+        if self.rests(id) && self.is_host() {
             to_do.extend(self.tells_table());
         }
         to_do

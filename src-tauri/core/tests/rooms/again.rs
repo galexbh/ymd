@@ -137,21 +137,22 @@ async fn a_long_pause_can_be_skipped_or_cut() {
         folders.any(|folder| beto.karaoke.waits(&closed.run_id, folder))
     };
     assert!(waits());
-    // Without a connection it starts again, as with the song open.
+    // Without a connection it still waits, as with the song open.
     server.cut(1).await;
     ana.until("again", |room| room.turns[0].state == Turn::Next)
         .await;
     beto.is_in().await;
     beto.until("again", |room| room.turns[0].state == Turn::Next)
         .await;
-    assert!(!waits());
+    assert!(waits());
     let song = beto.sings().await;
-    assert_eq!(song.ms, 0);
+    assert_eq!(song.ms, closed.ms);
     assert!(beto.order(&song, SingOrder::Pause));
     beto.sung(&song, SingPhase::Ended).await;
     assert_eq!(first(&all), [Turn::Singing, Turn::Singing]);
     ana.rooms.skip(ana.room().turns[0].turn).unwrap();
     done(&all, 0, Turn::Left).await;
+    assert!(!waits());
     assert!(beto.begins().await.is_err());
     // And the next one sings.
     ana.sings().await;

@@ -15,7 +15,7 @@ const SONG = {
 const room = (people: RoomPerson[], more: Partial<Room> = {}): Room => ({
   ...{ roomId: "r", phase: { kind: "in" }, server: "s", me: 0, host: true, endsAt: 0 },
   ...{ invitation: "i", people, knocks: [], song: SONG, difficulty: "normal" },
-  ...{ turns: [], playing: false, muted: false },
+  ...{ turns: [], playing: false, muted: false, unheard: false },
   ...more,
 });
 const ids = (people: RoomPerson[]) => people.map((one) => one.id);

@@ -20,30 +20,34 @@ pub(super) struct Begun {
     place: usize,
     last: Go,
     times: u8,
+    /// Whoever sings lost the connection. To go on is to begin once more: the song opens again in the
+    /// computers of the others.
+    cut: bool,
     /// Whoever is here closed it.
     closed: bool,
 }
 
 impl Begun {
     fn at(place: usize, last: Go) -> Self {
-        let (times, closed) = (1, false);
         Self {
             place,
             last,
-            times,
-            closed,
+            times: 1,
+            cut: false,
+            closed: false,
         }
     }
 
     /// Whether this is what is being sung now, or something newer that can still begin.
     fn goes_on(&mut self, go: Go) -> bool {
-        if go == self.last {
+        let same = go == self.last;
+        if same && !self.cut {
             return true;
         }
-        let newer = go.turn != self.last.turn || go.time > self.last.time;
+        let newer = same || go.turn != self.last.turn || go.time > self.last.time;
         let begins = newer && self.times < BEGINS_MAX;
         if begins {
-            (self.last, self.times) = (go, self.times + 1);
+            (self.last, self.times, self.cut) = (go, self.times + 1, false);
         }
         begins
     }
@@ -76,7 +80,7 @@ pub enum Ended {
 
 impl State {
     /// While they play, the first turn that is not over: the one that is sung.
-    fn current(&self) -> Option<&RoomTurn> {
+    pub(super) fn current(&self) -> Option<&RoomTurn> {
         self.current_place().map(|(_, turn)| turn)
     }
 
@@ -379,6 +383,26 @@ impl State {
         }
     }
 
+    /// Whoever sings lost the connection, if they had started: they go on where they were, once they are
+    /// back. It is still the same turn, with its number, so what comes of it then is of use. Returns
+    /// whether they had started.
+    pub(super) fn rests(&mut self, id: u8) -> bool {
+        let theirs = self.current().filter(|turn| turn.who == id);
+        let Some((turn, state)) = theirs.map(|turn| (turn.turn, turn.state)) else {
+            return false;
+        };
+        if let Some(begun) = self.begun.as_mut() {
+            begun.cut = true;
+        }
+        let singing = state == RoomTurnState::Singing;
+        if singing {
+            self.changes(turn, |turn| {
+                (turn.state, turn.score) = (RoomTurnState::Next, None);
+            });
+        }
+        singing
+    }
+
     /// Whoever sings has to start again, if they had started: with another number, so that nothing
     /// that is still on its way counts. Returns whether they had.
     pub(super) fn renew(&mut self, id: u8) -> bool {
@@ -390,7 +414,6 @@ impl State {
         self.changes(before, |turn| {
             (turn.turn, turn.state, turn.score) = (number, RoomTurnState::Next, None);
         });
-        self.again = Some((before, number));
         self.turns = number;
         true
     }
@@ -416,6 +439,23 @@ impl State {
         }
         self.go = Some(go);
         Ok((go, self.starts(turn)))
+    }
+
+    /// What was being sung here goes on where it was: after a long pause, or once the connection that
+    /// was lost is back.
+    pub fn resume(&mut self, go: Go) -> CmdResult<Vec<Do>> {
+        if !self.is_in() {
+            return Err(wrong("there is no connection with the room"));
+        }
+        let me = self.room.me;
+        let theirs = |turn: &RoomTurn| turn.who == me && turn.turn == go.turn;
+        if !self.is_now(go) || !self.current().is_some_and(theirs) {
+            return Err(wrong("it is not their turn"));
+        }
+        if !self.goes_on(go) {
+            return Err(wrong("the turn began too many times"));
+        }
+        Ok(self.starts(go.turn))
     }
 
     /// For the host, a turn is being sung.
@@ -460,11 +500,6 @@ impl State {
     pub(super) fn sang(&mut self, from: u8, turn: u32, points: Points) -> Vec<Do> {
         let Some(points) = trust::points(points, self.lines()) else {
             return Vec::new();
-        };
-        // They finished it right before the connection was lost, and nobody had heard of it.
-        let turn = match self.again {
-            Some((before, now)) if before == turn => now,
-            _ => turn,
         };
         self.closes(from, turn, |turn| {
             (turn.state, turn.score) = (RoomTurnState::Done, Some(score(points)));

@@ -213,8 +213,8 @@ pub fn hurry() -> Patience {
         heartbeat: Duration::from_millis(500),
         // Longer than what Windows takes to look at a program that it had not seen.
         silence: Duration::from_secs(10),
-        sung_heartbeat: Duration::from_millis(500),
         sung_silence: Duration::from_secs(10),
+        sung_quiet: Duration::from_secs(5),
         wait: Duration::from_millis(50),
         longest_wait: Duration::from_millis(200),
         lost: Duration::from_secs(5),

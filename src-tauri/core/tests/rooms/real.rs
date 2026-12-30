@@ -11,94 +11,19 @@
 //! cargo test -p ymd-core --features test-support --test rooms -- --ignored --nocapture real
 //! ```
 
+use super::way::Way;
 use super::ymd::{together, Real, Told, Ymd};
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
 use ymd_core::model::{
     JobId, LyricLine, LyricWord, Room, RoomOut, RoomPhase, RoomTurnState as Turn, SingDifficulty,
     SingOrder, SingPause, SingPhase, SingState,
 };
 use ymd_core::rooms::link::Patience;
-
-/// The way of somebody to the server, that can be cut.
-struct Way {
-    port: u16,
-    cuts: watch::Sender<u32>,
-    down: Arc<AtomicBool>,
-    /// Bytes that went out and that came in.
-    bytes: Arc<[AtomicU64; 2]>,
-}
-
-impl Way {
-    async fn to(server: String) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let (cuts, cut) = watch::channel(0);
-        let (down, bytes) = (
-            Arc::<AtomicBool>::default(),
-            Arc::<[AtomicU64; 2]>::default(),
-        );
-        let (is_down, count) = (Arc::clone(&down), Arc::clone(&bytes));
-        tokio::spawn(async move {
-            while let Ok((mut here, _)) = listener.accept().await {
-                if is_down.load(Ordering::Relaxed) {
-                    continue;
-                }
-                let mut there = TcpStream::connect(&server).await.unwrap();
-                let (mut cut, count) = (cut.clone(), Arc::clone(&count));
-                cut.mark_unchanged();
-                tokio::spawn(async move {
-                    let (mut in_here, mut out_here) = here.split();
-                    let (mut in_there, mut out_there) = there.split();
-                    tokio::select! {
-                        () = carry(&mut in_here, &mut out_there, &count[0]) => {}
-                        () = carry(&mut in_there, &mut out_here, &count[1]) => {}
-                        _ = cut.changed() => {}
-                    }
-                });
-            }
-        });
-        Self {
-            port,
-            cuts,
-            down,
-            bytes,
-        }
-    }
-
-    /// The network goes away for a while.
-    async fn cut(&self, time: Duration) {
-        self.down.store(true, Ordering::Relaxed);
-        self.cuts.send_modify(|cuts| *cuts += 1);
-        tokio::time::sleep(time).await;
-        self.down.store(false, Ordering::Relaxed);
-    }
-
-    fn passed(&self) -> [u64; 2] {
-        [0, 1].map(|way| self.bytes[way].load(Ordering::Relaxed))
-    }
-}
-
-async fn carry(
-    from: &mut (impl tokio::io::AsyncRead + Unpin),
-    to: &mut (impl tokio::io::AsyncWrite + Unpin),
-    count: &AtomicU64,
-) {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let mut some = [0; 8192];
-    while let Ok(many @ 1..) = from.read(&mut some).await {
-        count.fetch_add(many as u64, Ordering::Relaxed);
-        if to.write_all(&some[..many]).await.is_err() {
-            return;
-        }
-    }
-}
 
 /// Puts the song in the catalog, with one word for each note.
 fn has(ymd: &Ymd, song: &Path) -> i64 {

@@ -34,7 +34,7 @@ const SONG = {
 const room = (more: Partial<Room>): Room => ({
   ...{ roomId: "r", phase: { kind: "in" }, server: "s", me: 0, host: true, endsAt: 0 },
   ...{ invitation: "i", people: [person(0), person(1)], knocks: [], song: SONG },
-  ...{ difficulty: "normal", turns: [], playing: false, muted: false },
+  ...{ difficulty: "normal", turns: [], playing: false, muted: false, unheard: false },
   ...more,
 });
 

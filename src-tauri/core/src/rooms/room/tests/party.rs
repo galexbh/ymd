@@ -169,7 +169,7 @@ impl Party {
                     self.does(who, to_do);
                 }
                 Do::Hear(go, _) => self.heard.push((who, Some(go.turn))),
-                Do::Hush => self.heard.push((who, None)),
+                Do::Hush | Do::Rest => self.heard.push((who, None)),
                 Do::Over(go) => self.over.push((who, go.turn)),
                 Do::Ask(_) | Do::Close => {}
             }
@@ -216,6 +216,12 @@ impl Party {
         let (go, to_do) = self.all[usize::from(who)].begin().unwrap();
         self.does(who, to_do);
         go
+    }
+
+    /// They go on with what they were singing.
+    pub fn resumes(&mut self, who: u8, go: Go) {
+        let to_do = self.all[usize::from(who)].resume(go).unwrap();
+        self.does(who, to_do);
     }
 
     /// Somebody sings some of it. The server only lets it through if it is their turn.

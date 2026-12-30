@@ -1791,6 +1791,9 @@ pub struct Room {
     pub playing: bool,
     /// Nobody hears who sings here: only their points go out.
     pub muted: bool,
+    /// While somebody sings here, nothing comes from the server for some seconds: what they sing may
+    /// not get to anybody now. The song goes on, and so does the connection if it can.
+    pub unheard: bool,
 }
 
 /// By hand, and with nothing of who is there nor of how to come in.

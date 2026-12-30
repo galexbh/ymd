@@ -148,6 +148,8 @@ export class MockRooms {
   private readonly guests = new Map<number, RoomGuest>();
   private readonly callers = new Map<number, RoomGuest>();
   private going: Going | null = null;
+  /** where somebody else was who lost the connection while they sang */
+  private rested: Pick<Going, "turn" | "ms"> | null = null;
   /** the turn that is being sung here */
   private mine: number | null = null;
   /** what everybody sings */
@@ -228,14 +230,15 @@ export class MockRooms {
     this.person(id, { muted });
   }
 
-  /** They lose the connection. Without them back in two minutes, they are out. */
+  /** They lose the connection. Without them back in two minutes, they are out. If they were singing,
+   * they go on where they were. */
   loses(id: number): void {
     this.person(id, { awayUntil: Date.now() + PLACE_MS });
     this.places.set(
       id,
       this.later(PLACE_MS, () => this.leave(id)),
     );
-    this.renew(id);
+    this.rests(id);
   }
 
   returns(id: number): void {
@@ -252,13 +255,14 @@ export class MockRooms {
     this.leaves(id);
   }
 
-  /** Whoever has the turn, somewhere else, begins to sing. */
+  /** Whoever has the turn, somewhere else, begins to sing, or goes on. */
   begin(): void {
     const turn = this.current();
     if (!turn || turn.who === this.on().me) throw new Error("nobody else has the turn");
     if (this.going?.turn === turn.turn) return;
     this.hushed();
-    this.going = { turn: turn.turn, who: turn.who, ms: 0, runId: null, stuck: false };
+    const ms = this.rested?.turn === turn.turn ? this.rested.ms : 0;
+    this.going = { turn: turn.turn, who: turn.who, ms, runId: null, stuck: false };
     this.turn(turn.turn, { state: "singing" });
     this.beat(this.going);
   }
@@ -290,14 +294,18 @@ export class MockRooms {
     this.later(ms, () => this.out("over"));
   }
 
-  /** The connection of this computer is lost: without it back in two minutes, that is all. */
+  /** While somebody sings here, nothing comes from the server, or it does again. */
+  setUnheard(unheard: boolean): void {
+    this.set({ unheard });
+  }
+
+  /** The connection of this computer is lost: without it back in two minutes, that is all. What was
+   * being sung here waits where it was. */
   lose(): void {
     this.hushed();
-    this.host.karaoke.hush();
-    this.mine = null;
-    const { host, me } = this.on();
-    this.set({ phase: { kind: "lost" }, knocks: [] });
-    if (host) this.renew(me);
+    this.host.karaoke.rest();
+    this.set({ phase: { kind: "lost" }, knocks: [], unheard: false });
+    this.rests(this.on().me);
     this.places.set(
       MYSELF,
       this.later(PLACE_MS, () => this.out("lost")),
@@ -313,7 +321,8 @@ export class MockRooms {
 
   /** There is no more room. With `limit`, `until` is when it starts again. */
   out(why: RoomOut, until: number | null = why === "limit" ? nextDay(Date.now()) : null): void {
-    this.set({ phase: { kind: "out", why, until }, invitation: null, knocks: [] });
+    const gone = { invitation: null, knocks: [], unheard: false };
+    this.set({ phase: { kind: "out", why, until }, ...gone });
     this.stop();
   }
 
@@ -508,7 +517,8 @@ export class MockRooms {
     return {
       ...{ roomId: `room-${++this.numbers.room}`, phase: { kind: "connecting" }, server },
       ...{ me: 0, host: false, endsAt: 0, invitation: null, people: [mine], knocks: [] },
-      ...{ song: null, difficulty: "normal", turns: [], playing: false, muted: false },
+      ...{ song: null, difficulty: "normal", turns: [], playing: false },
+      ...{ muted: false, unheard: false },
       ...more,
     };
   }
@@ -805,10 +815,19 @@ export class MockRooms {
     this.table(turns.map((turn) => (theirs(turn) ? { ...turn, ...left } : turn)));
   }
 
-  /** Whoever was singing has to do it again, with another number. */
-  private renew(id: number): void {
+  /** Whoever was singing lost the connection: it is still their turn, and they go on where they were. */
+  private rests(id: number): void {
     const now = this.current();
     if (now?.who !== id || now.state !== "singing") return;
+    if (this.going) this.rested = { turn: now.turn, ms: this.going.ms };
+    this.hushed();
+    this.turn(now.turn, { state: "next", score: null });
+  }
+
+  /** What was sung here failed: they have to do it again, with another number. */
+  private renew(): void {
+    const now = this.current();
+    if (now?.who !== this.on().me || now.state !== "singing") return;
     const again = { turn: ++this.numbers.turn, state: "next", score: null } as const;
     this.table(this.on().turns.map((turn) => (turn === now ? { ...turn, ...again } : turn)));
   }
@@ -893,7 +912,8 @@ export class MockRooms {
   }
 
   private async sing(request: RoomSingRequest): Promise<SingState> {
-    const { me, people, song, difficulty } = this.on();
+    const { me, people, song, difficulty, phase } = this.on();
+    if (phase.kind !== "in") throw wrong("there is no connection with the room");
     const turn = this.current();
     const mine = people.find((one) => one.id === me)!;
     if (turn?.who !== me || mine.copy.kind !== "ready") throw wrong("it is not their turn");
@@ -915,7 +935,7 @@ export class MockRooms {
   private sang(turn: number, how: SharedEnd): void {
     if (this.mine !== turn || !this.room) return;
     this.mine = null;
-    if (how === "cut") this.renew(this.room.me);
+    if (how === "cut") this.renew();
     else this.close(turn, how === "left" ? null : { ...how, last: null, record: false });
   }
 

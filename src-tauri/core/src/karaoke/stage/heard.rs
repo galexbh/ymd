@@ -7,7 +7,7 @@
 //! - Until something of them is heard it is still being opened: they count «3, 2, 1», and nothing is
 //!   wrong. A voice can only be lost after that.
 
-use super::{now, reason, On, Place, Stage, Told, ORDERS};
+use super::{now, reason, Kept, On, Place, Stage, Told, ORDERS};
 use crate::addon::program::Failure;
 use crate::addon::{runs, Gone, Stop};
 use crate::karaoke::hear::{Asked, News};
@@ -270,14 +270,23 @@ impl Stage {
     /// Nobody sings for the others any more, here or somewhere else.
     pub fn hush(&self) {
         let mut place = self.lock();
-        let shared = match &place.on {
-            Some(On::Song(song)) => song.sharing.is_some(),
-            Some(On::Heard(_)) => true,
-            Some(On::Trial(_)) | None => false,
-        };
-        if shared {
+        if place.on.as_ref().is_some_and(On::is_shared) {
             self.clear(&mut place);
         }
         place.kept.take_if(|kept| kept.shared);
+    }
+
+    /// There is no way to the others for now. What is sung here closes, and waits where it is as after
+    /// a long pause. What is heard of them is over.
+    pub fn rest(&self) {
+        let mut place = self.lock();
+        match place.on.take_if(|on| on.is_shared()) {
+            Some(On::Song(mut song)) => {
+                place.kept = Some(Kept::of(&mut song));
+                self.end(*song, |state| state.why = Some(SingPause::Silence));
+            }
+            Some(On::Heard(heard)) => self.end_heard(*heard, |_| {}),
+            Some(On::Trial(_)) | None => {}
+        }
     }
 }

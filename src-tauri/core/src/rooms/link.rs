@@ -8,12 +8,16 @@
 //! - The server can lose the room and start it again. Then a guest has no place in it, and knocks
 //!   again. What was heard before is still not heard again: a server can say that it is another room.
 //! - What goes out is sealed here, and what comes in is opened here: nobody else has the keys.
+//! - What was said and nobody answered yet has a limit ([`super::flight`]).
+//! - While somebody sings here it is known soon that nothing comes from the server. They are told, and
+//!   nothing else changes: most networks that stand still go on by themselves.
 //! - A server that says more than what a room can is left for good, as one that does not work.
 //! - What makes no sense is as if it had not come. No log gets any of it.
 
 use super::accept::accept;
 use super::beat::{self, Go};
 use super::cloud::limit;
+use super::flight::Flight;
 use super::invite::{encode, Door};
 use super::pace::{Pace, Paced};
 use super::queue::{Out, Queue};
@@ -61,14 +65,14 @@ const HEARD_AT_ONCE: f64 = 2000.0;
 pub struct Patience {
     /// To connect, with all that it takes.
     pub connect: Duration,
-    /// How often ymd says that it is there.
+    /// How often ymd says that it is there, if it says nothing else.
     pub heartbeat: Duration,
     /// Without hearing anything, there is nobody at the other end.
     pub silence: Duration,
-    /// The same while somebody sings here for the others: they believe that they are heard. Only one
-    /// sings at a time, so in a room there is only one who says it so often.
-    pub sung_heartbeat: Duration,
+    /// The same while somebody sings here for the others: they believe that they are heard.
     pub sung_silence: Duration,
+    /// Before that, how long until they are told that they may not be.
+    pub sung_quiet: Duration,
     /// Before the first time that it looks for a lost connection. Each wait is twice the last one.
     pub wait: Duration,
     pub longest_wait: Duration,
@@ -84,8 +88,8 @@ impl Default for Patience {
             connect: Duration::from_secs(20),
             heartbeat: Duration::from_secs(15),
             silence: Duration::from_secs(40),
-            sung_heartbeat: Duration::from_secs(2),
-            sung_silence: Duration::from_secs(9),
+            sung_silence: Duration::from_secs(20),
+            sung_quiet: Duration::from_secs(6),
             wait: Duration::from_millis(500),
             longest_wait: Duration::from_secs(15),
             lost: Duration::from_secs(120),
@@ -112,6 +116,8 @@ pub enum News {
     Said(u8, Said),
     Ordered(u8, Order),
     Beat(u8, Go, Beat),
+    /// While somebody sings here, nothing comes from the server. Or it does again.
+    Quiet(bool),
     /// It is being looked for.
     Lost,
     /// There is none, and there will be none.
@@ -380,9 +386,11 @@ impl Line {
             };
             self.queue.ask(ToServer::Knock { card });
         }
+        let flight = Flight::default();
         let says = Says {
             sealer: &mut self.sealer,
             queue: &self.queue,
+            flight: &flight,
             me: &self.me,
         };
         let hears = Hears {
@@ -392,12 +400,14 @@ impl Line {
             seat: &mut self.seat,
             was_there: &mut self.was_there,
             queue: &self.queue,
+            flight: &flight,
+            quiet: false,
             news: &self.news,
         };
         let ended = tokio::select! {
             biased;
             () = left(&mut self.leaves) => Ended::Left,
-            ended = says.all(&mut sink, &self.patience) => ended,
+            ended = says.all(&mut sink, self.patience.heartbeat) => ended,
             ended = hears.all(stream, &self.patience) => ended,
         };
         match ended {
@@ -450,31 +460,36 @@ async fn goodbye(sink: &mut Sink) -> Option<()> {
 struct Says<'a> {
     sealer: &'a mut Sealer,
     queue: &'a Queue,
+    flight: &'a Flight,
     me: &'a AtomicU8,
 }
 
 impl Says<'_> {
     /// Sends what there is until it cannot. The heartbeat goes even while there is a lot to say: its
     /// answer can be all that somebody who sings gets.
-    async fn all(mut self, sink: &mut Sink, patience: &Patience) -> Ended {
+    async fn all(mut self, sink: &mut Sink, heartbeat: Duration) -> Ended {
         let mut last = Instant::now();
         loop {
-            // What is sung comes out of the queue, so this is looked at again when it begins.
-            let heartbeat = match self.queue.sung_since(Instant::now()) {
-                Some(_) => patience.sung_heartbeat,
-                None => patience.heartbeat,
+            let wait = if self.flight.asks() {
+                Duration::ZERO
+            } else {
+                heartbeat
             };
             let next = tokio::select! {
                 biased;
-                () = sleep_until(last + heartbeat) => {
+                () = sleep_until(last + wait) => {
                     last = Instant::now();
                     Some(Out::Ask(ToServer::Here))
                 }
-                next = self.queue.wait() => next,
+                next = async {
+                    self.flight.place().await;
+                    self.queue.wait().await
+                } => next,
             };
             let Some(next) = next else {
                 return Ended::TooMuch;
             };
+            self.flight.goes(matches!(next, Out::Ask(ToServer::Here)));
             // What cannot be written is as if nobody had said it.
             if let Some(message) = self.message(&next) {
                 if sink.send(message).await.is_err() {
@@ -503,6 +518,9 @@ struct Hears<'a> {
     seat: &'a mut Option<Seat>,
     was_there: &'a mut bool,
     queue: &'a Queue,
+    flight: &'a Flight,
+    /// Whoever sings was told that nothing comes.
+    quiet: bool,
     news: &'a mpsc::Sender<News>,
 }
 
@@ -526,6 +544,10 @@ impl Hears<'_> {
             if !pace.take(1.0, Instant::now()) {
                 return Ended::TooMuch;
             }
+            if std::mem::take(&mut self.quiet) && self.news.send(News::Quiet(false)).await.is_err()
+            {
+                return Ended::Left;
+            }
             let news = match message {
                 Message::Text(text) => self.server(&text),
                 Message::Binary(bytes) => self.sealed(&bytes),
@@ -540,21 +562,31 @@ impl Hears<'_> {
         }
     }
 
-    /// Until nothing is heard for so long that there is nobody.
-    async fn nobody(&self, patience: &Patience) {
+    /// Until nothing is heard for so long that there is nobody. Whoever sings is told before.
+    async fn nobody(&mut self, patience: &Patience) {
         let heard = Instant::now();
-        let end = heard + patience.silence;
         loop {
             let now = Instant::now();
-            // Before the song nobody asked so often.
-            let sung = self.queue.sung_since(now);
-            let sung = sung.map(|since| since.max(heard) + patience.sung_silence);
-            let end = sung.map_or(end, |sung| sung.min(end));
+            // Before the song the server was not asked so often.
+            let sung = self.queue.sung_since(now).map(|since| since.max(heard));
+            let end = heard + patience.silence;
+            let end = sung.map_or(end, |sung| end.min(sung + patience.sung_silence));
             if end <= now {
                 return;
             }
             // Somebody can begin to sing meanwhile.
-            sleep_until(end.min(now + patience.sung_silence)).await;
+            let mut next = end.min(now + patience.sung_quiet);
+            if let Some(sung) = sung.filter(|_| !self.quiet) {
+                let quiet = sung + patience.sung_quiet;
+                if quiet <= now {
+                    // If nobody listens, there is nobody to tell.
+                    let _ = self.news.send(News::Quiet(true)).await;
+                    self.quiet = true;
+                    continue;
+                }
+                next = next.min(quiet);
+            }
+            sleep_until(next).await;
         }
     }
 
@@ -566,6 +598,7 @@ impl Hears<'_> {
                 (*self.seat, *self.was_there) = (Some(seat.clone()), true);
             }
             FromServer::Wait => *self.was_there = true,
+            FromServer::Here => self.flight.lands(),
             FromServer::Knock { call, card } => {
                 return Some(News::Knock(*call, self.card(card)));
             }

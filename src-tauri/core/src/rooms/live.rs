@@ -235,6 +235,11 @@ impl Live {
                 self.queue.hush();
                 self.karaoke.hush();
             }
+            Do::Rest => {
+                self.stops_hearing(inner);
+                self.queue.hush();
+                self.karaoke.rest();
+            }
             Do::Close => {
                 if let Some(link) = inner.link.take() {
                     tokio::spawn(link.leave());
@@ -364,6 +369,7 @@ impl Live {
             News::Beat(from, go, beat) => {
                 self.hears_that(|inner| inner.state.beat(from, go, beat));
             }
+            News::Quiet(quiet) => self.happens(|state| state.quiet(quiet)),
             News::Lost => self.happens(State::lost),
             News::Gone(refused) => self.happens(|state| match refused {
                 Refused::Limit(until) => state.out(RoomOut::Limit, Some(until.timestamp_millis())),

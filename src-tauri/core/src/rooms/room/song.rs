@@ -81,7 +81,7 @@ impl State {
         self.before = None;
         self.changes_turns(Vec::clear);
         self.shows_copies();
-        (self.go, self.done, self.copy, self.again) = (None, None, None, None);
+        (self.go, self.done, self.copy) = (None, None, None);
         self.begun = None;
         vec![Do::Hush]
     }
