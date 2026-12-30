@@ -526,6 +526,24 @@ fn a_name_is_of_who_has_the_number() {
     assert_eq!((&*people[1].name, &*people[2].name), ("Guest 2", "Guest 1"));
 }
 
+/// S7: a server can show again, without end, the card of somebody who called.
+#[test]
+fn only_some_can_be_at_the_door() {
+    let mut party = Party::of(1);
+    let host = &mut party.all[0];
+    for call in 100..104 {
+        assert!(host.knock(call, Some(card("Eva"))).is_empty());
+    }
+    let refused = host.knock(104, Some(card("Eva")));
+    assert!(matches!(
+        refused[..],
+        [Do::Ask(ToServer::Refuse { call: 104 })]
+    ));
+    assert_eq!(host.room().knocks.len(), 4);
+    host.server(FromServer::Unknock { call: 100 }, None, 0);
+    assert!(host.knock(105, Some(card("Eva"))).is_empty());
+}
+
 /// F4, with a guest that is no ymd: neither orders of a guest nor what they say of others count.
 #[test]
 fn only_the_host_decides() {

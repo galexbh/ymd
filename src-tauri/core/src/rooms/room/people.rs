@@ -9,6 +9,8 @@ use crate::rooms::wire::{ToServer, ALL, HOST};
 
 /// The most people there are in a room.
 const PEOPLE_MAX: usize = 8;
+/// The most people that call at once: a server that tells of more has made them up.
+const CALLS_MAX: usize = 4;
 
 /// What somebody is at the door, until they are let in.
 pub(super) struct Call {
@@ -74,6 +76,9 @@ impl State {
         let card = trust::card(&card);
         self.room.knocks.retain(|knock| knock.call != call);
         self.calls.retain(|other| other.call != call);
+        if self.calls.len() >= CALLS_MAX {
+            return vec![Do::Ask(ToServer::Refuse { call })];
+        }
         self.room.knocks.push(RoomKnock {
             call,
             name: card.name.clone(),
