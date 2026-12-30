@@ -116,6 +116,17 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page).toHaveScreenshot(`karaoke-${name}-${colorScheme}.png`);
     };
 
+    /** Its last lines and its end. All of the song is a minute of frames, and a computer without a
+     * graphics card takes too long to show them. */
+    const end = async () => {
+      await page.evaluate(() => {
+        const be = window.__YMD_MOCK__!;
+        const { runId } = be.snapshot().karaoke.sing!;
+        be.karaoke.handle("karaoke_order", { runId, order: { do: "seek", ms: 50_000 } });
+      });
+      await page.clock.runFor(14_000);
+    };
+
     await page.getByTestId("nav-karaoke").click();
     await expect(page.getByTestId("karaoke-songs")).toBeVisible();
     await shot("canciones");
@@ -149,13 +160,13 @@ for (const colorScheme of ["light", "dark"] as const) {
     await shot("pausa");
     await page.getByRole("button", { name: "Seguir" }).click();
     await page.clock.runFor(1900);
-    await page.clock.runFor(56_000);
+    await end();
     await shot("turno");
     await page.getByRole("button", { name: "Empezar" }).click();
     await expect(page.getByText("Abriendo la canción")).toBeVisible();
     await page.clock.runFor(300);
     await page.clock.runFor(1800);
-    await page.clock.runFor(63_000);
+    await end();
     await shot("resultados");
     await page.keyboard.press("Escape");
     await page.clock.resume();
