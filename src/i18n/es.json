@@ -1388,6 +1388,7 @@
         "host": "Tu sala sigue abierta",
         "guest": "Sigues en la sala de {{name}}",
         "door": "Sigues tocando la puerta",
+        "yourTurn": "Te toca cantar.",
         "doorHint": "Quien te invitó tiene que dejarte entrar.",
         "overHint": "Vuelve para ver cómo quedó.",
         "look": "Ver",
@@ -1406,6 +1407,7 @@
         "title_other": "{{count}} personas quieren entrar a tu sala",
         "look": "Ver"
       },
+      "turn": "Te toca cantar",
       "me": {
         "title": "Entras como",
         "name": "Tu nombre en la sala",

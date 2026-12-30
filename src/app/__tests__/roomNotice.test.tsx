@@ -142,3 +142,83 @@ describe("the notice of who is at the door", () => {
     expect(notices()).toEqual([]);
   });
 });
+
+describe("the notice of the own turn", () => {
+  const TURN = "Te toca cantar";
+
+  /** Ana opened a room with Luis, who sings after them, and looks at the Catálogo. */
+  async function plays() {
+    const app = await start();
+    const { be, room, tick } = app;
+    const { itemId } = be.snapshot().karaoke.songs.find((one) => !one.missing)!;
+    let luis = 0;
+    act(() => void (luis = room.enter(LUIS)));
+    await act(() => be.invoke("room_song", { itemId }));
+    await tick(1000);
+    act(() => room.copy(luis, { kind: "ready" }));
+    await act(() => be.invoke("room_turns", { who: [0, luis], difficulty: "easy" }));
+    await act(() => be.invoke("room_start", {}));
+    return { ...app, itemId };
+  }
+
+  it("goes to the room, and is not there once the turn is over", async () => {
+    const { be, user } = await plays();
+    expect(notices()).toEqual([TURN]);
+    expect(useToasts.getState().toasts[0].timeout).toBe(0);
+    await user.click(screen.getByRole("button", { name: "Volver a la sala" }));
+    expect(useNav.getState()).toMatchObject({ route: "karaoke", karaoke: { kind: "room" } });
+    expect(notices()).toEqual([]);
+    go("queue");
+    expect(notices()).toEqual([TURN]);
+    await act(() => be.invoke("room_pass", {}));
+    expect(notices()).toEqual([]);
+  });
+
+  it("is not over the songs, where the card says it, but it is before another one", async () => {
+    const { itemId } = await plays();
+    go("karaoke");
+    expect(notices()).toEqual([]);
+    expect(screen.getByText("Te toca cantar.")).toBeVisible();
+    act(() => useNav.getState().openSong("before", itemId));
+    expect(notices()).toEqual([TURN]);
+  });
+
+  it("once it is closed, it comes back after a cut", async () => {
+    const { room, user } = await plays();
+    const close = () => user.click(screen.getByRole("button", { name: "Descartar aviso" }));
+    await close();
+    go("queue");
+    act(() => void room.enter(SAM));
+    expect(notices()).toEqual([]);
+    act(() => room.lose());
+    expect(notices()).toEqual([]);
+    act(() => room.recover());
+    expect(notices()).toEqual([TURN]);
+  });
+
+  it("is besides the one of who is at the door", async () => {
+    const { knock, room } = await plays();
+    const noa = knock(NOA);
+    expect(notices()).toEqual([TURN, "Noa quiere entrar a tu sala"]);
+    act(() => room.unknock(noa));
+    expect(notices()).toEqual([TURN]);
+  });
+
+  it("comes to a guest too", async () => {
+    const { be, tick } = await renderApp({ karaoke: "songs", route: "catalog" });
+    act(() => void useRooms.getState().join(INVITATION, { name: "Luis", character: null }));
+    await tick(1000);
+    act(() => {
+      be.rooms.letIn();
+      be.rooms.hostSong("Taller Kirie - Noche de papel");
+    });
+    await tick(1000);
+    act(() => {
+      be.rooms.hostTurns([0, 1]);
+      be.rooms.hostStart();
+    });
+    expect(notices()).toEqual([]);
+    act(() => be.rooms.finish());
+    expect(notices()).toEqual([TURN]);
+  });
+});

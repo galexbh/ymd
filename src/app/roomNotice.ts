@@ -1,13 +1,38 @@
-// Somebody is at the door of the room, and only its host can let them in: a toast says so while the
-// host looks at something else. It is there as long as somebody waits, and there is never more than
-// one. It opens no door, makes no sound and tells nothing outside of the window.
+// What waits for whoever is in a room and looks at something else: somebody at the door, who only its
+// host can let in, or their own turn to sing. A toast says so for as long as it waits, and there is
+// never more than one of each. It opens no door, makes no sound and tells nothing outside of the
+// window.
 import i18n from "../i18n";
-import type { RoomKnock } from "../ipc/types";
+import type { Room } from "../ipc/types";
 import { useNav } from "../store/nav";
 import { useRooms } from "../store/rooms";
+import { turnHere } from "../store/roomStage";
 import { useToasts } from "../ui";
 
-const NOBODY: RoomKnock[] = [];
+interface Notice {
+  /** the number of each thing that waits */
+  waits: (room: Room) => number[];
+  title: (room: Room) => string;
+  /** goes to the room */
+  go: () => string;
+}
+
+const door: Notice = {
+  waits: ({ host, knocks }) => (host ? knocks.map((knock) => knock.call) : []),
+  title: ({ knocks }) =>
+    i18n.t("karaoke.online.knock.title", { count: knocks.length, name: knocks[0].name }),
+  go: () => i18n.t("karaoke.online.knock.look"),
+};
+
+/** Also when it was left in the middle, once the connection is back. */
+const turn: Notice = {
+  waits: (room) => {
+    const own = turnHere(room);
+    return own ? [own.turn] : [];
+  },
+  title: () => i18n.t("karaoke.online.turn"),
+  go: () => i18n.t("karaoke.online.still.back"),
+};
 
 /** The room itself says it, and so does the card over the songs. */
 function isSeen(): boolean {
@@ -15,16 +40,9 @@ function isSeen(): boolean {
   return route === "karaoke" && (karaoke.kind === "room" || karaoke.kind === "songs");
 }
 
-function waiting(): RoomKnock[] {
-  const { room } = useRooms.getState();
-  // Nobody is at the door of a room that is over.
-  return room?.host ? room.knocks : NOBODY;
-}
-
-/** Wires the notice to the room and to where the host is. Returns the cleanup. */
-export function connectRoomNotice(): () => void {
-  let shown: { id: number; calls: number[] } | null = null;
-  /** the ones of a notice that the host closed */
+function connect({ waits, title, go }: Notice): () => void {
+  let shown: { id: number; waiting: number[] } | null = null;
+  /** what a notice that was closed told */
   let closed: number[] = [];
 
   const take = () => {
@@ -33,32 +51,26 @@ export function connectRoomNotice(): () => void {
     if (last) useToasts.getState().dismiss(last.id);
   };
   const look = () => {
-    const knocks = waiting();
-    const calls = knocks.map((knock) => knock.call);
+    const { room } = useRooms.getState();
+    const waiting = room ? waits(room) : [];
     const { toasts } = useToasts.getState();
     if (shown && !toasts.some((toast) => toast.id === shown!.id)) {
-      closed = shown.calls;
+      closed = shown.waiting;
       shown = null;
     }
-    closed = closed.filter((call) => calls.includes(call));
-    // Whoever comes after it was closed is news, and then everybody counts.
-    if (isSeen() || calls.every((call) => closed.includes(call))) return take();
-    if (shown?.calls.join() === calls.join()) return;
+    closed = closed.filter((one) => waiting.includes(one));
+    // What comes after it was closed is news, and then everything counts.
+    if (!room || isSeen() || waiting.every((one) => closed.includes(one))) return take();
+    if (shown?.waiting.join() === waiting.join()) return;
     take();
-    const values = { count: knocks.length, name: knocks[0].name };
     shown = {
-      calls,
+      waiting,
       id: useToasts.getState().push({
         tone: "info",
-        title: i18n.t("karaoke.online.knock.title", values),
+        title: title(room),
         // It waits for its answer.
         timeout: 0,
-        actions: [
-          {
-            label: i18n.t("karaoke.online.knock.look"),
-            onClick: () => useNav.getState().openOnline("room"),
-          },
-        ],
+        actions: [{ label: go(), onClick: () => useNav.getState().openOnline("room") }],
       }),
     };
   };
@@ -67,4 +79,10 @@ export function connectRoomNotice(): () => void {
     offs.forEach((off) => off());
     take();
   };
+}
+
+/** Wires both notices to the room and to where whoever is in it looks. Returns the cleanup. */
+export function connectRoomNotice(): () => void {
+  const offs = [connect(door), connect(turn)];
+  return () => offs.forEach((off) => off());
 }

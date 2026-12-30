@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { Room, RoomOut } from "../../../../ipc/types";
 import { useNav } from "../../../../store/nav";
 import { placeOf, useRooms } from "../../../../store/rooms";
+import { turnHere } from "../../../../store/roomStage";
 import { Button, Dialog, MenuOf, cx } from "../../../../ui";
 import { useCast } from "../../stage/characters";
 import { Portrait } from "../../stage/Portrait";
@@ -138,6 +139,7 @@ function newsOf(t: TFunction, room: Room): string {
   const { phase, knocks, song, people, playing, turns } = room;
   if (placeOf(room) === "door") return t("karaoke.online.still.doorHint");
   if (phase.kind === "lost") return t("karaoke.online.still.lost");
+  if (turnHere(room)) return t("karaoke.online.still.yourTurn");
   if (knocks.length > 0) {
     const names = knocks.map((knock) => knock.name).join(", ");
     return t("karaoke.online.still.knocks", { count: knocks.length, names });

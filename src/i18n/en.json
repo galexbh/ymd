@@ -1388,6 +1388,7 @@
         "host": "Your room is still open",
         "guest": "You are still in {{name}}'s room",
         "door": "You are still at the door",
+        "yourTurn": "It's your turn to sing.",
         "doorHint": "Whoever invited you has to let you in.",
         "overHint": "Go back to see how it ended.",
         "look": "View",
@@ -1406,6 +1407,7 @@
         "title_other": "{{count}} people want to come into your room",
         "look": "View"
       },
+      "turn": "It's your turn to sing",
       "me": {
         "title": "You come in as",
         "name": "Your name in the room",

@@ -1,6 +1,6 @@
 // What the window remembers of the online room there is: ymd knows the rest.
 import { create } from "zustand";
-import type { Room, SingState } from "../ipc/types";
+import type { Room, RoomTurn, SingState } from "../ipc/types";
 
 /** The last that was known of who has the turn in a room, here or somewhere else. */
 interface Rested {
@@ -36,12 +36,18 @@ const FRESH: RoomStageState = {
 
 export const useRoomStage = create<RoomStageState>(() => FRESH);
 
-/** The own turn, if it is the one that comes now and it was left in the middle. */
-export function restedIn({ roomId, me, turns }: Room): Rested | null {
-  const { rested } = useRoomStage.getState();
-  if (rested?.roomId !== roomId || rested.state.ms === 0) return null;
+/** The turn that everybody waits for, if it is of who is here. */
+export function turnHere({ phase, playing, turns, me }: Room): RoomTurn | null {
+  if (phase.kind !== "in" || !playing) return null;
   const now = turns.find(({ state }) => state === "next" || state === "singing");
-  return now?.turn === rested.turn && now.who === me ? rested : null;
+  return now?.who === me ? now : null;
+}
+
+/** The own turn, if it is the one that comes now and it was left in the middle. */
+export function restedIn(room: Room): Rested | null {
+  const { rested } = useRoomStage.getState();
+  if (rested?.roomId !== room.roomId || rested.state.ms === 0) return null;
+  return turnHere(room)?.turn === rested.turn ? rested : null;
 }
 
 /** ymd only keeps the place of a song of this computer until another one is opened. */

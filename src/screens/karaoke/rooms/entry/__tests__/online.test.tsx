@@ -96,6 +96,33 @@ describe("the strip of the room", () => {
     expect(calls(be, "room_leave")).toHaveLength(0);
   });
 
+  it("says that it is their turn before anything else, also after a cut", async () => {
+    const { be, room, tick, user } = await open();
+    const news = () => strip().getByRole("status").textContent;
+    let luis = 0;
+    act(() => void (luis = room.enter(ROOM_PEOPLE[1])));
+    const song = be.snapshot().karaoke.songs.find((one) => one.title.endsWith("Noche de papel"))!;
+    await act(() => be.invoke("room_song", { itemId: song.itemId }));
+    await tick(500);
+    act(() => room.copy(luis, { kind: "ready" }));
+    await act(() => be.invoke("room_turns", { who: [0, luis], difficulty: "easy" }));
+    expect(news()).toBe("Taller Kirie - Noche de papel: ya la tiene todo el grupo.");
+    await act(() => be.invoke("room_start", {}));
+    expect(news()).toBe("Te toca cantar.");
+    act(() => void room.knock(ROOM_PEOPLE[3]));
+    expect(news()).toBe("Te toca cantar.");
+    act(() => room.lose());
+    expect(news()).toBe("Se perdió la conexión. ymd está volviendo a entrar.");
+    act(() => room.recover());
+    expect(news()).toBe("Te toca cantar.");
+    await user.click(strip().getByRole("button", { name: "Volver a la sala" }));
+    expect(screen.getByTestId("room-stage")).toHaveAttribute("data-phase", "next");
+    act(() => useNav.getState().navigate("karaoke"));
+    await act(() => be.invoke("room_pass", {}));
+    act(() => room.begin());
+    expect(news()).toBe("Ahora canta Luis.");
+  });
+
   it.each<[RoomOut, string, string]>([
     [
       "put_out",
