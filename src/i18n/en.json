@@ -219,7 +219,7 @@
     },
     "room_other_version": {
       "title": "Your copy is another version of the song",
-      "action": "Download the same one that the room’s host has, or stay and watch."
+      "action": "Delete it from the Catalog and you can download the host's in the room."
     },
     "telegram_key": {
       "title": "Telegram doesn’t accept your bot’s key",

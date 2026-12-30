@@ -76,13 +76,16 @@ export function PrepNotice({ run, url, onChooseLyrics, backToRow }: Props) {
     backToRow();
     retry();
   };
-  const useless = code === "file_changed" || code === "no_audio" || code === "song_too_long";
+  /** what they have is not what the room sings, and it is said without more */
+  const another = code === "room_other_version";
+  const useless =
+    another || code === "file_changed" || code === "no_audio" || code === "song_too_long";
   const other = { label: t("karaoke.install.chooseLyrics"), primary: true, onClick: choose };
   return (
     <ErrorNotice
       code={code}
       about={run.title}
-      detail={detail}
+      detail={another ? undefined : detail}
       actions={useOther ? [other] : fixes(code, useless ? undefined : again, url)}
       onDismiss={dismiss}
     />

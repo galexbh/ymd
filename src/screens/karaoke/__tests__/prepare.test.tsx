@@ -414,6 +414,20 @@ describe("the preparation", () => {
     expect(screen.queryByTestId(`catalog-karaoke-${app.item.id}`)).toBeNull();
   });
 
+  it("a copy that is not the one of the room is deleted, and not tried again", async () => {
+    const app = await catalog();
+    await prepare(app);
+    const box = await failed(app, "room_other_version");
+    expect(box.getByText("Tu copia es otra versión de la canción")).toBeInTheDocument();
+    expect(
+      box.getByText("Bórrala del Catálogo y en la sala podrás descargar la de quien te invitó."),
+    ).toBeInTheDocument();
+    expect(box.queryByText("it was room_other_version")).toBeNull();
+    expect(box.getAllByRole("button").map((one) => one.getAttribute("aria-label"))).toEqual([
+      expect.stringMatching(/^Descartar aviso/),
+    ]);
+  });
+
   it("the Transcriptor is installed too when the draft needs it", async () => {
     const app = await renderApp({ route: "catalog", scenario: "complete" });
     const { history } = app.be.snapshot();

@@ -219,7 +219,7 @@
     },
     "room_other_version": {
       "title": "Tu copia es otra versión de la canción",
-      "action": "Descarga la misma que tiene quien creó la sala, o quédate a mirar."
+      "action": "Bórrala del Catálogo y en la sala podrás descargar la de quien te invitó."
     },
     "telegram_key": {
       "title": "Telegram no acepta la clave de tu bot",
