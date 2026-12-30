@@ -180,6 +180,24 @@ test("going back opens the songs at their top", async ({ page, app }) => {
   expect(await top()).toBe(0);
 });
 
+test("whoever knocks is told in another section, and the keyboard gets to it", async ({
+  page,
+  app,
+}) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await start(page, app, { rooms: "ready" });
+  await choose(page, "Crear sala");
+  await button(page, "Crear sala").click();
+  await expect(page.getByTestId("room")).toBeAttached();
+  await page.getByTestId("nav-catalog").click();
+  await mock(page, (be) => void be.rooms.knock());
+  await expect(page.getByText(/ quiere entrar a tu sala$/)).toBeVisible();
+  await button(page, "Ver").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("room")).toBeAttached();
+  await expect(page.getByText(/ quiere entrar a tu sala$/)).toHaveCount(0);
+});
+
 test("the server is updated and removed from its window", async ({ page, app }) => {
   await start(page, app, { rooms: "outdated" });
   await choose(page, "Crear sala");

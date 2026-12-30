@@ -1163,6 +1163,11 @@
         "ready": "{{title}}: everybody has it.",
         "back": "Back to the room"
       },
+      "knock": {
+        "title_one": "{{name}} wants to come into your room",
+        "title_other": "{{count}} people want to come into your room",
+        "look": "View"
+      },
       "me": {
         "title": "You come in as",
         "name": "Your name in the room",

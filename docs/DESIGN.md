@@ -263,7 +263,7 @@ Creating a room and coming into one share a page: the theater of paper on top, s
 - On the left there is one thing to do; on the right, what is worth knowing before it. When the moment changes, the keyboard goes to its title.
 - What gives away something is said before the button that does it: how wide the permission is, who will hear, who could record.
 - An invitation and a permission are secrets: their fields show dots, and no notice repeats them. An invitation is in sight only where its host copies it.
-- A room goes on while somebody looks at something else. A card over the songs says what waits for them there, in one line, with the way back; it takes the place of **Cantar en línea**.
+- A room goes on while somebody looks at something else. A card over the songs says what waits for them there, in one line, with the way back; it takes the place of **Cantar en línea**. In another section, a single notice says who is at the door until nobody is; it only leads to the room, where the host sees them.
 
 ## Browser extension
 

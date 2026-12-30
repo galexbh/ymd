@@ -1163,6 +1163,11 @@
         "ready": "{{title}}: ya la tiene todo el grupo.",
         "back": "Volver a la sala"
       },
+      "knock": {
+        "title_one": "{{name}} quiere entrar a tu sala",
+        "title_other": "{{count}} personas quieren entrar a tu sala",
+        "look": "Ver"
+      },
       "me": {
         "title": "Entras como",
         "name": "Tu nombre en la sala",

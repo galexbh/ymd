@@ -17,6 +17,7 @@ import { connectTranscripts } from "../store/transcripts";
 import { connectJobNotice } from "./jobNotice";
 import { connectKaraokeNotice } from "./karaokeNotice";
 import { showInFolder } from "./native";
+import { connectRoomNotice } from "./roomNotice";
 import { connectSeparationNotice } from "./separationNotice";
 import { connectTelegramNotice } from "./telegramNotice";
 import { connectTranscriptNotice } from "./transcriptNotice";
@@ -60,7 +61,7 @@ export function useBootstrap() {
     offs.push(connectTrayNotice());
     offs.push(connectJobNotice());
     offs.push(connectTranscriptNotice(), connectSeparationNotice(), connectTelegramNotice());
-    offs.push(connectKaraokeNotice());
+    offs.push(connectKaraokeNotice(), connectRoomNotice());
     void Promise.allSettled([
       connectJobs(),
       connectDeps(),
