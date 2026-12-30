@@ -419,7 +419,7 @@ impl Karaoke {
             let song = me.env.history().song(item_id)?.ok_or_else(not_prepared)?;
             let place = library::folder(&me.env.songs_dir(), &song.folder);
             let total = library::length(&place)?;
-            let singer = turn.map(|turn| me.singer(turn, &song.lyrics, &place));
+            let singer = turn.map(|turn| me.singer(turn, song.lyrics, &place));
             Ok((song.folder, place, total, singer.transpose()?))
         })
         .await?;
@@ -468,14 +468,15 @@ impl Karaoke {
     }
 
     /// Who sings a song with points. May block (disk).
-    fn singer(&self, turn: SingTurn, lyrics: &Lyrics, folder: &Path) -> CmdResult<Singer> {
+    fn singer(&self, turn: SingTurn, lyrics: Lyrics, folder: &Path) -> CmdResult<Singer> {
         let melody = library::melody(folder)?;
         let asked = melody.asked(&lyrics.lines, lyrics.marks);
-        let usual = self.stage.usual(&turn.microphone);
+        let usual = self.stage.usual(turn.microphone.as_deref());
         let score = Score::new(&asked, melody.moments, turn.difficulty, usual);
         let name = name_of(&turn.name);
         let delay = turn.delay.clamp(*talk::DELAYS.start(), *talk::DELAYS.end());
-        Ok(Singer::new(name, turn.difficulty, score, delay))
+        let lines = lyrics.lines;
+        Ok(Singer::new(name, turn.difficulty, score, delay, lines))
     }
 
     /// A song is over: its mark is kept, if nobody did as much, and the window is told.
@@ -506,9 +507,11 @@ impl Karaoke {
             let Feat {
                 item_id,
                 folder,
+                lines,
                 mark,
             } = feat;
-            Ok(me.env.history().save_mark(item_id, &folder, mark)?)
+            let history = me.env.history();
+            Ok(history.save_mark(item_id, &folder, &lines, mark)?)
         });
         kept.await.unwrap_or_else(|e| {
             log::warn!("karaoke: cannot keep a mark: {}", e.detail);
@@ -629,7 +632,7 @@ fn is_device(id: Option<&str>) -> CmdResult<()> {
 
 /// The name of who sings, as it can be shown: a short line.
 fn name_of(name: &str) -> String {
-    let words = lyrics::clean(name);
+    let words = lyrics::plain(name);
     let name: String = words.chars().take(NAME_CHARS).collect();
     name.trim_end().to_owned()
 }

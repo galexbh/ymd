@@ -102,7 +102,11 @@ enum Said {
         #[serde(default)]
         why: String,
     },
-    Done,
+    Done {
+        /// The song got to its end.
+        #[serde(default)]
+        ended: bool,
+    },
     Error {
         kind: String,
         #[serde(default)]
@@ -140,16 +144,6 @@ impl Order {
             // Closing its place is what ends it.
             SingOrder::Stop => return None,
         })
-    }
-
-    /// Whether the program says something when it is done. What it is already doing has no answer.
-    fn has_answer(&self, playing: bool) -> bool {
-        match self {
-            Self::Play { .. } => !playing,
-            Self::Pause => playing,
-            Self::Seek { .. } => true,
-            Self::Volume { .. } | Self::Delay { .. } | Self::Alive => false,
-        }
     }
 }
 
@@ -191,6 +185,9 @@ struct Waiting {
     quiet: Duration,
     /// The answer to an order.
     asked: Option<Duration>,
+    /// Whether that is to play or to be in pause, if it is one of those. It is the last one that was
+    /// asked for: the program may still have to answer the one before.
+    wanted: Option<bool>,
     ready: bool,
     playing: bool,
     microphone: bool,
@@ -204,20 +201,48 @@ struct Waiting {
 }
 
 impl Waiting {
-    /// It plays or is in pause at a place. Gives where it jumped to, if it is there now.
-    fn at(&mut self, ms: u64, playing: bool, total: u64) -> Option<u64> {
-        // Asked to play at its end, it starts again.
-        let again = playing && self.place >= total && ms <= NEAR;
-        (self.playing, self.place) = (playing, ms);
-        let Some(to) = self.sent else {
-            self.asked = None;
-            return again.then_some(0);
-        };
-        if ms.abs_diff(to) > NEAR {
-            return None;
+    /// The program is given an order. What it is already doing has no answer.
+    fn asks(&mut self, order: &Order) {
+        match *order {
+            Order::Play { .. } if self.playing && self.wanted.is_none() => return,
+            Order::Pause if !self.playing && self.wanted.is_none() => return,
+            Order::Play { .. } => self.wanted = Some(true),
+            Order::Pause => self.wanted = Some(false),
+            Order::Seek { ms } => (self.sent, self.back) = (Some(ms), false),
+            Order::Volume { .. } | Order::Delay { .. } | Order::Alive => return,
         }
-        (self.sent, self.asked) = (None, None);
-        (!std::mem::take(&mut self.back)).then_some(to)
+        self.asked = Some(Duration::ZERO);
+    }
+
+    /// It plays at a place. Gives where it jumped to, if it is there now.
+    fn plays(&mut self, ms: u64, total: u64) -> Option<u64> {
+        // Asked to play at its end, it starts again.
+        let again = self.sent.is_none() && self.place >= total && ms <= NEAR;
+        self.playing = true;
+        if self.wanted == Some(true) {
+            self.wanted = None;
+        }
+        self.at(ms).or(again.then_some(0))
+    }
+
+    /// It is in pause at a place: `asked`, or because it could not go on. Gives where it jumped to,
+    /// if it is there now.
+    fn pauses(&mut self, ms: u64, asked: bool) -> Option<u64> {
+        self.playing = false;
+        // One that was asked for came before what it was told to play.
+        if self.wanted == Some(false) || !asked {
+            self.wanted = None;
+        }
+        self.at(ms)
+    }
+
+    fn at(&mut self, ms: u64) -> Option<u64> {
+        self.place = ms;
+        let there = self.sent.take_if(|to| ms.abs_diff(*to) <= NEAR);
+        if self.sent.is_none() && self.wanted.is_none() {
+            self.asked = None;
+        }
+        there.filter(|_| !std::mem::take(&mut self.back))
     }
 
     /// One more moment. It is counted and not measured: while the computer sleeps the clock goes on,
@@ -263,9 +288,6 @@ async fn listen(
                     return Err(Failure::Stopped(Stop::Canceled));
                 };
                 if let Some(order) = Order::of(order, req.total) {
-                    if let Order::Seek { ms } = order {
-                        (waiting.sent, waiting.back) = (Some(ms), false);
-                    }
                     send(&mut input, &order, &mut waiting, req.limits).await?;
                 }
                 continue;
@@ -286,8 +308,8 @@ async fn listen(
                 if req.from > 0 {
                     // It is not in its place until it says so, and going back to it is no jump.
                     let ms = req.from.min(req.total);
-                    (waiting.sent, waiting.back) = (Some(ms), true);
                     send(&mut input, &Order::Seek { ms }, &mut waiting, req.limits).await?;
+                    waiting.back = true;
                 } else {
                     tell(News::Paused(0, SingPause::Asked));
                 }
@@ -300,7 +322,7 @@ async fn listen(
             | Said::Position { .. }
             | Said::Voice { .. }
             | Said::Paused { .. }
-            | Said::Done
+            | Said::Done { .. }
                 if !waiting.ready =>
             {
                 return Err(failed("did not say that it started"));
@@ -309,14 +331,14 @@ async fn listen(
                 let ms = ms.min(req.total);
                 waiting.microphone = microphone;
                 told = Some(Instant::now());
-                if let Some(ms) = waiting.at(ms, true, req.total) {
+                if let Some(ms) = waiting.plays(ms, req.total) {
                     tell(News::Jumped(ms));
                 }
                 tell(News::Playing { ms, microphone });
             }
             Said::Paused { ms, why } => {
                 let ms = ms.min(req.total);
-                if let Some(ms) = waiting.at(ms, false, req.total) {
+                if let Some(ms) = waiting.pauses(ms, why == "asked") {
                     tell(News::Jumped(ms));
                 }
                 let why = match why.as_str() {
@@ -349,7 +371,9 @@ async fn listen(
                     tell(News::Voice { ms, note, level });
                 }
             }
-            Said::Done => {
+            // Nobody asks it to: closing its input is what ends it.
+            Said::Done { ended: false } => return Err(failed("left the song before its end")),
+            Said::Done { ended: true } => {
                 // Sent to its end, it has nothing else to say.
                 if let Some(ms) = waiting.sent {
                     tell(News::Jumped(ms));
@@ -368,9 +392,7 @@ async fn send(
     waiting: &mut Waiting,
     limits: Limits,
 ) -> Result<(), Failure> {
-    if order.has_answer(waiting.playing) {
-        waiting.asked = Some(Duration::ZERO);
-    }
+    waiting.asks(order);
     let sent = match input.as_mut() {
         Some(input) => talk::send(input, order, limits.quiet).await?,
         None => false,
@@ -380,4 +402,119 @@ async fn send(
         *input = None;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PLAY: Order = Order::Play { microphone: true };
+    const SEEK: Order = Order::Seek { ms: 5000 };
+
+    enum Step {
+        Asks(Order),
+        Plays(u64),
+        Pauses(u64),
+        /// It is in pause because it could not go on.
+        Fails(u64),
+    }
+
+    /// An order that is not answered ends the song, and one that has no answer must not.
+    #[test]
+    fn what_was_asked_is_waited_for_until_it_is_answered() {
+        use Order::Pause;
+        use Step::{Asks, Fails, Pauses, Plays};
+        let cases = [
+            (
+                "one by one",
+                vec![
+                    (Asks(PLAY), true),
+                    (Plays(0), false),
+                    (Asks(PLAY), false),
+                    (Asks(Pause), true),
+                    (Pauses(0), false),
+                    (Asks(Pause), false),
+                    (Asks(Order::Alive), false),
+                ],
+            ),
+            (
+                "to play, right after a pause",
+                vec![
+                    (Asks(PLAY), true),
+                    (Plays(0), false),
+                    (Asks(Pause), true),
+                    (Asks(PLAY), true),
+                    (Pauses(0), true),
+                    (Plays(0), false),
+                ],
+            ),
+            (
+                "to play, right after a jump",
+                vec![
+                    (Asks(SEEK), true),
+                    (Asks(PLAY), true),
+                    (Pauses(5000), true),
+                    (Plays(5000), false),
+                ],
+            ),
+            (
+                "to pause before it sounds",
+                vec![
+                    (Asks(PLAY), true),
+                    (Asks(Pause), true),
+                    (Plays(0), true),
+                    (Pauses(0), false),
+                ],
+            ),
+            (
+                "three in a row",
+                vec![
+                    (Asks(PLAY), true),
+                    (Plays(0), false),
+                    (Asks(Pause), true),
+                    (Asks(PLAY), true),
+                    (Asks(Pause), true),
+                    (Pauses(0), false),
+                    (Plays(0), false),
+                    (Pauses(0), false),
+                ],
+            ),
+            (
+                "a microphone that does not open, and a jump",
+                vec![
+                    (Asks(PLAY), true),
+                    (Fails(0), false),
+                    (Asks(SEEK), true),
+                    (Pauses(5000), false),
+                ],
+            ),
+            (
+                "it was in pause already when it was asked to",
+                vec![
+                    (Asks(PLAY), true),
+                    (Plays(0), false),
+                    (Asks(Pause), true),
+                    (Asks(PLAY), true),
+                    (Fails(0), false),
+                    (Plays(0), false),
+                ],
+            ),
+        ];
+        for (what, steps) in cases {
+            let mut waiting = Waiting::default();
+            for (n, (step, waits)) in steps.into_iter().enumerate() {
+                let jumped = match step {
+                    Asks(order) => {
+                        waiting.asks(&order);
+                        None
+                    }
+                    Plays(ms) => waiting.plays(ms, 100_000),
+                    Pauses(ms) => waiting.pauses(ms, true),
+                    Fails(ms) => waiting.pauses(ms, false),
+                };
+                assert_eq!(waiting.asked.is_some(), waits, "{what}: {n}");
+                assert!(jumped.is_none_or(|ms| ms == 5000), "{what}: {n}");
+            }
+        }
+    }
 }

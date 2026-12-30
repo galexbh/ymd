@@ -169,6 +169,26 @@ fn what_is_much_quieter_than_the_voice_is_not_the_voice() {
     assert!((2000..3000).contains(&points), "{points}");
 }
 
+/// The delay can grow while it plays, and then the voice goes back to where it already was.
+#[test]
+fn no_moment_counts_twice() {
+    let sung = |times: usize| {
+        let melody = melody(&[(2000, Some(60.0))]);
+        let mut score = Score::new(&[vec![part(0, 2000)]], melody, Normal, USUAL);
+        for _ in 0..times {
+            sing(&mut score, 0, 800, Some(60.0), 0.7);
+        }
+        let some = points(&score);
+        // From where it had not been yet, it goes on counting.
+        sing(&mut score, 500, 2000, Some(60.0), 0.7);
+        (some, points(&score))
+    };
+    let once = sung(1);
+    assert!((1..5000).contains(&once.0), "{once:?}");
+    assert_eq!(once.1, 10_000);
+    assert_eq!([sung(2), sung(3)], [once; 2]);
+}
+
 /// Three minutes of one note, for somebody who was heard like this before.
 fn long(usual: f32) -> Score {
     let melody = melody(&[(180_000, Some(60.0))]);

@@ -8,8 +8,8 @@
 //!   would go on without a window. And it does not go through while the window is hidden, as the page
 //!   in it may not know that it is. A song pauses then, which closes the microphone, and a microphone
 //!   that is being tried is closed.
-//! - The points of a song are here too. A song that was closed after a long pause leaves them, for
-//!   whoever opens it again right after.
+//! - The points of a song are here too, with the lyrics that they are of. A song that was closed
+//!   after a long pause leaves them, for whoever opens it again right after with the same ones.
 //! - How it goes is told with its place held, so that it comes out in order and nothing is said of
 //!   what was closed. Who hears it must not ask for anything.
 
@@ -19,13 +19,14 @@ use super::sing::{self, End};
 use super::talk::{DELAYS, NAME};
 use crate::addon::program::Failure;
 use crate::addon::{runs, Gone, Stop};
+use crate::history::songs::same_lines;
 use crate::model::{
-    CmdResult, CommandError, ErrorCode, JobId, LineVerdict, SingDifficulty, SingOrder, SingPause,
-    SingPhase, SingScore, SingState, SingVoice, SongMark, SoundCheck, SoundCheckKind,
+    CmdResult, CommandError, ErrorCode, JobId, LineVerdict, LyricLine, SingDifficulty, SingOrder,
+    SingPause, SingPhase, SingScore, SingState, SingVoice, SongMark, SoundCheck, SoundCheckKind,
     SoundCheckPhase,
 };
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::{mpsc, watch};
 
 /// Orders that wait for the program to read them.
@@ -48,19 +49,35 @@ pub struct Singer {
     pub score: Score,
     /// How late their voice comes, in milliseconds.
     pub delay: i32,
+    /// The lyrics that the points were made for. Those of the song can change meanwhile.
+    lines: Arc<[LyricLine]>,
     /// They sing it from its start and with no jumps, so it can be the mark of the song.
     whole: bool,
 }
 
 impl Singer {
-    pub fn new(name: String, difficulty: SingDifficulty, score: Score, delay: i32) -> Self {
+    pub fn new(
+        name: String,
+        difficulty: SingDifficulty,
+        score: Score,
+        delay: i32,
+        lines: Vec<LyricLine>,
+    ) -> Self {
         Self {
             name,
             difficulty,
             score,
             delay,
+            lines: lines.into(),
             whole: true,
         }
+    }
+
+    /// Whether the points of one can go on in the other.
+    fn is_same(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.difficulty == other.difficulty
+            && same_lines(&self.lines, &other.lines)
     }
 
     fn told(&self, last: Option<LineVerdict>) -> SingScore {
@@ -131,8 +148,9 @@ struct Place {
     closed: bool,
     /// Nobody can see the window.
     hidden: bool,
-    /// How loud who sings is with each microphone. `None` is the one that the system uses.
-    usual: HashMap<Option<String>, f32>,
+    /// How loud who sings is with each microphone. The empty name is the one that the system uses:
+    /// no other has it.
+    usual: HashMap<String, f32>,
 }
 
 impl Place {
@@ -167,6 +185,8 @@ pub struct Opened<T> {
 pub struct Feat {
     pub item_id: i64,
     pub folder: JobId,
+    /// The lyrics that were sung.
+    pub lines: Arc<[LyricLine]>,
     pub mark: SongMark,
 }
 
@@ -218,7 +238,7 @@ impl Stage {
             if place.usual.len() >= MICROPHONES {
                 place.usual.clear();
             }
-            place.usual.insert(microphone, usual);
+            place.usual.insert(microphone.unwrap_or_default(), usual);
         }
         (state.phase, state.level) = (SoundCheckPhase::Ended, 0.0);
         how(&mut state);
@@ -226,14 +246,16 @@ impl Stage {
     }
 
     /// How loud who sings was with this microphone when they tried it, or is, if they still do.
-    pub fn usual(&self, microphone: &Option<String>) -> f32 {
+    pub fn usual(&self, microphone: Option<&str>) -> f32 {
         let place = self.lock();
         let now = match &place.on {
-            Some(On::Trial(trial)) if trial.microphone == *microphone => trial.loudness.usual(),
+            Some(On::Trial(trial)) if trial.microphone.as_deref() == microphone => {
+                trial.loudness.usual()
+            }
             _ => None,
         };
-        now.or_else(|| place.usual.get(microphone).copied())
-            .unwrap_or(USUAL)
+        let before = || place.usual.get(microphone.unwrap_or_default()).copied();
+        now.or_else(before).unwrap_or(USUAL)
     }
 
     /// Makes room for a song. If it is the one that was closed with the run `after`, it goes on from
@@ -252,9 +274,7 @@ impl Stage {
         self.clear(&mut place);
         let kept = place.kept.take().filter(|kept| {
             let same = match (&kept.singer, &singer) {
-                (Some(before), Some(now)) => {
-                    before.name == now.name && before.difficulty == now.difficulty
-                }
+                (Some(before), Some(now)) => before.is_same(now),
                 _ => true,
             };
             let song = kept.item_id == item_id && kept.folder == folder;
@@ -522,6 +542,7 @@ impl Stage {
         (points > 0).then(|| Feat {
             item_id: song.state.item_id,
             folder: song.folder,
+            lines: Arc::clone(&singer.lines),
             mark: SongMark {
                 difficulty: singer.difficulty,
                 points,
@@ -637,7 +658,6 @@ pub fn reason(failure: Failure) -> CommandError {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
-    use std::sync::Arc;
 
     /// Better no song than one that goes on with nobody in front.
     #[test]
@@ -676,9 +696,9 @@ mod tests {
                 heard.lock().unwrap().push(check.heard);
             }
         });
-        let usb = Some("usb".to_owned());
+        let usb = Some("usb");
         let try_out = |level: f64| {
-            let opened = stage.open_trial(SoundCheckKind::Level, usb.clone());
+            let opened = stage.open_trial(SoundCheckKind::Level, usb.map(str::to_owned));
             let trial = opened.unwrap().unwrap_or_else(|_| panic!("it is hidden"));
             for note in [Some(60.0), None] {
                 for _ in 0..80 {
@@ -689,11 +709,11 @@ mod tests {
             stage.order(&trial.state.run_id, SingOrder::Stop).unwrap();
             told.lock().unwrap().last().copied()
         };
-        assert_eq!(stage.usual(&usb), USUAL);
+        assert_eq!(stage.usual(usb), USUAL);
         assert_eq!(try_out(0.0), Some(false));
-        assert_eq!(stage.usual(&usb), USUAL, "nobody said anything");
+        assert_eq!(stage.usual(usb), USUAL, "nobody said anything");
         assert_eq!(try_out(0.25), Some(true));
-        assert_eq!((stage.usual(&usb), stage.usual(&None)), (0.25, USUAL));
+        assert_eq!((stage.usual(usb), stage.usual(None)), (0.25, USUAL));
         // The first trial, from when it opens until it ends, and what it took to know the quiet one.
         let told = told.lock().unwrap();
         assert_eq!(told.iter().filter(|heard| !**heard).count(), 162 + 60);

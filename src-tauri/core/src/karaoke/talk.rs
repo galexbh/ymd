@@ -2,7 +2,7 @@
 //! tried. Its `PROTOCOL.md` describes the conversation.
 //!
 //! What it does ends when nobody can give it orders any more, so dropping its input closes the
-//! microphone. One that doesn't, or that says something else, is closed from here.
+//! microphone. One that doesn't do it right away, or that says something else, is closed from here.
 
 use crate::addon::program::{self, Failure, Lines, Silence};
 use crate::addon::{Gone, Stop};
@@ -23,6 +23,8 @@ pub const NAME: &str = "the karaoke program";
 pub const DELAYS: RangeInclusive<i32> = -500..=1000;
 /// The longest name that a device has for the program.
 const DEVICE_CHARS: usize = 512;
+/// What it has to let go of the microphone once nobody can give it orders.
+const LETS_GO: Duration = Duration::from_secs(1);
 
 pub fn failed(why: &str) -> Failure {
     Failure::Failed(format!("{NAME} {why}"))
@@ -83,11 +85,12 @@ where
     };
     // Without anybody to give it orders, it ends by itself. One that went wrong may not, and whoever
     // sings is waiting to know.
-    let limit = crate::process::PIPE_GRACE;
     let closed = matches!(&ended, Ok(_) | Err(Failure::Stopped(_)))
-        && tokio::time::timeout(limit, child.wait()).await.is_ok();
+        && tokio::time::timeout(LETS_GO, child.wait()).await.is_ok();
     if !closed {
-        crate::process::kill_tree(&mut child).await;
+        // It starts no other program, so nobody waits for those to be found first. It only fails if
+        // it has just ended.
+        let _ = child.kill().await;
     }
     ended
 }

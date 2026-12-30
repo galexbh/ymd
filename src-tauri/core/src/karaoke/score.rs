@@ -212,7 +212,7 @@ pub struct Score {
     /// The first part that can still be sung, and the first line without a verdict.
     part: usize,
     line: usize,
-    /// The last moment that was heard.
+    /// The furthest moment that was heard.
     last: Option<i64>,
 }
 
@@ -275,11 +275,12 @@ impl Score {
     }
 
     /// Takes what was heard, and says if it is loud enough to be who sings. It is worth all the
-    /// moments since the last one.
+    /// moments since the last one. With a longer delay the voice goes back to where it already was,
+    /// and no moment counts twice.
     pub fn hear(&mut self, heard: Heard) -> bool {
         let now = (heard.ms + STEP / 2).div_euclid(STEP);
         let from = self.last.map_or(now - 2, |last| last.max(now - LONGEST)) + 1;
-        self.last = Some(now);
+        self.last = self.last.max(Some(now));
         if heard.note.is_some() && heard.level > 0.0 {
             self.loudness.add(heard.level, 1);
         }

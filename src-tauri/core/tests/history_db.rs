@@ -1151,7 +1151,34 @@ fn migrates_a_v7_database_and_keeps_its_songs() {
         points: 1,
         name: "Ana".into(),
     };
-    assert!(h.save_mark(id, &song.folder, mark.clone()).unwrap());
+    let lines = &song.lyrics.lines;
+    assert!(h.save_mark(id, &song.folder, lines, mark.clone()).unwrap());
+    assert_eq!(h.songs().unwrap()[0].best, [mark]);
+}
+
+/// The lyrics can change while somebody sings: what they did is not of the new ones.
+#[test]
+fn a_mark_is_of_the_lyrics_that_were_sung() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = History::open(&dir.path().join("history.sqlite3")).unwrap();
+    let audio = job(1, Some("Una"), Some("/m/a.mp3"), MediaKind::Audio);
+    record(&h, &audio, &preset()).unwrap();
+    let id = h.query(&q(None, None, 1, 0)).unwrap().items[0].id;
+    let mut song = song();
+    assert!(h.save_song(id, &song).unwrap());
+    let sung = song.lyrics.lines.clone();
+    let mark = SongMark {
+        difficulty: SingDifficulty::Easy,
+        points: 1,
+        name: "Ana".into(),
+    };
+    let save = |lines: &[LyricLine]| h.save_mark(id, &song.folder, lines, mark.clone());
+    song.lyrics.lines[0].words[0].text.push('s');
+    assert!(h.save_lyrics(id, &song.folder, &song.lyrics).unwrap());
+    assert!(!save(&sung).unwrap());
+    assert!(!save(&[]).unwrap());
+    assert_eq!(h.songs().unwrap()[0].best, []);
+    assert!(save(&song.lyrics.lines).unwrap());
     assert_eq!(h.songs().unwrap()[0].best, [mark]);
 }
 
@@ -1166,6 +1193,7 @@ fn a_mark_that_makes_no_sense_is_no_mark() {
     let id = h.query(&q(None, None, 1, 0)).unwrap().items[0].id;
     let song = song();
     assert!(h.save_song(id, &song).unwrap());
+    let lines = &song.lyrics.lines;
     let mark = |difficulty, points| SongMark {
         difficulty,
         points,
@@ -1181,17 +1209,17 @@ fn a_mark_that_makes_no_sense_is_no_mark() {
         conn.execute("UPDATE songs SET best = ?1", [best]).unwrap();
         assert_eq!(h.songs().unwrap()[0].best, [], "{best}");
         let hard = mark(SingDifficulty::Hard, 100);
-        assert!(h.save_mark(id, &song.folder, hard.clone()).unwrap());
+        assert!(h.save_mark(id, &song.folder, lines, hard.clone()).unwrap());
         assert_eq!(h.songs().unwrap()[0].best, [hard]);
     }
     // From the easiest one, and never a worse one.
     let easy = mark(SingDifficulty::Easy, 50);
-    assert!(h.save_mark(id, &song.folder, easy.clone()).unwrap());
+    assert!(h.save_mark(id, &song.folder, lines, easy.clone()).unwrap());
     let worse = mark(SingDifficulty::Hard, 100);
-    assert!(!h.save_mark(id, &song.folder, worse.clone()).unwrap());
+    assert!(!h.save_mark(id, &song.folder, lines, worse.clone()).unwrap());
     assert_eq!(h.songs().unwrap()[0].best, [easy, worse]);
     assert!(!h
-        .save_mark(id + 1, &song.folder, mark(SingDifficulty::Easy, 90))
+        .save_mark(id + 1, &song.folder, lines, mark(SingDifficulty::Easy, 90))
         .unwrap());
 }
 

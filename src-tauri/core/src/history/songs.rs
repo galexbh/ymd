@@ -58,10 +58,15 @@ fn marks(best: &str) -> Best {
 
 /// Whether they are the same words at the same times. Looking at a line makes it sure, and it is
 /// still what was sung.
-fn same_lines(a: &[LyricLine], b: &[LyricLine]) -> bool {
+pub fn same_lines(a: &[LyricLine], b: &[LyricLine]) -> bool {
     let same =
         |a: &LyricLine, b: &LyricLine| (a.start, a.end) == (b.start, b.end) && a.words == b.words;
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+}
+
+/// Whether these are the lines that were `saved`. What cannot be read is none.
+fn are_saved(saved: &str, lines: &[LyricLine]) -> bool {
+    serde_json::from_str::<Vec<LyricLine>>(saved).is_ok_and(|saved| same_lines(&saved, lines))
 }
 
 impl History {
@@ -186,9 +191,7 @@ impl History {
         let Some((lines, best)) = before else {
             return Ok(false);
         };
-        let same = serde_json::from_str::<Vec<LyricLine>>(&lines);
-        let same = same.is_ok_and(|lines| same_lines(&lines, &lyrics.lines));
-        let best = if same {
+        let best = if are_saved(&lines, &lyrics.lines) {
             best
         } else {
             serde_json::to_string(&Best::new())?
@@ -211,20 +214,28 @@ impl History {
     }
 
     /// Keeps a mark of the song that is in `folder`, if it is better than the one there was. `false`
-    /// when it is not, or the song is another one by now.
-    pub fn save_mark(&self, item_id: i64, folder: &JobId, mark: SongMark) -> anyhow::Result<bool> {
+    /// when it is not, or the song is another one by now: its lyrics are no longer the `lines` that
+    /// were sung, it was prepared again, or removed.
+    pub fn save_mark(
+        &self,
+        item_id: i64,
+        folder: &JobId,
+        lines: &[LyricLine],
+        mark: SongMark,
+    ) -> anyhow::Result<bool> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let best = tx
+        let song = tx
             .query_row(
-                "SELECT best FROM songs WHERE item_id = ?1 AND folder = ?2",
+                "SELECT lines, best FROM songs WHERE item_id = ?1 AND folder = ?2",
                 params![item_id, folder.to_string()],
-                |r| r.get::<_, String>(0),
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
             )
             .optional()?;
-        let Some(mut best) = best.map(|best| marks(&best)) else {
+        let Some((_, best)) = song.filter(|(saved, _)| are_saved(saved, lines)) else {
             return Ok(false);
         };
+        let mut best = marks(&best);
         let SongMark {
             difficulty,
             points,
