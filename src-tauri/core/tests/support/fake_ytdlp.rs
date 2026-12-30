@@ -71,7 +71,7 @@
 //! below its argv, and says how it goes; if the file says `slowly <path>`, half way it writes that
 //! file and waits until somebody deletes it.
 //! Named `ymd-separate`, it reads that audio like `ymd-transcribe`: see [`separator`].
-//! Named `ymd-karaoke`, it prepares and plays a song: see [`karaoke`].
+//! Named `ymd-karaoke`, it prepares and plays a song, and reads a character: see [`karaoke`].
 //! Named `ymd-translate`, it shouts the sentences: see [`translator`].
 //! Named `ymd-transcribe`, it reads that audio and does what each line says: `{…}` is said as it
 //! is, `argv <path>` adds its arguments to a file as a JSON line, `pid <path>` its process id,

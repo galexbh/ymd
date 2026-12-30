@@ -12,11 +12,13 @@
 //!   ([`stage`]).
 //! - An original without a voice ([`original`]) has nothing to compare: it is sung with its words, and
 //!   without a microphone.
+//! - Who sings on the stage can be drawn by others ([`characters`]). It is only to be seen.
 //! - Nothing asks a site for anything until somebody wants the options of a song, looks for its
 //!   lyrics or prepares it.
 //! - The logs only get how something ended and its error code: no titles, no paths, not a word of
 //!   the lyrics, and nothing of a voice nor of who sings.
 
+pub mod characters;
 pub mod check;
 pub mod devices;
 pub mod engine;
@@ -331,14 +333,7 @@ impl Karaoke {
 
     /// The program that plays and listens.
     async fn program(&self) -> CmdResult<PathBuf> {
-        match self.env.karaoke().await {
-            Program::Ready(exe) => Ok(exe),
-            Program::Missing => {
-                let why = "it is not installed";
-                Err(CommandError::new(ErrorCode::KaraokeMissing, why))
-            }
-            Program::Unavailable => Err(unavailable()),
-        }
+        ready(self.env.karaoke().await)
     }
 
     /// The notes of a song, to be drawn. Without a voice there are none that anybody sings.
@@ -643,6 +638,18 @@ impl Karaoke {
         if tokio::time::timeout(SHUTDOWN_LIMIT, idle).await.is_err() {
             log::warn!("karaoke: closing without waiting any longer");
         }
+    }
+}
+
+/// Where the program is, if there is one to run.
+fn ready(program: Program) -> CmdResult<PathBuf> {
+    match program {
+        Program::Ready(exe) => Ok(exe),
+        Program::Missing => {
+            let why = "it is not installed";
+            Err(CommandError::new(ErrorCode::KaraokeMissing, why))
+        }
+        Program::Unavailable => Err(unavailable()),
     }
 }
 

@@ -6498,6 +6498,7 @@ dependencies = [
  "insta",
  "keyring",
  "log",
+ "minisign-verify",
  "pretty_assertions",
  "regex",
  "reqwest",

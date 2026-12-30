@@ -98,7 +98,7 @@ Una casilla de `L` vacía (`armL`, `legL`) usa la de `R` en espejo. Las otras se
 | S3  | La hoja nueva se escribe desde los píxeles, sin nada más del archivo original: ni metadatos ni trozos que no se conocen                                                                                                            | `nothing_of_the_file_is_left`                                |
 | S4  | De la galería se descarga una hoja, sin paquete que extraer. El nombre del archivo lo pone ymd, y si se corta se queda la versión anterior                                                                                         | `a_cut_download_keeps_the_old_one`                           |
 | S5  | La dirección es fija. La lista va **firmada** (minisign) con una clave que solo sirve para la galería, y dice el tamaño y la suma SHA-256 de cada hoja. No vale una sin firma, ni una con un número menor que la última que se vio | `an_unsigned_list_is_refused`, `an_old_list_is_refused`      |
-| S6  | Lo que trae la lista, aun firmada, tiene límites: 2 MB, 500 personajes, textos de 40 caracteres sin controles, números dentro de lo que cabe en un personaje                                                                       | `a_senseless_list_is_refused`                                |
+| S6  | Lo que trae la lista, aun firmada, tiene límites: 2 MB (caben unos 96 personajes), 500 personajes, textos de 40 caracteres sin controles, números dentro de lo que cabe en un personaje                                            | `a_senseless_list_is_refused`                                |
 | S7  | Lo de **Probar** pasa las mismas comprobaciones y solo se ve en este equipo                                                                                                                                                        | `a_local_character_stays_here`                               |
 | S8  | Lo descargado se vuelve a comprobar al abrirlo: una hoja cambiada en el disco no se dibuja                                                                                                                                         | `a_changed_sheet_is_not_shown`                               |
 
@@ -120,7 +120,7 @@ ymd-karaoke template  --protocol 1 --out carpeta
 ymd-karaoke character --protocol 1 --in carpeta --out carpeta
 ```
 
-`template` deja `sheet.png`, `guide.png` y `character.json` en una carpeta que ya existe y donde no están. `character` deja `sheet.png`, `small.png` (la misma hoja a un cuarto, para la galería) y `character.json`. Los dos dicen `ready` y `done`.
+`template` deja `sheet.png`, `guide.png` y `character.json` en una carpeta que ya existe y donde no están. `character` deja `sheet.png`, `small.png` (la misma hoja a la mitad, para la galería) y `character.json`. Los dos dicen `ready` y `done`.
 
 Un personaje que no vale termina con `{"type":"error","kind":"character","why":"…","piece":"head","detail":"…"}`. `piece` falta cuando no es de una sola.
 

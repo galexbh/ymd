@@ -634,6 +634,12 @@ pub enum ErrorCode {
     SpeakersFailed,
     /// The microphone did not hear those tones, as happens with headphones.
     DelayUnheard,
+    /// There is no way to the gallery of characters, or it did not answer.
+    GalleryUnreachable,
+    /// What the gallery sent is not signed by it, is older than what was seen or makes no sense.
+    GalleryUntrusted,
+    /// Something of a character failed for a reason without a code of its own.
+    CharacterFailed,
     /// Telegram does not accept the key of the bot, or it is no longer in the keychain.
     TelegramKey,
     /// Another program gets the messages of the bot.
@@ -1192,6 +1198,185 @@ pub struct KaraokePulse {
     pub beats: Option<Vec<u64>>,
     /// How loud the music is, from 0 to 1, ten times a second.
     pub loudness: Vec<f64>,
+}
+
+/// A drawing of a character. `R` is the side of the microphone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CharacterPiece {
+    Head,
+    Torso,
+    ArmL,
+    ForeL,
+    ArmR,
+    ForeR,
+    LegL,
+    LegR,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// Where a piece is in the sheet, in its pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterCut {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    /// What a pixel of the sheet measures in the character.
+    pub scale: f64,
+    /// Where it joins the body, from the corner of the piece.
+    pub pivot: CharacterPoint,
+    /// Seen in a mirror: the same drawing can be on both sides.
+    #[serde(default)]
+    pub flip: bool,
+}
+
+/// One for each [`CharacterPiece`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterCuts {
+    pub head: CharacterCut,
+    pub torso: CharacterCut,
+    pub arm_l: CharacterCut,
+    pub fore_l: CharacterCut,
+    pub arm_r: CharacterCut,
+    pub fore_r: CharacterCut,
+    pub leg_l: CharacterCut,
+    pub leg_r: CharacterCut,
+}
+
+/// From the hip.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterJoints {
+    pub neck: CharacterPoint,
+    pub shoulder_l: CharacterPoint,
+    pub shoulder_r: CharacterPoint,
+    pub hip_l: CharacterPoint,
+    pub hip_r: CharacterPoint,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterEye {
+    pub w: f64,
+    pub h: f64,
+}
+
+/// ymd draws the eyes and the mouth, from the neck.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterFace {
+    pub scale: f64,
+    pub eyes: [CharacterPoint; 2],
+    pub mouth: CharacterPoint,
+    pub eye: CharacterEye,
+    /// Colors, as `#2a1840`.
+    pub ink: String,
+    pub white: String,
+    pub iris: String,
+    pub brow: String,
+    pub lips: String,
+    pub tongue: String,
+}
+
+/// What a character is like: the `Character` of `src/screens/karaoke/stage/characters.ts`. What
+/// measures something is in units of its own: it is `tall` of them. What each number can be is in
+/// `karaoke::characters::data`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterData {
+    pub name: String,
+    pub tall: f64,
+    pub pieces: CharacterCuts,
+    pub joints: CharacterJoints,
+    /// From the shoulder to the elbow, and from the hip to the floor.
+    pub arm: f64,
+    pub leg: f64,
+    /// The microphone, from the elbow.
+    pub mic: CharacterPoint,
+    pub face: CharacterFace,
+}
+
+/// Who can sing on the stage and does not come with ymd.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KaraokeCharacter {
+    /// As in the gallery, such as `xolo-1`. The one that is being tried is `mine`.
+    pub id: String,
+    /// That of the gallery. Of the one that is being tried, how many times it was read: its sheet is
+    /// another one each time.
+    pub version: u32,
+    pub author: String,
+    pub license: String,
+    /// The gallery no longer offers it. Whoever has it keeps it.
+    pub withdrawn: bool,
+    pub data: CharacterData,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GalleryState {
+    New,
+    /// It is in this computer.
+    Here,
+    /// An older version of it is in this computer.
+    Newer,
+}
+
+/// One of those that the gallery offers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryCharacter {
+    pub character: KaraokeCharacter,
+    /// Its sheet, small, as a `data:image/png` address. Its pieces are in the same places, for the
+    /// size it has.
+    pub small: String,
+    /// What there is to download.
+    pub bytes: u64,
+    pub state: GalleryState,
+}
+
+/// What is wrong in the folder of who draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CharacterFault {
+    /// `sheet.png` or `character.json` is not there, or cannot be read.
+    Missing,
+    /// It is not a PNG of those that can be used.
+    Format,
+    /// The sheet does not measure what it should, or weighs too much.
+    Size,
+    /// There is nothing painted in a piece that has to be there.
+    Empty,
+    /// What is painted touches the edge of its cell.
+    Edge,
+    /// Something is painted outside the cells.
+    Outside,
+    /// `character.json` is not understood, or has something that is not known.
+    Data,
+    /// There is no name or author, or it is too long.
+    Text,
+    /// A point is outside its cell, or leaves an arm or a leg that cannot be.
+    Point,
+}
+
+/// How trying the folder of who draws went: a character, or what is wrong with it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterTrial {
+    pub folder: String,
+    pub character: Option<KaraokeCharacter>,
+    pub fault: Option<CharacterFault>,
+    /// When it is of only one.
+    pub piece: Option<CharacterPiece>,
 }
 
 /// A microphone, or somewhere to sound. Its name can have that of a person: no log gets it.
