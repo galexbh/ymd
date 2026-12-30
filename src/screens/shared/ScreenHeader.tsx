@@ -19,12 +19,21 @@ export interface ScreenHeaderProps {
   back?: { label: string; onClick: () => void };
   /** short live note beside the title, e.g. the save state */
   status?: ReactNode;
+  /** at the other end of the strip */
+  end?: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
 }
 
 /** Page heading; receives focus after in-app navigation so screen readers land on it. */
-export function ScreenHeader({ title, back, status, description, actions }: ScreenHeaderProps) {
+export function ScreenHeader({
+  title,
+  back,
+  status,
+  end,
+  description,
+  actions,
+}: ScreenHeaderProps) {
   const ref = useRef<HTMLHeadingElement>(null);
   const seq = useNav((n) => n.seq);
   useEffect(() => {
@@ -48,6 +57,7 @@ export function ScreenHeader({ title, back, status, description, actions }: Scre
           {title}
         </h1>
         {status}
+        {end && <div className={s.end}>{end}</div>}
       </TitleStrip>
       {(description || actions) && (
         <div className={s.lead}>

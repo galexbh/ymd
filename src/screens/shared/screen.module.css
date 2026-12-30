@@ -50,6 +50,13 @@
 .strip .back {
   margin-inline: calc(-1 * var(--space-3)) calc(-1 * var(--space-3));
 }
+.strip .end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  margin-inline-start: auto;
+}
 .title {
   min-width: 0;
   overflow: hidden;

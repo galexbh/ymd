@@ -5,7 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { Captions, Download, Trash2 } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 import { Dialog } from "../Dialog";
-import { Menu } from "../Menu";
+import { Button } from "../Button";
+import { Menu, MenuOf } from "../Menu";
 
 function setup(onSelect = vi.fn()) {
   const item = (label: string, icon = Captions) => ({
@@ -161,5 +162,53 @@ describe("Menu", () => {
     expect(screen.getByRole("button", { name: "Sí" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "Más" })).toHaveFocus();
+  });
+});
+
+describe("MenuOf", () => {
+  const boxOf = (left: number, width: number) =>
+    ({ left, right: left + width, top: 10, bottom: 40, width, height: 30 }) as DOMRect;
+
+  it("opens from any button, which keeps its own name", async () => {
+    const chosen = vi.fn();
+    render(
+      <MenuOf label="En línea" items={[{ label: "Crear", icon: Captions, onSelect: chosen }]}>
+        {(trigger) => <Button {...trigger}>Cantar en línea</Button>}
+      </MenuOf>,
+    );
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name: "Cantar en línea" });
+    expect(button).toHaveAttribute("aria-haspopup", "menu");
+    button.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    const menu = screen.getByRole("menu", { name: "En línea" });
+    expect(button).toHaveAttribute("aria-controls", menu.id);
+    await user.keyboard("{Enter}");
+    expect(chosen).toHaveBeenCalledTimes(1);
+    expect(button).toHaveFocus();
+  });
+
+  it("lines up with one side of its button, inside the window", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
+    const user = userEvent.setup();
+    const items = [{ label: "Crear", icon: Captions, onSelect: () => {} }];
+    const leftOf = async (at: number, align?: "start" | "end") => {
+      const { unmount } = render(
+        <MenuOf label="Más" items={items} align={align}>
+          {(trigger) => <Button {...trigger}>Más</Button>}
+        </MenuOf>,
+      );
+      const button = screen.getByRole("button", { name: "Más" });
+      button.getBoundingClientRect = () => boxOf(at, 100);
+      await user.click(button);
+      const { left } = screen.getByRole("menu").style;
+      unmount();
+      return left;
+    };
+    expect(await leftOf(300)).toBe("300px");
+    expect(await leftOf(300, "end")).toBe("200px");
+    expect(await leftOf(window.innerWidth - 100)).toBe(`${window.innerWidth - 208}px`);
+    width.mockRestore();
   });
 });
