@@ -308,6 +308,8 @@ describe("mock backend: a room of this computer", () => {
     await expect(api.roomSing(HOW)).rejects.toMatchObject({ code: "unknown" });
     rooms.recover();
     expect(now().turns[0]).toMatchObject({ turn, state: "next", score: null });
+    // To try the microphone right before does not lose the place.
+    await after(api.karaokeCheck({ kind: "level", microphone: null }));
     const again = await after(api.roomSing(HOW));
     expect(again).toMatchObject({ ms: closed.ms, score: { points: closed.score!.points } });
     expect(now().turns[0]).toMatchObject({ turn, state: "singing" });

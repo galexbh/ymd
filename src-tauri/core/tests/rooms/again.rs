@@ -6,7 +6,7 @@ use pretty_assertions::assert_eq;
 use std::time::Duration;
 use ymd_core::model::{
     JobId, Room, RoomPhase, RoomTurnState as Turn, SingDifficulty, SingOrder, SingPause, SingPhase,
-    SingState,
+    SingState, SoundCheckKind, SoundCheckRequest,
 };
 
 /// F1 and F6: Cloudflare can lose the room while somebody sings. Whoever sang is at the door, as if they
@@ -196,6 +196,35 @@ async fn what_was_sung_until_the_cut_counts() {
     beto.does("sing", "performs 4000");
     let song = beto.begins().await.unwrap();
     assert_eq!((song.ms, points(&song)), (3100, points(&closed)));
+}
+
+/// F6: whoever tries their microphone before going on still has their place and their points: it is what
+/// the window does right before a turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn to_try_a_microphone_does_not_lose_the_place() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    let item = ana.has(1, 0);
+    beto.has(1, 0);
+    let all = [&ana, &beto];
+    together(&all).await;
+    chooses(&all, item).await;
+    plays(&all, &[1]).await;
+    beto.does("sing", "performs 500");
+    let song = beto.sings().await;
+    let points = |state: &SingState| state.score.as_ref().map_or(0, |score| score.points);
+    let sung = |state: &SingState| state.run_id == song.run_id && points(state) > 0;
+    beto.sees(sung).await;
+    server.cut(1).await;
+    let closed = beto.sung(&song, SingPhase::Ended).await;
+    beto.is_in().await;
+    let microphone = SoundCheckRequest {
+        kind: SoundCheckKind::Level,
+        microphone: Some("usb".into()),
+    };
+    beto.karaoke.check(microphone).await.unwrap();
+    let song = beto.sings().await;
+    assert_eq!((song.ms, points(&song)), (closed.ms, points(&closed)));
 }
 
 /// F6: the connection can be lost while the song opens. It waits too: nobody sings without knowing that
