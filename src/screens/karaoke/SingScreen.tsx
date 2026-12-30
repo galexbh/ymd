@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, DoorOpen, Mic, Pause, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "../../i18n";
@@ -10,29 +10,26 @@ import type {
   KaraokeSong,
   LyricLine,
   LyricsMarks,
-  SingTurn,
 } from "../../ipc/types";
 import { useKaraoke } from "../../store/karaoke";
 import { useNav } from "../../store/nav";
 import { LAG_MAX, LAG_STEP, delayOf, lagOf, turnOf, useSinging } from "../../store/singing";
-import { Button, ErrorNotice, Icon, formatDuration, type NoticeAction } from "../../ui";
+import { Button, ErrorNotice, Icon, type NoticeAction } from "../../ui";
 import { useErrorFixes } from "../shared/errorFixes";
-import { comesIn, lineAt, sung } from "./lines";
 import { NotesBoard } from "./NotesBoard";
-import { formatPoints } from "./points";
+import { Head, Level, Lyrics, Volume } from "./parts";
 import { Sheet } from "./Sheet";
 import { mixOf, phaseOf, type Singer } from "./singer";
 import { NextTurn, Results } from "./Turns";
 import { ranking, type Take } from "./ranking";
-import { Flowers, Stars } from "./stage/Marks";
 import type { Scene } from "./stage/show";
 import { Theater } from "./stage/Theater";
+import { useStage } from "./stage/useStage";
 import { useStreak } from "./stage/useStreak";
-import { usePlace, useSinger } from "./useSinger";
+import { useSinger } from "./useSinger";
 import s from "./sing.module.css";
 
 const leave = () => useNav.getState().navigate("karaoke");
-const time = (ms: number) => formatDuration(Math.floor(ms / 1000));
 
 interface Sheets {
   lines: LyricLine[];
@@ -40,12 +37,6 @@ interface Sheets {
   notes: KaraokeNote[];
   pulse: KaraokePulse | null;
 }
-
-/** What there is around the notes. */
-type Stage = "whole" | "plain" | "none";
-/** What a computer that can't keep up leaves aside, and what it is told. */
-const LESS: Record<Stage, Stage> = { whole: "plain", plain: "none", none: "none" };
-const LESS_MS = 8000;
 
 /** A song with its lyrics, in the whole window. With a microphone each one sings it whole, in turns,
  * and at the end it says what they did. */
@@ -67,18 +58,7 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
     const chosen = useSinging.getState().characters;
     return cast.map((_, i) => chosen[i] ?? null);
   });
-  /** It only gets smaller: the next song looks again at what this computer can do. */
-  const [stage, setStage] = useState<Stage>(() => (useSinging.getState().stage ? "whole" : "none"));
-  const [saving, setSaving] = useState(false);
-  const saveFrames = () => {
-    setStage((now) => LESS[now]);
-    setSaving(true);
-  };
-  useEffect(() => {
-    if (!saving) return;
-    const timer = setTimeout(() => setSaving(false), LESS_MS);
-    return () => clearTimeout(timer);
-  }, [saving, stage]);
+  const [stage, saving, saveFrames] = useStage();
   /** what those who are done did; the one who sings now comes after them */
   const [takes, setTakes] = useState<Take[]>([]);
   /** those who, after this one, don't want to sing */
@@ -196,10 +176,17 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
         title={title}
         length={length}
         singer={singer}
-        turn={scored}
+        who={
+          scored && {
+            name: scored.name,
+            note: [
+              t(`karaoke.before.${scored.difficulty}`),
+              ...(next === undefined ? [] : [t("karaoke.screen.after", { name: next })]),
+            ].join(" · "),
+          }
+        }
         points={score?.points ?? 0}
         streak={theater ? streak.count : null}
-        next={next}
       />
       <div
         className={s.stage}
@@ -315,7 +302,12 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
             <kbd aria-hidden="true">{t("karaoke.screen.space")}</kbd>
           </button>
         )}
-        {scored && <Microphone singer={singer} />}
+        {scored && (
+          <div className={s.mic} title={t("karaoke.screen.level")} aria-hidden="true">
+            <Icon icon={Mic} size={16} />
+            <Level singer={singer} />
+          </div>
+        )}
         <div className={s.mix}>
           <Sync lag={lag} />
           <Volumes singer={singer} hasVoice={hasVoice} />
@@ -326,163 +318,6 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
 }
 
 const NO_NOTES: KaraokeNote[] = [];
-
-function Head({
-  title,
-  length,
-  singer,
-  turn,
-  points,
-  streak,
-  next,
-}: {
-  title: string;
-  length: number;
-  singer: Singer;
-  /** who sings with points */
-  turn: SingTurn | null;
-  points: number;
-  /** lines in a row that went well; null without a stage */
-  streak: number | null;
-  next: string | undefined;
-}) {
-  const { t } = useTranslation();
-  const second = usePlace(singer, (ms) => Math.floor(Math.min(ms, length) / 1000));
-  const line = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const draw = () =>
-      line.current?.style.setProperty("--done", String(Math.min(1, singer.heard() / length)));
-    draw();
-    return singer.onFrame(draw);
-  }, [singer, length]);
-  return (
-    <header className={s.head} data-tauri-drag-region="deep">
-      {turn && (
-        <>
-          <p className={s.who}>
-            <b>{turn.name}</b>
-            <span>
-              {t(`karaoke.before.${turn.difficulty}`)}
-              {next !== undefined && ` · ${t("karaoke.screen.after", { name: next })}`}
-            </span>
-          </p>
-          <p className={s.points} data-testid="sing-points">
-            <span aria-hidden="true">{formatPoints(points)}</span>
-            <span className="visually-hidden">
-              {t("karaoke.screen.points", { points: formatPoints(points) })}
-            </span>
-          </p>
-          {streak !== null && (
-            <div className={s.feats}>
-              <Stars points={points} />
-              <Flowers count={streak} />
-            </div>
-          )}
-        </>
-      )}
-      <div className={s.what}>
-        <h1 className={s.title}>{title}</h1>
-        <p className={s.time}>
-          {t("karaoke.screen.time", { at: time(second * 1000), total: time(length) })}
-        </p>
-      </div>
-      <div ref={line} className={s.done} aria-hidden="true" />
-    </header>
-  );
-}
-
-/** How loud the microphone hears whoever sings. */
-function Microphone({ singer }: { singer: Singer }) {
-  const { t } = useTranslation();
-  const level = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const draw = () => {
-      level.current?.style.setProperty("--level", singer.loudness().toFixed(3));
-    };
-    draw();
-    return singer.onFrame(draw);
-  }, [singer]);
-  return (
-    <div className={s.mic} title={t("karaoke.screen.level")} aria-hidden="true">
-      <Icon icon={Mic} size={16} />
-      <div ref={level} className={s.level} />
-    </div>
-  );
-}
-
-/** The line to sing and the one below. The words are painted as they are sung, straight on the
- * page: React only hears of another line or another second. */
-function Lyrics({
-  lines,
-  marks,
-  singer,
-  count,
-}: {
-  lines: LyricLine[];
-  marks: LyricsMarks;
-  singer: Singer;
-  count: number | null;
-}) {
-  const { t } = useTranslation();
-  const at = usePlace(singer, (ms) => lineAt(lines, ms));
-  const wait = usePlace(singer, (ms) => comesIn(lines, at, ms));
-  const words = useRef<HTMLParagraphElement>(null);
-  // The words change at once for who asked for less motion.
-  const [sweeps] = useState(() => !matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const line = lines[at];
-  // Where the program is not sure of its words, it would be painted at the wrong time.
-  const whole = marks === "lines" || !line?.sure;
-  useEffect(() => {
-    if (!line) return;
-    const draw = () => {
-      const ms = singer.heard();
-      [...(words.current?.children ?? [])].forEach((word, i) => {
-        const { start } = whole ? line : line.words[i];
-        const done = !whole && sweeps ? sung(line.words[i], ms) : Number(ms >= start);
-        (word as HTMLElement).style.setProperty("--done", done.toFixed(3));
-      });
-    };
-    draw();
-    return singer.onFrame(draw);
-  }, [singer, line, whole, sweeps]);
-  return (
-    <>
-      <div className={s.lines} aria-hidden="true">
-        <div className={s.now}>
-          {count ? (
-            <p key={`count-${count}`} className={s.count}>
-              {count}
-            </p>
-          ) : (
-            wait !== null && (
-              <p className={s.wait}>{t("karaoke.screen.comesIn", { seconds: wait })}</p>
-            )
-          )}
-          {line ? (
-            <p key={at} ref={words} className={s.line} data-marks={marks} data-testid="sing-line">
-              {line.words.map((word, i) => (
-                <span key={i} className={s.word} data-word={word.text}>
-                  {word.text}
-                </span>
-              ))}
-            </p>
-          ) : (
-            <p className={s.noMore}>{t("karaoke.screen.noMore")}</p>
-          )}
-        </div>
-        <p className={s.next} data-testid="sing-next">
-          {lines[at + 1]?.words.map((word) => word.text).join(" ")}
-        </p>
-      </div>
-      <div className="visually-hidden">
-        <h2>{t("karaoke.screen.lyrics")}</h2>
-        {lines.map((one, i) => (
-          <p key={i}>{one.words.map((word) => word.text).join(" ")}</p>
-        ))}
-      </div>
-    </>
-  );
-}
 
 function Failed({ error, onRetry }: { error: CommandError; onRetry: () => void }) {
   const { t } = useTranslation();
@@ -546,22 +381,16 @@ function Volumes({ singer, hasVoice }: { singer: Singer; hasVoice: boolean }) {
   return (
     <div className={s.volumes}>
       {(hasVoice ? (["music", "voice"] as const) : (["music"] as const)).map((of) => (
-        <label key={of} className={s.volume}>
-          {t(`karaoke.screen.${of}`)}
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={5}
-            value={Math.round(volume[of] * 100)}
-            style={{ "--done": volume[of] } as CSSProperties}
-            onChange={(e) => {
-              const next = { ...volume, [of]: Number(e.target.value) / 100 };
-              useKaraoke.setState({ volume: next });
-              singer.setVolume(mixOf(next, hasVoice));
-            }}
-          />
-        </label>
+        <Volume
+          key={of}
+          label={t(`karaoke.screen.${of}`)}
+          value={volume[of]}
+          onChange={(value) => {
+            const next = { ...volume, [of]: value };
+            useKaraoke.setState({ volume: next });
+            singer.setVolume(mixOf(next, hasVoice));
+          }}
+        />
       ))}
     </div>
   );

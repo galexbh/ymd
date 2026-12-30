@@ -1,0 +1,187 @@
+// What a song has around it while it is sung, alone or in an online room: who sings and how they go,
+// the lyrics, how loud they are heard and how loud it sounds.
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useTranslation } from "react-i18next";
+import type { LyricLine, LyricsMarks } from "../../ipc/types";
+import { formatDuration } from "../../ui";
+import { comesIn, lineAt, sung } from "./lines";
+import { formatPoints } from "./points";
+import type { Singer } from "./singer";
+import { Flowers, Stars } from "./stage/Marks";
+import { usePlace } from "./useSinger";
+import s from "./sing.module.css";
+
+const time = (ms: number) => formatDuration(Math.floor(ms / 1000));
+
+/** What is sung, and how whoever sings goes. */
+export function Head({
+  title,
+  length,
+  singer,
+  who,
+  points,
+  streak,
+}: {
+  title: string;
+  length: number;
+  singer: Singer;
+  /** who sings with points, and what is said under their name */
+  who: { name: string; note: string } | null;
+  points: number;
+  /** lines in a row that went well; null without a stage */
+  streak: number | null;
+}) {
+  const { t } = useTranslation();
+  const second = usePlace(singer, (ms) => Math.floor(Math.min(ms, length) / 1000));
+  const line = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const draw = () =>
+      line.current?.style.setProperty("--done", String(Math.min(1, singer.heard() / length)));
+    draw();
+    return singer.onFrame(draw);
+  }, [singer, length]);
+  return (
+    <header className={s.head} data-tauri-drag-region="deep">
+      {who && (
+        <>
+          <p className={s.who}>
+            <b>{who.name}</b>
+            <span>{who.note}</span>
+          </p>
+          <p className={s.points} data-testid="sing-points">
+            <span aria-hidden="true">{formatPoints(points)}</span>
+            <span className="visually-hidden">
+              {t("karaoke.screen.points", { points: formatPoints(points) })}
+            </span>
+          </p>
+          {streak !== null && (
+            <div className={s.feats}>
+              <Stars points={points} />
+              <Flowers count={streak} />
+            </div>
+          )}
+        </>
+      )}
+      <div className={s.what}>
+        <h1 className={s.title}>{title}</h1>
+        <p className={s.time}>
+          {t("karaoke.screen.time", { at: time(second * 1000), total: time(length) })}
+        </p>
+      </div>
+      <div ref={line} className={s.done} aria-hidden="true" />
+    </header>
+  );
+}
+
+/** How loud whoever sings is heard. */
+export function Level({ singer }: { singer: Singer }) {
+  const level = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const draw = () => {
+      level.current?.style.setProperty("--level", singer.loudness().toFixed(3));
+    };
+    draw();
+    return singer.onFrame(draw);
+  }, [singer]);
+  return <div ref={level} className={s.level} aria-hidden="true" />;
+}
+
+/** The line to sing and the one below. The words are painted as they are sung, straight on the
+ * page: React only hears of another line or another second. */
+export function Lyrics({
+  lines,
+  marks,
+  singer,
+  count,
+}: {
+  lines: LyricLine[];
+  marks: LyricsMarks;
+  singer: Singer;
+  count: number | null;
+}) {
+  const { t } = useTranslation();
+  const at = usePlace(singer, (ms) => lineAt(lines, ms));
+  const wait = usePlace(singer, (ms) => comesIn(lines, at, ms));
+  const words = useRef<HTMLParagraphElement>(null);
+  // The words change at once for who asked for less motion.
+  const [sweeps] = useState(() => !matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const line = lines[at];
+  // Where the program is not sure of its words, it would be painted at the wrong time.
+  const whole = marks === "lines" || !line?.sure;
+  useEffect(() => {
+    if (!line) return;
+    const draw = () => {
+      const ms = singer.heard();
+      [...(words.current?.children ?? [])].forEach((word, i) => {
+        const { start } = whole ? line : line.words[i];
+        const done = !whole && sweeps ? sung(line.words[i], ms) : Number(ms >= start);
+        (word as HTMLElement).style.setProperty("--done", done.toFixed(3));
+      });
+    };
+    draw();
+    return singer.onFrame(draw);
+  }, [singer, line, whole, sweeps]);
+  return (
+    <>
+      <div className={s.lines} aria-hidden="true">
+        <div className={s.now}>
+          {count ? (
+            <p key={`count-${count}`} className={s.count}>
+              {count}
+            </p>
+          ) : (
+            wait !== null && (
+              <p className={s.wait}>{t("karaoke.screen.comesIn", { seconds: wait })}</p>
+            )
+          )}
+          {line ? (
+            <p key={at} ref={words} className={s.line} data-marks={marks} data-testid="sing-line">
+              {line.words.map((word, i) => (
+                <span key={i} className={s.word} data-word={word.text}>
+                  {word.text}
+                </span>
+              ))}
+            </p>
+          ) : (
+            <p className={s.noMore}>{t("karaoke.screen.noMore")}</p>
+          )}
+        </div>
+        <p className={s.next} data-testid="sing-next">
+          {lines[at + 1]?.words.map((word) => word.text).join(" ")}
+        </p>
+      </div>
+      <div className="visually-hidden">
+        <h2>{t("karaoke.screen.lyrics")}</h2>
+        {lines.map((one, i) => (
+          <p key={i}>{one.words.map((word) => word.text).join(" ")}</p>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** From 0 to 1. */
+export function Volume({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className={s.volume}>
+      {label}
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={5}
+        value={Math.round(value * 100)}
+        style={{ "--done": value } as CSSProperties}
+        onChange={(e) => onChange(Number(e.target.value) / 100)}
+      />
+    </label>
+  );
+}
