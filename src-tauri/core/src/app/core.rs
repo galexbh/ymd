@@ -15,10 +15,11 @@ use crate::jobs::{JobEnv, JobManager};
 use crate::karaoke::{Karaoke, KaraokeEnv};
 use crate::model::{
     CmdResult, CommandError, EnqueueRequest, Job, JobId, KaraokePrep, PendingJob, Preset,
-    ProbeResult, QueueSchedule, SeparationJob, Settings, SingState, SingVoice, SoundCheck,
-    TelegramSend, TelegramStatus, TranscriptJob,
+    ProbeResult, QueueSchedule, RoomServer, SeparationJob, Settings, SingState, SingVoice,
+    SoundCheck, TelegramSend, TelegramStatus, TranscriptJob,
 };
 use crate::paths::AppPaths;
+use crate::rooms::cloud::{CloudEnv, ServerStore, SystemStore};
 use crate::separate::{SeparateEnv, Separations};
 use crate::telegram::key::{KeyStore, SystemKeys};
 use crate::telegram::{Later, Telegram, TelegramEnv};
@@ -28,7 +29,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 
 /// Everything but the job queue, the add-ons and Telegram, which run on top of it (see the `JobEnv`,
-/// `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv` and `TelegramEnv` impls).
+/// `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `TelegramEnv` and `CloudEnv` impls).
 pub struct Core {
     pub shell: Arc<dyn Shell>,
     pub deps: tokio::sync::RwLock<Arc<DepsManager>>,
@@ -464,5 +465,27 @@ impl TelegramEnv for Core {
     }
     fn transcripts(&self) -> CmdResult<Arc<Transcripts>> {
         self.work(|works| &works.transcripts)
+    }
+}
+
+/// The view of the live app that the server of the rooms has.
+impl CloudEnv for Core {
+    fn english(&self) -> bool {
+        Core::english(self)
+    }
+    fn store(&self) -> &dyn ServerStore {
+        &SystemStore
+    }
+    fn clipboard(&self) -> Option<String> {
+        self.shell.clipboard()
+    }
+    fn clear_clipboard(&self) {
+        self.shell.clear_clipboard();
+    }
+    fn open_page(&self, page: &str) -> anyhow::Result<()> {
+        self.shell.open_page(page)
+    }
+    fn changed(&self, server: &RoomServer) {
+        self.shell.emit(Event::RoomServer(server));
     }
 }

@@ -10,7 +10,14 @@ const LAYERS: [&[&str]; 6] = [
     &["diagnostics", "settings"],
     &["deps", "ytdlp"],
     &["addon", "auth", "history"],
-    &["jobs", "karaoke", "separate", "telegram", "transcribe"],
+    &[
+        "jobs",
+        "karaoke",
+        "rooms",
+        "separate",
+        "telegram",
+        "transcribe",
+    ],
     &["app"],
 ];
 

@@ -649,6 +649,16 @@ pub enum ErrorCode {
     TelegramUnreachable,
     /// Something of Telegram failed for a reason without a code of its own.
     TelegramFailed,
+    /// There is no server to open rooms in.
+    RoomServerMissing,
+    /// Cloudflare was not given the permission, or it is not enough.
+    CloudflareDenied,
+    /// The address of the Cloudflare account was not confirmed yet.
+    CloudflareEmail,
+    /// The account has something else with the name of the server.
+    CloudflareNameTaken,
+    /// Something of Cloudflare failed for a reason without a code of its own.
+    CloudflareFailed,
     Unknown,
 }
 
@@ -1496,6 +1506,69 @@ pub struct TelegramSend {
     pub error: Option<JobError>,
 }
 
+// ───────────────────────────── Rooms ─────────────────────────────
+
+/// Where the server of the rooms is on its way to the Cloudflare account of the person. To take it
+/// away, it goes from `Account` to `GivingBack`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomServerStep {
+    /// Waiting for the person to give it in the browser.
+    Permission,
+    /// With `RoomServer::accounts`, waiting for one of them to be chosen.
+    Account,
+    /// The name that every server of the account ends in.
+    Address,
+    Upload,
+    /// It is there, and does not answer yet.
+    Starting,
+    /// Without it ymd can do nothing else in the account.
+    GivingBack,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RoomServerState {
+    None,
+    /// It is being put there, or taken away.
+    Making {
+        step: RoomServerStep,
+    },
+    Ready {
+        /// `ymd-rooms.<account>.workers.dev`
+        name: String,
+        /// This ymd brings a newer one.
+        outdated: bool,
+    },
+    /// The last try. The server there was, if any, is still there: `room_server_cancel` forgets the
+    /// failure and shows it.
+    Failed {
+        error: JobError,
+    },
+}
+
+/// An account of Cloudflare the server can go in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomAccount {
+    pub id: String,
+    pub name: String,
+}
+
+/// The server of the rooms of the person. Never its key, nor the permission of Cloudflare.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomServer {
+    pub state: RoomServerState,
+    /// The permission is given with a button of Cloudflare. If not, it has to be created there and
+    /// copied, and ymd takes it from the clipboard.
+    pub signs_in: bool,
+    /// The ones to choose from, while it waits for one.
+    pub accounts: Vec<RoomAccount>,
+    /// The permission is still good, and only the person can delete it. ymd opened the page for it.
+    pub leftover: bool,
+}
+
 // ───────────────────────────── Auth ─────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1666,6 +1739,8 @@ pub const EVT_KARAOKE_CHECK: &str = "karaoke://check";
 pub const EVT_TELEGRAM_STATUS: &str = "telegram://status";
 /// Payload: `TelegramSend`.
 pub const EVT_TELEGRAM_SEND: &str = "telegram://send";
+/// Payload: `RoomServer`.
+pub const EVT_ROOM_SERVER: &str = "room://server";
 pub const EVT_DEPS_PROGRESS: &str = "deps://progress";
 pub const EVT_DEPS_CHANGED: &str = "deps://changed";
 /// A link from the browser is waiting (`take_pending_url`); no payload.
