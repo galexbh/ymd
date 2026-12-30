@@ -639,7 +639,7 @@ async fn the_server_can_be_removed() {
     );
     let delete = of("DELETE", ONE, "scripts/ymd-rooms");
     let scripts = of("GET", ONE, "scripts");
-    let whats = [TOKEN.into(), scripts, delete.clone(), REVOKE.into()];
+    let whats = [TOKEN.into(), scripts.clone(), delete.clone(), REVOKE.into()];
     assert_eq!(home.cloudflare.whats(), whats);
     assert_eq!(home.cloudflare.asked_for(&delete)[0].query, "force=true");
     let left = home.cloudflare.has(ONE).scripts;
@@ -650,15 +650,18 @@ async fn the_server_can_be_removed() {
     assert_eq!(code(home.cloud.server().await), missing);
     assert_eq!(code(home.cloud.remove().await), missing);
 
-    // The person deleted it in Cloudflare: ymd forgets it.
-    home.make().await;
-    home.cloudflare
-        .next(&scripts_reply(), Reply::Raw(200, EMPTY));
-    home.env.pages.lock().unwrap().clear();
-    home.cloud.remove().await.unwrap();
-    home.give().await;
-    assert_eq!(home.ended().await.state, Shown::None);
-    assert_eq!(home.cloudflare.asked_for(&delete).len(), 1);
+    // The person deleted it in Cloudflare, before or just now: ymd forgets it.
+    let gone = Reply::Error(404, 10007, "This Worker does not exist on your account.");
+    for (what, reply, deletes) in [(&scripts, Reply::Raw(200, EMPTY), 1), (&delete, gone, 2)] {
+        home.make().await;
+        home.cloudflare.next(what, reply);
+        home.env.pages.lock().unwrap().clear();
+        home.cloud.remove().await.unwrap();
+        home.give().await;
+        assert_eq!(home.ended().await.state, Shown::None);
+        assert_eq!(home.cloudflare.asked_for(&delete).len(), deletes);
+        assert_eq!(home.env.store.json(), None);
+    }
 }
 
 const EMPTY: &str = r#"{"success":true,"errors":[],"messages":[],"result":[]}"#;
@@ -756,6 +759,16 @@ async fn a_half_made_server_is_mended() {
     let its = home.cloudflare.has(ONE).scripts;
     assert_eq!(its.len(), 1);
     assert_eq!(its[0].key, home.env.store.key());
+
+    // One of ymd whose rooms Cloudflare does not know yet.
+    let home = Home::signs_in();
+    let half = Script {
+        name: "ymd-rooms".into(),
+        tags: vec!["ymd".into()],
+        ..Script::default()
+    };
+    home.cloudflare.put(ONE, half);
+    assert_eq!(home.make().await.state, ready());
 
     // The answer to the upload is lost: what arrived is told apart from what did not.
     let home = Home::signs_in();
