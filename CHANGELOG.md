@@ -14,6 +14,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - **Karaoke**: **Crear el mío** te da una plantilla para pintar tu personaje en cualquier editor de imágenes. Lo ves cantar al momento y, si algo está mal, te dice qué pieza es y cómo arreglarla. Si quieres compartirlo, **Enviar a la galería** abre el formulario con los datos puestos; hace falta una cuenta de GitHub.
 - **Karaoke**: si la canción ya venía sin la voz original, como una versión de karaoke, ymd lo nota al prepararla. Se canta con la música y la letra, sin puntos, y **Antes de cantar** lo dice. Usa **Buscar la letra**: sin una voz que oír, ymd no puede poner a tiempo la que pegues ni hacer un borrador.
 - **Karaoke**: tu voz no se graba ni sale de tu equipo. El micrófono solo está abierto antes de cantar y mientras suena la canción, y se cierra al pausar, al salir y al esconder la ventana.
+- **Karaoke**: en una sala en línea cantan hasta ocho personas por turnos, cada una desde su equipo. Quien la crea elige la canción, el orden y la dificultad. Cuando te toca, los demás te oyen y ven tus puntos; con **Que no me oigan** solo mandas los puntos. Si alguien pierde la conexión, su lugar se guarda 2 minutos.
 
 ### Correcciones
 

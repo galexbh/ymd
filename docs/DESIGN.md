@@ -246,6 +246,15 @@ With a microphone, a theater of cut paper takes the upper part, and a character 
 - Everything is paper: flat pieces with a cream edge and a soft shadow, in the violets, corals, pinks and golds of `--sing-*`. No gradients on the pieces, and no sacred symbols as ornament.
 - A character celebrates and cheers. It never makes fun of a line that went away.
 
+#### The wings
+While nobody sings, an online room is a still picture of the same paper: those who are in it, in line behind the curtain, and the door where others call.
+
+- It only changes when the room does: somebody comes in, a lamp is lit, the curtain opens. Each change takes 280ms, once, and at rest there is no frame nor timer. With reduced motion it changes at once.
+- Everything in it is also in the labels under it, in the same columns, with a word and an icon for how each one is. The keyboard does the same as the pointer: what is dragged can also be moved from the menu of each label.
+- A lit lamp is somebody who is ready, the shade is somebody who is missing the song, and only the shape is left of who lost the connection.
+- What there is to do is in one calm card below, and only one button stands out at a time: inviting, letting somebody in, choosing the song or beginning.
+- When somebody sings, it gives way to the stage, with the limits of above.
+
 #### The window of characters
 Where each one chooses who acts for them. The characters are what one looks at, and the rest is as quiet as any dialog of ymd:
 
@@ -269,7 +278,7 @@ The popup and the welcome page import the app's `base.css` and tokens, so a toke
 - Don't add a second accent, a green "success", or red for anything but failure and irreversible actions.
 - Don't put glass on glass, or on anything that repeats.
 - Don't animate, smooth or estimate progress. A song being sung is the exception.
-- Don't take the motion of the karaoke stage anywhere else than the window of characters.
+- Don't take the motion of the karaoke stage anywhere else than the window of characters. The wings of a room only go from one picture to the next.
 - Don't tell states or selection apart by colour alone.
 - Don't use capitals, tracking or a type size above the headline.
 - Don't add webfonts, icons from another set, emoji, or third-party marks such as YouTube's logo.
