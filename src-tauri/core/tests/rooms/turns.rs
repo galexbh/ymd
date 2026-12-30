@@ -1,7 +1,7 @@
 //! Singing by turns: who sings, who hears them and what goes from one to the others.
 
 use super::server::Server;
-use super::ymd::{together, Told, Ymd};
+use super::ymd::{notes, together, Told, Ymd};
 use pretty_assertions::assert_eq;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -138,6 +138,11 @@ async fn everybody_hears_who_sings() {
                 }
                 Told::Voice(voice) if voice.run_id == run => {
                     assert!(voice.ms <= place + 2500, "{} at {place}", voice.ms);
+                    // It is seen where these copies have it, and not where that of Beto does.
+                    let is =
+                        |(from, to, _): &(u64, u64, f64)| (from - 20..to + 20).contains(&voice.ms);
+                    let there = voice.note.is_none() || notes(0).iter().any(is);
+                    assert!(there, "there is no note at {}", voice.ms);
                 }
                 _ => {}
             }
@@ -148,14 +153,23 @@ async fn everybody_hears_who_sings() {
         let sounds = ymd.noted("heard");
         assert!(sounds.len() > 20, "{}", sounds.len());
         assert!(sounds.iter().all(|sound| sound[1] == 5));
+        // `FAST` says one every two seconds of the copy of Beto.
+        let place = |sound: &Value| (sound[0].as_u64().unwrap() + 730 + 20) % 2000;
+        assert!(sounds.iter().all(|sound| place(sound) <= 40), "{sounds:?}");
     }
 
     // Now the host, and the other two hear.
     let song = ana.sings().await;
-    beto.hears().await;
+    let run = beto.hears().await.run_id;
     caro.hears().await;
     ana.sung(&song, SingPhase::Ended).await;
     done(&all, 1, Turn::Done).await;
+    // Beto follows it in the places of their own copy, up to its end.
+    let is = |state: &SingState| state.run_id == run && state.phase == SingPhase::Playing;
+    let places: Vec<_> = beto.states(is).into_iter().map(|state| state.ms).collect();
+    assert!(places.len() > 10);
+    let far = |ms: u64| (ms + 2000 + 20 - 730) % 2000;
+    assert!(places.iter().all(|ms| far(*ms) <= 40), "{places:?}");
     for ymd in all {
         ymd.until("the end", |room| !room.playing).await;
     }
