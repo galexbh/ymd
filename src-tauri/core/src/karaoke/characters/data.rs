@@ -3,15 +3,14 @@
 //! It is only numbers, colors and three short texts, and each one has its limits: with others, a
 //! character could cover the notes of whoever sings.
 
-use crate::karaoke::lyrics;
+use super::text;
 use crate::model::{CharacterCut, CharacterData, CharacterEye, CharacterFace, CharacterPoint};
 use std::ops::RangeInclusive;
 
 /// The id of the one that is being tried. None of the gallery can have it.
 pub const MINE: &str = "mine";
-/// The longest id, and the longest name, author or license.
+/// The longest id.
 const ID_CHARS: usize = 40;
-const TEXT_CHARS: usize = 40;
 /// Bytes of the largest sheet, and the most pixels that a side of it has.
 pub const SHEET_MAX: u64 = 1024 * 1024;
 const SHEET_SIDE: f64 = 1024.0;
@@ -35,19 +34,6 @@ pub fn is_id(id: &str) -> bool {
             && number.bytes().all(|b| b.is_ascii_digit())
     };
     id.len() <= ID_CHARS && id.bytes().all(known) && id.rsplit_once('-').is_some_and(named)
-}
-
-/// A text as it can be shown: a short line. Nothing if it is not one.
-pub fn text(text: &str) -> Option<String> {
-    let short = text.chars().take(TEXT_CHARS + 1).count() <= TEXT_CHARS;
-    let shown = (short && !text.contains(char::is_control)).then(|| lyrics::plain(text));
-    shown.filter(|shown| shown.contains(is_seen_alone))
-}
-
-/// Not a space nor what only changes the letters around it, as some alphabets and the emojis need: a
-/// name of nothing else would be a name that nobody sees.
-fn is_seen_alone(letter: char) -> bool {
-    !letter.is_whitespace() && !matches!(letter, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}')
 }
 
 fn is_color(color: &str) -> bool {
@@ -80,7 +66,7 @@ fn is_near(point: CharacterPoint, far: f64) -> bool {
 
 /// The data as they can be shown, or what is wrong with them.
 pub fn checked(mut data: CharacterData) -> Result<CharacterData, &'static str> {
-    data.name = text(&data.name).ok_or("its name")?;
+    data.name = text::line(&data.name).ok_or("its name")?;
     match wrong(&data) {
         Some(what) => Err(what),
         None => Ok(data),
@@ -252,24 +238,6 @@ mod tests {
             "a b-1", "a.png-1", "com1", MINE, "kiri", "amate", &long,
         ] {
             assert!(!is_id(id), "{id}");
-        }
-    }
-
-    #[test]
-    fn a_text_is_a_short_line() {
-        assert_eq!(text("Ana").as_deref(), Some("Ana"));
-        assert_eq!(text(" Ana\u{202e}  López ").as_deref(), Some("Ana López"));
-        let long = "ñ".repeat(TEXT_CHARS);
-        assert_eq!(text(&long).as_ref(), Some(&long));
-        for wrong in ["", "  ", "\u{200b}", "a\nb", "a\0", &format!("{long}a")] {
-            assert_eq!(text(wrong), None, "{wrong:?}");
-        }
-        // What nobody would see, unless it goes with something.
-        for wrong in ["\u{200d}", "\u{fe0f}", "\u{200c} \u{fe0f}"] {
-            assert_eq!(text(wrong), None, "{wrong:?}");
-        }
-        for fine in ["\u{2764}\u{fe0f}", "\u{1f469}\u{200d}\u{1f3a4}"] {
-            assert_eq!(text(fine).as_deref(), Some(fine));
         }
     }
 

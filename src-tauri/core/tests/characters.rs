@@ -894,9 +894,10 @@ async fn the_real_program_and_ymd_agree() {
 
     let blank: Value =
         serde_json::from_slice(&std::fs::read(folder.join("character.json")).unwrap()).unwrap();
-    let write = |eye: Value, points: Value| {
+    let long = "ñ".repeat(40);
+    let write = |name: &str, eye: Value, points: Value| {
         let mut data = blank.clone();
-        (data["name"], data["author"]) = ("ñ".repeat(40).into(), "Ana".into());
+        (data["name"], data["author"]) = (name.into(), "Ana".into());
         (data["face"]["eye"], data["points"]) = (eye, points);
         std::fs::write(folder.join("character.json"), data.to_string()).unwrap();
     };
@@ -922,7 +923,7 @@ async fn the_real_program_and_ymd_agree() {
         (&small[..], json!([8, 8]), shortest),
         (&whole[..], json!([40, 50]), longest),
     ] {
-        write(eye.clone(), points);
+        write(&long, eye.clone(), points);
         paint(cells);
         let started = Instant::now();
         let trial = h.characters.try_out(folder.clone()).await.unwrap();
@@ -931,7 +932,7 @@ async fn the_real_program_and_ymd_agree() {
         assert_eq!((trial.fault, trial.piece), (None, None), "{eye}");
         let character = trial.character.unwrap();
         assert_eq!(character.license, "CC-BY-4.0");
-        assert_eq!(character.data.name, "ñ".repeat(40));
+        assert_eq!(character.data.name, long);
         assert_eq!(
             json!(character.data.face.eye),
             json!({ "w": eye[0].as_f64(), "h": eye[1].as_f64() })
@@ -944,7 +945,27 @@ async fn the_real_program_and_ymd_agree() {
     let opened = h.opened();
     assert!(opened.iter().all(|one| one.len() <= 6000), "{opened:?}");
 
-    write(json!([19, 27]), json!({}));
+    // They agree on what a name is.
+    paint(&small);
+    for (name, is_fine) in [
+        (" Ana  López ", true),
+        ("می\u{200c}خواهم", true),
+        ("葛\u{e0100}城", true),
+        ("👩🏽\u{200d}🎤 ❤\u{fe0f}", true),
+        ("Ana\u{3164}", false),
+        ("\u{2800}", false),
+        ("Ana\u{e0041}", false),
+        ("Ana\u{200d}", false),
+        ("歌\u{180b}", false),
+    ] {
+        write(name, json!([19, 27]), json!({}));
+        let trial = h.characters.try_out(folder.clone()).await.unwrap();
+        assert_eq!(trial.fault.is_none(), is_fine, "{name:?}");
+        let shown = trial.character.map(|one| one.data.name);
+        assert_eq!(shown.as_deref(), is_fine.then(|| name.trim()));
+    }
+
+    write("Ana", json!([19, 27]), json!({}));
     let mut wrong = small;
     wrong[0].0 = 0;
     paint(&wrong);

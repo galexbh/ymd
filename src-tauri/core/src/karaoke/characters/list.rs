@@ -3,7 +3,7 @@
 //! It comes in the same file as its signature. Nothing of it is looked at before the signature is
 //! known to be that of the gallery, and even then what it says has its limits.
 
-use super::data;
+use super::{data, text};
 use crate::model::{CharacterData, CmdResult, CommandError, ErrorCode, KaraokeCharacter};
 use minisign_verify::{PublicKey, Signature};
 use serde::Deserialize;
@@ -145,7 +145,7 @@ fn entry(row: Row) -> CmdResult<Entry> {
     if !is_picture(&small) {
         return Err(wrong("a picture"));
     }
-    let (Some(author), Some(license)) = (data::text(&author), data::text(&license)) else {
+    let (Some(author), Some(license)) = (text::line(&author), text::line(&license)) else {
         return Err(wrong("an author or a license"));
     };
     let data = data::checked(data).map_err(wrong)?;

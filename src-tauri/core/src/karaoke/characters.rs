@@ -17,6 +17,7 @@ pub mod gallery;
 pub mod list;
 mod send;
 pub mod shelf;
+mod text;
 pub mod trial;
 
 use super::{closing, ready};

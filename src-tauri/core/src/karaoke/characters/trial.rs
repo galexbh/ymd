@@ -5,7 +5,7 @@
 //! What somebody painted is never opened here: that program, apart from ymd and for as long as its
 //! limit, says what is wrong with it or leaves a sheet with nothing else of the original file.
 
-use super::{data, shelf};
+use super::{data, shelf, text};
 use crate::addon::program::{self, Failure, Lines, Silence, PROTOCOL};
 use crate::model::{
     CharacterData, CharacterFault, CharacterPiece, CharacterTrial, CommandError, ErrorCode,
@@ -201,7 +201,7 @@ pub fn made(out: &Path) -> Result<Result<Drawn, Wrong>, Failure> {
         license,
         data,
     } = made.map_err(|e| odd(&format!("other data, at column {}", e.column())))?;
-    let (Some(author), Some(license)) = (data::text(&author), data::text(&license)) else {
+    let (Some(author), Some(license)) = (text::line(&author), text::line(&license)) else {
         return Err(odd("no author or no license"));
     };
     let data = data::checked(data).map_err(|what| odd(&format!("{what} as it cannot be")))?;

@@ -8,7 +8,7 @@
 //!
 //! Everything here may block (disk).
 
-use super::data;
+use super::{data, text};
 use super::list::Entry;
 use crate::karaoke::library;
 use crate::model::{CharacterData, CmdResult, CommandError, ErrorCode, KaraokeCharacter};
@@ -60,8 +60,8 @@ impl Kept {
     /// The same, unless somebody wrote something in its file that cannot be.
     fn checked(self) -> Option<Self> {
         Some(Self {
-            author: data::text(&self.author)?,
-            license: data::text(&self.license)?,
+            author: text::line(&self.author)?,
+            license: text::line(&self.license)?,
             data: data::checked(self.data).ok()?,
             ..self
         })
