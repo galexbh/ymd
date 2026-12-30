@@ -993,6 +993,226 @@
       "record": "New best score",
       "mark": "The best score in {{difficulty}} is {{points}}, by {{name}}."
     },
+    "room": {
+      "mine": "Your room",
+      "of": "{{name}}'s room",
+      "back": "Back to Karaoke, without leaving the room",
+      "leave": "Leave the room",
+      "close": "Close the room",
+      "closeHint": "It ends for everybody, and the invitation stops working. You can create another one whenever you want.",
+      "left": {
+        "minutes_one": "{{count}} min left",
+        "minutes_other": "{{count}} min left",
+        "hours_one": "{{count}} h left",
+        "hours_other": "{{count}} h left",
+        "both": "{{hours}} h {{minutes}} min left"
+      },
+      "line": {
+        "label": "In the room, in the order in which they sing",
+        "towards": "They sing in this order",
+        "order": "Order",
+        "you": "you",
+        "menu": "What to do with {{name}}",
+        "sooner": "Sing earlier",
+        "later": "Sing later",
+        "listen": "Just listen",
+        "listenHint": "You stay in the room, without a turn.",
+        "sing": "Sing again",
+        "putOut": "Put out of the room",
+        "putOutHint": "They leave at once, and the invitation changes."
+      },
+      "state": {
+        "here": "In the room",
+        "hereShort": "Here",
+        "missing": "Needs the song",
+        "missingShort": "Needs it",
+        "preparing": "Preparing",
+        "preparingShort": "Soon",
+        "progress": "Preparing {{percent}}",
+        "progressShort": "{{percent}}",
+        "checking": "Checking",
+        "checkingShort": "Soon",
+        "other": "Other version",
+        "otherShort": "Other",
+        "ready": "Ready",
+        "readyShort": "Ready",
+        "listens": "Just listens",
+        "listensShort": "Listens",
+        "away": "No connection {{time}}",
+        "awayShort": "{{time}}",
+        "sings": "Singing now",
+        "singsShort": "Sings"
+      },
+      "door": {
+        "invite": "Invite your friends",
+        "anyone": "Is anyone missing?",
+        "copy": "Copy invitation",
+        "copied": "Copied. Paste it in their chat.",
+        "notCopied": "It could not be copied. Try again.",
+        "knock": "{{name}} wants to come in",
+        "no": "No",
+        "noNamed": "Don't let {{name}} in",
+        "yes": "Let in",
+        "yesNamed": "Let {{name}} in"
+      },
+      "desk": {
+        "label": "What comes next",
+        "noSong": "The song is missing",
+        "noSongHost": "One of those you already prepared in Karaoke.",
+        "noSongGuest": "{{name}} chooses it.",
+        "pick": "Choose a song",
+        "change": "Change",
+        "yours": "{{time}} · with your lyrics and your notes",
+        "chosenBy": "{{time}} · chosen by {{name}}",
+        "start": "Start",
+        "without": "Start without {{name}}",
+        "withoutMany": "Start without those {{count}} people",
+        "alone": "Whoever comes in with your invitation appears in the line.",
+        "choosing": "Once you choose it, everyone downloads their copy with their own ymd.",
+        "order": "{{first}} opens and {{second}} is next. Drag someone to change the order.",
+        "solo": "{{name}} sings.",
+        "nobody": "Nobody is going to sing: everyone chose to just listen.",
+        "away": "{{name}} lost the connection. Their place is kept for {{time}}.",
+        "preparing": "Only {{name}} is missing, preparing the song.",
+        "progress": "Only {{name}} is missing: {{percent}} done.",
+        "checking": "Checking that {{name}}'s copy is the same song.",
+        "other": "{{name}}'s copy is another version, and does not go along with yours.",
+        "missing": "Only {{name}} is missing, and has not downloaded the song yet.",
+        "many": "{{names}} are missing."
+      },
+      "guest": {
+        "waiting": "{{name}} has not chosen the song yet.",
+        "get": "Download and prepare",
+        "getHint": "Your ymd downloads it from {{site}}. It takes a few minutes.",
+        "prepare": "Prepare",
+        "prepareHint": "It is already in your Catalog. It only has to be prepared.",
+        "byHand": "ymd cannot download it here. Look for it on {{site}}, download it from Receive and prepare it in Karaoke.",
+        "preparing": "It is being prepared on your computer. You can keep using ymd.",
+        "downloading": "Downloading",
+        "progress": "Progress of the preparation",
+        "checking": "Checking that it is the same song.",
+        "other": "Your copy is another version. Delete it from the Catalog and you can download {{name}}'s here.",
+        "catalog": "Open Catalog",
+        "others": "You have it. {{missing}}",
+        "missing": "{{names}} is missing.",
+        "ready": "All set. {{name}} starts whenever they want.",
+        "hostAway": "{{name}} lost the connection. The room waits {{time}}.",
+        "singing": "{{name}} is singing: {{points}} points.",
+        "begins": "It is {{name}}'s turn."
+      },
+      "strangers": {
+        "one": "{{names}} has a character you don't have. Meanwhile, you see one of ymd's.",
+        "many": "{{names}} have characters you don't have. Meanwhile, you see ymd's.",
+        "get_one": "Download the character",
+        "get_other": "Download the characters"
+      },
+      "voice": {
+        "listen": "No microphone, I just listen",
+        "try": "Try it",
+        "done": "Done",
+        "again": "Look again",
+        "mute": "Don't let them hear me",
+        "muteHint": "You only send your points."
+      },
+      "pick": {
+        "title": "Choose the song",
+        "hint": "Those you already prepared in Karaoke.",
+        "voiceless": "It has no voice, so it gives no points",
+        "unknown": "That song cannot be used in a room",
+        "unknownHint": "The others could not find it: it is a part of a video, or its site is not known.",
+        "none": "There are no prepared songs yet.",
+        "noneHint": "Go back to Karaoke and add one. The room waits for you."
+      },
+      "lost": {
+        "title": "Coming back in…",
+        "body": "Your connection was lost. They keep your place and your points for 2 minutes."
+      },
+      "sing": {
+        "label": "Sing {{title}} in the room",
+        "youNamed": "{{name}} (you)",
+        "after": "{{name}} is next",
+        "afterYou": "you are next",
+        "yourTurn": "Your turn",
+        "did": "{{name}} got {{points}} points.",
+        "first": "You go first.",
+        "heard": "Once you start, the others hear you.",
+        "unheard": "This time nobody hears you.",
+        "warning": "The others hear you when you sing, and someone could record you.",
+        "start": "Start",
+        "pass": "I'll pass this time",
+        "theirTurn": "{{name}}'s turn",
+        "waits": "It begins as soon as {{name}} presses Start.",
+        "skip": "Skip their turn",
+        "sings": "{{name}} is singing",
+        "youAreHeard": "They hear you",
+        "youAreNot": "They don't hear you",
+        "voiceOf": "{{name}}'s voice",
+        "waitFor": "The others are waiting for you.",
+        "noMicrophone": "The microphone cannot be used. Connect it again, or give up your turn.",
+        "noPermission": "The system does not let ymd use the microphone. Allow it in the privacy settings, or give up your turn.",
+        "giveUp": "Give up my turn",
+        "paused": "{{name}} paused it. The song goes on when they want.",
+        "late": "{{name}}'s voice is not arriving. It goes on by itself when it comes back.",
+        "gone": "{{name}} lost the connection",
+        "goneHint": "If they come back within {{time}}, they sing again. The room goes on.",
+        "goOnWith": "Go on with {{name}}",
+        "goOnWithMe": "Go on with my turn",
+        "goOnToResults": "Go on to the results",
+        "out": "Leave",
+        "closing": "Close the room?",
+        "closingHint": "If you close it, it ends for everybody.",
+        "leaving": "Leave the room?",
+        "leavingHint": "To come back they have to let you in again.",
+        "stay": "Stay"
+      },
+      "queue": {
+        "label": "Turns",
+        "you": "You",
+        "sings": "singing",
+        "youSing": "singing",
+        "waits": "waiting",
+        "youWait": "waiting",
+        "now": "now",
+        "passed": "passed"
+      },
+      "results": {
+        "youWin": "You won, by {{points}} points",
+        "another": "Another song",
+        "again": "Again",
+        "toRoom": "Back to the room",
+        "next": "{{name}} chooses the next one."
+      },
+      "over": {
+        "put_out": {
+          "title": "You were put out of the room",
+          "body": "To come back you need a new invitation. The one you had no longer works."
+        },
+        "closed": {
+          "title": "The room is over",
+          "body": "{{name}} closed it. To go on another day you need a new invitation."
+        },
+        "time": {
+          "title": "The room is over",
+          "body": "Each one lasts 4 hours at most. You can create another one right now.",
+          "guest": "Each one lasts 4 hours at most. {{name}} can create another one."
+        },
+        "lost": {
+          "title": "It could not come back to the room",
+          "body": "2 minutes went by without a connection and the room closed. You can create another one right now.",
+          "guest": "2 minutes went by without a connection and your place was given up. You can knock again."
+        },
+        "replaced": {
+          "title": "You came in from another computer",
+          "body": "The room goes on there. Here you are no longer inside."
+        },
+        "rude": {
+          "title": "The server closed the connection",
+          "body": "It received something that ymd does not send. Check that ymd is up to date and come in again."
+        },
+        "create": "Create another one",
+        "knock": "Knock again"
+      }
+    },
     "confirm": {
       "title": "Remove from Karaoke?",
       "body": "What was prepared to sing it is deleted, with the lyrics you corrected. The song stays in the Catalog.",

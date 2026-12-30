@@ -44,6 +44,8 @@ interface Choices {
   lags: Record<string, number>;
   /** what was measured with a microphone and somewhere to sound, together */
   delays: Record<string, number>;
+  /** They know that in an online room the others hear them, and could record them. */
+  warned: boolean;
 }
 
 interface SingingState extends Choices {
@@ -58,7 +60,7 @@ interface SingingState extends Choices {
   /** they are going to sing: their names are remembered */
   remember: () => void;
   choose: (
-    choice: Partial<Pick<Choices, "difficulty" | "scored" | "microphone" | "stage">>,
+    choice: Partial<Pick<Choices, "difficulty" | "scored" | "microphone" | "stage" | "warned">>,
   ) => void;
   setLag: (lag: number) => void;
   setDelay: (delay: number) => void;
@@ -75,6 +77,7 @@ const DEFAULTS: Choices = {
   microphone: null,
   lags: {},
   delays: {},
+  warned: false,
 };
 
 const isText = (value: unknown): value is string =>
@@ -125,6 +128,7 @@ function stored(): Choices {
       microphone: typeof kept.microphone === "string" ? kept.microphone : null,
       lags: numbers(kept.lags),
       delays: numbers(kept.delays),
+      warned: kept.warned === true,
     };
   } catch {
     return DEFAULTS;
