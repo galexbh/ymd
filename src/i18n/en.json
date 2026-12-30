@@ -244,6 +244,18 @@
     "delay_unheard": {
       "title": "The microphone didn't hear the tones",
       "action": "Move it closer to the speakers and turn up the volume. With headphones it can't hear them: if the lyrics don't match the music, move them with the arrows while you sing."
+    },
+    "gallery_unreachable": {
+      "title": "The gallery could not be opened",
+      "action": "Check your internet connection and try again. The characters you already have are still here."
+    },
+    "gallery_untrusted": {
+      "title": "The gallery could not be verified",
+      "action": "Its signature is not the right one, so ymd does not use it. Try again later. The characters you already have are still here."
+    },
+    "character_failed": {
+      "title": "Something failed with the character",
+      "action": "Try again. If it keeps failing, remove Karaoke in Add-ons, install it again and copy the technical detail if you need to report it."
     }
   },
   "appearance": {
@@ -941,11 +953,138 @@
       "streak_one": "Streak of {{count}} line",
       "streak_other": "Streak of {{count}} lines",
       "character": "{{name}}’s character: {{character}}",
-      "change": "Change to {{character}}",
+      "change": "Change character",
       "without": "No stage",
       "withoutHint": "Only the lyrics, the notes and the points.",
       "noDecor": "The scenery was turned off so that the song runs smoothly.",
       "noShow": "The stage was turned off so that the song runs smoothly."
+    },
+    "characters": {
+      "title": "Characters",
+      "for": "Choose who acts for {{name}}.",
+      "included": "Comes with ymd",
+      "by": "By {{author}}",
+      "yours": "From your folder",
+      "withdrawn": "No longer in the gallery",
+      "damaged": "Its drawing is damaged",
+      "card": "About {{name}}",
+      "more": "See more",
+      "draw": "Create mine",
+      "done": "Done",
+      "back": "Back",
+      "gallery": {
+        "title": "Gallery",
+        "about": "Each drawing is checked by hand before it gets in.",
+        "looking": "Looking for characters",
+        "get": "Download",
+        "getNamed": "Download {{name}}",
+        "update": "Update",
+        "updateNamed": "Update {{name}}",
+        "choose": "Choose",
+        "chooseNamed": "Choose {{name}}",
+        "chosen": "Chosen",
+        "chosenNamed": "{{name}}: chosen",
+        "here": "You have it",
+        "got": "{{name}} is now on your computer.",
+        "empty": {
+          "title": "There are no characters yet",
+          "body": "Draw yours and send it: it can be the first one."
+        }
+      },
+      "one": {
+        "author": "Author",
+        "license": "License",
+        "ccBy": "Anyone can use it and change it if they name its author.",
+        "size": "Size",
+        "report": "Report",
+        "reported": "The form opened in your browser.",
+        "removeNamed": "Remove {{name}}",
+        "removed": "{{name}} is no longer on your computer.",
+        "withdrawnHint": "You can keep using it. If you remove it, you won’t be able to download it again.",
+        "damagedHint": "Download it again to use it.",
+        "keep": "Keep",
+        "sure": "Remove {{name}}? You won’t be able to download it again."
+      },
+      "own": {
+        "save": {
+          "title": "Save the template",
+          "body": "A folder with the sheet to paint, a guide and the instructions.",
+          "action": "Save template",
+          "done": "Saved in:"
+        },
+        "paint": {
+          "title": "Paint it",
+          "body": "In any image editor, with each piece in its cell. ymd draws the eyes and the mouth."
+        },
+        "try": {
+          "title": "Try it",
+          "body": "Choose the folder and your character sings here at once.",
+          "action": "Try my folder",
+          "again": "Read it again",
+          "other": "Try another folder",
+          "folder": "Folder:"
+        },
+        "send": {
+          "title": "Send it",
+          "body": "It takes a GitHub account, and the drawing will be public with its author’s name.",
+          "action": "Send to the gallery",
+          "sent": "The form opened in your browser. Drag there the sheet that opened next to it."
+        },
+        "waits": "Your character will sing here.",
+        "fix": "Fix the drawing and press Read it again.",
+        "sings": "{{name}}, by {{author}}",
+        "works": "Everything is fine: {{name}} is singing.",
+        "encore": "Sing again"
+      },
+      "piece": {
+        "head": "the head",
+        "torso": "the torso",
+        "armR": "the microphone arm",
+        "foreR": "the microphone forearm",
+        "armL": "the free arm",
+        "foreL": "the free forearm",
+        "legR": "the leg on the microphone side",
+        "legL": "the other leg",
+        "some": "a piece"
+      },
+      "fault": {
+        "missing": {
+          "title": "A file is missing from the folder",
+          "body": "There has to be a sheet.png and a character.json that can be opened."
+        },
+        "format": {
+          "title": "sheet.png is not a PNG that works",
+          "body": "Save it as an 8-bit PNG, with transparency and no animation."
+        },
+        "size": {
+          "title": "The sheet is not the right size",
+          "body": "sheet.png has to measure 2048×1280 and weigh 4 MB at most."
+        },
+        "empty": {
+          "title": "Missing: {{piece}}",
+          "body": "Its cell is empty. Paint it there, as the guide shows."
+        },
+        "edge": {
+          "title": "{{Piece}} touches the edge of its cell",
+          "body": "Leave some room around it."
+        },
+        "outside": {
+          "title": "Something is painted outside the cells",
+          "body": "Erase it. The guide shows where each piece goes."
+        },
+        "data": {
+          "title": "character.json has something ymd does not understand",
+          "body": "Check the commas and the quotes, and leave only the data that the template had."
+        },
+        "text": {
+          "title": "The name or the author is missing, or is too long",
+          "body": "Write them in character.json, with 40 letters at most each."
+        },
+        "point": {
+          "title": "{{Piece}} can’t be joined there",
+          "body": "A point of character.json is outside its cell or too far away. Fix it, or remove it to use the one of the template."
+        }
+      }
     }
   },
   "telegram": {

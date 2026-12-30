@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   Browser,
   BrowserInfo,
+  CharacterTrial,
   CommandError,
   CookieFileInfo,
   CookieSource,
@@ -11,10 +12,12 @@ import type {
   DepsReport,
   ExtensionStatus,
   EnqueueRequest,
+  GalleryCharacter,
   HistoryPage,
   HistoryQuery,
   Job,
   JobId,
+  KaraokeCharacter,
   KaraokeFound,
   KaraokeLyrics,
   KaraokeNote,
@@ -175,6 +178,25 @@ export const api = {
    * go on while nobody sees the window. */
   karaokeOrder: (runId: string, order: SingOrder) =>
     invoke<boolean>("karaoke_order", { runId, order }),
+  /** the characters that were downloaded, and the one that is being tried */
+  karaokeCharacters: () => invoke<KaraokeCharacter[]>("karaoke_characters"),
+  /** the drawing of one of them: a PNG */
+  karaokeCharacterSheet: (id: string) => invoke<ArrayBuffer>("karaoke_character_sheet", { id }),
+  /** The characters that others drew. Only this and `karaokeCharacterGet` use the internet. */
+  karaokeGallery: () => invoke<GalleryCharacter[]>("karaoke_gallery"),
+  /** downloads one of the gallery, or its newer version */
+  karaokeCharacterGet: (id: string) => invoke<KaraokeCharacter>("karaoke_character_get", { id }),
+  karaokeCharacterRemove: (id: string) => invoke<void>("karaoke_character_remove", { id }),
+  /** asks where to leave what is needed to draw one, and opens that folder; null if nobody chose */
+  karaokeCharacterTemplate: () => invoke<string | null>("karaoke_character_template"),
+  /** Asks for a folder and looks at what is in it; with `again`, at the same one. Null if nobody
+   * chose. */
+  karaokeCharacterTry: (again: boolean) =>
+    invoke<CharacterTrial | null>("karaoke_character_try", { again }),
+  /** opens the form of the gallery for the one that is being tried, and shows its drawing */
+  karaokeCharacterSend: () => invoke<void>("karaoke_character_send"),
+  /** opens the form to say that something is wrong with one */
+  karaokeCharacterReport: (id: string) => invoke<void>("karaoke_character_report", { id }),
 
   // telegram
   /** whether there is a bot, and whose files it takes */

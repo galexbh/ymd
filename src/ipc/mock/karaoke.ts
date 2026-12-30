@@ -33,6 +33,7 @@ import {
   type SoundCheckRequest,
   type SoundDevices,
 } from "../types";
+import { MockCharacters } from "./characters";
 import type { MockClock, TimerId } from "./clock";
 import {
   DEP_CATALOG,
@@ -138,13 +139,23 @@ export class MockKaraoke {
   private originals = true;
   private noFind: ErrorCode | null = null;
   private nextRun = 1;
+  characters: MockCharacters;
 
-  constructor(private readonly host: KaraokeHost) {}
+  constructor(private readonly host: KaraokeHost) {
+    this.characters = this.withCharacters(false);
+  }
+
+  private withCharacters = (downloaded: boolean) =>
+    new MockCharacters(
+      { clock: this.host.clock, installed: () => this.host.installed("karaoke") },
+      downloaded,
+    );
 
   // ───────────── what a test can do ─────────────
 
-  /** The songs of `SONG_SEED`, with their catalog entries. */
+  /** The songs of `SONG_SEED`, with their catalog entries, and some characters. */
   seed(items: HistoryItem[]): void {
+    this.characters = this.withCharacters(true);
     this.songs = SONG_SEED.flatMap((seed, i) =>
       seed.source ? [this.prepared(items[i], seed.source, seed)] : [],
     );
@@ -274,7 +285,7 @@ export class MockKaraoke {
       case "karaoke_order":
         return this.order(String(a.runId), a.order as SingOrder);
       default:
-        throw commandError("unknown", `mock backend: unhandled command "${cmd}"`);
+        return this.characters.handle(cmd, a);
     }
   }
 

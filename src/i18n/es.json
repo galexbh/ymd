@@ -244,6 +244,18 @@
     "delay_unheard": {
       "title": "El micrófono no oyó los tonos",
       "action": "Acércalo a los parlantes y sube el volumen. Con audífonos no los puede oír: si la letra no va con la música, muévela con las flechas mientras cantas."
+    },
+    "gallery_unreachable": {
+      "title": "No se pudo abrir la galería",
+      "action": "Revisa tu conexión a internet y vuelve a intentarlo. Los personajes que ya tienes siguen aquí."
+    },
+    "gallery_untrusted": {
+      "title": "La galería no se pudo comprobar",
+      "action": "Su firma no es la que debe, así que ymd no la usa. Vuelve a intentarlo más tarde. Los personajes que ya tienes siguen aquí."
+    },
+    "character_failed": {
+      "title": "Algo falló con el personaje",
+      "action": "Reintenta. Si vuelve a fallar, quita Karaoke en Add-ons, instálalo de nuevo y copia el detalle técnico si necesitas reportarlo."
     }
   },
   "appearance": {
@@ -941,11 +953,138 @@
       "streak_one": "Racha de {{count}} línea",
       "streak_other": "Racha de {{count}} líneas",
       "character": "Personaje de {{name}}: {{character}}",
-      "change": "Cambiar a {{character}}",
+      "change": "Cambiar de personaje",
       "without": "Sin escenario",
       "withoutHint": "Solo la letra, las notas y los puntos.",
       "noDecor": "Se apagó el decorado para que la canción no se trabe.",
       "noShow": "Se apagó el escenario para que la canción no se trabe."
+    },
+    "characters": {
+      "title": "Personajes",
+      "for": "Elige quién actúa por {{name}}.",
+      "included": "Viene con ymd",
+      "by": "De {{author}}",
+      "yours": "De tu carpeta",
+      "withdrawn": "Ya no está en la galería",
+      "damaged": "Su dibujo está dañado",
+      "card": "Ficha de {{name}}",
+      "more": "Ver más",
+      "draw": "Crear el mío",
+      "done": "Listo",
+      "back": "Volver",
+      "gallery": {
+        "title": "Galería",
+        "about": "Cada dibujo se revisa a mano antes de entrar.",
+        "looking": "Buscando personajes",
+        "get": "Descargar",
+        "getNamed": "Descargar a {{name}}",
+        "update": "Actualizar",
+        "updateNamed": "Actualizar a {{name}}",
+        "choose": "Elegir",
+        "chooseNamed": "Elegir a {{name}}",
+        "chosen": "Elegido",
+        "chosenNamed": "{{name}}: elegido",
+        "here": "Ya lo tienes",
+        "got": "{{name}} ya está en tu equipo.",
+        "empty": {
+          "title": "Todavía no hay personajes",
+          "body": "Dibuja el tuyo y envíalo: puede ser el primero."
+        }
+      },
+      "one": {
+        "author": "Autor",
+        "license": "Licencia",
+        "ccBy": "Se puede usar y cambiar si se nombra a su autor.",
+        "size": "Tamaño",
+        "report": "Reportar",
+        "reported": "Se abrió el formulario en tu navegador.",
+        "removeNamed": "Quitar a {{name}}",
+        "removed": "{{name}} ya no está en tu equipo.",
+        "withdrawnHint": "Puedes seguir usándolo. Si lo quitas, no podrás descargarlo otra vez.",
+        "damagedHint": "Descárgalo otra vez para usarlo.",
+        "keep": "Conservar",
+        "sure": "¿Quitar a {{name}}? No podrás descargarlo otra vez."
+      },
+      "own": {
+        "save": {
+          "title": "Guarda la plantilla",
+          "body": "Una carpeta con la hoja para pintar, una guía y las instrucciones.",
+          "action": "Guardar plantilla",
+          "done": "Se guardó en:"
+        },
+        "paint": {
+          "title": "Píntala",
+          "body": "En cualquier editor de imágenes, con cada pieza en su casilla. ymd dibuja los ojos y la boca."
+        },
+        "try": {
+          "title": "Pruébala",
+          "body": "Elige la carpeta y tu personaje canta aquí al momento.",
+          "action": "Probar mi carpeta",
+          "again": "Volver a leer",
+          "other": "Probar otra carpeta",
+          "folder": "Carpeta:"
+        },
+        "send": {
+          "title": "Envíala",
+          "body": "Hace falta una cuenta de GitHub, y el dibujo será público con el nombre de su autor.",
+          "action": "Enviar a la galería",
+          "sent": "Se abrió el formulario en tu navegador. Arrastra ahí la hoja que se abrió al lado."
+        },
+        "waits": "Aquí cantará tu personaje.",
+        "fix": "Arregla el dibujo y pulsa Volver a leer.",
+        "sings": "{{name}}, de {{author}}",
+        "works": "Todo está bien: {{name}} ya canta.",
+        "encore": "Que cante otra vez"
+      },
+      "piece": {
+        "head": "la cabeza",
+        "torso": "el torso",
+        "armR": "el brazo del micrófono",
+        "foreR": "el antebrazo del micrófono",
+        "armL": "el brazo libre",
+        "foreL": "el antebrazo libre",
+        "legR": "la pierna del lado del micrófono",
+        "legL": "la otra pierna",
+        "some": "una pieza"
+      },
+      "fault": {
+        "missing": {
+          "title": "Falta un archivo en la carpeta",
+          "body": "Tiene que haber un sheet.png y un character.json que se puedan abrir."
+        },
+        "format": {
+          "title": "sheet.png no es un PNG que sirva",
+          "body": "Guárdalo como PNG de 8 bits, con transparencia y sin animación."
+        },
+        "size": {
+          "title": "La hoja no mide lo que debe",
+          "body": "sheet.png tiene que medir 2048×1280 y pesar 4 MB como mucho."
+        },
+        "empty": {
+          "title": "Falta {{piece}}",
+          "body": "Su casilla está vacía. Píntala ahí, como enseña la guía."
+        },
+        "edge": {
+          "title": "{{Piece}} toca el borde de su casilla",
+          "body": "Déjale un poco de aire."
+        },
+        "outside": {
+          "title": "Hay algo pintado fuera de las casillas",
+          "body": "Bórralo. La guía enseña dónde va cada pieza."
+        },
+        "data": {
+          "title": "character.json tiene algo que ymd no entiende",
+          "body": "Revisa las comas y las comillas, y deja solo los datos que traía la plantilla."
+        },
+        "text": {
+          "title": "Falta el nombre o el autor, o es muy largo",
+          "body": "Escríbelos en character.json, con 40 letras como mucho cada uno."
+        },
+        "point": {
+          "title": "{{Piece}} no se puede unir ahí",
+          "body": "Un punto de character.json está fuera de su casilla o muy lejos. Corrígelo, o quítalo para usar el de la plantilla."
+        }
+      }
     }
   },
   "telegram": {

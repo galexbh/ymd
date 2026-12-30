@@ -344,6 +344,12 @@ export type ErrorCode =
   /** the microphone did not hear those tones, as happens with headphones */
   | "delay_unheard"
   | "song_too_long"
+  /** there is no way to the gallery of characters, or it did not answer */
+  | "gallery_unreachable"
+  /** the list of the gallery is not signed by who takes care of it, or it is an old one */
+  | "gallery_untrusted"
+  /** something of a character failed for a reason that is not of its drawing */
+  | "character_failed"
   /** Telegram does not accept the key of the bot, or it is no longer in the keychain */
   | "telegram_key"
   /** another program gets the messages of the bot */
@@ -734,6 +740,123 @@ export interface KaraokePulse {
   beats: number[] | null;
   /** how loud the music is, from 0 to 1, ten times a second */
   loudness: number[];
+}
+
+/** Somewhere in a character. */
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export type CharacterPiece =
+  | "head"
+  | "torso"
+  | "armL"
+  | "foreL"
+  | "armR"
+  | "foreR"
+  | "legL"
+  | "legR";
+
+/** A piece in the drawing. */
+export interface PieceData {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** what a pixel of the drawing measures in the character */
+  scale: number;
+  /** where it joins the body, from the corner of the piece */
+  pivot: Point;
+  /** seen in a mirror: the same drawing can be on both sides */
+  flip?: boolean;
+}
+
+/** Facing the right, with its feet at the origin. `L` is the free side, and `R` has the microphone.
+ * What measures something is in units of its own: it is `tall` of them. */
+export interface CharacterData {
+  name: string;
+  tall: number;
+  pieces: Record<CharacterPiece, PieceData>;
+  /** from the hip */
+  joints: Record<"neck" | "shoulderL" | "shoulderR" | "hipL" | "hipR", Point>;
+  /** from the shoulder to the elbow, and from the hip to the floor */
+  arm: number;
+  leg: number;
+  /** the microphone, from the elbow */
+  mic: Point;
+  /** ymd draws the eyes and the mouth, from the neck */
+  face: {
+    scale: number;
+    eyes: Point[];
+    mouth: Point;
+    eye: { w: number; h: number };
+    ink: string;
+    white: string;
+    iris: string;
+    brow: string;
+    lips: string;
+    tongue: string;
+  };
+}
+
+/** The `KaraokeCharacter.id` of the one in the folder that is being tried. */
+export const TRIED = "mine";
+
+/** A character that was downloaded, or that is being tried. Its drawing is asked for apart. What it
+ * says was written by others: it is text, and nothing else. */
+export interface KaraokeCharacter {
+  /** `TRIED` for the one of the folder */
+  id: string;
+  version: number;
+  author: string;
+  /** as SPDX names it */
+  license: string;
+  /** it left the gallery, so it can't be downloaded again */
+  withdrawn: boolean;
+  data: CharacterData;
+}
+
+/** Whether a character of the gallery is on this computer: not yet, as it is, or an older one. */
+export type GalleryState = "new" | "here" | "newer";
+
+export interface GalleryCharacter {
+  character: KaraokeCharacter;
+  /** its drawing, smaller: `data:image/png` */
+  small: string;
+  /** what its drawing weighs */
+  bytes: number;
+  state: GalleryState;
+}
+
+/** What is wrong with a folder that is being tried. */
+export type CharacterFault =
+  /** one of its files is not there, or it can't be read */
+  | "missing"
+  /** it is not a PNG that can be used */
+  | "format"
+  /** the drawing does not measure what it has to, or weighs too much */
+  | "size"
+  /** a piece that has to be there is not painted */
+  | "empty"
+  /** a piece gets to the edge of its cell, and would be cut */
+  | "edge"
+  /** something is painted out of the cells */
+  | "outside"
+  /** `character.json` has something that is not understood */
+  | "data"
+  /** the name or the author is not there, or is too long */
+  | "text"
+  /** a point is out of its cell, or no arm or leg could be like that */
+  | "point";
+
+/** A folder that somebody is painting. It has either a character or a fault. */
+export interface CharacterTrial {
+  folder: string;
+  character: KaraokeCharacter | null;
+  fault: CharacterFault | null;
+  /** where the fault is, if it is in one piece */
+  piece: CharacterPiece | null;
 }
 
 /** A microphone, or somewhere to sound. Its name can have that of a person: no log gets it. */
