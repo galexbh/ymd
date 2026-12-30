@@ -22,8 +22,10 @@ const SHORTEST: usize = 2 * STRETCH;
 /// How alike a stretch has to be, and how far from its place another one is looked for.
 const ALIKE: f64 = 0.6;
 const AROUND: isize = 20;
-/// The share of the stretches that have to fit, and the most in a row that may not.
+/// The share of the stretches that have to fit, and the most that may not of a few in a row: in a part
+/// that is another one, a stretch can still look alike by chance.
 const FIT: f64 = 0.85;
+const ROW: usize = 4;
 const MISFITS: usize = 2;
 /// Going up and down less than this is not enough to compare anything.
 const FLAT: f64 = 1e-4;
@@ -159,7 +161,7 @@ fn between(host: &[f64], own: &[f64], place: isize) -> Option<(f64, f64)> {
 
 /// Whether `place` is the one of nearly every stretch of the song.
 fn fits(host: &[f64], own: &[f64], place: isize) -> bool {
-    let (mut all, mut good, mut misfits) = (0_usize, 0_usize, 0_usize);
+    let (mut all, mut good, mut row) = (0_usize, 0_usize, [true; ROW]);
     let starts = (0_isize..).step_by(STRETCH);
     for (start, stretch) in starts.zip(host.as_chunks::<STRETCH>().0) {
         let here = place + start;
@@ -172,13 +174,10 @@ fn fits(host: &[f64], own: &[f64], place: isize) -> bool {
         let near = best(stretch, own, here - AROUND..=here + AROUND + 1, STRETCH);
         let there = near.is_some_and(|near| (here - 1..=here + 2).contains(&near));
         let enough = between(stretch, own, here).is_some_and(|(_, alike)| alike >= ALIKE);
-        if there && enough {
-            good += 1;
-            misfits = 0;
-            continue;
-        }
-        misfits += 1;
-        if misfits > MISFITS {
+        row.rotate_left(1);
+        row[ROW - 1] = there && enough;
+        good += usize::from(there && enough);
+        if row.iter().filter(|fits| !**fits).count() > MISFITS {
             return false;
         }
     }
@@ -287,6 +286,8 @@ mod tests {
             let at = |ms: usize| ms / FINE;
             let cut = [&whole[..at(80_000)], &whole[at(104_000)..]].concat();
             let longer = [&whole[..at(120_000)], &whole[at(60_000)..]].concat();
+            let middle = song(seed + 10, bpm, 40);
+            let solo = [&whole[..at(80_000)], &middle, &whole[at(120_000)..]].concat();
             // Somebody plays it again: the same parts, a little faster.
             let faster = (0..whole.len()).map_while(|n| whole.get(n * 1015 / 1000).copied());
             let hardly: Vec<f64> = (0..whole.len())
@@ -297,6 +298,7 @@ mod tests {
                 ("another with its beat", song(seed + 10, bpm, 200)),
                 ("cut in the middle", cut),
                 ("with a part twice", longer),
+                ("with another middle", solo),
                 ("faster", faster.collect()),
                 ("hardly faster", hardly),
                 ("half of it", whole[..at(100_000)].to_vec()),

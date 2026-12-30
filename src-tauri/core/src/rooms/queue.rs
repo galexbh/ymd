@@ -352,8 +352,8 @@ mod tests {
         for tenth in 0..1200 {
             let now = start + Duration::from_millis(tenth * 100);
             theirs = (theirs + 2.0).min(60.0);
-            if tenth % 200 == 0 {
-                // It is lost, and it comes back.
+            if [0, 5, 15, 35].contains(&(tenth % 200)) {
+                // It is lost, and it comes back, some times in a row.
                 queue.down();
                 queue.up(now);
                 theirs -= 15.0;
@@ -377,6 +377,10 @@ mod tests {
         queue.push(Out::Ask(ToServer::Here));
         queue.down();
         queue.up(Instant::now());
-        assert_eq!(all(&queue, Instant::now()).len(), 0);
+        // Once it can say something again.
+        let later = Instant::now() + Duration::from_secs(10);
+        assert_eq!(all(&queue, later).len(), 0);
+        queue.push(Out::Ask(ToServer::Here));
+        assert_eq!(all(&queue, later), ["ask"]);
     }
 }
