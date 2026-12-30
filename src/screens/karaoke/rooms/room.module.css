@@ -116,7 +116,7 @@ button.tag {
   display: none;
 }
 /* What does not fit is still there for who does not see it. */
-@container (max-width: 152px) {
+@container (max-width: 9.5rem) {
   .long:not([data-brief]) {
     position: absolute;
     width: 1px;
@@ -128,7 +128,7 @@ button.tag {
     display: inline;
   }
 }
-@container (max-width: 116px) {
+@container (max-width: 7.25rem) {
   .long[data-brief] {
     position: absolute;
     width: 1px;
@@ -143,7 +143,7 @@ button.tag {
     display: none;
   }
 }
-@container (max-width: 100px) {
+@container (max-width: 6.25rem) {
   .tag {
     padding-inline: var(--space-2);
   }
@@ -156,13 +156,20 @@ button.tag {
   }
 }
 /* With eight in the smallest window, only «you» is left of oneself. */
-@container (max-width: 80px) {
+@container (max-width: 5rem) {
   .tag[data-me] .name b {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+}
+/* With large letters, the icon says it. */
+@container (max-width: 3.5rem) {
+  .state .long[data-brief] + .short,
+  .state .long:not([data-brief]) + .short {
+    display: none;
   }
 }
 .bar {
@@ -219,7 +226,7 @@ button.tag {
 .room {
   --page-x: var(--space-6);
   display: grid;
-  grid-template-rows: auto minmax(11rem, 1fr) auto;
+  grid-template: auto minmax(11rem, 1fr) auto / minmax(0, 1fr);
   gap: var(--space-4);
   height: 100%;
   min-width: 0;
@@ -252,13 +259,17 @@ button.tag {
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
 }
+/* What comes next, also when it does not fit in the row. */
+.song > :last-child {
+  margin-inline-start: auto;
+}
 .cover {
   flex: none;
   aspect-ratio: 1;
 }
 .songText {
   display: grid;
-  flex: 1 1 12rem;
+  flex: 1 1 8rem;
   gap: 1px;
   min-width: 0;
 }
@@ -269,6 +280,12 @@ button.tag {
   white-space: nowrap;
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
+}
+.songText h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
 }
 .songText p,
 .songText b + span {
@@ -281,7 +298,7 @@ button.tag {
   display: grid;
   flex: none;
   gap: 2px;
-  width: 17rem;
+  width: 16rem;
 }
 .levels {
   width: 100%;
@@ -323,25 +340,30 @@ button.tag {
 }
 .voice {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   padding-top: var(--space-3);
   border-top: 1px solid var(--rule);
 }
 .microphone {
-  flex: 0 1 26rem;
+  flex: 1 1 10rem;
+  max-width: 26rem;
 }
 .microphone select {
   overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: content-box;
   white-space: nowrap;
 }
 .trying {
   display: grid;
-  flex: 0 1 13rem;
+  flex: 0 0 13rem;
   gap: var(--space-1);
   min-width: 0;
 }
 .mute {
+  flex: none;
   margin-inline-start: auto;
 }
 .mine {

@@ -31,13 +31,14 @@ export function moved(order: number[], id: number, to: number): number[] {
 }
 
 /** Who acts for somebody: the character they chose or, if it is not here, one of ymd, which is always
- * the same one for them. */
-export const performerOf = (
-  id: number,
-  character: RoomCharacter | null,
+ * the same one for them, at the door and inside. */
+export function performerOf(
+  { name, character }: { name: string; character: RoomCharacter | null },
   performers: Performer[],
-): Performer =>
-  performers.find((one) => one.id === character?.id) ?? INCLUDED[id % INCLUDED.length];
+): Performer {
+  const place = [...name].reduce((sum, letter) => sum + letter.codePointAt(0)!, 0);
+  return performers.find((one) => one.id === character?.id) ?? INCLUDED[place % INCLUDED.length];
+}
 
 /** Those who are not seen as they are: their character is not here, or it is an older one. */
 export const strangersOf = (people: RoomPerson[], performers: Performer[]): RoomPerson[] =>
@@ -60,13 +61,13 @@ export function sceneOf(room: Room, line: RoomPerson[], performers: Performer[])
     ...QUIET,
     people: line.map((one) => ({
       id: one.id,
-      who: performerOf(one.id, one.character, performers),
+      who: performerOf(one, performers),
       lit: !lost && isReady(one),
       // Without a song, nobody is missing anything yet.
       bright: !lost && (!song || isReady(one)),
       away: !lost && isAway(one),
     })),
-    caller: knock ? performerOf(knock.call, knock.character, performers) : null,
+    caller: knock ? performerOf(knock, performers) : null,
     door: knock || waits ? "open" : "shut",
     curtain: !lost && (playing || isComplete(room)) ? "open" : "shut",
   };

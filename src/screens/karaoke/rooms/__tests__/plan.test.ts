@@ -34,8 +34,21 @@ describe.each(cases)("wings of $w×$h with $people people (ticket: $ticket)", (a
   it("has a whole door, but for a crowd", () => {
     const { middle, wide, high } = doorOf(plan);
     expect(high).toBeLessThan(at.h);
-    if (at.people <= 5 || at.ticket) expect(middle + wide / 2).toBeLessThanOrEqual(at.w - 8);
+    if (at.people <= 5 || at.ticket || at.w > 1700)
+      expect(middle + wide / 2).toBeLessThanOrEqual(at.w - 8);
   });
+});
+
+it("leaves more room for what is said when the letters are larger", () => {
+  const [usual, large] = [1, 1.5].map((letters) => planOf(840, 230, 4, true, letters));
+  expect(large.door).toBeGreaterThan(usual.door * 1.3);
+  expect(usual.brief).toBe(false);
+  expect(large.brief).toBe(true);
+  for (const people of [1, 4, 7]) {
+    const { opening, slots, column, door } = planOf(840, 230, people, true, 1.5);
+    expect(opening + slots * column + door).toBeCloseTo(840);
+    expect(column).toBeGreaterThan(60);
+  }
 });
 
 it("marks no more places than people fit in a room", () => {

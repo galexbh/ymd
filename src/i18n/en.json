@@ -1101,8 +1101,8 @@
         "begins": "It is {{name}}'s turn."
       },
       "strangers": {
-        "one": "{{names}} has a character you don't have. Meanwhile, you see one of ymd's.",
-        "many": "{{names}} have characters you don't have. Meanwhile, you see ymd's.",
+        "one": "{{names}} has a character you don't have.",
+        "many": "{{names}} have characters you don't have.",
         "get_one": "Download the character",
         "get_other": "Download the characters"
       },

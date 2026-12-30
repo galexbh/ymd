@@ -65,7 +65,7 @@ export function Over({ room }: { room: Room }) {
           view: "outside",
           outside: {
             lamp: false,
-            who: mine ? performerOf(mine.id, mine.character, performers) : null,
+            who: mine ? performerOf(mine, performers) : null,
           },
         }}
       />

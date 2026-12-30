@@ -23,6 +23,8 @@ export type { Plan, Scene } from "./plan";
 
 /** In less than this nothing would be seen. */
 const LEAST = 40;
+/** The usual size of the letters of the page. */
+const LETTERS = 16;
 
 const loadArt = async (): Promise<Art> => {
   const [one, two, three] = await Promise.all([props, sky, drape].map(picture));
@@ -56,7 +58,7 @@ export function Wings({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const painter = useRef<WingsPainter | null>(null);
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [size, setSize] = useState<{ w: number; h: number; letters: number } | null>(null);
   const [art, setArt] = useState<Art | null>(null);
   const [drawings] = useState(() => new Map<Performer, HTMLImageElement>());
   /** how many of them are here; null until those of the first picture are */
@@ -67,7 +69,10 @@ export function Wings({
   useLayoutEffect(() => {
     const el = canvas.current;
     if (!el) return;
-    const fit = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    const fit = () => {
+      const letters = parseFloat(getComputedStyle(document.documentElement).fontSize) / LETTERS;
+      setSize({ w: el.clientWidth, h: el.clientHeight, letters: letters || 1 });
+    };
     fit();
     const sizes = new ResizeObserver(fit);
     sizes.observe(el);
@@ -123,7 +128,7 @@ export function Wings({
     };
   }, [art, drawings]);
 
-  const plan = size && planOf(size.w, size.h, scene.people.length, ticket);
+  const plan = size && planOf(size.w, size.h, scene.people.length, ticket, size.letters);
   useEffect(() => {
     if (!plan || !painter.current || drawn === null || plan.w < LEAST || plan.h < LEAST) return;
     const now = [painter.current, plan.w, plan.h];

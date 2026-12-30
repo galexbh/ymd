@@ -187,9 +187,9 @@ export function Performance({
   // ───────────── the stage ─────────────
   const [stage, saving, saveFrames] = useStage();
   const performers = useCharacters((st) => st.performers);
-  const faces = turns.map(({ who }) => {
+  const faces = turns.map(({ who, name }) => {
     const person = table.people.find((one) => one.id === who);
-    return performerOf(who, person?.character ?? null, performers);
+    return performerOf(person ?? { name, character: null }, performers);
   });
   const ranked = over ? rankingOf(turns) : [];
   const before = beforeIn(turns, over ? turns.length : at);

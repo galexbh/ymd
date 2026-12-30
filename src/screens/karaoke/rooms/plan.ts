@@ -53,6 +53,8 @@ export interface Plan {
   /** places in the line, and the width of each one */
   slots: number;
   column: number;
+  /** there is only room for a word under the way out */
+  brief: boolean;
 }
 
 /** The places that are marked on the floor, if there is room. */
@@ -61,19 +63,25 @@ const PLACES = 8;
 /** How wide a door is for its height, and what its frame and its sides take. */
 const DOOR = 0.53;
 const AROUND = 36;
+/** With this much for each one, nobody is short of room. */
+const ROOMY = 128;
 
-/** `ticket`: there is something to press under the door. */
-export function planOf(w: number, h: number, people: number, ticket: boolean): Plan {
+/** `ticket`: there is something to press under the door. `letters`: how big they are, 1 being what is
+ * usual; what is under the picture grows with them. */
+export function planOf(w: number, h: number, people: number, ticket: boolean, letters = 1): Plan {
   const crowd = people > 5;
-  const opening = clamp(w * (crowd ? 0.11 : 0.16), 76, crowd ? 190 : 270);
+  const opening = clamp(w * (crowd ? 0.11 : 0.16), 76 * letters, (crowd ? 190 : 270) * letters);
   const whole = h * 0.5 * DOOR + AROUND;
-  // With nothing to press, as wide as the door is; a crowd leaves less.
-  const [least, most, share] = ticket ? [190, 272, 0.2] : [48, 190, crowd ? 0.07 : 0.12];
-  const door = Math.max(clamp(w * share, least, most), crowd && !ticket ? 0 : whole);
+  // As wide as the door is, if a crowd leaves room for it; more, if there is something to press.
+  const fits = !crowd || ticket || (w - opening - whole) / people >= ROOMY;
+  const [least, most, share] = ticket
+    ? [Math.min(190 * letters, w * 0.32), 272 * letters, 0.2]
+    : [48, 190, crowd ? 0.07 : 0.12];
+  const door = Math.max(clamp(w * share, least, most), fits ? whole : 0);
   const rest = w - opening - door;
-  const roomy = Math.floor(rest / clamp(w / 7, 128, 200));
+  const roomy = Math.floor(rest / clamp(w / 7, ROOMY * letters, 200 * letters));
   const slots = Math.max(people, Math.min(PLACES, roomy), 1);
-  return { w, h, opening, door, slots, column: rest / slots };
+  return { w, h, opening, door, slots, column: rest / slots, brief: opening < 100 * letters };
 }
 
 /** The door of the wings. Without room for all of it, the end of the wall cuts it. */

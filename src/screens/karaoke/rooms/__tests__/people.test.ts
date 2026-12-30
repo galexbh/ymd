@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Room, RoomKnock, RoomPerson } from "../../../../ipc/types";
+import type { Room, RoomCharacter, RoomKnock, RoomPerson } from "../../../../ipc/types";
 import { INCLUDED, type Performer } from "../../../../store/characters";
 import { isComplete, isReady, lineOf, moved, performerOf, sceneOf, strangersOf } from "../people";
 
@@ -40,10 +40,11 @@ describe("their characters", () => {
   const nube = (version: number) => ({ id: "nube-15", version });
 
   it("give way to one of ymd where they are not, always the same one", () => {
+    const is = (name: string, character: RoomCharacter | null) => ({ name, character });
     const unknown = { id: "sol-12", version: 1 };
-    expect(performerOf(1, nube(1), [mine])).toBe(mine);
-    expect(performerOf(3, unknown, [mine])).toBe(performerOf(3, null, []));
-    expect(performerOf(3, null, [])).not.toBe(performerOf(4, null, []));
+    expect(performerOf(is("Sam", nube(1)), [mine])).toBe(mine);
+    expect(performerOf(is("Sam", unknown), [mine])).toBe(performerOf(is("Sam", null), []));
+    expect(performerOf(is("Sam", null), [])).not.toBe(performerOf(is("San", null), []));
   });
 
   it("are missing when they are not here, or are older here", () => {

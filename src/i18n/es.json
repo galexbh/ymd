@@ -1101,8 +1101,8 @@
         "begins": "Le toca a {{name}}."
       },
       "strangers": {
-        "one": "{{names}} trae un personaje que no tienes. Mientras, ves uno incluido.",
-        "many": "{{names}} traen personajes que no tienes. Mientras, ves los incluidos.",
+        "one": "{{names}} trae un personaje que no tienes.",
+        "many": "{{names}} traen personajes que no tienes.",
         "get_one": "Descargar el personaje",
         "get_other": "Descargar los personajes"
       },

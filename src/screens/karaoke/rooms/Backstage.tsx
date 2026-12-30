@@ -25,9 +25,6 @@ import { Wings } from "./Wings";
 import { leftText } from "./words";
 import s from "./room.module.css";
 
-/** With a narrower place than this over it, the line says less of what it is. */
-const NARROW_PX = 100;
-
 export function Backstage({ room, picks }: { room: Room; picks: boolean }) {
   const { t } = useTranslation();
   const ask = useAsk();
@@ -91,7 +88,7 @@ export function Backstage({ room, picks }: { room: Room; picks: boolean }) {
           <>
             <p className={s.towards}>
               <Icon icon={ArrowLeft} size={14} />
-              {t(`karaoke.room.line.${places.opening < NARROW_PX ? "order" : "towards"}`)}
+              {t(`karaoke.room.line.${places.brief ? "order" : "towards"}`)}
             </p>
             <Line
               line={line}
