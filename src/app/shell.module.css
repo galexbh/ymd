@@ -210,6 +210,10 @@
   border-radius: var(--radius-full);
   background: var(--danger);
 }
+/* something new, not something wrong */
+.news {
+  background: var(--accent);
+}
 
 .footer {
   display: flex;

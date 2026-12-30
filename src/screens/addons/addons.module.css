@@ -52,6 +52,10 @@
 .state {
   align-self: flex-start;
 }
+/* at the bottom, in line with the others of its row, however long the text over it is */
+.cardBody .state {
+  margin-top: auto;
+}
 
 /* the open one */
 .intro {

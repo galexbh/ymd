@@ -14,6 +14,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Isotype, Logotype } from "../assets/brand/Logo";
 import { Dialog, Figure, Icon, Kbd, ToastRegion } from "../ui";
+import { cx } from "../ui/cx";
 import { addonsNeedAttention, depsNeedAttention, hasKaraoke, useDeps } from "../store/deps";
 import { jobTotals, useJobs } from "../store/jobs";
 import { useKaraoke } from "../store/karaoke";
@@ -83,6 +84,12 @@ function Rail() {
       </div>
       <ul className={s.items}>
         {shown.map((r, i) => {
+          const waits =
+            r === "deps" && depsFlag
+              ? t("rail.attention")
+              : r === "addons" && addonsFlag
+                ? t("rail.addonUpdate")
+                : null;
           const badge: ReactNode =
             r === "queue" && pending > 0 ? (
               <Figure
@@ -90,10 +97,12 @@ function Rail() {
                 className={s.count}
                 aria-label={t("rail.pending", { n: pending })}
               />
-            ) : r === "deps" && depsFlag ? (
-              <span className={s.flag} role="img" aria-label={t("rail.attention")} />
-            ) : r === "addons" && addonsFlag ? (
-              <span className={s.flag} role="img" aria-label={t("rail.addonUpdate")} />
+            ) : waits ? (
+              <span
+                className={cx(s.flag, r === "addons" && s.news)}
+                role="img"
+                aria-label={waits}
+              />
             ) : null;
           return (
             <li key={r}>
@@ -102,7 +111,7 @@ function Rail() {
                 className={s.item}
                 aria-current={route === r ? "page" : undefined}
                 data-testid={`nav-${r}`}
-                title={`${t(`nav.${r}`)} (Ctrl+${i + 1})`}
+                title={[`${t(`nav.${r}`)} (Ctrl+${i + 1})`, waits].filter(Boolean).join("\n")}
                 onClick={() => navigate(r)}
               >
                 <Icon icon={ICONS[r]} size={18} />

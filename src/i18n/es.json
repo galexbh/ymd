@@ -611,7 +611,7 @@
     }
   },
   "catalog": {
-    "description": "Todo lo que ymd ha archivado. Busca por título, enlace, ruta o número de ingreso.",
+    "description": "Todo lo que ymd ha archivado.",
     "search": "Buscar en el catálogo",
     "searchPlaceholder": "Título, enlace, carpeta o N.º",
     "kind": "Tipo",
@@ -1748,7 +1748,7 @@
     }
   },
   "deps": {
-    "description": "ymd instala estas herramientas en tu carpeta de usuario, comprueba su firma cuando el autor la publica y las mantiene al día.",
+    "description": "Herramientas que ymd instala y mantiene al día.",
     "check": "Buscar actualizaciones",
     "installAll": "Instalar todo lo recomendado",
     "install": "Instalar",
@@ -1834,8 +1834,9 @@
     }
   },
   "addons": {
-    "description": "Funciones que puedes sumar a ymd. Abre una para ver qué hace; se quitan cuando quieras.",
+    "description": "Funciones que puedes sumar a ymd y quitar cuando quieras.",
     "notInstalled": "Sin instalar",
+    "newVersion": "Versión nueva",
     "unavailable": "No disponible",
     "facts": {
       "size": "Espacio que ocupa",
