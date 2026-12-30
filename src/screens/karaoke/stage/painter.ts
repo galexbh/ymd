@@ -2,7 +2,7 @@
 // it goes with the frames of the player, and by itself only while something is still moving.
 import type { KaraokeNote } from "../../../ipc/types";
 import { fold, heightOf, noteAt, scaleOf, type Scale } from "../notes";
-import { phaseOf, type Singer } from "../singer";
+import { FRAME_MS, phaseOf, type Singer } from "../singer";
 import type { Character } from "./characters";
 import { drawCharacter, shrink, sizeOf, type Sheet } from "./drawing";
 import { isSeen, layoutOf, type Layout } from "./layout";
@@ -10,8 +10,6 @@ import type { Pace } from "./pace";
 import { Scenery, type Art, type StageInks } from "./scenery";
 import type { Actor, Moment, Show } from "./show";
 
-/** Two frames closer than this are one: nobody sees more, and some screens have many. */
-const FRAME_MS = 9;
 /** A frame that comes late is not made up for. */
 const LATE_S = 0.05;
 /** The drawings are not worth more pixels than these across. */

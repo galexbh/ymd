@@ -70,6 +70,10 @@ const isPlaying = ({ state, error }: SingerView) => state?.phase === "playing" &
 type Timer = ReturnType<typeof setTimeout>;
 type Follow = (frame?: number) => void;
 
+/** Two frames closer than this are one. In a screen that shows 120 a second nobody sees the other half
+ * of them, and drawing them takes as much again. */
+export const FRAME_MS = 9;
+
 export class Singer {
   view = CLOSED;
   /** the screen, while it is there */
@@ -85,6 +89,8 @@ export class Singer {
   /** who follows the song frame by frame */
   private readonly followers = new Set<Follow>();
   private frame: number | undefined;
+  /** the last one that was drawn */
+  private drawn = 0;
   /** what stops listening to it */
   private deaf: (() => void)[] | null = null;
   /** who waits for the song to be ready */
@@ -421,7 +427,10 @@ export class Singer {
     if (this.frame !== undefined || this.followers.size === 0 || !isPlaying(this.view)) return;
     this.frame = requestAnimationFrame((frame) => {
       this.frame = undefined;
-      this.followers.forEach((follow) => follow(frame));
+      if (frame - this.drawn >= FRAME_MS) {
+        this.drawn = frame;
+        this.followers.forEach((follow) => follow(frame));
+      }
       this.roll();
     });
   }

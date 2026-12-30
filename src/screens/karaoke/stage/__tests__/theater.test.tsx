@@ -5,14 +5,18 @@ import { calls, renderApp, type Harness } from "../../../../app/__tests__/harnes
 import { api } from "../../../../ipc/commands";
 import type { SingOrder } from "../../../../ipc/types";
 import { useSinging } from "../../../../store/singing";
+import { Singer } from "../../singer";
 
 const drawn = { pictures: 0 };
 /** How many frames of the screen are lost for each one that is seen. */
 let lost = 0;
+/** The screen shows 120 frames a second. */
+let fast = false;
 
 beforeEach(() => {
   drawn.pictures = 0;
   lost = 0;
+  fast = false;
   const paints = (canvas: HTMLCanvasElement) =>
     new Proxy({} as Record<string, unknown>, {
       get: (kept, name: string) => {
@@ -55,6 +59,7 @@ async function sing(cast: string[], choices: { stage?: boolean } = {}) {
   vi.useFakeTimers();
   const next = window.requestAnimationFrame;
   vi.spyOn(window, "requestAnimationFrame").mockImplementation((frame) => {
+    if (fast) return setTimeout(() => frame(performance.now()), 1000 / 120) as never;
     let left = lost;
     const skip = (now: number): unknown => (left-- > 0 ? next(skip) : frame(now));
     return next(skip);
@@ -186,6 +191,21 @@ describe("a computer that can't keep up", () => {
     // What was chosen is as it was: the next song has a stage.
     expect(useSinging.getState().stage).toBe(true);
   });
+});
+
+it("a screen that shows 120 frames a second is not twice the work", async () => {
+  const heard = vi.spyOn(Singer.prototype, "heard");
+  const during = async (ms: number) => {
+    heard.mockClear();
+    await wait(ms);
+    return heard.mock.calls.length;
+  };
+  await sing(["Ana"]);
+  const usual = await during(2000);
+  fast = true;
+  await wait(100);
+  expect(usual).toBeGreaterThan(100);
+  expect(Math.abs((await during(2000)) / usual - 1)).toBeLessThan(0.15);
 });
 
 it("a screen that shows few frames keeps its stage", async () => {
