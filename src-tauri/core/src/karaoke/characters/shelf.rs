@@ -8,8 +8,8 @@
 //!
 //! Everything here may block (disk).
 
-use super::{data, text};
 use super::list::Entry;
+use super::{data, text};
 use crate::karaoke::library;
 use crate::model::{CharacterData, CmdResult, CommandError, ErrorCode, KaraokeCharacter};
 use serde::de::DeserializeOwned;
@@ -305,6 +305,42 @@ mod tests {
         arrive(shelf, &newer, XOLO_2);
         assert_eq!(all(shelf), std::slice::from_ref(&newer.character));
         assert!(has(shelf, &newer));
+    }
+
+    /// Whoever can write there can change both files, so that they agree.
+    #[test]
+    fn what_is_not_a_picture_is_never_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = dir.path();
+        let mut entry = xolo(FIRST);
+        let mut huge = XOLO.to_vec();
+        // Its width.
+        huge[16..20].copy_from_slice(&1025_u32.to_be_bytes());
+        for what in [b"<svg onload=\"a\"/>".to_vec(), huge] {
+            entry.sha256 = hex::encode(Sha256::digest(&what));
+            arrive(shelf, &entry, &what);
+            assert!(find(shelf, "xolo-1").is_none() && sheet(shelf, "xolo-1").is_none());
+        }
+    }
+
+    /// A file that somebody changed could have any size.
+    #[test]
+    fn no_more_is_read_than_what_there_can_be() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = dir.path();
+        let file = shelf.join("a");
+        std::fs::write(&file, "abc").unwrap();
+        assert_eq!(read(&file, 3).unwrap(), b"abc");
+        assert_eq!(read(&file, 2).unwrap_err().kind(), ErrorKind::FileTooLarge);
+        // The data of a character, with nothing wrong but how long they are.
+        arrive(shelf, &xolo(FIRST), XOLO);
+        let data = data_of(shelf, "xolo-1");
+        let text = std::fs::read_to_string(&data).unwrap();
+        let rest = usize::try_from(TEXT_MAX).unwrap() - text.len();
+        for (more, is_there) in [(rest, true), (rest + 1, false)] {
+            std::fs::write(&data, text.clone() + &" ".repeat(more)).unwrap();
+            assert_eq!(find(shelf, "xolo-1").is_some(), is_there);
+        }
     }
 
     #[test]

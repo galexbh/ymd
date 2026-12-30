@@ -279,6 +279,21 @@ mod tests {
         why(read(b"<html>", key()));
     }
 
+    /// The old signatures of minisign are of the text itself. The gallery makes none, so one of those
+    /// is of another place.
+    #[test]
+    fn an_old_kind_of_signature_is_refused() {
+        let file = include_str!("../../../tests/fixtures/gallery/legacy.json");
+        let key = include_str!("../../../tests/fixtures/gallery/legacy.pub");
+        let key = key.lines().last().unwrap();
+        // There is nothing else wrong with it.
+        let Signed { list, signature } = serde_json::from_str(file).unwrap();
+        let signature = Signature::decode(&signature).unwrap();
+        let known = PublicKey::from_base64(key).unwrap();
+        known.verify(list.as_bytes(), &signature, true).unwrap();
+        assert!(why(read(file.as_bytes(), key)).contains("not signed"));
+    }
+
     /// Even signed, what it says has to make sense.
     #[test]
     fn what_makes_no_sense_is_refused_whole() {

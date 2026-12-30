@@ -749,27 +749,33 @@ async fn a_local_character_stays_here() {
     assert_eq!(Path::new(file), folder.join("sheet.png"));
     assert_eq!(asked.calls(), 0);
 
-    // With the limits of the gallery.
-    let huge = h.root.join("huge");
-    std::fs::write(&huge, vec![0; 1024 * 1024 + 1]).unwrap();
-    for (tall, sheet, fault) in [(3, None, None), (1130, Some(&huge), Some(Fault::Size))] {
-        // The program is not the one that ymd knows: what it leaves is looked at too.
-        let made = h.root.join("made");
-        std::fs::create_dir_all(&made).unwrap();
-        let data = include_str!("fixtures/gallery/character.json");
-        let mut data: Value = serde_json::from_str(data).unwrap();
-        data["tall"] = tall.into();
-        (data["author"], data["license"]) = ("Ana".into(), "CC-BY-4.0".into());
-        std::fs::write(made.join("character.json"), data.to_string()).unwrap();
-        let sheet = sheet.map_or(XOLO.to_vec(), |sheet| std::fs::read(sheet).unwrap());
+    // With the limits of the gallery. The program may not be the one that ymd knows, so what it leaves
+    // is looked at too.
+    let made = h.root.join("made");
+    std::fs::create_dir(&made).unwrap();
+    let copies = format!("copy {}", made.to_string_lossy());
+    h.does("character", &[READY, &copies, DONE]);
+    let data = include_str!("fixtures/gallery/character.json");
+    let mut data: Value = serde_json::from_str(data).unwrap();
+    (data["author"], data["license"]) = ("Ana".into(), "CC-BY-4.0".into());
+    let mut short = data.clone();
+    short["tall"] = 3.into();
+    let (data, short) = (data.to_string(), short.to_string());
+    let long = data.clone() + &" ".repeat(64 * 1024);
+    let huge = vec![0; 1024 * 1024 + 1];
+    let failed = Err(ErrorCode::CharacterFailed);
+    for (what, data, sheet, expected) in [
+        ("as it should be", &data, XOLO, Ok(None)),
+        ("too short", &short, XOLO, failed.clone()),
+        ("too much to read", &long, XOLO, failed.clone()),
+        ("not a picture", &data, b"<svg onload=\"a\"/>", failed),
+        ("too large", &data, &huge, Ok(Some(Fault::Size))),
+    ] {
+        std::fs::write(made.join("character.json"), data).unwrap();
         std::fs::write(made.join("sheet.png"), sheet).unwrap();
-        let copies = format!("copy {}", made.to_string_lossy());
-        h.does("character", &[READY, &copies, DONE]);
         let trial = h.characters.try_out(folder.clone()).await;
-        match fault {
-            None => assert_eq!(code(trial), ErrorCode::CharacterFailed),
-            fault => assert_eq!(trial.unwrap().fault, fault),
-        }
+        let got = trial.map(|trial| trial.fault).map_err(|e| e.code);
+        assert_eq!(got, expected, "{what}");
     }
 
     h.characters.remove("mine").await.unwrap();
@@ -789,8 +795,17 @@ async fn only_what_is_right_is_sent() {
     std::fs::remove_file(folder.join("sheet.png")).unwrap();
     assert_eq!(code(h.characters.send().await), ErrorCode::CharacterFailed);
     assert!(h.all().await.is_empty());
-    // Its data do not fit in an address.
+    // Somebody changed it after the program read it, and now there is too much to read.
     std::fs::write(folder.join("sheet.png"), "a drawing").unwrap();
+    let written = std::fs::read_to_string(folder.join("character.json")).unwrap();
+    std::fs::write(
+        folder.join("character.json"),
+        written + &" ".repeat(8 * 1024),
+    )
+    .unwrap();
+    assert_eq!(code(h.characters.send().await), ErrorCode::CharacterFailed);
+    assert!(h.opened().is_empty());
+    // Its data do not fit in an address.
     let written = json!({
         "name": "Luna", "author": "Ana", "license": "CC-BY-4.0", "notes": "ñ".repeat(1500),
     });
