@@ -2,7 +2,7 @@
 //!
 //! - ymd connects to nothing until somebody opens a room or comes into one, and there is one at a
 //!   time. Leaving it, closing ymd or its time end everything.
-//! - The room is in the server of its host, in their own account. What is said in it is sealed from
+//! - The room is in the server of its host, in their own account ([`cloud`]). What is said in it is sealed from
 //!   one ymd to the others ([`seal`]), with a key that goes in the invitation ([`invite`]) and that the
 //!   server never gets.
 //! - The song never goes through a room: everybody has their own copy ([`copies`]). What goes is what
@@ -15,9 +15,9 @@
 pub mod accept;
 pub mod address;
 pub mod beat;
+pub mod cloud;
 pub mod copies;
 pub mod invite;
-pub mod limit;
 pub mod link;
 pub mod live;
 pub mod match_up;

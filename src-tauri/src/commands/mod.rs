@@ -9,6 +9,7 @@ pub mod history;
 pub mod jobs;
 pub mod karaoke;
 pub mod open;
+pub mod rooms;
 pub mod separate;
 pub mod settings;
 pub mod telegram;

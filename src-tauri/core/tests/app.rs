@@ -44,6 +44,9 @@ impl Shell for FakeShell {
         None
     }
     fn clear_clipboard(&self) {}
+    fn open_page(&self, _: &str) -> anyhow::Result<()> {
+        anyhow::bail!("nobody asked for a page")
+    }
 }
 
 /// The site, the user and the password of each one.

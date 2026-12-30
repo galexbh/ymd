@@ -1,9 +1,9 @@
 //! ymd without its window: what the commands ask for, and the rules they follow.
 //!
 //! - [`Core`] is what everything shares: folders, settings, tools, catalog and accounts. It is
-//!   the real side of the `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv` and `TelegramEnv`
-//!   ports.
-//! - [`App`] has the queue, the add-ons and Telegram on top of it. Its methods are the use cases,
+//!   the real side of the `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `TelegramEnv` and
+//!   `CloudEnv` ports.
+//! - [`App`] has the queue, the add-ons, Telegram and the rooms on top of it. Its methods are the use cases,
 //!   by subject: [`accounts`], [`catalog`], [`diagnostics`], [`queue`], [`settings`], [`start`]
 //!   and [`tools`].
 //! - What only a window can do goes through [`Shell`]. The commands of the app receive,
@@ -26,6 +26,7 @@ pub use start::Folders;
 use crate::jobs::JobManager;
 use crate::karaoke::Karaoke;
 use crate::model::{CmdResult, CommandError};
+use crate::rooms::cloud::Cloud;
 use crate::separate::Separations;
 use crate::telegram::Telegram;
 use crate::transcribe::Transcripts;
@@ -38,6 +39,8 @@ pub struct App {
     pub separations: Arc<Separations>,
     pub karaoke: Arc<Karaoke>,
     pub telegram: Arc<Telegram>,
+    /// The server of the rooms of the person.
+    pub cloud: Arc<Cloud>,
 }
 
 impl App {
@@ -57,6 +60,7 @@ impl App {
         let separations = Separations::new(core.clone(), Arc::clone(&turn));
         let karaoke = Karaoke::new(core.clone(), turn);
         let telegram = telegram(core.clone());
+        let cloud = Cloud::new(core.clone());
         let jobs = JobManager::new(core.clone());
         core.serves(&jobs, &transcripts, &separations, &karaoke, &telegram);
         Arc::new(Self {
@@ -65,6 +69,7 @@ impl App {
             separations,
             karaoke,
             telegram,
+            cloud,
             core,
         })
     }
@@ -77,7 +82,8 @@ impl App {
             self.jobs.shutdown(),
             self.transcripts.shutdown(),
             self.separations.shutdown(),
-            self.karaoke.shutdown()
+            self.karaoke.shutdown(),
+            self.cloud.shutdown()
         );
     }
 }
