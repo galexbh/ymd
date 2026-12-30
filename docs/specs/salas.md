@@ -1,0 +1,196 @@
+# Salas
+
+Varias personas cantan por turnos, cada una en su casa. Quien canta manda su voz y sus puntos; los demás oyen esa voz sobre la música de su propia copia. El servidor es de quien crea la sala, en su cuenta gratis de Cloudflare, y lo monta ymd.
+
+## Cómo se usa
+
+1. **Karaoke → Cantar en línea → Crear sala.** La primera vez, **Conectar con Cloudflare** abre el navegador, y al aceptar ymd monta el servidor.
+2. **Copiar invitación**, y se manda a los amigos.
+3. Ellos pulsan **Entrar a una sala** y la pegan. Quien creó la sala ve «Ana quiere entrar» y pulsa **Dejar entrar**. No necesitan Cloudflare.
+4. Quien creó la sala elige la canción. A quien no la tenga le sale **Descargar y preparar**.
+5. Cantan por turnos: los demás oyen la voz, ven el trazo y los puntos, y al final sale la tabla.
+
+En el código, quien creó la sala es el **anfitrión** (`host`) y los demás, **invitados** (`guest`).
+
+## Comportamiento
+
+| #   | Requisito                                                                                                                                                                                                                                          | Prueba                                                      |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| F1  | ymd monta el servidor sin pasos a mano, y dice en cuál va                                                                                                                                                                                          | `the_server_deploys_itself`                                 |
+| F2  | Hasta 8 personas, y el anfitrión deja entrar a cada una. La sala dura 4 horas como mucho. **Sacar** corta a esa persona en el acto y cambia la invitación                                                                                          | `who_is_put_out_hears_nothing_more`                         |
+| F3  | Cada quien descarga la canción con su propio ymd. El audio de la canción nunca pasa por la sala                                                                                                                                                    | `the_song_never_goes_through_the_room`                      |
+| F4  | Todos juegan con la letra y las notas del anfitrión, para que los puntos se puedan comparar. Solo él elige canción y turnos                                                                                                                        | `only_the_host_gives_orders`                                |
+| F5  | Quien canta puede elegir **Que no me oigan**: comparte sus puntos y no su voz. Corta al instante y descarta lo que estaba por salir. La prueba del micrófono nunca se transmite                                                                    | `the_voice_stops_at_once`                                   |
+| F6  | Si alguien pierde la conexión, la sala sigue. Al volver en menos de 2 minutos conserva sus puntos, y si estaba cantando repite el turno                                                                                                            | `a_cut_does_not_end_the_room`                               |
+| F7  | Al llegar al tope gratis del día, lo dice con la hora en que se renueva                                                                                                                                                                            | `the_daily_limit_is_told`                                   |
+| F8  | **Quitar mi servidor** lo borra de la cuenta, y **Actualizarlo** sale cuando ymd trae uno más nuevo. Los dos vuelven a pedir permiso. ymd solo toca el servidor que él creó. Si el montaje se corta, al volver a intentarlo sigue o empieza limpio | `the_server_can_be_removed`, `a_half_made_server_is_mended` |
+| F9  | Antes de cantar, ymd comprueba que la copia de cada quien sea la misma canción: compara el volumen de la música a lo largo del tiempo con el del anfitrión. Si empieza antes o después, la ajusta. Si es otra versión, no deja jugar con ella      | `another_version_is_not_played`                             |
+| F10 | Cada quien ve el personaje de los demás. Por la sala viaja su número y versión en la galería, nunca el dibujo. Si no se tiene, **Descargar los personajes**, y mientras sale uno incluido                                                          | `a_character_never_goes_through_the_room`                   |
+
+**Fuera de alcance:** salas públicas, chat de texto, video, dos voces a la vez y tablas mundiales.
+
+## Seguridad
+
+| #   | Requisito                                                                                                                                                                                                                                           | Prueba                                                  |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| S1  | ymd no se conecta a nada hasta que se crea una sala o se entra en una. Al salir, corta                                                                                                                                                              | `nothing_connects_by_itself`                            |
+| S2  | El permiso de Cloudflare se usa una vez, se anula al terminar y no se guarda. Es amplio, y ymd lo avisa antes. Si no se pudo anular, lo dice y abre la página para quitarlo                                                                         | `the_permission_is_given_back`                          |
+| S3  | Al conectar, ymd escucha la respuesta del navegador solo en `127.0.0.1`, una vez y durante 5 minutos, con PKCE (S256) y `state`                                                                                                                     | `a_foreign_answer_is_refused`                           |
+| S4  | Voz, letra, nombres y puntos van cifrados de extremo a extremo. La clave viaja en la parte de la invitación que nunca llega al servidor. Cloudflare solo ve direcciones, horas y tamaños                                                            | `the_server_reads_nothing`                              |
+| S5  | Solo el dueño crea salas en su servidor, con una llave que queda en el llavero del sistema. El servidor marca de quién es cada mensaje, y solo acepta órdenes del anfitrión                                                                         | `a_stranger_opens_no_room`, `nobody_speaks_for_another` |
+| S6  | Una invitación solo vale si apunta a `https://….workers.dev`, sin redirecciones, y ymd enseña el nombre del servidor antes de conectar. Una canción solo puede venir de un sitio que yt-dlp conoce por su nombre, y no se descarga nada sin un clic | `an_invitation_cannot_lead_elsewhere`                   |
+| S7  | Lo que llega de la sala se trata como ajeno: texto simple, mensajes de 4 KB como mucho, 20 por segundo por persona y puntos dentro de lo posible. A quien no da abasto se le corta sin frenar a los demás                                           | `a_rude_guest_is_put_out`, `a_slow_guest_delays_nobody` |
+| S8  | El servidor no guarda nada ni lleva registros. Es un solo archivo, `rooms/server.js`                                                                                                                                                                | Revisión del código                                     |
+| S9  | Los registros de ymd no llevan nombres, invitaciones, letras ni direcciones de servidor                                                                                                                                                             | Revisión del código                                     |
+| S10 | `ymd-karaoke` sigue sin red: la voz va y viene por ymd                                                                                                                                                                                              | Su CI                                                   |
+
+Dos avisos que ymd muestra al entrar: los de la sala oyen tu voz cuando cantas, y cualquiera de ellos podría grabarla.
+
+## Rendimiento
+
+| #   | Requisito                          | Límite                                                                       |
+| --- | ---------------------------------- | ---------------------------------------------------------------------------- |
+| P1  | Montar el servidor                 | 30 s                                                                         |
+| P2  | De la voz a los oídos de los demás | 1 s                                                                          |
+| P3  | Internet mientras se canta         | 45 kbps de subida: Opus a 24 kbps en 10 mensajes por segundo, más los puntos |
+| P4  | Plan gratis                        | Unas 28 horas de sala al día por cuenta: 13 000 GB-s entre 0,128 por segundo |
+| P5  | Sin sala                           | Ninguna conexión, ningún proceso                                             |
+
+## La invitación
+
+`https://ymd-rooms.<cuenta>.workers.dev/#<sala>.<puerta>.<clave>`
+
+Todo en base64url sin relleno: la sala son 16 bytes al azar (22 letras), la puerta 16 (22) y la clave 32 (43). Lo que va tras `#` no lo manda ningún navegador. Si alguien la abre en uno, el servidor enseña una página simple que dice, en español e inglés, que se pega en ymd.
+
+La **puerta** es lo que cambia al sacar a alguien: sin la nueva nadie puede ni llamar. La **clave** no cambia, porque a quien se sacó el servidor ya no le manda nada.
+
+## El servidor
+
+Un Worker con un Durable Object por sala. No guarda nada: la sala vive en su memoria mientras haya alguien conectado (`accept()`, sin hibernación ni `storage`).
+
+`GET /` responde la página simple. `GET /v1` responde `{"ymd":"rooms","version":1}`. `GET /v1/rooms/<sala>` con `Upgrade: websocket` entra, con una de estas cabeceras `Authorization`:
+
+| Cabecera         | Quién es                                   | Si no vale                                             |
+| ---------------- | ------------------------------------------ | ------------------------------------------------------ |
+| `Host <llave>`   | El dueño. Abre la sala, o vuelve a ella    | 403                                                    |
+| `Door <puerta>`  | Alguien que llama                          | 404, igual si la sala no existe que si la puerta no es |
+| `Seat <asiento>` | Alguien que ya estaba y perdió la conexión | 404                                                    |
+
+La llave del dueño está en el Worker como `secret_text`, `HOST_KEY` (32 bytes, base64url), y se compara en tiempo constante. Una petición con `Origin` se rechaza: ymd no es una página.
+
+**Control:** mensajes de texto, JSON. El anfitrión es siempre el `0`, y los demás del 1 al 250, sin repetir un número en la misma sala.
+
+| Del servidor                                                                                 | Cuándo                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{"t":"in","you":3,"seat":"…","left":14400,"people":[0,3]}`                                  | Ya está dentro. `left` son los segundos que le quedan a la sala                                                                                           |
+| `{"t":"wait"}`                                                                               | Llamó, y espera                                                                                                                                           |
+| `{"t":"knock","id":4,"card":"…"}`                                                            | Al anfitrión: alguien llama. `card` es base64url de algo cifrado                                                                                          |
+| `{"t":"unknock","id":4}`                                                                     | Al anfitrión: se cansó de esperar                                                                                                                         |
+| `{"t":"joined","id":4}`, `{"t":"away","id":4}`, `{"t":"back","id":4}`, `{"t":"left","id":4}` | A todos. `away` guarda el sitio 2 minutos                                                                                                                 |
+| `{"t":"out","why":"…"}`                                                                      | La última. `refused`, `put_out`, `over` (se acabó el tiempo o la cerró el anfitrión), `full`, `rude`, `slow`, `replaced` (entró otra vez desde otro lado) |
+
+| Al servidor                                     | Quién       | Qué hace                                                   |
+| ----------------------------------------------- | ----------- | ---------------------------------------------------------- |
+| `{"t":"open","door":"…"}`                       | Anfitrión   | Lo primero al abrir. También cambia la puerta              |
+| `{"t":"knock","card":"…"}`                      | Quien llama | Lo primero. `card`, 1 KB como mucho                        |
+| `{"t":"admit","id":4}`, `{"t":"refuse","id":4}` | Anfitrión   | Deja entrar, o no                                          |
+| `{"t":"put_out","id":4,"door":"…"}`             | Anfitrión   | Saca y cambia la puerta, todo a la vez                     |
+| `{"t":"singer","id":4}`                         | Anfitrión   | De quién pasan los mensajes del canal 3. `null` para nadie |
+| `{"t":"leave"}`                                 | Todos       | Se va. Si es el anfitrión, la sala termina                 |
+
+**Lo que se reparte:** mensajes binarios. De ymd al servidor, `[canal][destino][cifrado…]`; del servidor a ymd, `[canal][de quién][cifrado…]`.
+
+| Canal | Qué lleva                          | Quién puede                  | `destino`                                    |
+| ----- | ---------------------------------- | ---------------------------- | -------------------------------------------- |
+| 1     | Lo que dice cualquiera             | Todos                        | 255 para todos los demás, o el número de uno |
+| 2     | Órdenes                            | Solo el anfitrión            | Igual                                        |
+| 3     | La voz y los puntos de quien canta | Solo a quien nombró `singer` | 255                                          |
+
+Límites: 4096 bytes por mensaje, 20 por segundo por persona con 60 de margen, 4 llamando a la vez, 8 dentro, 30 s sin decir quién se es, y 256 KB esperando a alguien lento (`bufferedAmount` donde exista; si no, se cuenta con un eco cada 5 s). Quien se los salta sale con `rude` o `slow`. La sala no manda nada a quien llama hasta que lo dejan entrar.
+
+## El cifrado
+
+Cada mensaje binario y cada `card` es `nonce (24 al azar) + XChaCha20-Poly1305`. La clave es SHA-256 de `"ymd room 1" + sala + clave`. Los datos asociados son `[canal][de quién]`; en una `card`, `[0][0]`. Así el servidor no puede cambiar de dueño un mensaje. Dentro, lo primero son 8 bytes con un contador que solo sube, por persona y canal: lo repetido se ignora.
+
+## Lo que se dicen
+
+JSON en UTF-8 dentro de los canales 1 y 2. Uno que no cabe va en partes.
+
+| Canal 1                                                                            | Qué es                                                     |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `{"t":"card","name":"Ana","character":{"id":"xolo-1","version":1},"ymd":"0.22.0"}` | Quién soy. También es lo que lleva `card`                  |
+| `{"t":"copy","song":2,"state":"missing","progress":null}`                          | Cómo va mi copia: `missing`, `preparing`, `other`, `ready` |
+| `{"t":"sung","turn":5,"points":8420,"hits":84,"best":"…"}`                         | Terminé                                                    |
+| `{"t":"stopped","turn":5}`                                                         | Dejé el turno                                              |
+
+| Canal 2                                                                                         | Qué es                                                      |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `{"t":"people","people":[{"id":0,"name":"…","character":null}]}`                                | Quiénes son, según el anfitrión, cada vez que cambia        |
+| `{"t":"song","song":2,"extractor":"youtube","id":"…","title":"…","ms":241300,"parts":9}`        | La canción. `null` en lugar de los datos si no hay          |
+| `{"t":"part","song":2,"part":0,"data":"…"}`                                                     | Letra, notas y volumen, comprimidos con deflate y en base64 |
+| `{"t":"turns","turns":[{"turn":5,"who":0,"state":"next","points":null}],"difficulty":"normal"}` | El orden, y cómo va. Entero cada vez                        |
+
+El canal 3 no es JSON: va 10 veces por segundo, y su forma está en `rooms/beat.rs`: lugar de la canción, si está en pausa, puntos, racha, hasta 4 notas con su volumen y, si se comparte la voz, 5 paquetes de Opus de 20 ms.
+
+**Quien vuelve o entra tarde** recibe del anfitrión `people`, `song` con sus partes y `turns`.
+
+## La voz
+
+`ymd-karaoke sing --share 1` además dice, 10 veces por segundo mientras el micrófono está abierto, `{"type":"sound","ms":12300,"opus":["…","…"]}`: paquetes de 20 ms, mono, 24 kbit/s, en base64, y el lugar de la canción donde empieza el primero, ya corregido con el retraso. La orden `{"do":"share","on":false}` corta al instante. Lo que se comparte ya no lleva lo que se cuela de los parlantes, hasta donde se puede: con quien calla, es silencio.
+
+`ymd-karaoke hear --protocol 1 --song carpeta [--output ID] [--music 0.8] [--voice 1] [--shift 0]` hace sonar la música de la copia propia con la voz que le llega. Recibe `{"do":"sound","ms":12300,"opus":["…"]}`, `volume`, `pause`, `alive` y `stop`. Empieza a sonar cuando tiene 600 ms de voz por delante, y dice `playing`, `position`, `paused` y `done` como `sing`. Si la voz se corta, la música sigue 2 s y luego se pausa sola hasta que vuelva. Si se atrasa más de 1,5 s, salta. `--shift` es cuánto más tarde empieza la copia propia que la del anfitrión.
+
+Un paso de voz sin sonido (**Que no me oigan**) va con `"opus":[]`: marca el lugar, y la música sigue igual.
+
+## Montar el servidor
+
+1. **Permiso.** Dos caminos detrás de una misma interfaz. Con la aplicación de ymd registrada en Cloudflare, OAuth con PKCE: `https://dash.cloudflare.com/oauth2/auth`, `/oauth2/token` y `/oauth2/revoke`. Mientras no lo esté, un enlace abre Cloudflare con el permiso ya rellenado (`https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=[{"key":"workers_scripts","type":"edit"}]&accountId=*&zoneId=all&name=ymd`), la persona lo crea y lo copia, y ymd lo toma del portapapeles solo si tiene la forma de uno, como la clave de BotFather.
+2. **Cuenta.** `GET /accounts`. Si hay varias, se pregunta.
+3. **Dirección.** `GET /accounts/{id}/workers/subdomain`. Si no hay, `PUT` con uno al azar, `ymd-` y 8 letras.
+4. **¿Hay uno ya?** `GET /accounts/{id}/workers/scripts`. `ymd-rooms` con la etiqueta `ymd` es suyo y se reemplaza. Sin ella no se toca, y se dice.
+5. **Subir.** `PUT /accounts/{id}/workers/scripts/ymd-rooms`: `metadata` con `main_module`, `compatibility_date`, `tags: ["ymd"]`, `observability: {"enabled": false}`, los `bindings` `ROOMS` (`durable_object_namespace`, `Room`) y `HOST_KEY` (`secret_text`), y `migrations: {"new_tag":"v1","new_sqlite_classes":["Room"]}` solo si es nuevo.
+6. **Encender.** `POST …/scripts/ymd-rooms/subdomain` con `{"enabled":true,"previews_enabled":false}`, y `GET /v1` hasta que conteste.
+7. **Anular el permiso.** `/oauth2/revoke`. Con el enlace no puede hacerlo ymd: dice que se borre, y abre la página.
+
+La llave del dueño y la dirección quedan en el llavero del sistema.
+
+## El contrato con la ventana
+
+```rust
+pub enum RoomServerStep { Permission, Account, Address, Upload, Starting, GivingBack }
+pub enum RoomServerState { None, Making { step: RoomServerStep }, Ready { name: String, outdated: bool }, Failed { error: JobError } }
+pub struct RoomServer { pub state: RoomServerState, /* «Conectar»: hay OAuth, o hay que copiar un permiso */ pub signs_in: bool, pub accounts: Vec<RoomAccount>, pub leftover: bool }
+pub enum RoomPhase { Connecting, Waiting, In, Lost, Out { why: RoomOut } }
+pub enum RoomCopy { Missing, Preparing { progress: Option<f64> }, Checking, Other, Ready }
+pub struct RoomPerson { pub id: u8, pub name: String, pub character: Option<RoomCharacter>, pub away: bool, pub copy: RoomCopy }
+pub struct RoomKnock { pub id: u8, pub name: String }
+pub struct RoomSong { pub item_id: Option<i64>, pub title: String, pub ms: u64, pub site: String }
+pub enum RoomTurnState { Next, Singing, Done, Left }
+pub struct RoomTurn { pub turn: u32, pub who: u8, pub state: RoomTurnState, pub score: Option<SingScore> }
+pub struct Room {
+    pub room_id: JobId, pub phase: RoomPhase, pub server: String, pub me: u8, pub ends_at: i64,
+    pub invitation: Option<String>,   // solo al anfitrión
+    pub people: Vec<RoomPerson>, pub knocks: Vec<RoomKnock>,
+    pub song: Option<RoomSong>, pub difficulty: SingDifficulty, pub turns: Vec<RoomTurn>,
+    pub muted: bool,                  // «Que no me oigan»
+}
+```
+
+| Comando                                                                     | Qué hace                                                                               |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `room_server`                                                               | `RoomServer`                                                                           |
+| `room_server_make { account? }`, `room_server_remove`, `room_server_cancel` | Monta, quita, cancela                                                                  |
+| `room_open { me }`                                                          | Crea la sala. `me` es nombre y personaje                                               |
+| `room_read { invitation }`                                                  | Dice el servidor de una invitación, o que no vale. No se conecta                       |
+| `room_join { invitation, me }`                                              | Llama a la puerta                                                                      |
+| `room_leave`                                                                | Se va. Si es el anfitrión, la termina                                                  |
+| `room_admit { id }`, `room_refuse { id }`, `room_put_out { id }`            | Anfitrión                                                                              |
+| `room_song { itemId }`, `room_turns { who, difficulty }`                    | Anfitrión                                                                              |
+| `room_get_song`                                                             | Descarga y prepara la copia propia                                                     |
+| `room_sing { music, voice, microphone, delay }`                             | Empieza el turno propio. Es un `karaoke_sing` normal, con su `SingState` y sus eventos |
+| `room_mute { muted }`                                                       | **Que no me oigan**                                                                    |
+| `room`                                                                      | La sala, si hay una                                                                    |
+
+Eventos: `room:update` con `Room`, `room:server` con `RoomServer`. Lo que se oye de otra persona llega por `karaoke:sing` y `karaoke:voice`, los mismos de cuando se canta aquí, con `SingState.remote` en `true`: así el escenario no distingue.
+
+Errores nuevos: `room_invitation`, `room_not_found`, `room_unreachable`, `room_limit`, `room_server_missing`, `cloudflare_denied`, `cloudflare_email`, `cloudflare_name_taken`, `cloudflare_failed`.
