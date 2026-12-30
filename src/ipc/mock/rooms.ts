@@ -159,6 +159,7 @@ export class MockRooms {
   private readonly places = new Map<number, TimerId>();
   private entryFails: ErrorCode | RoomOut | null = null;
   private getFails: ErrorCode | null = null;
+  private ordersFail: ErrorCode | null = null;
   private entering = 0;
   private numbers = { room: 0, call: 0, person: 0, turn: 0, door: 1, song: 0 };
 
@@ -187,6 +188,11 @@ export class MockRooms {
    * another one. */
   setGetFails(code: ErrorCode | null): void {
     this.getFails = code;
+  }
+
+  /** Why the host can do nothing in the room from now on, though ymd is still in it. */
+  setOrdersFail(code: ErrorCode | null): void {
+    this.ordersFail = code;
   }
 
   /** Somebody is at the door of a room of this computer. Returns their call. */
@@ -457,6 +463,7 @@ export class MockRooms {
     const { host, phase } = this.on();
     if (!host) throw wrong("only who opened the room can do that");
     if (phase.kind !== "in") throw commandError("room_unreachable", "there is no connection");
+    if (this.ordersFail) throw commandError(this.ordersFail, "nobody answered");
   }
 
   // ───────────── coming in and going out ─────────────

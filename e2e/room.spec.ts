@@ -18,13 +18,17 @@ const line = (page: Page) =>
     .allInnerTexts();
 
 /** With a room: of the one who is here, or of Ana. */
-async function room(page: Page, app: App, { host = true, speed = 1 } = {}) {
+async function room(
+  page: Page,
+  app: App,
+  { host = true, speed = 1, me }: { host?: boolean; speed?: number; me?: string } = {},
+) {
   await page.addInitScript(
     (name) => {
       const singing = { cast: [name], known: [], characters: ["kiri"] };
       localStorage.setItem("ymd.karaokeSinging", JSON.stringify(singing));
     },
-    host ? "Ana" : "Luis",
+    me ?? (host ? "Ana" : "Luis"),
   );
   await app.open({ karaoke: "songs", rooms: "ready", speed });
   await page.getByTestId("nav-karaoke").click();
@@ -45,8 +49,12 @@ async function looked(page: Page) {
   await expect(people).not.toContainText("Comprobando");
 }
 /** The friends come in, and everybody has the song. */
-async function song(page: Page, friends: number) {
-  for (let i = 0; i < friends; i++) await mock(page, (be) => void be.rooms.enter());
+async function song(
+  page: Page,
+  friends: number,
+  enter: Parameters<typeof mock>[1] = (be) => void be.rooms.enter(),
+) {
+  for (let i = 0; i < friends; i++) await mock(page, enter);
   await button(page, "Elegir canción").click();
   await page.getByRole("button", { name: /Noche de papel/ }).click();
   await looked(page);
@@ -202,6 +210,41 @@ async function read(page: Page) {
   expect(scene.y + scene.height).toBeLessThanOrEqual(words.y);
   await expect(page.getByTestId("sing-line")).toBeInViewport({ ratio: 1 });
   await expect(page.getByTestId("notes")).toBeInViewport({ ratio: 1 });
+}
+
+for (const [width, height] of [
+  [880, 560],
+  [1180, 760],
+]) {
+  test(`two have their whole names, and an error covers no button, at ${width}×${height}`, async ({
+    page,
+    app,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await room(page, app, { me: "Ana Quetzal" });
+    await song(page, 1, (be) => {
+      be.rooms.enter({ name: "Beto Guacamaya", character: null, sings: ["perfect"] });
+    });
+    const names = page.getByRole("list", { name: /^En la sala/ }).locator("b");
+    await expect(names).toHaveText(["Ana Quetzal", "Beto Guacamaya"]);
+    const cut = (all: Element[]) => all.map((el) => el.scrollWidth - el.clientWidth);
+    expect(await names.evaluateAll(cut)).toEqual([0, 0]);
+
+    await mock(page, (be) => be.rooms.setOrdersFail("unknown"));
+    await button(page, "Empezar").click();
+    await expect(page.getByText("No se pudo", { exact: true })).toBeVisible();
+    // Whoever presses something gets to it.
+    const under = await page.locator("#main").evaluate((main) =>
+      [...main.querySelectorAll("button, input, select")]
+        .filter((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+          return !hit || !(main.contains(hit) || el.contains(hit));
+        })
+        .map((el) => el.textContent || el.getAttribute("aria-label")),
+    );
+    expect(under).toEqual([]);
+  });
 }
 
 test("the order is changed by dragging somebody", async ({ page, app }) => {

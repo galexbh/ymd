@@ -162,8 +162,8 @@ describe("the room of who opened it", () => {
     const told = () => screen.queryAllByText("No se pudo").length;
 
     it("says so without speaking of downloads, once, and it goes away", async () => {
-      await readyRoom();
-      vi.spyOn(api, "roomStart").mockRejectedValue(UNKNOWN);
+      const { others } = await readyRoom();
+      await others((rooms) => rooms.setOrdersFail("unknown"));
       for (let i = 0; i < 2; i++) {
         press("Empezar");
         await wait();
