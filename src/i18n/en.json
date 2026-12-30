@@ -531,7 +531,7 @@
     }
   },
   "catalog": {
-    "description": "Everything ymd has archived. Search by title, link, path or accession number.",
+    "description": "Everything ymd has archived.",
     "search": "Search the catalog",
     "searchPlaceholder": "Title, link, folder or No.",
     "kind": "Type",
@@ -1024,7 +1024,7 @@
     }
   },
   "deps": {
-    "description": "ymd installs these tools in your user folder, checks their signature when the author publishes one, and keeps them up to date.",
+    "description": "Tools that ymd installs and keeps up to date.",
     "check": "Check for updates",
     "installAll": "Install everything recommended",
     "install": "Install",
@@ -1110,7 +1110,7 @@
     }
   },
   "addons": {
-    "description": "Features you can add to ymd. Open one to see what it does; you can remove it whenever you like.",
+    "description": "Features you can add to ymd and remove whenever you like.",
     "notInstalled": "Not installed",
     "newVersion": "New version",
     "unavailable": "Not available",
