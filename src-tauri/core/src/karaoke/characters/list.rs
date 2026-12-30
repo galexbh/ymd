@@ -148,7 +148,7 @@ fn entry(row: Row) -> CmdResult<Entry> {
     let (Some(author), Some(license)) = (data::text(&author), data::text(&license)) else {
         return Err(wrong("an author or a license"));
     };
-    let data = data::checked(data).map_err(&wrong)?;
+    let data = data::checked(data).map_err(wrong)?;
     Ok(Entry {
         character: KaraokeCharacter {
             id,

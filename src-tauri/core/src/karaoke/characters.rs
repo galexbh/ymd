@@ -266,7 +266,7 @@ impl Characters {
             entries.find(|one| one.character.id == id).cloned()
         };
         let known = locked(&self.list).clone();
-        let entry = match known.and_then(&offered) {
+        let entry = match known.and_then(offered) {
             Some(entry) => entry,
             // Somebody who sings in another computer can have one that came after that list.
             None => {
