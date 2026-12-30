@@ -65,8 +65,9 @@ const DOOR = 0.53;
 const AROUND = 36;
 /** With this much for each one, nobody is short of room. */
 const ROOMY = 128;
-/** The least that a place takes while there are places left: a name and a surname fit under it. */
-const WIDE = 176;
+/** The least that a place takes while there are places left: a name and a surname fit under it,
+ * also in the wide letters of Linux. */
+const WIDE = 200;
 
 /** `ticket`: there is something to press under the door. `letters`: how big they are, 1 being what is
  * usual; what is under the picture grows with them. */
