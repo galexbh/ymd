@@ -28,7 +28,8 @@ dialog.window {
 /* ───────── the cards ───────── */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+  /* three at least, however large the letters are: they are not to read */
+  grid-template-columns: repeat(auto-fill, minmax(min(11.5rem, 30cqi), 1fr));
   gap: var(--space-4);
   margin: 0;
   padding: 0;

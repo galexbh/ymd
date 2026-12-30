@@ -34,9 +34,12 @@ interface Paint {
 interface Model {
   data: CharacterData;
   picture: string;
+  /** the row where what is painted begins */
+  from: number;
 }
-const KIRI: Model = { data: kiri, picture: kiriPicture };
-const AMATE: Model = { data: amate, picture: amatePicture };
+const KIRI: Model = { data: kiri, picture: kiriPicture, from: 0 };
+/** The cheeks are as red as the clothes, so the head stays as it is. */
+const AMATE: Model = { data: amate, picture: amatePicture, from: amate.pieces.head.h };
 
 interface Seed {
   id: string;
@@ -284,7 +287,8 @@ async function painted(of: Model, paint: Paint[], size: number): Promise<string>
   x.imageSmoothingQuality = "high";
   x.drawImage(image, 0, 0, canvas.width, canvas.height);
   const all = x.getImageData(0, 0, canvas.width, canvas.height);
-  for (let i = 0; i < all.data.length; i += 4) repaint(all.data, i, paint);
+  const first = Math.round(of.from * size) * canvas.width * 4;
+  for (let i = first; i < all.data.length; i += 4) repaint(all.data, i, paint);
   x.putImageData(all, 0, 0);
   return canvas.toDataURL("image/png");
 }
