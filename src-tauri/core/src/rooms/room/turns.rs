@@ -222,7 +222,8 @@ impl State {
         let mut set = Vec::new();
         for id in who {
             let person = self.person(*id).filter(|person| !person.listens);
-            let Some(name) = person.map(|person| person.name.clone()) else {
+            let who = person.map(|person| (person.name.clone(), person.character.clone()));
+            let Some((name, character)) = who else {
                 continue;
             };
             self.turns = self.turns.saturating_add(1);
@@ -230,6 +231,7 @@ impl State {
                 turn: self.turns,
                 who: *id,
                 name,
+                character,
                 state: RoomTurnState::Next,
                 score: None,
             });
@@ -312,8 +314,9 @@ impl State {
             let person = self.room.people.iter().find(|p| p.id == turn.who);
             // Whoever left is only in the table that there was.
             let before = self.room.turns.iter().find(|t| t.who == turn.who);
-            let name = person.map(|person| &person.name);
-            let name = name.or(before.map(|turn| &turn.name));
+            let who = person.map(|person| (person.name.clone(), person.character.clone()));
+            let before = || before.map(|turn| (turn.name.clone(), turn.character.clone()));
+            let (name, character) = who.or_else(before).unwrap_or_default();
             let state = match turn.state {
                 TurnState::Next => RoomTurnState::Next,
                 TurnState::Singing => RoomTurnState::Singing,
@@ -324,7 +327,8 @@ impl State {
             taken.push(RoomTurn {
                 turn: turn.turn,
                 who: turn.who,
-                name: name.cloned().unwrap_or_default(),
+                name,
+                character,
                 state,
                 score: points.map(score),
             });

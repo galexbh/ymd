@@ -1145,6 +1145,8 @@ export interface RoomPerson {
   awayUntil: number | null;
   /** they only want to listen: they are in no plan of who sings */
   listens: boolean;
+  /** nobody hears them when they sing, because they want it so: only their points come */
+  muted: boolean;
   copy: RoomCopy;
 }
 
@@ -1182,6 +1184,7 @@ export interface RoomTurn {
   who: number;
   /** they may no longer be there when the table is shown */
   name: string;
+  character: RoomCharacter | null;
   state: RoomTurnState;
   /** While they sing, only whoever cannot hear them gets it here: the others have it in the
    * `SingState` of what they hear. */

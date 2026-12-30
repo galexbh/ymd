@@ -339,8 +339,22 @@ describe("mock backend: a room of this computer", () => {
     const { now } = await host();
     await api.roomMe({ name: "Ani", character: null });
     await api.roomMute(true);
-    expect(now().people[0]).toMatchObject({ name: "Ani", character: null });
+    expect(now().people[0]).toMatchObject({ name: "Ani", character: null, muted: true });
     expect(now().muted).toBe(true);
+  });
+
+  it("who left is still who they were in the table, and who is not heard is known", async () => {
+    const app = await host();
+    const { rooms, now, luis } = app;
+    const { character } = ROOM_PEOPLE[1];
+    await choose(app);
+    await api.roomTurns([luis, 0], "normal");
+    await api.roomStart();
+    rooms.mutes(luis, true);
+    expect(now().people[1].muted).toBe(true);
+    rooms.finish();
+    rooms.leave(luis);
+    expect(now().turns.map((turn) => turn.character)).toEqual([character, ANA.character]);
   });
 });
 

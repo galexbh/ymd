@@ -19,12 +19,12 @@ const score = (points: number): SingScore => ({
   ...{ last: null, record: false },
 });
 const turn = (who: number, state: RoomTurn["state"], points?: number): RoomTurn => ({
-  ...{ turn: 10 + who, who, name: `P${who}`, state },
+  ...{ turn: 10 + who, who, name: `P${who}`, character: null, state },
   score: points === undefined ? null : score(points),
 });
 const person = (id: number, more: Partial<RoomPerson> = {}): RoomPerson => ({
   ...{ id, name: `P${id}`, character: null, awayUntil: null },
-  ...{ listens: false, copy: { kind: "ready" } },
+  ...{ listens: false, muted: false, copy: { kind: "ready" } },
   ...more,
 });
 const SONG = {

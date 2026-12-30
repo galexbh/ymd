@@ -121,6 +121,7 @@ const copy = <T>(v: T): T => structuredClone(v);
 const isOver = ({ state }: RoomTurn) => state === "done" || state === "left";
 const MISSING: RoomCopy = { kind: "missing" };
 const READY: RoomCopy = { kind: "ready" };
+const NEW_HERE = { awayUntil: null, listens: false, muted: false };
 
 /** Midnight in London, when Cloudflare gives again what is free. */
 export function nextDay(now: number): number {
@@ -206,7 +207,7 @@ export class MockRooms {
     const id = ++this.numbers.person;
     this.guests.set(id, guest);
     const { name, character } = guest;
-    const person = { id, name, character, awayUntil: null, listens: false, copy: how };
+    const person = { id, name, character, ...NEW_HERE, copy: how };
     this.set({ people: [...this.on().people, person] });
     return id;
   }
@@ -220,6 +221,11 @@ export class MockRooms {
   listens(id: number, listens: boolean): void {
     this.person(id, { listens });
     if (listens) this.leaves(id);
+  }
+
+  /** They do not want to be heard when they sing, or no longer. */
+  mutes(id: number, muted: boolean): void {
+    this.person(id, { muted });
   }
 
   /** They lose the connection. Without them back in two minutes, they are out. */
@@ -325,7 +331,7 @@ export class MockRooms {
     const mine = this.on().people[0];
     const is = ({ name, character }: RoomGuest, id: number): RoomPerson => ({
       ...{ id, name, character },
-      ...{ awayUntil: null, listens: false, copy: MISSING },
+      ...{ ...NEW_HERE, copy: MISSING },
     });
     const people = [is(owner, 0), { ...mine, id: me }, is(other, 2)];
     this.set({ phase: { kind: "in" }, me, people, endsAt: Date.now() + ROOM_MS });
@@ -427,7 +433,8 @@ export class MockRooms {
       case "room_me":
         return this.person(room.me, a.me as RoomMe);
       case "room_mute":
-        return this.set({ muted: a.muted === true });
+        this.set({ muted: a.muted === true });
+        return this.mutes(room.me, a.muted === true);
       case "room_get_song":
         return this.getSong();
       case "room_sheet":
@@ -494,8 +501,8 @@ export class MockRooms {
 
   private fresh(server: string, { name, character }: RoomMe, more: Partial<Room>): Room {
     const mine: RoomPerson = {
-      ...{ id: 0, name, character, awayUntil: null },
-      ...{ listens: false, copy: MISSING },
+      ...{ id: 0, name, character },
+      ...{ ...NEW_HERE, copy: MISSING },
     };
     this.numbers.person = 0;
     return {
@@ -570,7 +577,9 @@ export class MockRooms {
     this.set({
       people: people.map((one) => (one.id === id ? { ...one, ...change } : one)),
       turns: turns.map((turn) =>
-        turn.who === id && change.name ? { ...turn, name: change.name } : turn,
+        turn.who === id && change.name
+          ? { ...turn, name: change.name, character: change.character ?? null }
+          : turn,
       ),
     });
   }
@@ -728,7 +737,8 @@ export class MockRooms {
       const person = people.find((one) => one.id === id && !one.listens);
       if (!person) return [];
       const turn = ++this.numbers.turn;
-      return [{ turn, who: id, name: person.name, state: "next", score: null } as const];
+      const { name, character } = person;
+      return [{ turn, who: id, name, character, state: "next", score: null } as const];
     });
   }
 
