@@ -1,7 +1,7 @@
 //! What goes wrong in the middle of a turn, and how everybody sings again after it.
 
 use super::server::Server;
-use super::ymd::{chooses, done, plays, together, Ymd};
+use super::ymd::{chooses, done, plays, together, Told, Ymd};
 use pretty_assertions::assert_eq;
 use std::time::Duration;
 use ymd_core::model::{
@@ -157,6 +157,76 @@ async fn a_long_pause_can_be_skipped_or_cut() {
     // And the next one sings.
     ana.sings().await;
     beto.hears().await;
+}
+
+/// F6: the cut can come between two places of the song that the program tells. What was sung since the
+/// last one counts, and the window sees the same points when they go on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_was_sung_until_the_cut_counts() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    let item = ana.has(1, 0);
+    beto.has(1, 0);
+    let all = [&ana, &beto];
+    together(&all).await;
+    chooses(&all, item).await;
+    plays(&all, &[1]).await;
+    let script = [
+        r#"{"type":"ready","protocol":1}"#,
+        "until play",
+        r#"{"type":"playing","ms":0,"microphone":true}"#,
+        "voice 1000 3000 57.1 0.6",
+        r#"{"type":"playing","ms":3100,"microphone":true}"#,
+        "voice 3100 4900 57.1 0.6",
+        "orders",
+    ];
+    beto.does("sing", &script.join("\n"));
+    let song = beto.sings().await;
+    let points = |state: &SingState| state.score.as_ref().map_or(0, |score| score.points);
+    let told = beto.sees(|state| state.ms == 3100).await;
+    assert!(points(&told) > 0);
+    let last = |told: &Told| matches!(told, Told::Voice(voice) if voice.ms > 4860);
+    while !beto.told().iter().any(last) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    server.cut(1).await;
+    let closed = beto.sung(&song, SingPhase::Ended).await;
+    assert!(points(&closed) > points(&told), "{closed:?}");
+    beto.is_in().await;
+    beto.does("sing", "performs 4000");
+    let song = beto.begins().await.unwrap();
+    assert_eq!((song.ms, points(&song)), (3100, points(&closed)));
+}
+
+/// F6: the connection can be lost while the song opens. It waits too: nobody sings without knowing that
+/// there is no way to the others.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_song_that_was_opening_waits_too() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    let item = ana.has(1, 0);
+    beto.has(1, 0);
+    let all = [&ana, &beto];
+    together(&all).await;
+    chooses(&all, item).await;
+    beto.does("sing", "performs 4000");
+    plays(&all, &[1]).await;
+    server.is_down(true);
+    let (opened, ()) = tokio::join!(beto.begins(), server.cut(1));
+    beto.until("lost", |room| room.phase == RoomPhase::Lost)
+        .await;
+    let closed = |state: &SingState| !state.remote && state.phase == SingPhase::Ended;
+    let closes = tokio::time::timeout(Duration::from_secs(5), beto.sees(closed));
+    assert!(closes.await.is_ok(), "{:?}", opened.map(|song| song.phase));
+    server.is_down(false);
+    beto.is_in().await;
+    let song = beto.sings().await;
+    for ymd in all {
+        ymd.until("they sing", |room| room.turns[0].state == Turn::Singing)
+            .await;
+    }
+    beto.sung(&song, SingPhase::Ended).await;
+    done(&all, 0, Turn::Done).await;
 }
 
 /// F5: whoever hears is not told that something is wrong while «3, 2, 1» goes by. Only of a voice that

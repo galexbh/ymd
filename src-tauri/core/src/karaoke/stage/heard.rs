@@ -282,6 +282,8 @@ impl Stage {
         let mut place = self.lock();
         match place.on.take_if(|on| on.is_shared()) {
             Some(On::Song(mut song)) => {
+                // With what was sung after the last place that the program told.
+                song.count(song.last());
                 place.kept = Some(Kept::of(&mut song));
                 self.end(*song, |state| state.why = Some(SingPause::Silence));
             }
