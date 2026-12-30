@@ -23,6 +23,10 @@ use ymd_core::separate::{file_of, media, SeparateEnv, Separations};
 use ymd_core::ytdlp::progress::SavedFile;
 use Output::{Instrumental, Karaoke, Vocals};
 
+#[path = "support/limits.rs"]
+mod limits;
+use limits::{limits_of, quits_with, CALM, TOO_LONG};
+
 #[path = "support/running.rs"]
 mod running;
 use running::is_running;
@@ -88,6 +92,10 @@ fn well() -> String {
 }
 
 fn harness() -> Harness {
+    harness_with(CALM)
+}
+
+fn harness_with(limits: Limits) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
     for name in ["tmp", "Música", "bin"] {
@@ -107,10 +115,6 @@ fn harness() -> Harness {
         events: Mutex::default(),
         leaving: AtomicBool::default(),
     });
-    let limits = Limits {
-        ready: Duration::from_secs(3),
-        quiet: Duration::from_secs(1),
-    };
     let turn = Arc::new(Semaphore::new(1));
     Harness {
         _dir: dir,
@@ -191,11 +195,7 @@ impl Harness {
         }
         let script = format!("pid {}\nhang", self.root.join("pid").display());
         std::fs::write(self.root.join("bin/probe"), script).unwrap();
-        let limits = Limits {
-            ready: Duration::from_secs(60),
-            quiet: Duration::from_secs(60),
-        };
-        Separations::with_limits(self.env.clone(), Arc::clone(&self.turn), limits)
+        Separations::with_limits(self.env.clone(), Arc::clone(&self.turn), CALM)
     }
 
     fn events_of(&self, job: &SeparationJob) -> Vec<SeparationJob> {
@@ -217,7 +217,7 @@ impl Harness {
                 return last;
             }
             assert!(!ended, "it ended before {stage:?}: {last:?}");
-            assert!(started.elapsed() < Duration::from_secs(20), "{last:?}");
+            assert!(started.elapsed() < TOO_LONG, "{last:?}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -239,15 +239,17 @@ impl Harness {
 
     /// Nothing is left behind, and the next one can work.
     async fn is_idle(&self) {
-        let turn = tokio::time::timeout(Duration::from_secs(5), self.turn.acquire()).await;
+        let turn = tokio::time::timeout(TOO_LONG, self.turn.acquire()).await;
         drop(turn.expect("somebody kept the turn").unwrap());
         assert_eq!(names(&self.root.join("tmp")), [""; 0]);
     }
 
     /// Where the separator notes its pid, once it has.
     async fn process(&self) -> PathBuf {
-        let file = self.root.join("pid");
+        let (file, started) = (self.root.join("pid"), Instant::now());
         while !std::fs::read_to_string(&file).is_ok_and(|pid| pid.ends_with('\n')) {
+            let events = self.env.events.lock().unwrap().clone();
+            assert!(started.elapsed() < TOO_LONG, "{events:?}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         file
@@ -580,7 +582,7 @@ async fn a_separator_that_misbehaves_leaves_nothing() {
         (error("disk"), ErrorCode::DiskFull, "disk: why"),
     ];
     let runs = cases.map(|(script, code, why)| async move {
-        let h = harness();
+        let h = harness_with(limits_of(&script));
         let item = h.save("a.mp3", &script);
         let job = h.start(item, &[Vocals]).await;
         let (got, detail) = h.error(&job).await;
@@ -637,7 +639,7 @@ async fn canceling_closes_the_separator_and_leaves_nothing() {
     h.until(&job, Stage::Canceled).await;
     // It gets its turn once the other one has closed. How long it takes itself is not the point.
     while h.events_of(&second).pop().unwrap().stage == Stage::Queued {
-        assert!(started.elapsed() < Duration::from_secs(4));
+        assert!(started.elapsed() < TOO_LONG);
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(!is_running(&pid));
@@ -703,8 +705,7 @@ async fn quitting_stops_everything() {
     let asking = h.start(h.save("c.mp3", &well()), &[Vocals]).await;
     h.until(&asking, Stage::Conflict).await;
     let pid = h.process().await;
-    h.separations.shutdown().await;
-    assert!(!is_running(&pid));
+    quits_with(&pid, h.separations.shutdown()).await;
     for job in [&working, &queued, &asking] {
         h.until(job, Stage::Canceled).await;
     }
@@ -751,8 +752,7 @@ async fn quitting_stops_the_question_about_the_card() {
         }
         let pid = h.process().await;
         assert!(is_running(&pid));
-        separations.shutdown().await;
-        assert!(!is_running(&pid), "by the dialog: {by_the_dialog}");
+        quits_with(&pid, separations.shutdown()).await;
 
         // And nobody asks again.
         std::fs::remove_file(h.root.join("pid")).unwrap();
@@ -777,7 +777,7 @@ async fn canceling_stops_the_question_about_the_card() {
     separations.cancel(&job.run_id);
     let started = Instant::now();
     while is_running(&pid) {
-        assert!(started.elapsed() < Duration::from_secs(30), "it goes on");
+        assert!(started.elapsed() < TOO_LONG, "it goes on");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(h.events_of(&job).pop().unwrap().stage, Stage::Canceled);
