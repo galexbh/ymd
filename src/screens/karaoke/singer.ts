@@ -101,6 +101,9 @@ export class Singer {
   /** who waits for the song to be ready */
   private ready: ((ok: boolean) => void) | null = null;
   private beat: ReturnType<typeof setInterval> | undefined;
+  /** It was asked to play, and does not yet: a microphone can take longer to open than what the program
+   * goes on without hearing from here. */
+  private starting = false;
   private counting: Timer | undefined;
   private ending: Timer | undefined;
   private part: { line: LyricLine; began: boolean } | null = null;
@@ -233,6 +236,7 @@ export class Singer {
   /** Neither counts nor hears a line. */
   private rest(): void {
     clearTimeout(this.counting);
+    this.starting = false;
     this.leaveLine();
     this.show({ ...this.view, count: null });
   }
@@ -327,7 +331,10 @@ export class Singer {
     } else if (state.phase === "loading" && !(await this.untilReady())) return;
     if (asked !== this.asked) return;
     if (ms !== undefined) this.seek(ms);
-    const taken = await this.order({ do: "play", microphone: !!this.turn && !this.muted });
+    const taking = this.order({ do: "play", microphone: !!this.turn && !this.muted });
+    this.starting = true;
+    this.show(this.view);
+    const taken = await taking;
     // Nobody can see the window, though the page may not know: it waits, in pause.
     if (!taken && asked === this.asked) this.rest();
   }
@@ -354,6 +361,7 @@ export class Singer {
     this.early.clear();
     clearInterval(this.beat);
     this.beat = undefined;
+    this.starting = false;
     clearTimeout(this.counting);
     clearTimeout(this.ending);
     clearTimeout(this.dragged?.timer);
@@ -400,6 +408,9 @@ export class Singer {
     // It plays, or it can't.
     const settled = playing || (!!state.why && CANNOT.includes(state.why));
     if (settled) clearTimeout(this.counting);
+    // It stopped for another reason, or it is over.
+    const stopped = state.phase === "ended" || state.why !== before?.why;
+    if (settled || stopped) this.starting = false;
     const why = isClosed(state) && before?.phase === "paused" ? this.view.why : state.why;
     this.show({ ...this.view, state, why, count: settled ? null : count });
     if (this.part) this.follow(this.part, state);
@@ -410,6 +421,7 @@ export class Singer {
 
   private fail(error: CommandError, state = this.view.state): void {
     clearTimeout(this.counting);
+    this.starting = false;
     this.leaveLine();
     this.show({ ...this.view, state, error, count: null });
     this.ready?.(false);
@@ -436,7 +448,7 @@ export class Singer {
 
   private show(view: SingerView): void {
     this.view = view;
-    if (!isPlaying(view) || view.state?.remote) {
+    if (!(isPlaying(view) || this.starting) || view.state?.remote) {
       clearInterval(this.beat);
       this.beat = undefined;
     } else if (document.hidden) {
