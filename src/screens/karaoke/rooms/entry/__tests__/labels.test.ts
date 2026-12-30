@@ -1,4 +1,4 @@
-// The page that the server of a room shows sends whoever opens an invitation to these two places.
+// The page that the server of a room shows sends whoever opens an invitation to this place.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import en from "../../../../../i18n/en.json";
