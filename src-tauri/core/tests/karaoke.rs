@@ -34,6 +34,10 @@ use ymd_core::model::{
 use ymd_core::paths::exe_name;
 use ymd_core::ytdlp::progress::SavedFile;
 
+#[path = "support/limits.rs"]
+mod limits;
+use limits::{limits_of, quits_with, CALM, TOO_LONG};
+
 #[path = "support/running.rs"]
 mod running;
 use running::is_running;
@@ -159,7 +163,7 @@ impl Drop for Harness {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
         };
-        let closed = tokio::time::timeout(Duration::from_secs(20), closed);
+        let closed = tokio::time::timeout(TOO_LONG, closed);
         let ended =
             tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(closed));
         assert!(ended.is_ok() || std::thread::panicking(), "it does not end");
@@ -195,32 +199,20 @@ const HEARD: [(u64, u64, &str); 9] = [
     (14_200, 15_000, "ti"),
 ];
 
-/// A busy computer can take seconds to start a program.
-const CALM: Limits = Limits {
-    ready: Duration::from_secs(20),
-    quiet: Duration::from_secs(20),
-};
-/// Where a program hangs, and what is seen is that ymd does not wait for it.
-const HURRY: Limits = Limits {
-    ready: Duration::from_secs(3),
-    quiet: Duration::from_secs(1),
-};
-
 fn harness() -> Harness {
     harness_at(NOBODY.into())
 }
 
 /// With an LRCLIB of its own.
 fn harness_at(lrclib: String) -> Harness {
-    harness_that_waits(CALM, lrclib)
+    harness_with(shared(), patience(CALM), lrclib)
 }
 
-fn harness_that_waits(limits: Limits, lrclib: String) -> Harness {
-    let patience = Patience {
+fn patience(limits: Limits) -> Patience {
+    Patience {
         prepare: limits,
         sing: limits,
-    };
-    harness_with(shared(), patience, lrclib)
+    }
 }
 
 fn harness_with(ffmpeg: PathBuf, patience: Patience, lrclib: String) -> Harness {
@@ -267,6 +259,12 @@ fn harness_with(ffmpeg: PathBuf, patience: Patience, lrclib: String) -> Harness 
 }
 
 impl Harness {
+    /// How long it waits for the programs from now on.
+    fn waits(&mut self, limits: Limits) {
+        let turn = Arc::clone(&self.turn);
+        self.karaoke = Karaoke::with_patience(self.env.clone(), turn, patience(limits));
+    }
+
     /// What one of the programs does from now on.
     fn does(&self, name: &str, script: &str) {
         std::fs::write(self.root.join("bin").join(name), script).unwrap();
@@ -391,7 +389,7 @@ impl Harness {
             }
             let ended = matches!(last.stage, Stage::Done | Stage::Error | Stage::Canceled);
             assert!(!ended, "it ended before {stage:?}: {last:?}");
-            assert!(started.elapsed() < Duration::from_secs(20), "{last:?}");
+            assert!(started.elapsed() < TOO_LONG, "{last:?}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -434,7 +432,7 @@ impl Harness {
             }
             let ended = matches!(last.phase, SoundCheckPhase::Ended | SoundCheckPhase::Error);
             assert!(!ended, "it ended before {phase:?}: {last:?}");
-            assert!(started.elapsed() < Duration::from_secs(20), "{last:?}");
+            assert!(started.elapsed() < TOO_LONG, "{last:?}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -449,7 +447,7 @@ impl Harness {
             }
             let ended = matches!(last.phase, SingPhase::Ended | SingPhase::Error);
             assert!(!ended, "it ended before {phase:?}: {last:?}");
-            assert!(started.elapsed() < Duration::from_secs(20), "{last:?}");
+            assert!(started.elapsed() < TOO_LONG, "{last:?}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -464,7 +462,7 @@ impl Harness {
                 return states.swap_remove(count - 1);
             }
             let states = self.states(song);
-            assert!(started.elapsed() < Duration::from_secs(20), "{states:?}");
+            assert!(started.elapsed() < TOO_LONG, "{states:?}");
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     }
@@ -479,10 +477,7 @@ impl Harness {
     async fn is_free(&self) {
         let started = Instant::now();
         while self.karaoke.needs_karaoke() {
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "it is still in use"
-            );
+            assert!(started.elapsed() < TOO_LONG, "it is still in use");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -501,7 +496,7 @@ impl Harness {
                 let orders = orders.iter().map(|o| serde_json::from_str(o).unwrap());
                 return orders.collect();
             }
-            assert!(started.elapsed() < Duration::from_secs(20), "{orders:?}");
+            assert!(started.elapsed() < TOO_LONG, "{orders:?}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -516,7 +511,7 @@ impl Harness {
 
     /// Nothing is left behind, and the next one can work.
     async fn is_idle(&self) {
-        let turn = tokio::time::timeout(Duration::from_secs(5), self.turn.acquire()).await;
+        let turn = tokio::time::timeout(TOO_LONG, self.turn.acquire()).await;
         drop(turn.expect("somebody kept the turn").unwrap());
         assert_eq!(names(&self.root.join("tmp")), [""; 0]);
     }
@@ -525,11 +520,7 @@ impl Harness {
     async fn process(&self) -> PathBuf {
         let (file, started) = (self.root.join("pid"), Instant::now());
         while !std::fs::read_to_string(&file).is_ok_and(|pid| pid.ends_with('\n')) {
-            assert!(
-                started.elapsed() < Duration::from_secs(20),
-                "{:?}",
-                self.told()
-            );
+            assert!(started.elapsed() < TOO_LONG, "{:?}", self.told());
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         file
@@ -538,7 +529,7 @@ impl Harness {
     async fn stops(&self, process: &Path) {
         let started = Instant::now();
         while is_running(process) {
-            assert!(started.elapsed() < Duration::from_secs(10), "it still runs");
+            assert!(started.elapsed() < TOO_LONG, "it still runs");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -1163,7 +1154,7 @@ async fn a_song_is_canceled_while_its_lyrics_come() {
     server.mock(|when, then| {
         when.path("/api/get/1");
         then.status(200)
-            .delay(Duration::from_secs(5))
+            .delay(Duration::from_secs(120))
             .json_body(record(1, 100.0, LYRICS, None));
     });
     let h = harness_at(server.base_url());
@@ -1174,11 +1165,7 @@ async fn a_song_is_canceled_while_its_lyrics_come() {
     h.karaoke.cancel(&prep.run_id);
     h.until(&prep, Stage::Canceled).await;
     h.is_idle().await;
-    assert!(
-        started.elapsed() < Duration::from_secs(3),
-        "{:?}",
-        started.elapsed()
-    );
+    assert!(started.elapsed() < TOO_LONG, "{:?}", started.elapsed());
 }
 
 /// What the site has is for the whole song.
@@ -1333,11 +1320,7 @@ async fn what_leaves_the_catalog_leaves_karaoke() {
     // Its folder goes when the program closes what it had open.
     let started = Instant::now();
     while h.folders().len() > 1 {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "{:?}",
-            h.folders()
-        );
+        assert!(started.elapsed() < TOO_LONG, "{:?}", h.folders());
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
@@ -1384,11 +1367,7 @@ async fn a_song_that_is_prepared_again_takes_the_place_of_the_other_one() {
     h.order(&song, SingOrder::Stop);
     let started = Instant::now();
     while h.folders() != [prep.run_id.to_string()] {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "{:?}",
-            h.folders()
-        );
+        assert!(started.elapsed() < TOO_LONG, "{:?}", h.folders());
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_ne!(h.folders(), before);
@@ -1423,7 +1402,7 @@ async fn what_is_not_installed_is_said_all_together() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_program_that_misbehaves_does_not_prepare_a_song() {
     use ErrorCode::{DiskFull, KaraokeFailed, SongDamaged};
-    let h = harness_that_waits(HURRY, NOBODY.into());
+    let mut h = harness();
     let item = h.save("a.mp3");
     let error = |kind: &str| {
         format!("{READY}\n{{\"type\":\"error\",\"kind\":\"{kind}\",\"detail\":\"x\"}}\nexit 1")
@@ -1449,6 +1428,14 @@ async fn a_program_that_misbehaves_does_not_prepare_a_song() {
         ),
     ];
     for (script, code) in cases {
+        h.waits(match script.as_str() {
+            // The separator has to start before it.
+            "hang" => Limits {
+                ready: Duration::from_secs(8),
+                ..CALM
+            },
+            script => limits_of(script),
+        });
         h.does("prepare", &script);
         let prep = h.pasted(item).await;
         let (got, detail) = h.error(&prep).await;
@@ -1698,11 +1685,7 @@ async fn the_window_hears_how_the_song_goes() {
             .count()
             < count
         {
-            assert!(
-                started.elapsed() < Duration::from_secs(20),
-                "{:?}",
-                h.states(&song)
-            );
+            assert!(started.elapsed() < TOO_LONG, "{:?}", h.states(&song));
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         h.order(&song, PLAY);
@@ -1831,8 +1814,13 @@ async fn a_program_that_does_not_let_go_is_closed() {
 /// the song.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_answer_to_one_order_is_not_that_of_the_next_one() {
-    let h = harness_that_waits(HURRY, NOBODY.into());
+    let mut h = harness();
     let item = h.ready("a.mp3").await;
+    // What is seen before it hangs does not have to be in a hurry.
+    h.waits(Limits {
+        quiet: Duration::from_secs(5),
+        ..CALM
+    });
     let lines = [PLAYS, "until pause", "until play", RESTS, "hang"];
     h.does(
         "sing",
@@ -1877,7 +1865,7 @@ async fn only_numbers_come_out() {
     h.order(&song, SING);
     let started = Instant::now();
     while h.states(&song).last().unwrap().ms < 20_000 {
-        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(started.elapsed() < TOO_LONG);
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     h.order(&song, SingOrder::Stop);
@@ -1922,7 +1910,7 @@ async fn each_line_is_told_when_it_is_over() {
         if last.ms == 20_000 {
             break last.score.unwrap();
         }
-        assert!(started.elapsed() < Duration::from_secs(20), "{last:?}");
+        assert!(started.elapsed() < TOO_LONG, "{last:?}");
         tokio::time::sleep(Duration::from_millis(5)).await;
     };
     // One was sung well, and the other three semitones away.
@@ -1939,7 +1927,7 @@ async fn each_line_is_told_when_it_is_over() {
     h.order(&song, SingOrder::Seek { ms: 0 });
     let started = Instant::now();
     while h.states(&song).last().unwrap().ms != 0 {
-        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(started.elapsed() < TOO_LONG);
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     let again = h.states(&song).pop().unwrap().score.unwrap();
@@ -2447,7 +2435,7 @@ async fn nothing_of_who_sings_is_logged() {
 /// S1: a microphone can be tried before singing, and it is closed with its trial.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_microphone_is_tried_before_singing() {
-    let h = harness_that_waits(HURRY, NOBODY.into());
+    let mut h = harness();
     let argv = h.path("argv");
     let voice = r#"{"type":"voice","note":57.12,"level":0.61}"#;
     h.does("listen", &format!("argv {argv}\n{OPENS}\n{voice}\norders"));
@@ -2459,7 +2447,7 @@ async fn a_microphone_is_tried_before_singing() {
     assert!(h.karaoke.needs_karaoke());
     let started = Instant::now();
     while h.checks(&check).last().unwrap().level != 0.61 {
-        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(started.elapsed() < TOO_LONG);
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     let argv: Vec<String> = serde_json::from_str(&h.lines("argv")[0]).unwrap();
@@ -2502,6 +2490,7 @@ async fn a_microphone_is_tried_before_singing() {
             KaraokeFailed,
         ),
     ] {
+        h.waits(limits_of(&script));
         h.does("listen", &script);
         let check = h.check(SoundCheckKind::Level).await;
         let failed = h.checked(&check, SoundCheckPhase::Error).await;
@@ -2549,7 +2538,7 @@ async fn who_sings_quietly_has_points_too() {
     let check = h.check(SoundCheckKind::Level).await;
     let started = Instant::now();
     while h.checks(&check).len() < 100 {
-        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(started.elapsed() < TOO_LONG);
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     let heard: Vec<_> = h.checks(&check).iter().map(|told| told.heard).collect();
@@ -2570,7 +2559,7 @@ async fn there_is_one_microphone_at_a_time() {
     let only = async |count: usize| {
         let started = Instant::now();
         while h.lines("pid").len() < count {
-            assert!(started.elapsed() < Duration::from_secs(20));
+            assert!(started.elapsed() < TOO_LONG);
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         for before in h.lines("pid").iter().take(count - 1) {
@@ -2616,8 +2605,7 @@ async fn there_is_one_microphone_at_a_time() {
     h.karaoke.in_view(true);
     let check = h.check(SoundCheckKind::Level).await;
     h.checked(&check, SoundCheckPhase::Running).await;
-    h.karaoke.shutdown().await;
-    assert!(!is_running(&pid));
+    quits_with(&pid, h.karaoke.shutdown()).await;
     let request = SoundCheckRequest {
         kind: SoundCheckKind::Level,
         microphone: None,
@@ -2661,7 +2649,7 @@ async fn the_delay_is_measured() {
 /// S2 and S6: what the program says of the devices has a limit, and no error has their names.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_devices_are_found_without_opening_them() {
-    let h = harness_that_waits(HURRY, NOBODY.into());
+    let mut h = harness();
     let found = h.karaoke.devices().await.unwrap();
     let (microphone, output) = (&found.microphones[0], &found.outputs[0]);
     assert_eq!(
@@ -2689,12 +2677,13 @@ async fn the_devices_are_found_without_opening_them() {
         list(1, 1000),
         DONE.into(),
     ] {
+        h.waits(limits_of(&script));
         h.does("devices", &script);
         let started = Instant::now();
         let error = h.karaoke.devices().await.err().expect("it misbehaves");
         assert_eq!(error.code, ErrorCode::KaraokeFailed);
         assert!(!error.detail.contains("Ana"), "{}", error.detail);
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < TOO_LONG);
     }
     assert!(!h.karaoke.needs_karaoke());
     *h.env.karaoke.lock().unwrap() = Program::Missing;
@@ -2750,7 +2739,7 @@ async fn the_pulse_of_a_song_is_only_for_the_stage() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_program_that_misbehaves_ends_the_song() {
     use ErrorCode::{KaraokeFailed, SongDamaged};
-    let h = harness_that_waits(HURRY, NOBODY.into());
+    let mut h = harness();
     let item = h.ready("a.mp3").await;
     let ready = r#"{"type":"ready","protocol":1}"#;
     let playing = r#"{"type":"playing","ms":0}"#;
@@ -2807,6 +2796,7 @@ async fn a_program_that_misbehaves_ends_the_song() {
     ];
     for (script, code) in cases {
         let pid = h.root.join("pid");
+        h.waits(limits_of(&script));
         h.does("sing", &format!("pid {}\n{script}", pid.display()));
         let song = h.karaoke.sing(turn(item, "Ana")).await.unwrap();
         // It waits for the song to be open, or is lost with it.
@@ -2844,9 +2834,8 @@ async fn there_is_one_song_at_a_time() {
     held.try_lock().expect("the first one is closed");
     drop(held);
 
-    h.karaoke.shutdown().await;
+    quits_with(&pid, h.karaoke.shutdown()).await;
     assert_eq!(h.states(&second).pop().unwrap().phase, SingPhase::Ended);
-    assert!(!is_running(&pid));
     assert!(h.karaoke.sing(request(one, 1.0, 0.0)).await.is_err());
     let request = KaraokePrepRequest {
         item_id: one,

@@ -340,7 +340,7 @@ impl State {
         }
         let done = self.done.map(|(turn, _)| turn);
         let known = done.and_then(|done| self.turn(done));
-        if known.is_none_or(|turn| is_over(turn)) {
+        if known.is_none_or(is_over) {
             self.done = None;
         }
         self.loses_turn().into_iter().collect()
