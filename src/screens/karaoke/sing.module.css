@@ -1,7 +1,8 @@
 /* A song in the whole window: night around, and the lyrics in a band in the middle. */
 .screen {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  /* never wider than the window, whatever the title is */
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
   height: 100vh;
   background: var(--sing-ground);
   color: var(--sing-ink);

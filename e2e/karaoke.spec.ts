@@ -175,6 +175,9 @@ for (const [width, height] of [
     const notes = (await page.getByTestId("sing").locator("canvas").boundingBox())!;
     expect(notes.height).toBeGreaterThan(150);
     expect(notes.y + notes.height).toBeLessThanOrEqual((await line.boundingBox())!.y);
+    // Some titles are as long as the whole window.
+    const title = page.getByTestId("sing").getByText(/^Kilómetro Nueve/);
+    await title.evaluate((el) => (el.textContent = `${el.textContent} `.repeat(4)));
     await expect(page.getByRole("slider", { name: "Voz original" })).toBeInViewport({ ratio: 1 });
     expect(await sideways()).toBeLessThanOrEqual(0);
     // Read from the sofa: large, and larger where there is room.
