@@ -60,6 +60,17 @@
 .queue[data-many] {
   gap: var(--space-2);
 }
+/* Large letters in a small window: it is still only one line. */
+@container (max-width: 54rem) {
+  .singing footer {
+    gap: var(--space-2);
+    padding-inline: var(--space-4);
+  }
+  .singing footer kbd,
+  .hears > div {
+    display: none;
+  }
+}
 .caller {
   display: flex;
   flex: 1 1 14rem;
@@ -88,7 +99,7 @@
 .queue[data-many] li:not([data-now]) .queueText {
   display: none;
 }
-@media (max-width: 1099px) {
+@container (max-width: 68.6rem) {
   .queue li:not([data-now]) .queueText {
     display: none;
   }

@@ -85,7 +85,7 @@ interface MockRooms {
   recover: () => void;
   out: (why: string, until?: number | null) => void;
   letIn: () => void;
-  hostSong: (title?: string | null) => void;
+  hostSong: (title?: string | null, gettable?: boolean) => void;
   hostTurns: (who: number[], difficulty?: string) => void;
   hostStart: () => void;
   hostStop: () => void;
