@@ -229,7 +229,7 @@
   display: grid;
   grid-template-rows: minmax(0, 1.15fr) minmax(0, 1fr);
   height: 100%;
-  padding-inline: var(--space-8);
+  padding-inline: var(--side, var(--space-8));
   font-family: var(--font-display);
   text-align: center;
   text-wrap: balance;

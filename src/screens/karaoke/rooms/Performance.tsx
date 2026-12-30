@@ -11,7 +11,7 @@ import { useRoomStage } from "../../../store/roomStage";
 import { delayOf, lagOf, microphoneOf, useSinging } from "../../../store/singing";
 import { Icon, cx } from "../../../ui";
 import { NotesBoard } from "../NotesBoard";
-import { Head, Level, Lyrics, Volume } from "../parts";
+import { Head, Level, Lyrics, Sync, Volume } from "../parts";
 import { phaseOf } from "../singer";
 import type { Scene } from "../stage/show";
 import { Theater } from "../stage/Theater";
@@ -308,12 +308,15 @@ export function Performance({
         )}
         <div className={k.band}>
           {loaded && !quiet && phase !== "opening" && phase !== "failed" && (
-            <Lyrics
-              lines={loaded.sheet.lines}
-              marks={loaded.sheet.marks}
-              singer={player}
-              count={theater ? null : view.count || null}
-            />
+            <>
+              <Lyrics
+                lines={loaded.sheet.lines}
+                marks={loaded.sheet.marks}
+                singer={player}
+                count={theater ? null : view.count || null}
+              />
+              {plays && !leaving && <Sync className={s.sync} />}
+            </>
           )}
           {phase === "opening" && (
             <p className={k.opening} role="status">
