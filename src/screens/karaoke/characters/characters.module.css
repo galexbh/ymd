@@ -1,0 +1,332 @@
+/* The window of the characters. They are on the night of the stage in both themes, as they are drawn
+   for it, and what is around them is as quiet as the rest of ymd. */
+dialog.window {
+  width: min(max(60rem, 62vw), calc(100vw - 2rem));
+  /* the same in every view, so that nothing moves under the pointer */
+  height: min(44rem, calc(100vh - 4rem));
+}
+.window > :global(.dialog-body) {
+  container-type: inline-size;
+  flex: 1;
+}
+.window > footer {
+  flex-wrap: wrap;
+}
+.heading {
+  outline-offset: 4px;
+  overflow-wrap: anywhere;
+}
+.aside {
+  margin-inline-end: auto;
+}
+.about {
+  max-width: 68ch;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* ───────── the cards ───────── */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 0 var(--space-3);
+  overflow: hidden;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  transition: border-color var(--dur-fast) var(--ease-standard);
+}
+.card:hover {
+  border-color: var(--rule-strong);
+}
+.card[data-chosen] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.card:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  cursor: pointer;
+}
+.choice[data-disabled] {
+  cursor: default;
+}
+/* the whole card is the radio, for who touches the screen with a reader */
+.radio {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.card .name,
+.card .note {
+  padding-inline: var(--space-4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.name {
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+.note {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.action {
+  align-self: start;
+  margin: var(--space-2) var(--space-4) 0;
+}
+
+/* a bit of stage: a night, a moon of paper and a floor */
+.stage {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  flex: none;
+  aspect-ratio: 5 / 6;
+  margin-bottom: var(--space-2);
+  overflow: hidden;
+  background: var(--sing-board);
+  color: var(--sing-muted);
+}
+.stage::before,
+.stage::after {
+  content: "";
+  position: absolute;
+}
+.stage::before {
+  top: 9%;
+  width: 74%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-full);
+  background: var(--sing-grid);
+  transition: background-color var(--dur-base) var(--ease-standard);
+}
+.stage::after {
+  inset: auto 0 0;
+  height: 11%;
+  background: var(--sing-track);
+}
+.stage[data-chosen]::before {
+  background: var(--sing-focus);
+}
+.stage > svg {
+  position: relative;
+  z-index: 1;
+}
+.model {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+.check {
+  position: absolute;
+  z-index: 2;
+  top: var(--space-2);
+  left: var(--space-2);
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.card > .info {
+  position: absolute;
+  z-index: 2;
+  top: var(--space-2);
+  right: var(--space-2);
+  background: var(--sing-control);
+  color: var(--sing-ink);
+}
+.card > .info:hover {
+  background: var(--sing-control-hover);
+}
+.card > .info:focus-visible {
+  outline-color: var(--sing-focus);
+}
+
+.blank {
+  aspect-ratio: 5 / 8;
+  border-radius: var(--radius-lg);
+  background: var(--well);
+  animation: breathe 1.6s ease-in-out infinite alternate;
+}
+@keyframes breathe {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* ───────── one of them ───────── */
+.one,
+.own {
+  display: grid;
+  align-items: start;
+  gap: var(--space-6);
+}
+.one > .stage {
+  max-height: calc(100vh - 13rem);
+  margin: 0;
+  border-radius: var(--radius-lg);
+}
+.told {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+.facts {
+  display: grid;
+  gap: var(--space-4);
+}
+.facts dt {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.facts dd {
+  overflow-wrap: anywhere;
+}
+.facts dd > .note {
+  display: block;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.sure {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* ───────── drawing one ───────── */
+.trial {
+  display: grid;
+  gap: var(--space-3);
+}
+.theater,
+.trial > .stage {
+  height: min(32rem, calc(100vh - 14rem));
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+}
+.theater {
+  position: relative;
+  display: grid;
+}
+.trial > .stage {
+  aspect-ratio: auto;
+}
+.trial > .stage::before {
+  top: auto;
+}
+.waits {
+  position: relative;
+  z-index: 1;
+  max-width: 16rem;
+  padding: var(--space-4);
+  color: var(--sing-ink);
+  text-align: center;
+  text-wrap: balance;
+}
+.encore {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  background: var(--sing-control);
+  border-color: var(--sing-track);
+  color: var(--sing-ink);
+}
+.steps {
+  display: grid;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.steps > li {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  padding-inline-start: calc(1.625rem + var(--space-3));
+  counter-increment: step;
+}
+.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  inset-block-start: -2px;
+  inset-inline-start: 0;
+  display: grid;
+  place-items: center;
+  width: 1.625rem;
+  height: 1.625rem;
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.step {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+.path {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* With large letters or in a narrow window, one thing goes under the other. */
+@container (min-width: 40rem) {
+  .one {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .own {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+  .trial {
+    position: sticky;
+    top: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .stage,
+  .theater {
+    forced-color-adjust: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .blank {
+    animation: none;
+  }
+}

@@ -19,6 +19,7 @@ import {
 } from "../../ui";
 import { ScreenHeader } from "../shared/ScreenHeader";
 import screen from "../shared/screen.module.css";
+import { CharactersDialog } from "./characters/CharactersDialog";
 import { DelayDialog } from "./DelayDialog";
 import { MicLevel } from "./MicLevel";
 import { formatPoints } from "./points";
@@ -93,6 +94,8 @@ function Choosing({ song }: { song: KaraokeSong }) {
   const { devices, difficulty, choose, loadDevices } = singing;
   const [error, setError] = useState<CommandError | null>(null);
   const [measuring, setMeasuring] = useState(false);
+  /** the place of who is choosing a character */
+  const [picking, setPicking] = useState<number | null>(null);
   const microphone = useRef<HTMLSelectElement>(null);
   const deaf = isDeaf(singing);
   const scored = singing.scored && !deaf;
@@ -131,7 +134,7 @@ function Choosing({ song }: { song: KaraokeSong }) {
         <form className={s.form} onSubmit={start} data-testid="before-singing">
           {scored && (
             <>
-              <Cast />
+              <Cast onPick={setPicking} />
               <div className={s.field}>
                 <h2 className={s.label}>{t("karaoke.before.difficulty")}</h2>
                 <SegmentedControl
@@ -204,6 +207,13 @@ function Choosing({ song }: { song: KaraokeSong }) {
           {scored && <p className={s.hint}>{t("karaoke.before.headphones")}</p>}
         </form>
       </div>
+      {picking !== null && (
+        <CharactersDialog
+          seat={picking}
+          name={singing.cast[picking] || t("karaoke.before.someone", { n: picking + 1 })}
+          onClose={() => setPicking(null)}
+        />
+      )}
       {measuring && (
         <DelayDialog microphone={microphoneOf(singing)} onClose={() => setMeasuring(false)} />
       )}
@@ -254,7 +264,7 @@ function Marks({ best }: Pick<KaraokeSong, "best">) {
   );
 }
 
-function Cast() {
+function Cast({ onPick }: { onPick: (seat: number) => void }) {
   const { t } = useTranslation();
   const { cast, known, setName, invite, dismiss } = useSinging();
   const names = useRef<HTMLOListElement>(null);
@@ -274,7 +284,11 @@ function Cast() {
       <ol ref={names} className={s.cast}>
         {cast.map((name, i) => (
           <li key={i}>
-            <CharacterPick seat={i} name={name || t("karaoke.before.someone", { n: i + 1 })} />
+            <CharacterPick
+              seat={i}
+              name={name || t("karaoke.before.someone", { n: i + 1 })}
+              onPick={() => onPick(i)}
+            />
             <TextField
               label={t("karaoke.before.name", { n: i + 1 })}
               hideLabel

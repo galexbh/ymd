@@ -3,25 +3,34 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useSinging } from "../../../store/singing";
 import { Checkbox } from "../../../ui";
-import { CHARACTERS, castOf } from "./characters";
+import { useCast } from "./characters";
 import { Portrait } from "./Portrait";
 import s from "./stage.module.css";
 
-/** The character of who has this seat. Pressing it brings the next one. */
-export function CharacterPick({ seat, name }: { seat: number; name: string }) {
+/** The character of who has this seat. Pressing it is to choose another one. */
+export function CharacterPick({
+  seat,
+  name,
+  onPick,
+}: {
+  seat: number;
+  name: string;
+  onPick: () => void;
+}) {
   const { t } = useTranslation();
   const { cast, characters } = useSinging();
-  const all = useMemo(() => castOf(cast.map((_, i) => characters[i])), [cast, characters]);
-  const chosen = all[seat];
-  const next = CHARACTERS[(CHARACTERS.indexOf(chosen) + 1) % CHARACTERS.length];
+  const chosen = useCast(useMemo(() => cast.map((_, i) => characters[i]), [cast, characters]))[
+    seat
+  ];
   return (
     <>
       <button
         type="button"
         className={s.pick}
         aria-label={t("karaoke.show.character", { name, character: chosen.data.name })}
-        title={t("karaoke.show.change", { character: next.data.name })}
-        onClick={() => useSinging.getState().setCharacter(seat, next.id)}
+        aria-haspopup="dialog"
+        title={t("karaoke.show.change")}
+        onClick={onPick}
       >
         <Portrait key={chosen.id} character={chosen} size={36} />
       </button>

@@ -2,10 +2,10 @@
 // it goes with the frames of the player, and by itself only while something is still moving.
 import type { KaraokeNote } from "../../../ipc/types";
 import { fold, heightOf, noteAt, scaleOf, type Scale } from "../notes";
-import { FRAME_MS, phaseOf, type Singer } from "../singer";
+import { FRAME_MS, phaseOf, type Heard } from "../singer";
 import type { Character } from "./characters";
 import { drawCharacter, shrink, sizeOf, type Sheet } from "./drawing";
-import { isSeen, layoutOf, type Layout } from "./layout";
+import { aloneIn, isSeen, layoutOf, type Layout } from "./layout";
 import type { Pace } from "./pace";
 import { Scenery, type Art, type StageInks } from "./scenery";
 import type { Actor, Moment, Show } from "./show";
@@ -57,12 +57,14 @@ export class Painter {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly x: CanvasRenderingContext2D,
-    private readonly singer: Singer,
+    private readonly singer: Heard,
     private readonly show: Show,
     private readonly notes: KaraokeNote[],
     private readonly pace: Pace,
     /** it has been too slow for too long */
     private readonly onSlow: () => void,
+    /** there are no notes to leave room for */
+    private readonly alone = false,
   ) {
     this.scale = scaleOf(notes);
     this.ink = inksOf(canvas);
@@ -85,7 +87,9 @@ export class Painter {
     this.dense = Math.min(window.devicePixelRatio || 1, WIDEST / Math.max(1, width));
     this.canvas.width = Math.round(width * this.dense);
     this.canvas.height = Math.round(height * this.dense);
-    this.layout = layoutOf(width, height, this.show.actors.length - 1);
+    this.layout = this.alone
+      ? aloneIn(width, height)
+      : layoutOf(width, height, this.show.actors.length - 1);
     this.show.resize(this.layout);
     this.prepare();
     return this.layout;

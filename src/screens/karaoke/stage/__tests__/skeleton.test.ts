@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CHARACTERS, castOf, type Character, type Point } from "../characters";
+import { INCLUDED } from "../../../../store/characters";
+import { castOf, type Character, type Point } from "../characters";
 import { REST, type Pose } from "../gestures";
 import { assemble, turned, type Placed } from "../skeleton";
 
@@ -19,7 +20,7 @@ function mouthOf({ face }: Character, placed: Placed[]): Point {
 }
 const pose = (changes: Partial<Pose>): Pose => ({ ...REST, ...changes });
 
-describe.each(CHARACTERS)("$id", ({ data }) => {
+describe.each(INCLUDED)("$id", ({ data }) => {
   it("sings with the microphone near the mouth, wherever the body goes", () => {
     for (const changes of [{}, { lean: 6, head: -7 }, { lean: -6, y: -20 }, { x: 12, headY: 8 }]) {
       const placed = assemble(data, pose(changes));
