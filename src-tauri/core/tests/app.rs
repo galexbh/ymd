@@ -15,8 +15,9 @@ use ymd_core::deps::manifest::{Entry, Manifest};
 use ymd_core::deps::{karaoke, separator};
 use ymd_core::history::songs::{Lyrics, Song};
 use ymd_core::history::{History, PENDING_MAX_AGE_DAYS};
+use ymd_core::karaoke::characters::LIMIT;
 use ymd_core::model::{
-    CmdResult, CookieSource, DepId, DepState, EnqueueRequest, Job, JobId, JobStage,
+    CmdResult, CookieSource, DepId, DepState, EnqueueRequest, ErrorCode, Job, JobId, JobStage,
     KaraokeLyricsFrom, KaraokePrepRequest, KaraokeStage, Language, LyricLine, LyricsMarks,
     LyricsSource, OpenTarget, PendingJob, SeparateRequest, SeparationOutput, SeparationQuality,
     SeparationStage, Settings, SiteCredential, TranscribeRequest, TranscriptStage,
@@ -467,6 +468,11 @@ async fn the_song_of_a_room_is_a_download_like_any_other() {
     }
     assert!(shell.names().contains(&"job://update"));
     assert!(app.rooms.room().is_none());
+    // Until nobody has the database open, Windows does not delete it.
+    app.shutdown().await;
+    let core = Arc::downgrade(&app.core);
+    drop(app);
+    wait_for("everything to close", || core.strong_count() == 0).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -695,14 +701,13 @@ async fn a_character_is_read_and_sent() {
     let program = bin.join(exe_name("ymd-karaoke"));
     std::fs::copy(FAKE, &program).unwrap();
     home.note_karaoke();
-    // The first time that it runs, the system may look at it for longer than ymd waits.
-    std::process::Command::new(&program).output().unwrap();
     let half = home.root.join("data/characters/xolo-1.png.new");
     std::fs::create_dir_all(half.parent().unwrap()).unwrap();
     std::fs::write(&half, "half a sheet").unwrap();
     let (app, shell) = home.open();
     // What a crash left.
     assert!(!half.exists());
+    app.characters.never_hurry();
 
     let place = home.root.join("Videos");
     let folder = app.characters.template(place.clone()).await.unwrap();
@@ -734,6 +739,28 @@ async fn a_character_is_read_and_sent() {
     assert!(why.contains("while it is in use"), "{why}");
     app.shutdown().await;
     assert!(trial.await.unwrap().is_err() && !work.exists());
+}
+
+/// Its tests say themselves when its time is up, so here it is waited for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_reads_a_character_has_ten_seconds() {
+    if karaoke::program(Platform::current()).is_none() {
+        return;
+    }
+    let home = Home::new();
+    let bin = home.root.join("bin");
+    std::fs::copy(FAKE, bin.join(exe_name("ymd-karaoke"))).unwrap();
+    home.note_karaoke();
+    let script = "{\"type\":\"ready\",\"protocol\":1}\nhang";
+    std::fs::write(bin.join("template"), script).unwrap();
+    let (app, _) = home.open();
+    let started = Instant::now();
+    let failed = app.characters.template(home.root.join("Videos")).await;
+    let failed = failed.unwrap_err();
+    assert_eq!(failed.code, ErrorCode::CharacterFailed);
+    assert!(failed.detail.contains("took too long"), "{}", failed.detail);
+    assert_eq!(LIMIT, Duration::from_secs(10));
+    assert!(started.elapsed() >= LIMIT);
 }
 
 /// It says what is to be downloaded, all together, or that there is none for this system.

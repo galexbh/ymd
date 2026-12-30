@@ -36,7 +36,7 @@ async fn nothing_connects_by_itself() {
         ana.rooms.leave().await;
         there
     };
-    let before = server.requests().len();
+    let before = server.connections();
     assert_eq!(
         beto.rooms.read(&invitation).unwrap(),
         "ymd-rooms.ana.workers.dev"
@@ -45,7 +45,7 @@ async fn nothing_connects_by_itself() {
     assert!(beto.rooms.get_song().is_err() && beto.rooms.start().is_err());
     tokio::time::sleep(Duration::from_millis(300)).await;
     // Nor does whoever left.
-    assert_eq!(server.requests().len(), before);
+    assert_eq!(server.connections(), before);
     assert_eq!(before, 1);
     assert!(ana.rooms.room().is_none());
 }

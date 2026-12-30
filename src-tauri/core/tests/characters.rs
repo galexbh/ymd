@@ -13,6 +13,8 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 use ymd_core::addon::Later;
 use ymd_core::deps::karaoke::Karaoke as Program;
 use ymd_core::karaoke::characters::{CharacterEnv, Characters, LIMIT};
@@ -20,7 +22,7 @@ use ymd_core::model::{
     CharacterFault as Fault, CharacterPiece as Piece, CharacterTrial, CmdResult, ErrorCode,
     GalleryCharacter, GalleryState as State, KaraokeCharacter,
 };
-use ymd_core::paths::exe_name;
+use ymd_core::paths::{exe_name, without_home};
 
 #[path = "support/running.rs"]
 mod running;
@@ -41,10 +43,9 @@ const NOBODY: &str = "http://127.0.0.1:9";
 
 const READY: &str = r#"{"type":"ready","protocol":1}"#;
 const DONE: &str = r#"{"type":"done"}"#;
-/// A busy computer can take seconds to start a program.
-const CALM: Duration = Duration::from_secs(20);
-/// Where it hangs, and what is seen is that ymd does not wait for it.
-const HURRY: Duration = Duration::from_secs(4);
+/// Only so that what never ends does not hold the tests. Nothing here depends on how fast this
+/// computer is: a busy one can take many seconds to start a program, and to close it.
+const FOREVER: Duration = Duration::from_secs(20);
 
 struct FakeEnv {
     root: PathBuf,
@@ -54,6 +55,8 @@ struct FakeEnv {
     english: Mutex<bool>,
     /// The pages, folders and files that were opened.
     opened: Mutex<Vec<String>>,
+    /// Whoever tests it says when the program had its time.
+    time: Notify,
 }
 
 impl CharacterEnv for FakeEnv {
@@ -85,6 +88,9 @@ impl CharacterEnv for FakeEnv {
     fn show_file(&self, file: &Path) -> CmdResult<()> {
         self.open_page(&file.to_string_lossy())
     }
+    fn time_is_up(&self) -> Later<'_, ()> {
+        Box::pin(self.time.notified())
+    }
 }
 
 struct Harness {
@@ -94,7 +100,7 @@ struct Harness {
 }
 
 /// ymd on a folder, with the gallery at `gallery`.
-fn ymd(root: &Path, gallery: &str, key: Option<&str>, limit: Duration) -> Harness {
+fn ymd(root: &Path, gallery: &str, key: Option<&str>) -> Harness {
     for name in ["tmp", "bin", "Dibujos"] {
         std::fs::create_dir_all(root.join(name)).unwrap();
     }
@@ -109,10 +115,11 @@ fn ymd(root: &Path, gallery: &str, key: Option<&str>, limit: Duration) -> Harnes
         key: key.map(Into::into),
         english: Mutex::default(),
         opened: Mutex::default(),
+        time: Notify::new(),
     });
     Harness {
         root: root.to_owned(),
-        characters: Characters::with_limit(env.clone(), limit),
+        characters: Characters::new(env.clone()),
         env,
     }
 }
@@ -123,7 +130,7 @@ fn key() -> &'static str {
 
 /// ymd with the gallery of a server.
 fn visitor(root: &tempfile::TempDir, gallery: &str) -> Harness {
-    ymd(root.path(), gallery, Some(key()), CALM)
+    ymd(root.path(), gallery, Some(key()))
 }
 
 /// ymd with nobody to ask, for who only draws.
@@ -228,8 +235,21 @@ fn code<T>(result: CmdResult<T>) -> ErrorCode {
 async fn wait_for(what: &str, is_so: impl Fn() -> bool) {
     let started = Instant::now();
     while !is_so() {
-        assert!(started.elapsed() < CALM, "{what}");
+        assert!(started.elapsed() < FOREVER, "{what}");
         tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// Waits until the program of `work` has noted that it is there. If `work` ends before, it never will.
+async fn begins<T: std::fmt::Debug>(work: &mut JoinHandle<T>, pids: &Path) {
+    let noted = async {
+        while !std::fs::read_to_string(pids).is_ok_and(|pids| pids.ends_with('\n')) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        ended = work => panic!("it ended before it began: {ended:?}"),
+        () = noted => {}
     }
 }
 
@@ -393,6 +413,25 @@ async fn a_cut_download_keeps_the_old_one() {
     }
 }
 
+/// S9: it is what people copy to report it. Where the tests run is in a home folder on Windows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_detail_of_a_download_does_not_say_whose_it_is() {
+    let server = MockServer::start_async().await;
+    let _list = serve(&server, "/gallery.json", FIRST);
+    let _sheets = sheets(&server);
+    let dir = tempfile::tempdir().unwrap();
+    let h = visitor(&dir, &server.base_url());
+    // It can not be written there.
+    let coming = h.root.join("characters").join("xolo-1.png.new");
+    std::fs::create_dir_all(coming.join("in the way")).unwrap();
+    let failed = h.characters.get("xolo-1").await.unwrap_err();
+    assert_eq!(failed.code, ErrorCode::Unknown);
+    let place = coming.to_string_lossy();
+    let shown = format!("create {}: ", without_home(&place));
+    assert!(failed.detail.starts_with(&shown), "{}", failed.detail);
+    assert!(!cfg!(windows) || !shown.contains(&*place), "{shown}");
+}
+
 /// How long it says that something is, and what it sends of it. Nothing if it does not have it.
 type Answer = Option<(usize, Vec<u8>)>;
 
@@ -473,7 +512,7 @@ async fn an_unsigned_list_is_refused() {
 
     // Without a key there is nobody to believe, so nobody is asked.
     let list = serve(&server, "/gallery.json", FIRST);
-    let h = ymd(dir.path(), &server.base_url(), None, CALM);
+    let h = ymd(dir.path(), &server.base_url(), None);
     for failed in [
         h.characters.gallery().await.map(drop),
         h.characters.get("xolo-1").await.map(drop),
@@ -654,7 +693,6 @@ async fn a_wrong_piece_is_named() {
 /// S2: whatever is in the folder, the program has a while and no more.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cleaning_that_hangs_ends() {
-    assert_eq!(LIMIT, Duration::from_secs(10));
     let halfway = [READY, r#"{"type":"progress"}"#, "hang"];
     // Without a word, half way, and when it says that it is over.
     tokio::join!(
@@ -667,26 +705,24 @@ async fn a_cleaning_that_hangs_ends() {
 
 async fn it_ends(what: &str, lines: &[&str]) {
     let dir = tempfile::tempdir().unwrap();
-    // The first time that a program runs, the system may look at it for longer than `HURRY`.
     let h = painter(&dir);
     let folder = h.drawing("luna", "Luna");
-    h.characters.try_out(folder.clone()).await.unwrap();
-
-    let h = ymd(dir.path(), NOBODY, None, HURRY);
     let pids = h.root.join("pids");
     let pid = format!("pid {}", pids.to_string_lossy());
     h.does(what, &[&[pid.as_str()], lines].concat());
-    let started = Instant::now();
-    let failed = match what {
-        "template" => h.characters.template(h.root.join("Dibujos")).await.err(),
-        _ => h.characters.try_out(folder).await.err(),
-    };
-    assert_eq!(
-        failed.unwrap().code,
-        ErrorCode::CharacterFailed,
-        "{lines:?}"
-    );
-    assert!(started.elapsed() < HURRY * 3, "{lines:?}");
+    let (characters, place) = (Arc::clone(&h.characters), h.root.join("Dibujos"));
+    let is_template = what == "template";
+    let mut work = tokio::spawn(async move {
+        match is_template {
+            true => characters.template(place).await.err(),
+            false => characters.try_out(folder).await.err(),
+        }
+    });
+    begins(&mut work, &pids).await;
+    h.env.time.notify_one();
+    let failed = tokio::time::timeout(FOREVER, work).await;
+    let failed = failed.expect("it goes on").unwrap().unwrap();
+    assert_eq!(failed.code, ErrorCode::CharacterFailed, "{lines:?}");
     wait_for("it is closed", || !is_running(&pids)).await;
     // Nothing is left half done.
     assert!(h.files("tmp").is_empty() && h.opened().is_empty());
@@ -732,27 +768,33 @@ async fn a_local_character_stays_here() {
     assert_eq!(Path::new(file), folder.join("sheet.png"));
     assert_eq!(asked.calls(), 0);
 
-    // With the limits of the gallery.
-    let huge = h.root.join("huge");
-    std::fs::write(&huge, vec![0; 1024 * 1024 + 1]).unwrap();
-    for (tall, sheet, fault) in [(3, None, None), (1130, Some(&huge), Some(Fault::Size))] {
-        // The program is not the one that ymd knows: what it leaves is looked at too.
-        let made = h.root.join("made");
-        std::fs::create_dir_all(&made).unwrap();
-        let data = include_str!("fixtures/gallery/character.json");
-        let mut data: Value = serde_json::from_str(data).unwrap();
-        data["tall"] = tall.into();
-        (data["author"], data["license"]) = ("Ana".into(), "CC-BY-4.0".into());
-        std::fs::write(made.join("character.json"), data.to_string()).unwrap();
-        let sheet = sheet.map_or(XOLO.to_vec(), |sheet| std::fs::read(sheet).unwrap());
+    // With the limits of the gallery. The program may not be the one that ymd knows, so what it leaves
+    // is looked at too.
+    let made = h.root.join("made");
+    std::fs::create_dir(&made).unwrap();
+    let copies = format!("copy {}", made.to_string_lossy());
+    h.does("character", &[READY, &copies, DONE]);
+    let data = include_str!("fixtures/gallery/character.json");
+    let mut data: Value = serde_json::from_str(data).unwrap();
+    (data["author"], data["license"]) = ("Ana".into(), "CC-BY-4.0".into());
+    let mut short = data.clone();
+    short["tall"] = 3.into();
+    let (data, short) = (data.to_string(), short.to_string());
+    let long = data.clone() + &" ".repeat(64 * 1024);
+    let huge = vec![0; 1024 * 1024 + 1];
+    let failed = Err(ErrorCode::CharacterFailed);
+    for (what, data, sheet, expected) in [
+        ("as it should be", &data, XOLO, Ok(None)),
+        ("too short", &short, XOLO, failed),
+        ("too much to read", &long, XOLO, failed),
+        ("not a picture", &data, b"<svg onload=\"a\"/>", failed),
+        ("too large", &data, &huge, Ok(Some(Fault::Size))),
+    ] {
+        std::fs::write(made.join("character.json"), data).unwrap();
         std::fs::write(made.join("sheet.png"), sheet).unwrap();
-        let copies = format!("copy {}", made.to_string_lossy());
-        h.does("character", &[READY, &copies, DONE]);
         let trial = h.characters.try_out(folder.clone()).await;
-        match fault {
-            None => assert_eq!(code(trial), ErrorCode::CharacterFailed),
-            fault => assert_eq!(trial.unwrap().fault, fault),
-        }
+        let got = trial.map(|trial| trial.fault).map_err(|e| e.code);
+        assert_eq!(got, expected, "{what}");
     }
 
     h.characters.remove("mine").await.unwrap();
@@ -772,8 +814,17 @@ async fn only_what_is_right_is_sent() {
     std::fs::remove_file(folder.join("sheet.png")).unwrap();
     assert_eq!(code(h.characters.send().await), ErrorCode::CharacterFailed);
     assert!(h.all().await.is_empty());
-    // Its data do not fit in an address.
+    // Somebody changed it after the program read it, and now there is too much to read.
     std::fs::write(folder.join("sheet.png"), "a drawing").unwrap();
+    let written = std::fs::read_to_string(folder.join("character.json")).unwrap();
+    std::fs::write(
+        folder.join("character.json"),
+        written + &" ".repeat(8 * 1024),
+    )
+    .unwrap();
+    assert_eq!(code(h.characters.send().await), ErrorCode::CharacterFailed);
+    assert!(h.opened().is_empty());
+    // Its data do not fit in an address.
     let written = json!({
         "name": "Luna", "author": "Ana", "license": "CC-BY-4.0", "notes": "ñ".repeat(1500),
     });
@@ -841,17 +892,18 @@ async fn closing_does_not_wait_for_who_draws() {
     let pid = format!("pid {}", pids.to_string_lossy());
     h.does("character", &[&pid, READY, "hang"]);
     let characters = Arc::clone(&h.characters);
-    let trial = tokio::spawn(async move { characters.try_out(folder).await });
-    wait_for("it begins", || pids.exists()).await;
+    let mut trial = tokio::spawn(async move { characters.try_out(folder).await });
+    begins(&mut trial, &pids).await;
     assert!(h.characters.needs_karaoke());
     assert_eq!(h.files("tmp").len(), 1);
     let work = h.characters.ids().into_iter().next().unwrap();
     assert_eq!(h.files("tmp"), [work.to_string()]);
-    let started = Instant::now();
+    // Its time is never up, and it never ends by itself.
     h.characters.shutdown().await;
-    assert!(started.elapsed() < Duration::from_secs(4));
-    assert!(trial.await.unwrap().is_err());
-    assert!(!is_running(&pids) && h.files("tmp").is_empty() && h.characters.ids().is_empty());
+    let ended = tokio::time::timeout(FOREVER, trial).await;
+    assert!(ended.expect("it goes on").unwrap().is_err());
+    wait_for("it is closed", || !is_running(&pids)).await;
+    assert!(h.files("tmp").is_empty() && h.characters.ids().is_empty());
 }
 
 /// With the program itself: what it leaves is what ymd takes, up to its own limits.
@@ -864,8 +916,7 @@ async fn the_real_program_and_ymd_agree() {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
-    // With the limit that ymd has.
-    let h = ymd(dir.path(), NOBODY, None, LIMIT);
+    let h = ymd(dir.path(), NOBODY, None);
     *h.env.program.lock().unwrap() = Program::Ready(program);
     let folder = h.characters.template(h.root.join("Dibujos")).await;
     let folder = folder.unwrap();
@@ -877,9 +928,10 @@ async fn the_real_program_and_ymd_agree() {
 
     let blank: Value =
         serde_json::from_slice(&std::fs::read(folder.join("character.json")).unwrap()).unwrap();
-    let write = |eye: Value, points: Value| {
+    let long = "ñ".repeat(40);
+    let write = |name: &str, eye: Value, points: Value| {
         let mut data = blank.clone();
-        (data["name"], data["author"]) = ("ñ".repeat(40).into(), "Ana".into());
+        (data["name"], data["author"]) = (name.into(), "Ana".into());
         (data["face"]["eye"], data["points"]) = (eye, points);
         std::fs::write(folder.join("character.json"), data.to_string()).unwrap();
     };
@@ -905,15 +957,16 @@ async fn the_real_program_and_ymd_agree() {
         (&small[..], json!([8, 8]), shortest),
         (&whole[..], json!([40, 50]), longest),
     ] {
-        write(eye.clone(), points);
+        write(&long, eye.clone(), points);
         paint(cells);
         let started = Instant::now();
         let trial = h.characters.try_out(folder.clone()).await.unwrap();
         let took = started.elapsed();
+        assert!(took < LIMIT, "{took:?}");
         assert_eq!((trial.fault, trial.piece), (None, None), "{eye}");
         let character = trial.character.unwrap();
         assert_eq!(character.license, "CC-BY-4.0");
-        assert_eq!(character.data.name, "ñ".repeat(40));
+        assert_eq!(character.data.name, long);
         assert_eq!(
             json!(character.data.face.eye),
             json!({ "w": eye[0].as_f64(), "h": eye[1].as_f64() })
@@ -926,7 +979,27 @@ async fn the_real_program_and_ymd_agree() {
     let opened = h.opened();
     assert!(opened.iter().all(|one| one.len() <= 6000), "{opened:?}");
 
-    write(json!([19, 27]), json!({}));
+    // They agree on what a name is.
+    paint(&small);
+    for (name, is_fine) in [
+        (" Ana  López ", true),
+        ("می\u{200c}خواهم", true),
+        ("葛\u{e0100}城", true),
+        ("👩🏽\u{200d}🎤 ❤\u{fe0f}", true),
+        ("Ana\u{3164}", false),
+        ("\u{2800}", false),
+        ("Ana\u{e0041}", false),
+        ("Ana\u{200d}", false),
+        ("歌\u{180b}", false),
+    ] {
+        write(name, json!([19, 27]), json!({}));
+        let trial = h.characters.try_out(folder.clone()).await.unwrap();
+        assert_eq!(trial.fault.is_none(), is_fine, "{name:?}");
+        let shown = trial.character.map(|one| one.data.name);
+        assert_eq!(shown.as_deref(), is_fine.then(|| name.trim()));
+    }
+
+    write("Ana", json!([19, 27]), json!({}));
     let mut wrong = small;
     wrong[0].0 = 0;
     paint(&wrong);
@@ -955,7 +1028,7 @@ async fn a_real_gallery_is_understood() {
     let _list = serve(&server, "/gallery.json", read("gallery.json"));
     let dir = tempfile::tempdir().unwrap();
     let key = key.lines().nth(1);
-    let h = ymd(dir.path(), &server.base_url(), key, CALM);
+    let h = ymd(dir.path(), &server.base_url(), key);
     let offered = h.offered().await;
     assert!(!offered.is_empty());
     for (id, version, _) in &offered {

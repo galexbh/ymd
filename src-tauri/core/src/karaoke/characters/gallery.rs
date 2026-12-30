@@ -94,3 +94,55 @@ pub async fn sheet(gallery: &str, entry: &Entry, dest: &Path) -> CmdResult<()> {
     })
     .await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use httpmock::prelude::*;
+    use pretty_assertions::assert_eq;
+    use sha2::{Digest, Sha256};
+
+    /// Its sheet is `what`, as the list says.
+    fn entry(what: &[u8]) -> Entry {
+        let file = include_bytes!("../../../tests/fixtures/gallery/first.json");
+        let key = include_str!("../../../tests/fixtures/gallery/key.pub");
+        let list = list::read(file, key.lines().last().unwrap()).ok().unwrap();
+        Entry {
+            bytes: what.len() as u64,
+            sha256: hex::encode(Sha256::digest(what)),
+            ..list.entries.into_iter().next().unwrap()
+        }
+    }
+
+    /// Nobody between ymd and the gallery can give another list, nor know which character it is.
+    #[tokio::test]
+    async fn nothing_goes_without_https() {
+        let server = MockServer::start_async().await;
+        let asked = server.mock(|when, then| {
+            when.any_request();
+            then.status(200);
+        });
+        assert!(GALLERY.starts_with("https://"));
+        let http = client(GALLERY).unwrap();
+        let failed = http.get(server.base_url()).send().await.unwrap_err();
+        assert!(failed.is_builder(), "{failed:?}");
+        assert_eq!(asked.calls(), 0);
+    }
+
+    /// Not even if who signs the list was wrong.
+    #[tokio::test]
+    async fn only_a_picture_is_a_sheet() {
+        let what = b"<svg onload=\"a\"/>";
+        let server = MockServer::start_async().await;
+        let sheet_of = server.mock(|when, then| {
+            when.path("/xolo-1/1.png");
+            then.status(200).body(what);
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let came = sheet(&server.base_url(), &entry(what), &dir.path().join("a")).await;
+        let failed = came.unwrap_err();
+        assert_eq!(failed.code, ErrorCode::GalleryUntrusted);
+        assert!(failed.detail.contains("not a sheet"), "{}", failed.detail);
+        assert_eq!(sheet_of.calls(), 1);
+    }
+}
