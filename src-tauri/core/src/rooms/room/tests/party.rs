@@ -14,9 +14,14 @@ pub fn card(name: &str) -> Card {
 }
 
 /// What the server says when somebody comes in.
-pub fn comes(you: u8, people: &[u8], away: &[u8]) -> FromServer {
+pub fn comes(you: u8, people: &[u8], away: &[(u8, i64)]) -> FromServer {
+    let away = away.iter();
+    let away: Vec<_> = away
+        .map(|(id, left)| format!(r#"{{"id":{id},"left":{left}}}"#))
+        .collect();
+    let away = away.join(",");
     let said = format!(
-        r#"{{"t":"in","you":{you},"seat":"abc","left":60,"people":{people:?},"away":{away:?}}}"#
+        r#"{{"t":"in","you":{you},"seat":"abc","left":60,"people":{people:?},"away":[{away}]}}"#
     );
     FromServer::read(&said).unwrap()
 }
@@ -246,7 +251,7 @@ impl Party {
     }
 
     /// The state of each turn, which has to be the same for everybody.
-    pub fn table(&self) -> Vec<(u8, RoomTurnState, Option<u32>)> {
+    pub fn table(&self) -> Vec<(u16, RoomTurnState, Option<u32>)> {
         let of = |state: &State| -> Vec<_> {
             let turns = state.room().turns.iter();
             let points = |turn: &crate::model::RoomTurn| turn.score.as_ref().map(|s| s.points);

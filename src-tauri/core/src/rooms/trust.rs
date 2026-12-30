@@ -1,6 +1,6 @@
 //! What others say, before it is used: what can be stays, and the rest is as if nobody said it.
 
-use super::say::{Card, Chosen, Person, Points};
+use super::say::{Card, Chosen, Gone, Person, Points};
 use crate::karaoke::{lyrics, name_of, share::Beat, talk, LONGEST};
 use crate::model::RoomCharacter;
 
@@ -40,6 +40,14 @@ pub fn person(person: &Person) -> Person {
         id: person.id,
         name: name_of(&person.name),
         character: character(person.character.clone()),
+    }
+}
+
+pub fn gone(gone: &Gone) -> Gone {
+    Gone {
+        id: gone.id,
+        name: name_of(&gone.name),
+        character: character(gone.character.clone()),
     }
 }
 

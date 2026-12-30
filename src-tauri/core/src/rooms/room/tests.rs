@@ -1,4 +1,5 @@
 mod cuts;
+mod gone;
 mod party;
 mod seen;
 
@@ -448,7 +449,7 @@ fn whoever_leaves_or_is_put_out_sings_no_more() {
     assert_eq!(party.all[0].room().invitation.as_deref(), Some("new"));
     assert_eq!(
         party.table(),
-        [(1, Left, None), (2, Next, None), (1, Left, None)]
+        [(256, Left, None), (2, Next, None), (256, Left, None)]
     );
     assert_eq!(party.all[1].room().turns[0].name, "Guest 1");
     assert_eq!(party.singer, Some(2));
@@ -475,7 +476,7 @@ fn who_the_host_does_not_know_is_put_out() {
     host.knock(12, Some(card("Caro")));
     host.answer(12, true).unwrap();
     host.lost();
-    let to_do = host.server(comes(0, &[0, 1, 2], &[1]), Some(&door), 0);
+    let to_do = host.server(comes(0, &[0, 1, 2], &[(1, 92)]), Some(&door), 0);
     assert!(matches!(&to_do[0], Do::Ask(ToServer::Open { door: said }) if said == door.text()));
     assert_eq!(puts_out(&to_do, &door), [1, 2]);
     assert_eq!(host.room().people.len(), 1);

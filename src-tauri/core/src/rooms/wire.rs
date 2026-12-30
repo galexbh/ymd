@@ -20,6 +20,8 @@ pub const HOST: u8 = 0;
 pub const ALL: u8 = 255;
 /// The longest room there is, in seconds.
 const LONGEST: u64 = 4 * 60 * 60;
+/// How long the place of somebody without a connection waits, in seconds.
+pub const PLACE_WAITS: i64 = 2 * 60;
 /// The letters that a seat can have.
 const SEAT_MAX: usize = 128;
 
@@ -96,6 +98,13 @@ impl Seat {
     }
 }
 
+/// Somebody without a connection, and the seconds that their place still waits for them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Absent {
+    pub id: u8,
+    pub left: i64,
+}
+
 /// What the server says. No `Debug`: it has a seat.
 #[derive(Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -108,7 +117,7 @@ pub enum FromServer {
         people: Vec<u8>,
         /// Those of them who lost the connection.
         #[serde(default)]
-        away: Vec<u8>,
+        away: Vec<Absent>,
     },
     Wait,
     /// Whoever calls has a number of their own until they are let in.
@@ -149,13 +158,20 @@ impl FromServer {
         }
         let mut said = serde_json::from_str(text).ok()?;
         if let Self::In {
-            you, seat, left, ..
+            you,
+            seat,
+            left,
+            away,
+            ..
         } = &mut said
         {
             if *you == ALL || !seat.is_good() {
                 return None;
             }
             *left = (*left).min(LONGEST);
+            for absent in away {
+                absent.left = absent.left.clamp(0, PLACE_WAITS);
+            }
         }
         Some(said)
     }
@@ -222,7 +238,7 @@ mod tests {
         ] {
             assert_eq!(serde_json::to_string(&asked).unwrap(), text);
         }
-        let said = r#"{"t":"in","you":3,"seat":"a-b_C","left":14400,"people":[0,3],"away":[0]}"#;
+        let said = r#"{"t":"in","you":3,"seat":"a-b_C","left":14400,"people":[0,3],"away":[{"id":0,"left":92}]}"#;
         let Some(FromServer::In {
             you,
             seat,
@@ -234,7 +250,8 @@ mod tests {
             panic!("it is in");
         };
         assert_eq!((you, seat.text(), left), (3, "a-b_C", 14400));
-        assert_eq!((people, away), (vec![0, 3], vec![0]));
+        assert_eq!(people, [0, 3]);
+        assert_eq!(away, [Absent { id: 0, left: 92 }]);
         for (why, is) in [
             ("refused", Why::Refused),
             ("put_out", Why::PutOut),

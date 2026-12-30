@@ -28,6 +28,7 @@ const PER_SECOND: f64 = 20.0;
 const MARGIN: f64 = 60.0;
 const COMING_IN: f64 = 15.0;
 const MESSAGE_BYTES: usize = 4096;
+const PLACE_WAITS: Duration = Duration::from_secs(120);
 
 /// Something that went through the server.
 #[derive(Debug, Clone)]
@@ -102,7 +103,17 @@ struct Member {
     seat: String,
     /// The number of their connection, and where to write to it.
     socket: Option<(u64, mpsc::UnboundedSender<Message>)>,
+    /// When they lost the last one.
+    gone: Instant,
     budget: (f64, Instant),
+}
+
+impl Member {
+    /// The seconds that their place still waits.
+    fn left(&self) -> u64 {
+        let left = PLACE_WAITS.saturating_sub(self.gone.elapsed());
+        left.as_millis().div_ceil(1000) as u64
+    }
 }
 
 #[derive(Default)]
@@ -313,6 +324,7 @@ impl Room {
             card: String::new(),
             seat: format!("seat-{:017}", self.seats),
             socket: None,
+            gone: Instant::now(),
             budget: budget(),
         }
     }
@@ -432,7 +444,9 @@ impl Room {
 
     fn welcomes(&mut self, id: u8) {
         let away = self.people.iter().filter(|(_, m)| m.socket.is_none());
-        let away: Vec<_> = away.map(|(id, _)| *id).collect();
+        let away: Vec<_> = away
+            .map(|(id, member)| json!({ "id": id, "left": member.left() }))
+            .collect();
         let people: Vec<_> = self.people.keys().copied().collect();
         let member = &self.people[&id];
         let welcome = json!({ "t": "in", "you": id, "seat": member.seat, "left": 14_400,
@@ -607,7 +621,7 @@ impl Room {
             Self::send(member, &json!({ "t": "out", "why": why }));
             Self::write(member, Message::Close(None));
         }
-        member.socket = None;
+        (member.socket, member.gone) = (None, Instant::now());
     }
 
     fn cuts(&mut self, id: u8, why: Option<&str>) {

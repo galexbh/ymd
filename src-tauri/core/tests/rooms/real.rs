@@ -134,7 +134,7 @@ async fn the_real_server_and_the_real_program() {
     println!("it took {came} bytes for each one");
     // None of the messages of the server is of more than 4096.
     assert!(came > 2 * 4096, "it is too short to go in parts");
-    ana.rooms.turns(&[1, 0], SingDifficulty::Easy).unwrap();
+    ana.rooms.turns(&[1, 0, 3], SingDifficulty::Easy).unwrap();
     ana.rooms.start().unwrap();
     beto.until("their turn", |room| room.playing).await;
 
@@ -148,7 +148,18 @@ async fn the_real_server_and_the_real_program() {
     }
     since("the three hear Beto");
     tokio::time::sleep(Duration::from_secs(15)).await;
-    ways[2].cut(Duration::from_secs(4)).await;
+    // Dani comes back while Caro is not there, and sees the same time as the others for her.
+    let meanwhile = async {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        ways[3].cut(Duration::from_millis(100)).await;
+        dani.until("lost", |room| room.phase == RoomPhase::Lost)
+            .await;
+        dani.is_in().await;
+        let [ana, dani] = [ana, dani].map(|ymd| ymd.room().people[2].away_until.unwrap());
+        println!("Caro is waited for {} ms more for Dani", dani - ana);
+        assert!((dani - ana).abs() < 2000);
+    };
+    tokio::join!(ways[2].cut(Duration::from_secs(6)), meanwhile);
     let moments = seen(caro);
     caro.is_in().await;
     since("Caro is back");
@@ -167,6 +178,22 @@ async fn the_real_server_and_the_real_program() {
     };
     dani.until("out", |room| room.phase == out).await;
     since("Dani is out");
+    // Whoever comes in now did not know Dani, and sees who had that turn.
+    let origin = format!("http://{server}");
+    let eva = Ymd::at("Eva", origin, None, Patience::default());
+    let invitation = ana.room().invitation.unwrap();
+    eva.rooms.join(&invitation, eva.me()).await.unwrap();
+    let room = ana.until("a knock", |room| !room.knocks.is_empty()).await;
+    ana.rooms.answer(room.knocks[0].call, true).unwrap();
+    for ymd in [&eva, ana, beto, caro] {
+        let has = |room: &Room| room.turns.len() == 3 && room.turns[2].who > 255;
+        let room = ymd.until("the turn of Dani", has).await;
+        assert_eq!(room.turns[2].name, "Dani");
+        assert_eq!(room.turns[2].state, Turn::Left);
+    }
+    eva.rooms.leave().await;
+    ana.until("Eva left", |room| room.people.len() == 3).await;
+    since("Eva saw who Dani was");
     tokio::time::sleep(Duration::from_secs(62).saturating_sub(singing.elapsed())).await;
     let up = ways[1].passed()[0] - before[0];
     let seconds = singing.elapsed().as_secs_f64();

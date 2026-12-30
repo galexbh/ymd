@@ -1754,8 +1754,8 @@ pub enum RoomTurnState {
 #[serde(rename_all = "camelCase")]
 pub struct RoomTurn {
     pub turn: u32,
-    /// [`RoomPerson::id`].
-    pub who: u8,
+    /// [`RoomPerson::id`], or from 256 on if they are no longer in the room: each of those has their own.
+    pub who: u16,
     /// They may no longer be there when the table is shown.
     pub name: String,
     pub character: Option<RoomCharacter>,

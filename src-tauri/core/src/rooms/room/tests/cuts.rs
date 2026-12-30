@@ -1,6 +1,6 @@
 //! What the room is after somebody loses the connection, or the server loses the room.
 
-use super::party::{again, Party};
+use super::party::{again, comes, Party};
 use super::*;
 use pretty_assertions::assert_eq;
 
@@ -39,7 +39,7 @@ fn who_left_while_the_host_was_away_is_no_turn() {
     party.server(1, FromServer::Left { id: 2 });
     party.all.pop();
     party.comes_back(0);
-    assert_eq!(party.table(), [(0, Done, Some(8420)), (2, Left, None)]);
+    assert_eq!(party.table(), [(0, Done, Some(8420)), (256, Left, None)]);
     for state in &party.all {
         assert!(!state.room().playing);
     }
@@ -111,6 +111,99 @@ fn who_is_at_the_door_again_is_as_who_just_knocked() {
     assert_eq!(party.all[0].room().people[1].copy, RoomCopy::Ready);
     party.play(&[1]);
     party.begin(1);
+}
+
+/// The host loses the connection, and the server the room. Gives the host, who sings again.
+fn starts_over(party: &mut Party) -> &mut State {
+    party.cut(0);
+    party.server(0, again(0, &[0]));
+    &mut party.all[0]
+}
+
+/// Somebody calls with this name, and the host lets them in.
+fn comes_back(host: &mut State, id: u8, name: &str) {
+    let call = u32::from(id) + 40;
+    host.knock(call, Some(card(name)));
+    host.answer(call, true).unwrap();
+    host.server(FromServer::Joined { id, call }, None, 0);
+}
+
+fn turns_of(host: &State) -> Vec<(u16, RoomTurnState)> {
+    let turns = host.room().turns.iter();
+    turns.map(|turn| (turn.who, turn.state)).collect()
+}
+
+/// F6: the server lost the room while the host sang. Whoever waited for their turn did not sing it, and
+/// has it again once they are back.
+#[test]
+fn whoever_waited_for_their_turn_still_has_it() {
+    let mut party = Party::of(3);
+    party.choose();
+    party.play(&[0, 1, 2, 1]);
+    let go = party.begin(0);
+    let host = starts_over(&mut party);
+    assert_eq!(
+        turns_of(host),
+        [(0, Next), (256, Left), (257, Left), (256, Left)]
+    );
+    host.resume(go).unwrap();
+    // They come in another order, so their numbers are others.
+    comes_back(host, 1, "Guest 2");
+    let turns = [(0, Singing), (256, Left), (1, Next), (256, Left)];
+    assert_eq!(turns_of(host), turns);
+    // Nobody else gets one, nor anybody twice.
+    comes_back(host, 2, "Eva");
+    comes_back(host, 3, "Guest 2");
+    assert_eq!(turns_of(host), turns);
+    comes_back(host, 4, "Guest 1");
+    assert_eq!(
+        turns_of(host),
+        [(0, Singing), (4, Next), (1, Next), (4, Next)]
+    );
+    // If it happens once more, it is the same.
+    host.lost();
+    host.server(comes(0, &[0], &[]), None, 0);
+    host.resume(go).unwrap();
+    comes_back(host, 1, "Guest 1");
+    assert_eq!(
+        turns_of(host),
+        [(0, Singing), (1, Next), (258, Left), (1, Next)]
+    );
+}
+
+/// What somebody had begun is not given back, nor what its time went by of: it would stop who sings now.
+#[test]
+fn nobody_sings_twice_after_the_room_was_lost() {
+    let mut party = Party::of(3);
+    party.choose();
+    party.play(&[1, 0, 2, 0, 2, 1]);
+    let go = party.begin(1);
+    party.sings(1, go);
+    let host = starts_over(&mut party);
+    let (go, _) = host.begin().unwrap();
+    host.ends(go, Ended::Sung(GOOD));
+    let (go, _) = host.begin().unwrap();
+    comes_back(host, 1, "Guest 2");
+    comes_back(host, 2, "Guest 1");
+    assert_eq!(
+        turns_of(host),
+        [
+            (256, Left),
+            (0, Done),
+            (257, Left),
+            (0, Singing),
+            (1, Next),
+            (2, Next)
+        ]
+    );
+    assert!(host.is_now(go));
+    // Another table is another thing.
+    host.lost();
+    host.server(comes(0, &[0], &[]), None, 0);
+    host.stop().unwrap();
+    host.start().unwrap();
+    comes_back(host, 1, "Guest 2");
+    assert_eq!(turns_of(host), [(0, Next); 2]);
 }
 
 /// Between coming in again and hearing which song it is, there is none: nobody has it ready.

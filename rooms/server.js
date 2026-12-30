@@ -169,14 +169,19 @@ export class Room {
   }
 
   #welcome(person) {
+    const now = Date.now();
     const people = [...this.#people.values()];
+    const away = people.filter(({ socket }) => !socket);
     this.#send(person, {
       t: "in",
       you: person.id,
       seat: person.seat,
-      left: Math.ceil((this.#ends - Date.now()) / SECOND),
+      left: Math.ceil((this.#ends - now) / SECOND),
       people: people.map(({ id }) => id),
-      away: people.filter(({ socket }) => !socket).map(({ id }) => id),
+      // The clock looks every few seconds, so there can be a seat whose time is already over.
+      away: away.map(({ id, since }) => {
+        return { id, left: Math.max(0, Math.ceil((since + AWAY_TIME - now) / SECOND)) };
+      }),
     });
   }
 

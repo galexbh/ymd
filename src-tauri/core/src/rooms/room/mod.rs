@@ -9,6 +9,8 @@
 //!   one, so what is still on its way from the one before is of no turn.
 //! - Nothing here is written in a log.
 
+mod gone;
+mod owed;
 mod people;
 mod song;
 mod turns;
@@ -16,10 +18,10 @@ mod turns;
 use super::beat::Go;
 use super::invite::Door;
 use super::parts::Parts;
-use super::say::{self, Card, Chosen, Order, Points, Said};
+use super::say::{self, Card, Chosen, Gone, Order, Points, Said};
 use super::sheet::Sheet;
 use super::trust;
-use super::wire::{FromServer, Seat, ToServer, Why, ALL, HOST};
+use super::wire::{FromServer, Seat, ToServer, Why, ALL, HOST, PLACE_WAITS};
 use crate::karaoke::share::Beat;
 use crate::model::{
     CommandError, JobId, Room, RoomCopy, RoomOut, RoomPerson, RoomPhase, RoomSong, SingDifficulty,
@@ -30,9 +32,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use turns::Begun;
 pub use turns::Ended;
-
-/// How long the place of somebody without a connection waits, in milliseconds.
-const PLACE_WAITS: i64 = 2 * 60 * 1000;
 
 /// What there is to do after something happens, in this order.
 pub enum Do {
@@ -87,6 +86,12 @@ pub struct State {
     go: Option<Go>,
     /// How the turn that is sung began, here or somewhere else.
     begun: Option<Begun>,
+    /// For the host, the turns that each one still had when the server lost the room.
+    owed: Vec<Vec<u32>>,
+    /// For the host, the number of the next one who leaves and has something in the table.
+    next_gone: u16,
+    /// For a guest, those of the table who are no longer here, as the host says.
+    gone: Vec<Gone>,
     /// What was done in the last turn from here, until the table of the host has it.
     done: Option<(u32, Points)>,
     /// What everybody was told of the own copy.
@@ -112,6 +117,11 @@ fn empty(room_id: JobId, server: String) -> Room {
         muted: false,
         unheard: false,
     }
+}
+
+/// When the place of somebody stops waiting for them, if they have `left` seconds at `now`.
+fn waits_until(now: i64, left: i64) -> i64 {
+    now.saturating_add(left.saturating_mul(1000))
 }
 
 fn wrong(why: &str) -> CommandError {
@@ -143,6 +153,9 @@ impl State {
             singer: None,
             go: None,
             begun: None,
+            owed: Vec::new(),
+            next_gone: gone::FIRST,
+            gone: Vec::new(),
             done: None,
             copy: None,
         }
@@ -199,9 +212,10 @@ impl State {
                 }
                 let left = i64::try_from(left).unwrap_or(0).saturating_mul(1000);
                 self.room.ends_at = now.saturating_add(left);
-                // Nobody says since when. They have that at most.
-                let until = now.saturating_add(PLACE_WAITS);
-                self.away = away.into_iter().map(|id| (id, until)).collect();
+                let away = away.into_iter();
+                self.away = away
+                    .map(|one| (one.id, waits_until(now, one.left)))
+                    .collect();
                 self.comes_in(you, &people, door)
             }
             // The host calls at no door.
@@ -215,7 +229,7 @@ impl State {
             FromServer::Joined { id, call } => self.joined(id, call, door),
             FromServer::Away { id } => {
                 self.away.retain(|(other, _)| *other != id);
-                self.away.push((id, now.saturating_add(PLACE_WAITS)));
+                self.away.push((id, waits_until(now, PLACE_WAITS)));
                 self.shows_away();
                 self.cut(id)
             }
@@ -257,16 +271,19 @@ impl State {
         self.before = before.or(self.before.take());
         self.told.clear();
         self.away.clear();
+        self.gone.clear();
         (self.seat, self.go) = (None, None);
         (self.begun, self.done) = (None, None);
         vec![Do::Hush]
     }
 
     /// The server lost the room, and this is another one with the same name: nobody is who they were.
-    /// The host keeps the song and what was sung, and tells it to whoever comes in again.
+    /// The host keeps the song and what was sung, and tells it to whoever comes in again. Who still had to
+    /// sing can do it if they are back in time.
     fn starts_over(&mut self) {
         let others = self.room.people.iter().map(|person| person.id);
         let others: Vec<_> = others.filter(|id| *id != HOST).collect();
+        self.owes(&others);
         for id in others {
             self.forget(id);
         }
@@ -347,7 +364,7 @@ impl State {
         self.room.knocks.clear();
         let me = self.room.me;
         self.rests(me);
-        if !self.current().is_some_and(|turn| turn.who == me) {
+        if !self.current().is_some_and(|turn| turns::is_of(turn, me)) {
             self.go = None;
         }
         vec![Do::Rest]
@@ -372,7 +389,7 @@ impl State {
             if let Some(song) = self.song.as_ref() {
                 to_do.push(Do::Hand(to, song.number, Arc::clone(&song.texts)));
             }
-            to_do.push(Do::Tell(to, self.table()));
+            to_do.extend(self.tells_turns(to));
         } else if to == HOST || to == ALL {
             // Sealed with their number: who has it is not only what the server says.
             to_do.push(Do::Say(HOST, Said::Card(self.mine.clone())));
@@ -434,6 +451,10 @@ impl State {
             }
             Order::Song { song, is } => self.changes_song(song, is),
             Order::Part { song, part, data } => self.takes(song, part, &data),
+            Order::Gone { gone } => {
+                self.takes_gone(&gone);
+                Vec::new()
+            }
             Order::Turns {
                 turns,
                 difficulty,
