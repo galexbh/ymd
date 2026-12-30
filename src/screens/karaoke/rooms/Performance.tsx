@@ -11,7 +11,7 @@ import { useRoomStage } from "../../../store/roomStage";
 import { delayOf, lagOf, microphoneOf, useSinging } from "../../../store/singing";
 import { Icon, cx } from "../../../ui";
 import { NotesBoard } from "../NotesBoard";
-import { Head, Level, Lyrics, Volume } from "../parts";
+import { Head, Level, Lyrics, Sync, Volume } from "../parts";
 import { phaseOf } from "../singer";
 import type { Scene } from "../stage/show";
 import { Theater } from "../stage/Theater";
@@ -19,7 +19,8 @@ import { useStage } from "../stage/useStage";
 import { useStreak } from "../stage/useStreak";
 import { Answers } from "./Answers";
 import { leaveRoom, useAsk } from "./ask";
-import { hostOf, performerOf } from "./people";
+import { answer } from "./invitation";
+import { hostOf, performerOf, personOf } from "./people";
 import { RoomPlayer, isGone } from "./player";
 import { Queue } from "./Queue";
 import { RoomResults } from "./Results";
@@ -35,10 +36,14 @@ import {
   type Table,
 } from "./table";
 import { useCover } from "./useCover";
+import { useLate } from "./useLate";
 import k from "../sing.module.css";
 import s from "./singing.module.css";
 
 const NO_NOTES: KaraokeNote[] = [];
+/** From when somebody begins until they are heard, «3, 2, 1» goes by. With more than this, their
+ * voice is not going to come by itself. */
+const COMES_MS = 8000;
 
 /** What the song is sung with, and what its music does, which the stage can do without. */
 interface Song {
@@ -123,8 +128,8 @@ export function Performance({
   const giveUp = () => ask(api.roomPass());
   /** somebody at the door, who only the host hears */
   const knock = room.knocks.length > 0 ? room.knocks[0] : null;
-  const answer = (call: number, comesIn: boolean) => {
-    ask(comesIn ? api.roomAdmit(call) : api.roomRefuse(call));
+  const answers = (call: number, comesIn: boolean) => {
+    ask(answer(room, call, comesIn));
     // The button goes away with them, and the keys still have to work.
     screen.current?.focus({ preventScroll: true });
   };
@@ -140,18 +145,27 @@ export function Performance({
   useEffect(() => player.setDelay(delay), [player, delay]);
 
   // ───────────── what is going on ─────────────
-  const away = (turn && table.people.find((one) => one.id === turn.who)?.awayUntil) ?? null;
+  const other = turn && !mine ? personOf(table, turn.who) : undefined;
+  const away = other?.awayUntil ?? null;
+  /** what the player has is of this turn */
+  const here = singing || tail >= 0;
   /** they are singing, or about to */
-  const goes = singing || tail >= 0 || (!!turn && !mine && turn.state === "singing");
+  const goes = here || (!!turn && !mine && turn.state === "singing");
+  /** they began, and nothing of what they sing was heard yet */
+  const silent = tail < 0 || state?.phase === "loading";
+  const waited = goes && !singing && !deaf && silent;
+  const late = useLate(waited, COMES_MS);
   const phase = over
     ? "results"
-    : !mine && away !== null
+    : away !== null
       ? "gone"
       : !goes
         ? "next"
-        : singing || tail >= 0 || deaf
+        : !waited
           ? phaseOf(view)
-          : "opening";
+          : late
+            ? "paused"
+            : "coming";
   const stopped = phase === "paused" || phase === "failed";
   const plays = goes && !stopped && phase !== "gone";
 
@@ -195,10 +209,7 @@ export function Performance({
   // ───────────── the stage ─────────────
   const [stage, saving, saveFrames] = useStage();
   const performers = useCharacters((st) => st.performers);
-  const faces = turns.map(({ who, name }) => {
-    const person = table.people.find((one) => one.id === who);
-    return performerOf(person ?? { name, character: null }, performers);
-  });
+  const faces = turns.map((one) => performerOf(one, performers));
   const ranked = over ? rankingOf(turns) : [];
   const before = beforeIn(turns, over ? turns.length : at);
   const seats = over
@@ -216,18 +227,28 @@ export function Performance({
     ? { at: "results", who, record: false }
     : phase === "next"
       ? { at: "turn", who }
-      : { at: ["gone", "opening", "failed"].includes(phase) ? "closed" : "song", who };
+      : { at: !here || ["gone", "opening", "failed"].includes(phase) ? "closed" : "song", who };
   const streak = useStreak(player);
-  const score = singing || tail >= 0 ? (state?.score ?? null) : (turn?.score ?? null);
+  const score = here ? (state?.score ?? null) : (turn?.score ?? null);
   const notes = loaded?.sheet.notes ?? NO_NOTES;
   const theater = stage !== "none";
   const quiet = over || phase === "next" || phase === "gone";
+  const said = over
+    ? t("karaoke.results.title")
+    : phase === "gone"
+      ? t("karaoke.room.sing.gone", { name: turn.name })
+      : mine
+        ? t("karaoke.room.sing.yourTurn")
+        : phase === "coming"
+          ? t("karaoke.room.sing.comes", { name: turn.name })
+          : t(`karaoke.room.sing.${phase === "next" ? "theirTurn" : "sings"}`, { name: turn.name });
   const board = !quiet && (
     <NotesBoard
       notes={notes}
       difficulty={difficulty}
       singer={player}
-      last={singing || tail >= 0 ? (state?.score?.last ?? null) : null}
+      last={here ? (state?.score?.last ?? null) : null}
+      says={phase === "coming" ? said : null}
     />
   );
   const cover = useCover(song);
@@ -241,13 +262,6 @@ export function Performance({
         ? t("karaoke.room.sing.afterYou")
         : t("karaoke.room.sing.after", { name: next.name }),
     ];
-  const said = over
-    ? t("karaoke.results.title")
-    : phase === "gone"
-      ? t("karaoke.room.sing.gone", { name: turn.name })
-      : mine
-        ? t("karaoke.room.sing.yourTurn")
-        : t(`karaoke.room.sing.${phase === "next" ? "theirTurn" : "sings"}`, { name: turn.name });
   const previous = before >= 0 ? turns[before] : undefined;
   return (
     <section
@@ -269,13 +283,13 @@ export function Performance({
         title={song.title}
         length={loaded?.sheet.ms ?? song.ms}
         singer={player}
-        begun={over || singing || tail >= 0}
+        begun={over || here}
         who={{
           name: named(lead.who, lead.name),
           note: [t(`karaoke.before.${difficulty}`), ...(comes || [])].join(" · "),
         }}
         points={over ? (ranked[0]?.points ?? 0) : (score?.points ?? 0)}
-        streak={theater && !over ? (singing || tail >= 0 ? streak.count : 0) : null}
+        streak={theater && !over ? (here ? streak.count : 0) : null}
       />
       <div
         className={k.stage}
@@ -307,13 +321,16 @@ export function Performance({
           board
         )}
         <div className={k.band}>
-          {loaded && !quiet && phase !== "opening" && phase !== "failed" && (
-            <Lyrics
-              lines={loaded.sheet.lines}
-              marks={loaded.sheet.marks}
-              singer={player}
-              count={theater ? null : view.count || null}
-            />
+          {loaded && here && !quiet && phase !== "opening" && phase !== "failed" && (
+            <>
+              <Lyrics
+                lines={loaded.sheet.lines}
+                marks={loaded.sheet.marks}
+                singer={player}
+                count={theater ? null : view.count || null}
+              />
+              {plays && !leaving && <Sync className={s.sync} />}
+            </>
           )}
           {phase === "opening" && (
             <p className={k.opening} role="status">
@@ -368,7 +385,9 @@ export function Performance({
             onLeave={() => setLeaving(true)}
           />
         ) : (
-          phase === "paused" && <TheirPause name={turn.name} why={view.why} onSkip={skip} />
+          phase === "paused" && (
+            <TheirPause name={turn.name} why={late ? "waiting" : view.why} onSkip={skip} />
+          )
         )}
       </div>
       <footer className={k.foot}>
@@ -394,9 +413,9 @@ export function Performance({
             {t("karaoke.room.voice.mute")}
           </button>
         )}
-        {plays && turn && (
+        {plays && turn && phase !== "coming" && (
           <div className={cx(k.mic, s.hears)}>
-            <Icon icon={mine ? Mic : Ear} size={16} />
+            <Icon icon={mine ? Mic : other?.muted ? EarOff : Ear} size={16} />
             <span>
               {mine
                 ? t(`karaoke.room.sing.${room.muted ? "youAreNot" : "youAreHeard"}`)
@@ -409,10 +428,17 @@ export function Performance({
           // In the place of the turns, so that neither the notes nor the lyrics move.
           <div className={s.caller} data-testid="room-caller">
             <span aria-hidden="true">{t("karaoke.room.door.knock", { name: knock.name })}</span>
-            <Answers knock={knock} onAnswer={answer} />
+            <Answers knock={knock} onAnswer={answers} />
           </div>
         ) : (
-          <Queue turns={turns} at={at} begun={goes} away={away} me={me} faces={faces} />
+          <Queue
+            turns={turns}
+            at={at}
+            begun={goes && phase !== "coming"}
+            away={away}
+            me={me}
+            faces={faces}
+          />
         )}
         {plays && turn && (
           <div className={cx(k.volumes, s.volumes)}>
@@ -421,7 +447,8 @@ export function Performance({
               value={music}
               onChange={(value) => useKaraoke.setState({ volume: { ...volume, music: value } })}
             />
-            {!mine && (
+            {other?.muted && <p>{t("karaoke.room.sing.silent", { name: turn.name })}</p>}
+            {!mine && !other?.muted && (
               <Volume
                 label={t("karaoke.room.sing.voiceOf", { name: turn.name })}
                 value={others}

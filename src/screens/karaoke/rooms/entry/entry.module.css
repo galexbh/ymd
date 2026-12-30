@@ -1,5 +1,6 @@
 /* The way into a room: the theater of paper, and under it what there is to do. */
 .page {
+  container-type: inline-size;
   --page-x: var(--space-6);
   display: flex;
   flex-direction: column;
@@ -17,6 +18,13 @@
   grid-template-columns: minmax(0, 1.5fr) minmax(15rem, 1fr);
   gap: var(--space-5) clamp(var(--space-6), 4vw, 5rem);
   max-width: 66rem;
+}
+/* With large letters there is no room for two: what is at the side goes under it. */
+@container (max-width: 40rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-6);
+  }
 }
 .main,
 .aside {

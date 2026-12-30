@@ -166,6 +166,7 @@
 }
 /* How the line went, as a paper tag by the place where it was sung. */
 .verdict,
+.said,
 .deaf {
   position: absolute;
   inset: auto auto var(--space-4) var(--space-6);
@@ -180,6 +181,7 @@
 .verdict {
   animation: verdict 1800ms var(--ease-out) forwards;
 }
+.said,
 .verdict[data-verdict="perfect"] {
   background: var(--sing-focus);
 }
@@ -229,7 +231,7 @@
   display: grid;
   grid-template-rows: minmax(0, 1.15fr) minmax(0, 1fr);
   height: 100%;
-  padding-inline: var(--space-8);
+  padding-inline: var(--side, var(--space-8));
   font-family: var(--font-display);
   text-align: center;
   text-wrap: balance;

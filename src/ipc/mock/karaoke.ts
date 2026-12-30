@@ -121,6 +121,12 @@ interface Turn extends SingTurn {
   shared: boolean;
 }
 
+/** A song that was closed after a long pause. */
+interface Left {
+  sing: SingState;
+  turn: Turn | null;
+}
+
 /** How what was sung for a room ended: to the end, because whoever sang left it, or for another
  * reason. */
 export type SharedEnd = SingScore | "left" | "cut";
@@ -140,7 +146,7 @@ export class MockKaraoke {
   private sing: SingState | null = null;
   private turn: Turn | null = null;
   /** The run that was closed in a long pause, to go on with it. */
-  private left: { sing: SingState; turn: Turn | null } | null = null;
+  private left: Left | null = null;
   /** Who gets how a turn of a room ended. */
   private ends: ((how: SharedEnd) => void) | null = null;
   /** The last run of somebody else that was closed, or that is over. */
@@ -282,14 +288,18 @@ export class MockKaraoke {
     this.watched.set(runId, tell);
   }
 
-  /** Opens it for a turn of a room. */
+  /** Opens it for a turn of a room. With `goesOn`, where it was if it was closed after a long pause. */
   async openShared(
     itemId: number,
     turn: SingTurn,
     ends: (how: SharedEnd) => void,
+    goesOn: boolean,
   ): Promise<SingState> {
     if (this.refuses) throw commandError(this.refuses, "it could not be opened");
-    const state = this.begin(itemId, { ...turn, ...FRESH, shared: true });
+    const left = goesOn && this.left?.turn?.shared ? this.left : null;
+    const state = left
+      ? this.goOn(itemId, left)
+      : this.begin(itemId, { ...turn, ...FRESH, shared: true });
     this.ends = ends;
     return state;
   }
@@ -312,7 +322,8 @@ export class MockKaraoke {
     const { sing } = this;
     if (sing?.runId !== runId || !this.isPlaying) return "aside";
     if (ms === null) {
-      if (sing.phase !== "paused") this.setSing({ phase: "paused", why: "waiting" });
+      // Until something of them is heard, nothing was lost.
+      if (sing.phase === "playing") this.setSing({ phase: "paused", why: "waiting" });
       return "on";
     }
     this.speak(ms);
@@ -330,6 +341,7 @@ export class MockKaraoke {
   /** Nobody sings for a room any more, here or somewhere else. */
   hush(): void {
     this.ends = null;
+    if (this.left?.turn?.shared) this.left = null;
     if (this.isPlaying && this.turn?.shared) this.clear();
   }
 
@@ -606,10 +618,14 @@ export class MockKaraoke {
   private async open({ itemId, turn, after }: SingRequest): Promise<SingState> {
     if (this.refuses) throw commandError(this.refuses, "it could not be opened");
     const { hasVoice } = this.find(itemId).song;
-    const left = after && this.left?.sing.runId === after ? this.left : null;
-    if (!left) return this.begin(itemId, hasVoice && turn ? { ...turn, ...FRESH } : null);
-    const score = left.sing.score && { ...left.sing.score, last: null };
-    return this.begin(itemId, left.turn, { ms: left.sing.ms, score });
+    const { left } = this;
+    if (after && left?.sing.runId === after && !left.turn?.shared) return this.goOn(itemId, left);
+    return this.begin(itemId, hasVoice && turn ? { ...turn, ...FRESH } : null);
+  }
+
+  private goOn(itemId: number, { sing, turn }: Left): SingState {
+    const score = sing.score && { ...sing.score, last: null };
+    return this.begin(itemId, turn, { ms: sing.ms, score });
   }
 
   private begin(itemId: number, turn: Turn | null, from: Partial<SingState> = {}): SingState {
@@ -709,9 +725,10 @@ export class MockKaraoke {
       if (!this.sing || !this.isPlaying) return;
       const quiet = (this.host.clock.now() - this.lastOrder) / this.host.speed;
       if (quiet >= CLOSE_MS) {
-        if (!this.turn?.shared) this.left = { sing: this.sing, turn: this.turn };
-        this.setSing({ phase: "ended", why: "silence" });
-        return this.endShared("cut");
+        this.left = { sing: this.sing, turn: this.turn };
+        // In a room it is still their turn, and nobody is told anything else.
+        this.ends = null;
+        return this.setSing({ phase: "ended", why: "silence" });
       }
       if (this.sing.phase === "playing") {
         const ms = Math.min(SONG_MS, this.sing.ms + POSITION_MS);

@@ -4,15 +4,36 @@ import { useCallback } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { toCommandError } from "../../../ipc/commands";
+import type { ErrorCode } from "../../../ipc/types";
 import { useNav } from "../../../store/nav";
 import { useRooms } from "../../../store/rooms";
 import { useToasts } from "../../../ui";
 
-export function complain(t: TFunction, e: unknown): void {
-  const { code } = toCommandError(e);
-  const [title, body] = [t(`error.${code}.title`), t(`error.${code}.action`)];
-  useToasts.getState().push({ tone: "error", title, body });
+/** What it says goes away by itself: whoever reads it can try again. */
+const TOLD_MS = 8000;
+/** the last one that was told */
+let told: number | null = null;
+
+/** Where nobody knows why, what ymd says is of a download, and here there is none. */
+export const troubleText = (t: TFunction, code: ErrorCode): { title: string; body: string } =>
+  code === "unknown"
+    ? { title: t("karaoke.room.trouble.title"), body: t("karaoke.room.trouble.body") }
+    : { title: t(`error.${code}.title`), body: t(`error.${code}.action`) };
+
+/** Something else is asked for, and what was told of the one before is of no more use. */
+export function settle(): void {
+  if (told !== null) useToasts.getState().dismiss(told);
+  told = null;
 }
+
+/** One at a time: the last one is what matters. */
+export function tell(text: { title: string; body: string }): void {
+  settle();
+  told = useToasts.getState().push({ tone: "error", timeout: TOLD_MS, ...text });
+}
+
+export const complain = (t: TFunction, e: unknown): void =>
+  tell(troubleText(t, toCommandError(e).code));
 
 /** Back to Karaoke, without the room. The one of whoever opened it is over for everybody. */
 export function leaveRoom(): void {
@@ -26,5 +47,11 @@ export function leaveRoom(): void {
 
 export function useAsk(): (order: Promise<unknown>) => void {
   const { t } = useTranslation();
-  return useCallback((order) => void order.catch((e: unknown) => complain(t, e)), [t]);
+  return useCallback(
+    (order) => {
+      settle();
+      void order.catch((e: unknown) => complain(t, e));
+    },
+    [t],
+  );
 }

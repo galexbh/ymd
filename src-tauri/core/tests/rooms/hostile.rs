@@ -23,7 +23,7 @@ use ymd_core::model::{
 use ymd_core::rooms::accept::accept;
 use ymd_core::rooms::beat::{self, Go};
 use ymd_core::rooms::invite::{encode, Invitation, ServerName};
-use ymd_core::rooms::link::{Entry, Link, News};
+use ymd_core::rooms::link::{Entry, Link, News, Patience};
 use ymd_core::rooms::parts;
 use ymd_core::rooms::queue::Queue;
 use ymd_core::rooms::say::{Card, Chosen, Order, Said};
@@ -124,6 +124,11 @@ const IN: &str = r#"{"t":"in","you":1,"seat":"aaaa","left":14000,"people":[0,1]}
 
 impl Hostile {
     async fn new() -> Self {
+        Self::that_says(Some(IN)).await
+    }
+
+    /// `first` is what it says to whoever comes, if it says something.
+    async fn that_says(first: Option<&'static str>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
         let (comes, came) = mpsc::channel(8);
@@ -145,7 +150,9 @@ impl Hostile {
                 );
                 tcp.write_all(answer.as_bytes()).await.unwrap();
                 let mut ws = WebSocketStream::from_raw_socket(tcp, Role::Server, None).await;
-                ws.send(Message::text(IN)).await.unwrap();
+                if let Some(first) = first {
+                    ws.send(Message::text(first)).await.unwrap();
+                }
                 // Nobody takes it once the test is over.
                 let _ = comes.send(ws).await;
             }
@@ -256,6 +263,32 @@ async fn a_server_that_says_too_much_is_left() {
     beto.until("it is left", |room| room.phase == LOST).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(server.times.load(Ordering::Relaxed), 1);
+}
+
+/// S7: one that answers the call and then says nothing is none, however long each time takes. Nobody
+/// waits for it without end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_server_that_says_nothing_is_left() {
+    let mut server = Hostile::that_says(None).await;
+    let patience = Patience {
+        silence: Duration::from_millis(400),
+        lost: Duration::from_millis(1500),
+        ..hurry()
+    };
+    let invitation = invitation();
+    let key = RoomKey::new(&invitation.room, &invitation.secret);
+    let address = format!("{}/v1/rooms/{}", server.origin, invitation.room.text());
+    let entry = Entry::Guest(invitation.door, card("Beto"));
+    let queue = Arc::new(Queue::default());
+    let (_link, mut news) = Link::open(address, entry, key, queue, patience).unwrap();
+    let gone = async { while !matches!(news.recv().await, Some(News::Gone(_))) {} };
+    let mut open = Vec::new();
+    tokio::select! {
+        () = gone => {}
+        () = async { while let Some(ws) = server.came.recv().await { open.push(ws) } } => {}
+        () = tokio::time::sleep(Duration::from_secs(10)) => panic!("it looks for it for ever"),
+    }
+    assert!(server.times.load(Ordering::Relaxed) > 1);
 }
 
 /// The same with pieces of a message that never ends, which are not even one.

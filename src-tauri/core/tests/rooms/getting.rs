@@ -7,6 +7,7 @@ use pretty_assertions::assert_eq;
 use serde_json::json;
 use std::time::Duration;
 use ymd_core::model::{ErrorCode, JobStage, LyricsMarks, LyricsSource, Room, RoomCopy, SingPhase};
+use ymd_core::rooms::RoomsEnv;
 
 /// How the copy of the guest is.
 fn copy(is: impl Fn(RoomCopy) -> bool) -> impl Fn(&Room) -> bool {
@@ -131,6 +132,23 @@ async fn what_fails_can_be_tried_again() {
     let left = std::fs::read_dir(beto.env.root.join("karaoke")).unwrap();
     assert_eq!(left.count(), 0);
     assert_eq!(beto.room().song.unwrap().item_id, Some(own));
+
+    // It is still so after something else changes in the catalog.
+    beto.rooms.songs_changed();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(other(&beto.room()) && beto.room().people[1].copy == RoomCopy::Other);
+    // They delete it. It was never prepared, and the right one can be looked for again.
+    RoomsEnv::history(&*beto.env).delete(own).unwrap();
+    beto.karaoke.forget_gone();
+    beto.rooms.songs_changed();
+    let gone = |room: &Room| missing(room) && error(room).is_none();
+    beto.until("without it", gone).await;
+    ana.until("without it", missing).await;
+    assert_eq!(beto.room().song.unwrap().item_id, None);
+    beto.rooms.get_song().unwrap();
+    while beto.env.downloads.lock().unwrap().len() < 2 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 }
 
 /// The host goes on to another song while somebody still gets the last one. That one is no longer of

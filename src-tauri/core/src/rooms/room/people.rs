@@ -23,6 +23,7 @@ pub(super) struct Call {
 #[derive(Default)]
 pub(super) struct Told {
     pub listens: bool,
+    pub muted: bool,
     /// Of which song, and how it is.
     pub copy: Option<(u32, RoomCopy)>,
 }
@@ -34,6 +35,7 @@ pub(super) fn person(id: u8, card: &Card, copy: RoomCopy) -> RoomPerson {
         character: card.character.clone(),
         away_until: None,
         listens: false,
+        muted: false,
         copy,
     }
 }
@@ -200,9 +202,12 @@ impl State {
         if let Some(person) = self.person(id) {
             (person.name, person.character) = (card.name.clone(), card.character.clone());
         }
-        for turn in self.room.turns.iter_mut().filter(|turn| turn.who == id) {
-            turn.name.clone_from(&card.name);
-        }
+        self.changes_turns(|turns| {
+            for turn in turns.iter_mut().filter(|turn| turn.who == id) {
+                turn.name.clone_from(&card.name);
+                turn.character.clone_from(&card.character);
+            }
+        });
     }
 
     /// Whether whoever is here only wants to listen.
@@ -231,6 +236,14 @@ impl State {
         to_do
     }
 
+    /// Whether somebody wants to be heard when they sing.
+    pub(super) fn mutes(&mut self, id: u8, muted: bool) {
+        self.told.entry(id).or_default().muted = muted;
+        if let Some(person) = self.person(id) {
+            person.muted = muted;
+        }
+    }
+
     /// Takes somebody out of the people, and what they had to sing.
     pub(super) fn forget(&mut self, id: u8) {
         self.told.remove(&id);
@@ -253,7 +266,8 @@ impl State {
             if met.iter().any(|person| person.id == other.id) {
                 continue;
             }
-            let listens = self.told.get(&other.id).is_some_and(|told| told.listens);
+            let told = self.told.get(&other.id);
+            let (listens, muted) = told.map_or((false, false), |told| (told.listens, told.muted));
             let copy = self.copy_of(other.id);
             met.push(RoomPerson {
                 id: other.id,
@@ -261,15 +275,19 @@ impl State {
                 character: other.character,
                 away_until: self.away_until(other.id),
                 listens,
+                muted,
                 copy,
             });
         }
-        for turn in &mut self.room.turns {
-            // Whoever left keeps the name that they had.
-            if let Some(person) = met.iter().find(|person| person.id == turn.who) {
-                turn.name.clone_from(&person.name);
+        self.changes_turns(|turns| {
+            for turn in turns {
+                // Whoever left keeps the name and the character that they had.
+                if let Some(person) = met.iter().find(|person| person.id == turn.who) {
+                    turn.name.clone_from(&person.name);
+                    turn.character.clone_from(&person.character);
+                }
             }
-        }
+        });
         self.room.people = met;
     }
 }

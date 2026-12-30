@@ -1,10 +1,12 @@
+mod cuts;
 mod party;
+mod seen;
 
 use super::*;
 use crate::model::{CmdResult, ErrorCode, RoomCharacter, RoomCopy, RoomTurnState, SingVerdict};
 use crate::rooms::say::{Turn, TurnState};
 use crate::rooms::sheet::tests::sheet;
-use party::{card, comes, Party, MS};
+use party::{again, card, comes, Party, MS};
 use pretty_assertions::assert_eq;
 
 const GOOD: Points = Points {
@@ -285,8 +287,7 @@ fn a_room_that_started_over_has_nobody_else() {
     party.sings(1, go);
     party.ends(1, go, Ended::Sung(GOOD));
     party.cut(0);
-    let again = r#"{"t":"in","you":0,"seat":"def","left":60,"people":[0],"away":[]}"#;
-    party.server(0, FromServer::read(again).unwrap());
+    party.server(0, again(0, &[0]));
     let host = party.all[0].room();
     assert_eq!(host.people.len(), 1);
     assert!(host.song.is_some());
@@ -294,8 +295,7 @@ fn a_room_that_started_over_has_nobody_else() {
     assert_eq!(states, [Done, Left, Next]);
     assert_eq!(party.singer, Some(0));
 
-    let again = r#"{"t":"in","you":1,"seat":"def","left":60,"people":[0,1],"away":[]}"#;
-    party.server(2, FromServer::read(again).unwrap());
+    party.server(2, again(1, &[0, 1]));
     let guest = party.all[2].room();
     assert_eq!((guest.me, guest.people.len()), (1, 1));
     // They still have the song.

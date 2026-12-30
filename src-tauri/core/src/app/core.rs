@@ -117,7 +117,8 @@ impl Core {
         }
     }
 
-    /// Stops what is being made from files that are no longer in the catalog. May block (SQLite).
+    /// The catalog is another one: stops what is being made from files that are no longer in it. May
+    /// block (SQLite).
     pub fn forget_gone(&self) {
         let Some(works) = self.works.get() else {
             return;
@@ -133,6 +134,10 @@ impl Core {
         }
         if let Some(telegram) = works.telegram.upgrade() {
             telegram.forget_gone();
+        }
+        // The copy of a room can be one that nobody prepared.
+        if let Some(rooms) = works.rooms.upgrade() {
+            rooms.songs_changed();
         }
     }
 

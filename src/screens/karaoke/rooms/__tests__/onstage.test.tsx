@@ -4,9 +4,29 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calls } from "../../../../app/__tests__/harness";
 import { api } from "../../../../ipc/commands";
+import { ROOM_PEOPLE } from "../../../../ipc/mock/rooms";
 import type { SingOrder } from "../../../../ipc/types";
+import type { Performer } from "../../../../store/characters";
 import { useNav } from "../../../../store/nav";
-import { button, enterRoom, key, none, press, readyRoom, wait, type InRoom } from "./inRoom";
+import { lagOf, useSinging } from "../../../../store/singing";
+import { performerOf } from "../people";
+import {
+  button,
+  enterRoom,
+  key,
+  none,
+  press,
+  readyRoom,
+  wait,
+  withSong,
+  type InRoom,
+} from "./inRoom";
+
+vi.mock("../../stage/Portrait", () => ({
+  Portrait: ({ character }: { character: Performer }) => (
+    <i data-testid="face" data-character={character.id} />
+  ),
+}));
 
 let hidden = false;
 afterEach(() => {
@@ -19,7 +39,10 @@ afterEach(() => {
 
 const stage = () => screen.getByTestId("room-stage");
 const phase = () => stage().dataset.phase;
+/** What is said over the song. When the lyrics come is another group, and never under one. */
 const sheet = () => within(stage()).getByRole("group");
+const noSheet = () =>
+  within(stage()).queryByRole("group", { name: (name) => name !== "Momento de la letra" }) === null;
 const points = () =>
   Number(screen.getByTestId("sing-points").firstElementChild!.textContent.replace(/\D/g, ""));
 const queue = () =>
@@ -152,6 +175,29 @@ describe("the own turn", () => {
     expect(orders(room)).toEqual(["play", "pause", "play"]);
   });
 
+  it("goes on where it was, with its points, also after a pause that closes the song", async () => {
+    const room = await myTurn();
+    press("Empezar");
+    await wait(OPENS + 12_000);
+    const before = points();
+    expect(before).toBeGreaterThan(0);
+    key("Escape");
+    await wait(35_000);
+    expect(room.be.snapshot().karaoke.sing).toMatchObject({ phase: "ended", why: "silence" });
+    // For them, and for the others, it is only a pause.
+    expect(phase()).toBe("paused");
+    expect(sheet()).toHaveAccessibleName("En pausa");
+    expect(sheet()).toHaveTextContent("Los demás te esperan.");
+    expect(turns(room)[0].state).toBe("singing");
+    const { turn } = turns(room)[0];
+    press("Seguir");
+    await wait(OPENS);
+    expect(phase()).toBe("playing");
+    expect(turns(room)[0].turn).toBe(turn);
+    expect(points()).toBeGreaterThanOrEqual(before);
+    expect(room.be.snapshot().karaoke.sing!.ms).toBeGreaterThan(11_000);
+  });
+
   it("stops when the window is hidden, and the microphone with it", async () => {
     vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
     const hide = (on: boolean) => {
@@ -215,6 +261,16 @@ describe("the own turn", () => {
     expect(asked("room_sing")).toHaveLength(1);
     expect(phase()).toBe("playing");
   });
+
+  it("says that it could not be, and nothing of a download, when nobody knows why", async () => {
+    await myTurn();
+    vi.spyOn(api, "roomSing").mockRejectedValueOnce({ code: "unknown", detail: "it is busy" });
+    press("Empezar");
+    await wait(100);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("No se pudoPrueba otra vez en un momento.it is busy");
+    expect(within(alert).getByRole("button", { name: "Dejar mi turno" })).toBeEnabled();
+  });
 });
 
 describe("somebody else's turn", () => {
@@ -225,7 +281,7 @@ describe("somebody else's turn", () => {
     await room.others((rooms) => rooms.begin());
     await wait(12_000);
     expect(phase()).toBe("playing");
-    expect(within(stage()).queryByRole("group")).toBeNull();
+    expect(noSheet()).toBe(true);
     expect(stage()).toHaveTextContent("LuisNormal · sigue Sam");
     expect(screen.getByText("Canta Luis", { selector: "span" })).toBeVisible();
     expect(points()).toBeGreaterThan(500);
@@ -275,6 +331,49 @@ describe("somebody else's turn", () => {
     expect(sheet()).toHaveAccessibleName("Le toca a Sam");
   });
 
+  it("says that they are about to begin until they are heard, and not that they are in pause", async () => {
+    const room = await theirTurn();
+    await room.others((rooms) => [rooms.begin(), rooms.setStuck(true)]);
+    await wait(3000);
+    expect(phase()).toBe("coming");
+    expect(noSheet()).toBe(true);
+    expect(screen.queryByText("En pausa")).toBeNull();
+    expect(within(stage()).getAllByRole("status")[0]).toHaveTextContent("Luis está por empezar");
+    expect(queue()[1]).toBe("Luisahora");
+    // What there is to choose meanwhile.
+    expect(screen.getByRole("slider", { name: "Voz de Luis" })).toBeEnabled();
+    expect(screen.queryByText("Canta Luis", { ignore: "[role=status]" })).toBeNull();
+    await room.others((rooms) => rooms.setStuck(false));
+    await wait(1000);
+    expect(phase()).toBe("playing");
+    expect(queue()[1]).toBe("Luiscanta");
+    expect(screen.queryByText("Luis está por empezar")).toBeNull();
+    expect(screen.getByText("Canta Luis", { ignore: "[role=status]" })).toBeVisible();
+  });
+
+  it("says that they did not want to be heard, in the place of how loud they are", async () => {
+    const room = await theirTurn();
+    await room.others((rooms) => [rooms.mutes(1, true), rooms.begin()]);
+    await wait(2000);
+    expect(phase()).toBe("playing");
+    expect(screen.getByText("Luis apagó su voz")).toBeVisible();
+    expect(screen.queryByRole("slider", { name: "Voz de Luis" })).toBeNull();
+    expect(screen.getByRole("slider", { name: "Música" })).toBeEnabled();
+    await room.others((rooms) => rooms.mutes(1, false));
+    expect(screen.queryByText("Luis apagó su voz")).toBeNull();
+    expect(screen.getByRole("slider", { name: "Voz de Luis" })).toBeEnabled();
+  });
+
+  it("can be skipped when their voice never comes", async () => {
+    const room = await theirTurn();
+    await room.others((rooms) => [rooms.begin(), rooms.setStuck(true)]);
+    await wait(8200);
+    expect(sheet()).toHaveTextContent("La voz de Luis no llega. Sigue sola cuando vuelva.");
+    press("Saltar su turno");
+    await wait(100);
+    expect(sheet()).toHaveAccessibleName("Le toca a Sam");
+  });
+
   it("stops by itself while their voice does not arrive", async () => {
     const room = await theirTurn();
     await room.others((rooms) => rooms.begin());
@@ -285,7 +384,7 @@ describe("somebody else's turn", () => {
     await room.others((rooms) => rooms.setStuck(false));
     await wait(1000);
     expect(phase()).toBe("playing");
-    expect(within(stage()).queryByRole("group")).toBeNull();
+    expect(noSheet()).toBe(true);
   });
 
   it("waits for who lost the connection, and goes on without them", async () => {
@@ -330,13 +429,55 @@ describe("somebody else's turn", () => {
     expect(button("Quedarme")).toHaveFocus();
     key("Escape");
     await wait(100);
-    expect(within(stage()).queryByRole("group")).toBeNull();
+    expect(noSheet()).toBe(true);
     key("Escape");
     await wait(100);
     fireEvent.click(within(sheet()).getByRole("button", { name: "Cerrar la sala" }));
     await wait(100);
     expect(room.be.snapshot().rooms.room).toBeNull();
     expect(screen.getByRole("navigation", { name: "Secciones" })).toBeVisible();
+  });
+});
+
+describe("when the lyrics come", () => {
+  const lag = () => screen.getByTestId("sing-lag").textContent;
+  /** the line that is painted, and how far its first word is */
+  const painted = () => {
+    const word = screen.getByTestId("sing-line").firstElementChild as HTMLElement;
+    return [word.textContent, Number(word.style.getPropertyValue("--done"))];
+  };
+
+  it("is set by who sings, and the space bar still stops the song", async () => {
+    await myTurn();
+    expect(screen.queryByTestId("sing-lag")).toBeNull();
+    press("Empezar");
+    await wait(OPENS);
+    expect(lag()).toBe("A tiempo");
+    // As a click of the mouse does, which takes the focus unless it is told not to.
+    expect(fireEvent.mouseDown(button("Atrasar la letra"))).toBe(false);
+    press("Atrasar la letra");
+    press("Atrasar la letra");
+    expect(lag()).toBe("0,10 s después");
+    key(" ");
+    await wait(100);
+    expect(phase()).toBe("paused");
+    // It would be under what is said over the song.
+    expect(screen.queryByTestId("sing-lag")).toBeNull();
+  });
+
+  it("is set by who hears, moves the lyrics, and is remembered", async () => {
+    const { others } = await theirTurn();
+    await others((rooms) => rooms.begin());
+    await wait(4000);
+    for (let i = 0; i < 20 && painted()[1] === 0; i++) await wait(100);
+    const [word, done] = painted();
+    expect(done).toBeGreaterThan(0);
+    for (let i = 0; i < 20; i++) press("Atrasar la letra");
+    expect(lag()).toBe("1,00 s después");
+    expect(button("Atrasar la letra")).toBeDisabled();
+    await wait(50);
+    expect(painted()).toEqual([word, 0]);
+    expect(lagOf(useSinging.getState())).toBe(1000);
   });
 });
 
@@ -350,6 +491,33 @@ describe("without connection", () => {
     expect(screen.getByRole("navigation", { name: "Secciones" })).toBeVisible();
     expect(screen.getByText("Volviendo a entrar…")).toBeVisible();
     await room.others((rooms) => rooms.recover());
+    expect(stage()).toBeVisible();
+  });
+});
+
+describe("when the server loses the room", () => {
+  it("leads back to the door, with a way out, and in again", async () => {
+    const { others } = await enterRoom({ host: false });
+    await others((rooms) => rooms.hostSong("Taller Kirie - Noche de papel"));
+    await wait(500);
+    await others((rooms) => [rooms.copy(2, { kind: "ready" }), rooms.hostTurns([0, 1, 2])]);
+    await others((rooms) => [rooms.hostStart(), rooms.begin()]);
+    await wait(2000);
+    expect(phase()).toBe("playing");
+
+    await others((rooms) => rooms.forgets());
+    expect(screen.queryByTestId("room-stage")).toBeNull();
+    expect(screen.getByRole("heading", { level: 2, name: "Tocando la puerta" })).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Se perdió la conexión con la sala. Ana tiene que dejarte entrar otra vez.",
+    );
+    expect(button("Cancelar")).toBeEnabled();
+    // From the songs too.
+    press("Karaoke");
+    expect(screen.getByRole("heading", { name: "Sigues tocando la puerta" })).toBeVisible();
+    press("Volver a la sala");
+    expect(button("Cancelar")).toBeEnabled();
+    await others((rooms) => rooms.letIn());
     expect(stage()).toBeVisible();
   });
 });
@@ -385,6 +553,18 @@ describe("somebody at the door", () => {
     await wait();
     expect(phase()).toBe("paused");
   });
+});
+
+it("who was refused during a song is remembered when it is over", async () => {
+  const { others } = await theirTurn(1);
+  await others((rooms) => rooms.knock());
+  press(/^No dejar entrar a/);
+  await wait();
+  await others((rooms) => [rooms.begin(), rooms.finish()]);
+  await wait(100);
+  key("Escape");
+  await wait();
+  expect(button("Cambiar invitación")).toBeVisible();
 });
 
 describe("the results", () => {
@@ -453,6 +633,24 @@ describe("the results", () => {
     key("Escape");
     await wait(100);
     expect(screen.getByTestId("room")).toBeVisible();
+  });
+
+  it("show who left as they were", async () => {
+    const room = await enterRoom();
+    const beto = ROOM_PEOPLE.find((one) => one.name === "Beto")!;
+    await room.others((rooms) => rooms.enter(beto));
+    await withSong(room);
+    press("Empezar");
+    await wait(300);
+    press("Paso esta vez");
+    await wait(100);
+    await room.others((rooms) => [rooms.begin(), rooms.finish(), rooms.leave(1)]);
+    await wait(100);
+    expect(rows()[0]).toMatch(/^1Beto/);
+    // Without a character, they would have another of the ones of ymd.
+    const face = within(sheet()).getByTestId("face");
+    expect(face).toHaveAttribute("data-character", beto.character!.id);
+    expect(performerOf({ ...beto, character: null }, []).id).not.toBe(beto.character!.id);
   });
 
   it("have a list that can be reached when they are many", async () => {

@@ -7,6 +7,8 @@ mod server;
 #[path = "rooms/ymd.rs"]
 mod ymd;
 
+#[path = "rooms/again.rs"]
+mod again;
 #[path = "rooms/coming.rs"]
 mod coming;
 #[path = "rooms/getting.rs"]

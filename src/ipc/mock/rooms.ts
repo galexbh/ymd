@@ -106,6 +106,8 @@ const DOWNLOAD_STEPS = 10;
 /** What is heard of somebody comes this much later than what they sing. */
 const BEAT_MS = 100;
 const LATE_MS = 600;
+/** «3, 2, 1», with `lively`. */
+const COUNT_MS = 1800;
 /** What the others take, with `lively`. */
 const CALL_MS = 3500;
 const NEXT_CALL_MS = 2600;
@@ -121,6 +123,7 @@ const copy = <T>(v: T): T => structuredClone(v);
 const isOver = ({ state }: RoomTurn) => state === "done" || state === "left";
 const MISSING: RoomCopy = { kind: "missing" };
 const READY: RoomCopy = { kind: "ready" };
+const NEW_HERE = { awayUntil: null, listens: false, muted: false };
 
 /** Midnight in London, when Cloudflare gives again what is free. */
 export function nextDay(now: number): number {
@@ -157,6 +160,7 @@ export class MockRooms {
   private readonly places = new Map<number, TimerId>();
   private entryFails: ErrorCode | RoomOut | null = null;
   private getFails: ErrorCode | null = null;
+  private ordersFail: ErrorCode | null = null;
   private entering = 0;
   private numbers = { room: 0, call: 0, person: 0, turn: 0, door: 1, song: 0 };
 
@@ -187,6 +191,11 @@ export class MockRooms {
     this.getFails = code;
   }
 
+  /** Why the host can do nothing in the room from now on, though ymd is still in it. */
+  setOrdersFail(code: ErrorCode | null): void {
+    this.ordersFail = code;
+  }
+
   /** Somebody is at the door of a room of this computer. Returns their call. */
   knock(guest: RoomGuest = this.nextGuest()): number {
     const call = ++this.numbers.call;
@@ -206,7 +215,7 @@ export class MockRooms {
     const id = ++this.numbers.person;
     this.guests.set(id, guest);
     const { name, character } = guest;
-    const person = { id, name, character, awayUntil: null, listens: false, copy: how };
+    const person = { id, name, character, ...NEW_HERE, copy: how };
     this.set({ people: [...this.on().people, person] });
     return id;
   }
@@ -220,6 +229,11 @@ export class MockRooms {
   listens(id: number, listens: boolean): void {
     this.person(id, { listens });
     if (listens) this.leaves(id);
+  }
+
+  /** They do not want to be heard when they sing, or no longer. */
+  mutes(id: number, muted: boolean): void {
+    this.person(id, { muted });
   }
 
   /** They lose the connection. Without them back in two minutes, they are out. */
@@ -252,8 +266,11 @@ export class MockRooms {
     if (!turn || turn.who === this.on().me) throw new Error("nobody else has the turn");
     if (this.going?.turn === turn.turn) return;
     this.hushed();
-    this.going = { turn: turn.turn, who: turn.who, ms: 0, runId: null, stuck: false };
+    const ms = this.lively ? -COUNT_MS : 0;
+    this.going = { turn: turn.turn, who: turn.who, ms, runId: null, stuck: false };
     this.turn(turn.turn, { state: "singing" });
+    // Until something of theirs comes, there is nothing to hear.
+    this.hears(this.going, this.guests.get(turn.who)!, null);
     this.beat(this.going);
   }
 
@@ -305,6 +322,15 @@ export class MockRooms {
     this.plays();
   }
 
+  /** The server lost the room: whoever is in one of somebody else has to be let in again. */
+  forgets(): void {
+    if (this.on().host) throw new Error("the host opens it again");
+    this.hushed();
+    this.host.karaoke.hush();
+    this.mine = null;
+    this.set({ phase: { kind: "waiting" } });
+  }
+
   /** There is no more room. With `limit`, `until` is when it starts again. */
   out(why: RoomOut, until: number | null = why === "limit" ? nextDay(Date.now()) : null): void {
     this.set({ phase: { kind: "out", why, until }, invitation: null, knocks: [] });
@@ -322,10 +348,10 @@ export class MockRooms {
     this.guests.set(0, owner);
     this.guests.set(2, other);
     this.numbers.person = 2;
-    const mine = this.on().people[0];
+    const mine = this.on().people.find((one) => one.id === this.on().me)!;
     const is = ({ name, character }: RoomGuest, id: number): RoomPerson => ({
       ...{ id, name, character },
-      ...{ awayUntil: null, listens: false, copy: MISSING },
+      ...{ ...NEW_HERE, copy: MISSING },
     });
     const people = [is(owner, 0), { ...mine, id: me }, is(other, 2)];
     this.set({ phase: { kind: "in" }, me, people, endsAt: Date.now() + ROOM_MS });
@@ -427,7 +453,8 @@ export class MockRooms {
       case "room_me":
         return this.person(room.me, a.me as RoomMe);
       case "room_mute":
-        return this.set({ muted: a.muted === true });
+        this.set({ muted: a.muted === true });
+        return this.mutes(room.me, a.muted === true);
       case "room_get_song":
         return this.getSong();
       case "room_sheet":
@@ -443,6 +470,7 @@ export class MockRooms {
     const { host, phase } = this.on();
     if (!host) throw wrong("only who opened the room can do that");
     if (phase.kind !== "in") throw commandError("room_unreachable", "there is no connection");
+    if (this.ordersFail) throw commandError(this.ordersFail, "nobody answered");
   }
 
   // ───────────── coming in and going out ─────────────
@@ -494,8 +522,8 @@ export class MockRooms {
 
   private fresh(server: string, { name, character }: RoomMe, more: Partial<Room>): Room {
     const mine: RoomPerson = {
-      ...{ id: 0, name, character, awayUntil: null },
-      ...{ listens: false, copy: MISSING },
+      ...{ id: 0, name, character },
+      ...{ ...NEW_HERE, copy: MISSING },
     };
     this.numbers.person = 0;
     return {
@@ -570,7 +598,9 @@ export class MockRooms {
     this.set({
       people: people.map((one) => (one.id === id ? { ...one, ...change } : one)),
       turns: turns.map((turn) =>
-        turn.who === id && change.name ? { ...turn, name: change.name } : turn,
+        turn.who === id && change.name
+          ? { ...turn, name: change.name, character: change.character ?? null }
+          : turn,
       ),
     });
   }
@@ -728,7 +758,8 @@ export class MockRooms {
       const person = people.find((one) => one.id === id && !one.listens);
       if (!person) return [];
       const turn = ++this.numbers.turn;
-      return [{ turn, who: id, name: person.name, state: "next", score: null } as const];
+      const { name, character } = person;
+      return [{ turn, who: id, name, character, state: "next", score: null } as const];
     });
   }
 
@@ -894,6 +925,7 @@ export class MockRooms {
       song!.itemId!,
       { name: mine.name, difficulty, microphone, delay },
       (how) => this.sang(number, how),
+      this.mine === number,
     );
     this.mine = number;
     this.turn(number, { state: "singing" });

@@ -15,8 +15,8 @@
 //!   author of the folder `--in`, whose sheet is always the same one. It only looks at whether the
 //!   two files of the folder are there and make some sense;
 //! - `copy <path>` leaves in `--out` the two files of a character that are in that folder;
-//! - `performs <ms>` is somebody who sings the song well, for others too, and `follows` plays what
-//!   comes of them: see [`live`]. They note what they are told in `orders` and in `heard`.
+//! - `performs <ms>` is somebody who sings the song well, for others too, and `performs <ms> <alone>`
+//!   closes after a pause of those milliseconds. `follows` plays what comes of them: see [`live`]. They note what they are told in `orders` and in `heard`.
 //!
 //! With a file `loudness` next to it, every song that it prepares is that loud.
 
@@ -27,6 +27,7 @@ use crate::{append, arg_value, note_pid, say, sleep_forever};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::Path;
+use std::time::Duration;
 
 const PREPARES: &str = r#"{"type":"ready","protocol":1,"total":10}
 {"type":"progress","done":5,"total":10}
@@ -114,8 +115,10 @@ pub fn karaoke(me: Option<&Path>, argv: &[String]) -> i32 {
                     return 1;
                 }
             }
-            ("performs", step) => {
-                live::performs(argv, step.parse().expect("milliseconds"), &orders);
+            ("performs", how) => {
+                let mut how = how.split(' ').map(|n| n.parse().expect("milliseconds"));
+                let step = how.next().expect("how fast");
+                live::performs(argv, step, how.next().map(Duration::from_millis), &orders);
                 return 0;
             }
             ("follows", _) => {

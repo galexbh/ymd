@@ -33,6 +33,8 @@ const AT_ONCE: f64 = 30.0;
 const COMING_IN: f64 = 15.0;
 /// A voice that waits this long would not be heard in its place.
 const STALE: Duration = Duration::from_secs(1);
+/// There are ten beats in a second while somebody sings. Without any for this long, they do not.
+const RESTS: Duration = Duration::from_secs(1);
 /// How often everybody is told who they are, however often somebody changes their name.
 const PEOPLE_EVERY: Duration = Duration::from_secs(1);
 /// The most that can wait. In a room of 8 there are some 50 different things to ask and to say.
@@ -93,6 +95,8 @@ struct Inner {
     /// When everybody can be told again who they are.
     people: Option<Instant>,
     muted: bool,
+    /// The first and the last beat of what is sung here, without a rest between them.
+    sung: Option<(Instant, Instant)>,
     pace: Pace,
 }
 
@@ -113,6 +117,7 @@ impl Default for Queue {
                 parts: false,
                 people: None,
                 muted: false,
+                sung: None,
                 pace: Pace::new(EVERY_SECOND, AT_ONCE),
             }),
             more: Notify::new(),
@@ -190,6 +195,11 @@ impl Inner {
         Some(Out::Say(Channel::Orders, handing.to, bytes(&order)))
     }
 
+    fn sung_since(&self, now: Instant) -> Option<Instant> {
+        let (first, last) = self.sung?;
+        (now.saturating_duration_since(last) < RESTS).then_some(first)
+    }
+
     fn take(&mut self, now: Instant) -> Option<Out> {
         if let Some(asked) = self.asks.pop_front() {
             return Some(Out::Ask(asked));
@@ -228,6 +238,7 @@ impl Queue {
         inner.says.clear();
         inner.large.clear();
         inner.people = None;
+        inner.sung = None;
     }
 
     fn put(&self, put: impl FnOnce(&mut Inner)) {
@@ -270,8 +281,15 @@ impl Queue {
             if inner.muted {
                 beat.opus.clear();
             }
-            inner.voice.push_back(Sung::Beat(Instant::now(), go, beat));
+            let now = Instant::now();
+            inner.sung = Some((inner.sung_since(now).unwrap_or(now), now));
+            inner.voice.push_back(Sung::Beat(now, go, beat));
         });
+    }
+
+    /// Since when somebody sings here for the others, if they do at `now`.
+    pub fn sung_since(&self, now: Instant) -> Option<Instant> {
+        self.lock().sung_since(now)
     }
 
     /// What waits of somebody who no longer sings.

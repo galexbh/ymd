@@ -1,6 +1,6 @@
 // What the card under the wings is made of, for whoever opened the room and for whoever came.
-import { useState, type ReactNode } from "react";
-import { Download, LoaderCircle, Music, VenetianMask } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+import { Download, LoaderCircle, Music, Ticket, VenetianMask } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toCommandError } from "../../../ipc/commands";
 import type { CommandError, RoomPerson, SingDifficulty } from "../../../ipc/types";
@@ -83,6 +83,23 @@ export function Says({
       </p>
       {aloud !== null && <p>{children}</p>}
       {action}
+    </div>
+  );
+}
+
+/** Somebody does not stop calling at the door: the way of leaving them out for good. */
+export function ChangeInvitation({ onChange }: { onChange: () => void }) {
+  const { t } = useTranslation();
+  const about = useId();
+  return (
+    <div className={s.says}>
+      <p id={about}>
+        <Icon icon={Ticket} size={18} className={s.rowIcon} />
+        {t("karaoke.room.door.changeHint")}
+      </p>
+      <Button size="sm" aria-describedby={about} onClick={onChange}>
+        {t("karaoke.room.door.change")}
+      </Button>
     </div>
   );
 }

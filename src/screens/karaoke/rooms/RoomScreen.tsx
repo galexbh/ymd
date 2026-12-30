@@ -11,16 +11,9 @@ import { canFollow, tableOf } from "./table";
 export function RoomScreen() {
   const room = useRooms((st) => st.room);
   if (!room) return null;
-  switch (room.phase.kind) {
-    case "out":
-      return <Over room={room} />;
-    case "in":
-    case "lost":
-      return <Inside key={room.roomId} room={room} />;
-    default:
-      // Whoever is at the door is not in yet.
-      return null;
-  }
+  if (room.phase.kind === "out") return <Over room={room} />;
+  // Whoever is at the door has another screen: `placeOf`.
+  return <Inside key={room.roomId} room={room} />;
 }
 
 function Inside({ room }: { room: Room }) {

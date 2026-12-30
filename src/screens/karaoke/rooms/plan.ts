@@ -65,6 +65,9 @@ const DOOR = 0.53;
 const AROUND = 36;
 /** With this much for each one, nobody is short of room. */
 const ROOMY = 128;
+/** The least that a place takes while there are places left: a name and a surname fit under it,
+ * also in the wide letters of Linux. */
+const WIDE = 200;
 
 /** `ticket`: there is something to press under the door. `letters`: how big they are, 1 being what is
  * usual; what is under the picture grows with them. */
@@ -79,7 +82,7 @@ export function planOf(w: number, h: number, people: number, ticket: boolean, le
     : [48, 190, crowd ? 0.07 : 0.12];
   const door = Math.max(clamp(w * share, least, most), fits ? whole : 0);
   const rest = w - opening - door;
-  const roomy = Math.floor(rest / clamp(w / 7, ROOMY * letters, 200 * letters));
+  const roomy = Math.floor(rest / clamp(w / 5, WIDE * letters, 240 * letters));
   const slots = Math.max(people, Math.min(PLACES, roomy), 1);
   return { w, h, opening, door, slots, column: rest / slots, brief: opening < 100 * letters };
 }

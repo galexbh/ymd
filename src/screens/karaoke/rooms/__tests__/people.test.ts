@@ -5,7 +5,7 @@ import { isComplete, isReady, lineOf, moved, performerOf, sceneOf, strangersOf }
 
 const person = (id: number, more: Partial<RoomPerson> = {}): RoomPerson => ({
   ...{ id, name: `P${id}`, character: { id: "kiri", version: 0 } },
-  ...{ awayUntil: null, listens: false, copy: { kind: "ready" } },
+  ...{ awayUntil: null, listens: false, muted: false, copy: { kind: "ready" } },
   ...more,
 });
 const SONG = {

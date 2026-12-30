@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use ymd_core::model::{
-    LyricLine, LyricWord, Room, RoomOut, RoomPhase, RoomTurnState as Turn, SingDifficulty,
-    SingOrder, SingPhase, SingState,
+    JobId, LyricLine, LyricWord, Room, RoomOut, RoomPhase, RoomTurnState as Turn, SingDifficulty,
+    SingOrder, SingPause, SingPhase, SingState,
 };
 use ymd_core::rooms::link::Patience;
 
@@ -124,12 +124,17 @@ fn has(ymd: &Ymd, song: &Path) -> i64 {
     ymd.keeps(folder, sheet["ms"].as_u64().unwrap(), lines.collect())
 }
 
-/// Begins its turn, with a window that says that somebody still sees it.
-async fn sings(ymd: &Ymd) -> SingState {
+/// Begins its turn, with a window that says that somebody still sees it while `alive` lasts.
+async fn sings(ymd: &Ymd, alive: &Arc<AtomicBool>) -> SingState {
     let song = ymd.sings().await;
     let (karaoke, run_id) = (Arc::clone(&ymd.karaoke), song.run_id);
+    alive.store(true, Ordering::Relaxed);
+    let alive = Arc::clone(alive);
     tokio::spawn(async move {
-        while let Ok(true) = karaoke.order(&run_id, SingOrder::Alive) {
+        while alive.load(Ordering::Relaxed) {
+            if !karaoke.order(&run_id, SingOrder::Alive).is_ok_and(|is| is) {
+                return;
+            }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
     });
@@ -210,7 +215,8 @@ async fn the_real_server_and_the_real_program() {
 
     // A minute of voice, while others come and go.
     let before = ways[1].passed();
-    let sung = sings(beto).await;
+    let alive = Arc::<AtomicBool>::default();
+    let sung = sings(beto, &alive).await;
     let singing = Instant::now();
     for ymd in [ana, caro, dani] {
         ymd.hears().await;
@@ -272,7 +278,7 @@ async fn the_real_server_and_the_real_program() {
     }
 
     // The host sings, and the connection is lost: they sing it again.
-    let sung = sings(ana).await;
+    let sung = sings(ana, &alive).await;
     beto.hears().await;
     tokio::time::sleep(Duration::from_secs(8)).await;
     ways[0].cut(Duration::from_secs(3)).await;
@@ -283,10 +289,47 @@ async fn the_real_server_and_the_real_program() {
     for ymd in [ana, beto, caro] {
         ymd.until("again", again).await;
     }
-    sings(ana).await;
-    ana.until("again", |room| room.turns[1].state == Turn::Singing)
-        .await;
+    let sung = sings(ana, &alive).await;
+    let turn = ana
+        .until("again", |room| room.turns[1].state == Turn::Singing)
+        .await
+        .turns[1]
+        .turn;
+    tokio::time::sleep(Duration::from_secs(12)).await;
+
+    // The program closes after half a minute in pause, and they go on from there.
+    let heard = |ymd: &Ymd| ymd.states(|state| state.remote).pop().unwrap();
+    let their = heard(beto).run_id;
+    // In pause the window says nothing.
+    alive.store(false, Ordering::Relaxed);
+    ana.order(&sung, SingOrder::Pause);
+    let closed = ana.sung(&sung, SingPhase::Ended).await;
+    since("Ana was in pause for long");
+    assert_eq!(closed.why, Some(SingPause::Silence));
+    assert_eq!(
+        (heard(beto).phase, heard(beto).why),
+        (SingPhase::Paused, Some(SingPause::Asked))
+    );
+    let sung = sings(ana, &alive).await;
+    assert_eq!((sung.ms, points(sung)), (closed.ms, points(closed)));
+    since("and goes on");
     tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(
+        (heard(beto).run_id, heard(beto).phase),
+        (their, SingPhase::Playing)
+    );
+    assert_eq!(ana.room().turns[1].turn, turn);
+    // Of each voice that they heard, nothing was missing before it began.
+    for ymd in [ana, beto, caro] {
+        let mut runs: Vec<JobId> = Vec::new();
+        for state in ymd.states(|state| state.remote) {
+            let begun = runs.contains(&state.run_id);
+            if !begun && state.phase == SingPhase::Playing {
+                runs.push(state.run_id);
+            }
+            assert!(begun || state.why != Some(SingPause::Waiting), "{state:?}");
+        }
+    }
     ana.rooms.stop().unwrap();
     for ymd in [ana, beto, caro] {
         let room = ymd.until("the end", |room| !room.playing).await;

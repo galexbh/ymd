@@ -1549,6 +1549,8 @@ pub struct SingVoice {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SingPhase {
+    /// It is being opened. With `remote`, until something of who sings is heard here: they can take
+    /// some seconds to begin.
     Loading,
     Paused,
     Playing,
@@ -1570,7 +1572,7 @@ pub enum SingPause {
     Permission,
     /// Nobody said that the song was still in view.
     Silence,
-    /// The voice of who sings, somewhere else, does not arrive.
+    /// The voice of who sings, somewhere else, no longer arrives. It did before.
     Waiting,
 }
 
@@ -1708,6 +1710,8 @@ pub struct RoomPerson {
     pub away_until: Option<i64>,
     /// They only want to listen: they are in no plan of who sings.
     pub listens: bool,
+    /// Nobody hears them when they sing, because they want it so: only their points come.
+    pub muted: bool,
     pub copy: RoomCopy,
 }
 
@@ -1754,6 +1758,7 @@ pub struct RoomTurn {
     pub who: u8,
     /// They may no longer be there when the table is shown.
     pub name: String,
+    pub character: Option<RoomCharacter>,
     pub state: RoomTurnState,
     /// While they sing, only whoever cannot hear them gets it here: the others have it in the
     /// `SingState` of what they hear.

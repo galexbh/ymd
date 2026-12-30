@@ -66,6 +66,11 @@ pub enum Said {
     Listens {
         listens: bool,
     },
+    /// Whether their voice goes with their points when they sing. It is only so that nobody takes the
+    /// silence for a fault.
+    Mutes {
+        muted: bool,
+    },
     #[serde(other)]
     Other,
 }

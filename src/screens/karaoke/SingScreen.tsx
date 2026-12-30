@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, DoorOpen, Mic, Pause, Play } from "lucide-react";
+import { DoorOpen, Mic, Pause, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { currentLocale } from "../../i18n";
 import { api, toCommandError } from "../../ipc/commands";
 import type {
   CommandError,
@@ -13,11 +12,11 @@ import type {
 } from "../../ipc/types";
 import { useKaraoke } from "../../store/karaoke";
 import { useNav } from "../../store/nav";
-import { LAG_MAX, LAG_STEP, delayOf, lagOf, turnOf, useSinging } from "../../store/singing";
+import { delayOf, lagOf, turnOf, useSinging } from "../../store/singing";
 import { Button, ErrorNotice, Icon, type NoticeAction } from "../../ui";
 import { useErrorFixes } from "../shared/errorFixes";
 import { NotesBoard } from "./NotesBoard";
-import { Head, Level, Lyrics, Volume } from "./parts";
+import { Head, Level, Lyrics, Sync, Volume } from "./parts";
 import { Sheet } from "./Sheet";
 import { mixOf, phaseOf, type Singer } from "./singer";
 import { NextTurn, Results } from "./Turns";
@@ -309,7 +308,7 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
           </div>
         )}
         <div className={s.mix}>
-          <Sync lag={lag} />
+          <Sync />
           <Volumes singer={singer} hasVoice={hasVoice} />
         </div>
       </footer>
@@ -337,40 +336,6 @@ function Failed({ error, onRetry }: { error: CommandError; onRetry: () => void }
           actions={[...(damaged ? [] : fixes(error.code, onRetry)), back]}
         />
       </div>
-    </div>
-  );
-}
-
-/** Some headphones sound later than they say, and only who listens can tell. */
-function Sync({ lag }: { lag: number }) {
-  const { t } = useTranslation();
-  const seconds = (Math.abs(lag) / 1000).toLocaleString(currentLocale(), {
-    minimumFractionDigits: 2,
-  });
-  const move = (by: number, name: string, icon: typeof ChevronLeft) => (
-    <button
-      type="button"
-      className={s.move}
-      aria-label={name}
-      title={name}
-      disabled={Math.abs(lag + by) > LAG_MAX}
-      // The space bar still has to stop the song after using it.
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => useSinging.getState().setLag(lag + by)}
-    >
-      <Icon icon={icon} size={16} />
-    </button>
-  );
-  return (
-    <div className={s.sync} role="group" aria-label={t("karaoke.screen.sync.label")}>
-      {t("karaoke.screen.lyrics")}
-      {move(-LAG_STEP, t("karaoke.screen.sync.sooner"), ChevronLeft)}
-      <output className={s.lag} data-testid="sing-lag">
-        {lag === 0
-          ? t("karaoke.screen.sync.none")
-          : t(`karaoke.screen.sync.${lag > 0 ? "after" : "before"}`, { seconds })}
-      </output>
-      {move(LAG_STEP, t("karaoke.screen.sync.later"), ChevronRight)}
     </div>
   );
 }

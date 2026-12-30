@@ -1,7 +1,8 @@
 import { act, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { calls, renderApp } from "../../../../../app/__tests__/harness";
-import { ROOM_PEOPLE } from "../../../../../ipc/mock/rooms";
+import { INVITATION, ROOM_PEOPLE } from "../../../../../ipc/mock/rooms";
+import type { RoomOut } from "../../../../../ipc/types";
 import { useNav } from "../../../../../store/nav";
 import { useRooms } from "../../../../../store/rooms";
 
@@ -90,8 +91,30 @@ describe("the strip of the room", () => {
     act(() => room.lose());
     expect(news()).toBe("Se perdió la conexión. ymd está volviendo a entrar.");
     act(() => room.out("lost"));
-    expect(strip().getByRole("heading")).toHaveTextContent("La sala terminó");
-    expect(news()).toBe("Vuelve para ver cómo quedó.");
+    expect(strip().getByRole("heading")).toHaveTextContent("No se pudo volver a la sala");
+    expect(news()).toMatch(/^Pasaron 2 minutos sin conexión y la sala se cerró\./);
     expect(calls(be, "room_leave")).toHaveLength(0);
+  });
+
+  it.each<[RoomOut, string, string]>([
+    [
+      "put_out",
+      "Ya no estás en la sala",
+      "Ana te sacó. Para volver hace falta una invitación nueva.",
+    ],
+    ["replaced", "Entraste desde otra computadora", "La sala sigue allá. Aquí ya no estás dentro."],
+    ["refused", "No te dejaron entrar", "Escríbele a quien te invitó, y vuelve a tocar."],
+    ["limit", "Se acabó lo gratis de hoy", "Vuelve para ver cómo quedó."],
+  ])("says why it is over: %s", async (why, title, body) => {
+    const { be, tick, user } = await start();
+    act(() => void useRooms.getState().join(INVITATION, { name: "Luis", character: null }));
+    await tick(1000);
+    act(() => be.rooms.letIn());
+    act(() => be.rooms.out(why));
+    expect(strip().getByRole("heading")).toHaveTextContent(title);
+    expect(strip().getByRole("status")).toHaveTextContent(body);
+    await user.click(strip().getByRole("button", { name: "Ver" }));
+    expect(screen.queryByRole("region", { name: "La sala" })).toBeNull();
+    expect(screen.getAllByRole("heading", { name: title }).length).toBe(1);
   });
 });

@@ -115,18 +115,29 @@ impl Live {
                 Found::Ready(own) => Some((number, own)),
                 Found::Missing(_) | Found::Other(_) => None,
             };
-            let (copy, item) = match (found, &inner.getting) {
-                (Found::Ready(own), _) => (RoomCopy::Ready, Some(own.item_id)),
+            let shown = inner.state.room().song.as_ref();
+            let before = shown.map(|song| (song.item_id, song.error.clone()));
+            // What went wrong was with the entry of then, if there was one.
+            let error = |now| before.clone().filter(|(item, _)| *item == now)?.1;
+            let (copy, item, error) = match (found, &inner.getting) {
+                (Found::Ready(own), _) => (RoomCopy::Ready, Some(own.item_id), None),
                 (_, Some(getting)) => {
                     let progress = getting.progress;
-                    (RoomCopy::Preparing { progress }, getting.item)
+                    (RoomCopy::Preparing { progress }, getting.item, None)
                 }
-                (Found::Other(item), None) => (RoomCopy::Other, Some(item)),
-                (Found::Missing(item), None) => (RoomCopy::Missing, item),
+                (Found::Other(item), None) => (RoomCopy::Other, Some(item), error(Some(item))),
+                (Found::Missing(item), None) => {
+                    let error = error(item);
+                    // It was prepared once, and nothing of it was kept.
+                    let other = |e: &JobError| e.code == ErrorCode::RoomOtherVersion;
+                    let copy = if error.as_ref().is_some_and(other) {
+                        RoomCopy::Other
+                    } else {
+                        RoomCopy::Missing
+                    };
+                    (copy, item, error)
+                }
             };
-            let error = inner.state.room().song.as_ref();
-            let error = error.and_then(|song| song.error.clone());
-            let error = error.filter(|_| copy != RoomCopy::Ready);
             Ok(((), inner.state.copy(number, copy, item, error)))
         });
     }

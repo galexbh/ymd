@@ -980,6 +980,8 @@ export interface SingVoice {
   heard: boolean;
 }
 
+/** `loading`: it is being opened. With `remote`, until something of who sings is heard here: they can
+ * take some seconds to begin. */
 export type SingPhase = "loading" | "paused" | "playing" | "ended" | "error";
 
 /** How the song that is being sung goes. Payload of `EVT_KARAOKE_SING`. */
@@ -993,8 +995,8 @@ export interface SingState {
   ms: number;
   at: number;
   /** why it stopped: it was asked, there is no way to the speakers or to the microphone, the system
-   * does not let ymd use that one, nobody was there, or the voice of who sings somewhere else does
-   * not arrive (`waiting`). With `ended`, `silence` says that it was closed after a long pause, and
+   * does not let ymd use that one, nobody was there, or the voice of who sings somewhere else no
+   * longer arrives (`waiting`). With `ended`, `silence` says that it was closed after a long pause, and
    * null that the song is over. */
   why: "asked" | "output" | "microphone" | "permission" | "silence" | "waiting" | null;
   /** whether the microphone is open */
@@ -1143,6 +1145,8 @@ export interface RoomPerson {
   awayUntil: number | null;
   /** they only want to listen: they are in no plan of who sings */
   listens: boolean;
+  /** nobody hears them when they sing, because they want it so: only their points come */
+  muted: boolean;
   copy: RoomCopy;
 }
 
@@ -1180,6 +1184,7 @@ export interface RoomTurn {
   who: number;
   /** they may no longer be there when the table is shown */
   name: string;
+  character: RoomCharacter | null;
   state: RoomTurnState;
   /** While they sing, only whoever cannot hear them gets it here: the others have it in the
    * `SingState` of what they hear. */

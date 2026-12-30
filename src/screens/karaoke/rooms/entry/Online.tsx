@@ -3,12 +3,15 @@ import { useEffect, useMemo, useState } from "react";
 import type { TFunction } from "i18next";
 import { ChevronDown, DoorOpen, RefreshCw, Server, Trash2, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { Room } from "../../../../ipc/types";
+import type { Room, RoomOut } from "../../../../ipc/types";
 import { useNav } from "../../../../store/nav";
 import { placeOf, useRooms } from "../../../../store/rooms";
 import { Button, Dialog, MenuOf, cx } from "../../../../ui";
 import { useCast } from "../../stage/characters";
 import { Portrait } from "../../stage/Portrait";
+import { endingOf, endingText } from "../ending";
+import { hostOf } from "../people";
+import { refusalOf, refusalText } from "./refusal";
 import s from "./entry.module.css";
 
 /** What ended before is no longer told: neither of the server nor of a room. */
@@ -123,10 +126,16 @@ function MyServer({
   );
 }
 
+/** Why there is no more room. */
+function endOf(t: TFunction, room: Room, why: RoomOut): { title: string; body: string } {
+  if (placeOf(room) === "door") return refusalText(t, refusalOf(why));
+  if (why !== "limit") return endingText(t, room, endingOf(room, Date.now()));
+  return { title: t("karaoke.online.limit.title"), body: t("karaoke.online.still.overHint") };
+}
+
 /** What happens in the room, in one line: first what waits for whoever reads it. */
 function newsOf(t: TFunction, room: Room): string {
   const { phase, knocks, song, people, playing, turns } = room;
-  if (phase.kind === "out") return t("karaoke.online.still.overHint");
   if (placeOf(room) === "door") return t("karaoke.online.still.doorHint");
   if (phase.kind === "lost") return t("karaoke.online.still.lost");
   if (knocks.length > 0) {
@@ -152,15 +161,15 @@ export function StillThere() {
 function Still({ room }: { room: Room }) {
   const { t } = useTranslation();
   const { people, phase, host } = room;
+  const end = phase.kind === "out" ? endOf(t, room, phase.why) : null;
   const cast = useCast(useMemo(() => people.map((one) => one.character?.id), [people]));
-  const title =
-    phase.kind === "out"
-      ? t("karaoke.online.still.over")
-      : placeOf(room) === "door"
-        ? t("karaoke.online.still.door")
-        : host
-          ? t("karaoke.online.still.host")
-          : t("karaoke.online.still.guest", { name: people.find((one) => one.id === 0)?.name });
+  const title = end
+    ? end.title
+    : placeOf(room) === "door"
+      ? t("karaoke.online.still.door")
+      : host
+        ? t("karaoke.online.still.host")
+        : t("karaoke.online.still.guest", { name: hostOf(room)?.name });
   return (
     <section className={cx("card", s.still)} aria-label={t("karaoke.online.still.label")}>
       <ul className={s.faces}>
@@ -173,10 +182,10 @@ function Still({ room }: { room: Room }) {
       </ul>
       <div className={s.stillText}>
         <h2>{title}</h2>
-        <p role="status">{newsOf(t, room)}</p>
+        <p role="status">{end ? end.body : newsOf(t, room)}</p>
       </div>
       <Button leadingIcon={DoorOpen} onClick={() => useNav.getState().openOnline("room")}>
-        {t("karaoke.online.still.back")}
+        {t(`karaoke.online.still.${end ? "look" : "back"}`)}
       </Button>
     </section>
   );

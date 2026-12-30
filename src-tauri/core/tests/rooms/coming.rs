@@ -346,6 +346,60 @@ async fn a_connection_that_says_nothing_is_lost() {
     link.leave().await;
 }
 
+/// F6: whoever sings knows soon that nobody hears them, and only they ask so often. A song does not
+/// last as long as what the others wait.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn whoever_sings_knows_soon_that_nobody_hears() {
+    let real = Patience::default();
+    assert!(real.sung_silence < Duration::from_secs(10));
+    assert!(real.sung_heartbeat * 4 <= real.sung_silence);
+    let server = Server::new().await;
+    let patience = Patience {
+        heartbeat: Duration::from_secs(30),
+        silence: Duration::from_secs(60),
+        sung_heartbeat: Duration::from_millis(200),
+        sung_silence: Duration::from_millis(1500),
+        ..hurry()
+    };
+    let invitation = Invitation::fresh(ServerName::parse("a.b.workers.dev").unwrap()).unwrap();
+    let key = RoomKey::new(&invitation.room, &invitation.secret);
+    let address = format!("{}/v1/rooms/{}", server.origin(), invitation.room.text());
+    let queue = Arc::new(Queue::default());
+    let entry = Entry::Host(KEY.into());
+    let (link, mut news) = Link::open(address, entry, key, Arc::clone(&queue), patience).unwrap();
+    // How long it takes to be lost, if it is before a time.
+    let mut lost = async |time: Duration| {
+        let since = std::time::Instant::now();
+        let lost = async { while !matches!(news.recv().await.unwrap(), News::Lost) {} };
+        let lost = tokio::time::timeout(time, lost).await;
+        lost.is_ok().then(|| since.elapsed())
+    };
+    // Longer than that without a word is nothing while nobody sings.
+    assert_eq!(lost(Duration::from_secs(2)).await, None);
+    let sings = async {
+        let mut tenths = tokio::time::interval(Duration::from_millis(100));
+        loop {
+            tenths.tick().await;
+            queue.sing(Go { turn: 1, time: 1 }, Beat::default());
+        }
+    };
+    let turn = async {
+        assert_eq!(
+            lost(Duration::from_secs(4)).await,
+            None,
+            "the server answers"
+        );
+        server.is_dumb(true);
+        let time = lost(Duration::from_secs(20)).await.unwrap();
+        assert!(time < Duration::from_secs(8), "{time:?}");
+    };
+    tokio::select! {
+        () = sings => {}
+        () = turn => {}
+    }
+    link.leave().await;
+}
+
 /// It is looked for during a time, and not for ever.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_connection_that_does_not_come_back_ends_the_room() {
@@ -364,6 +418,51 @@ async fn a_connection_that_does_not_come_back_ends_the_room() {
     };
     ana.until("lost for good", |room| room.phase == lost).await;
     assert!(ana.rooms.start().is_err());
+}
+
+/// F6: the time that a place waits is counted from the last cut, although the connection did not last
+/// between one and the other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn each_cut_has_all_its_time() {
+    let server = Server::new().await;
+    let patience = Patience {
+        lost: Duration::from_secs(3),
+        ..hurry()
+    };
+    let ana = Ymd::with_patience("Ana", &server, patience);
+    ana.opens().await;
+    for _ in 0..3 {
+        server.is_down(true);
+        server.cut(0).await;
+        ana.until("lost", |room| room.phase == RoomPhase::Lost)
+            .await;
+        tokio::time::sleep(Duration::from_millis(1800)).await;
+        server.is_down(false);
+        let room = ana.until("again", |room| room.phase != RoomPhase::Lost);
+        assert_eq!(room.await.phase, RoomPhase::In);
+    }
+}
+
+/// F6: it looks for the connection until the very end of that time, and not until the last wait that
+/// fits in it whole.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn it_looks_until_the_end() {
+    let server = Server::new().await;
+    let patience = Patience {
+        wait: Duration::from_secs(2),
+        longest_wait: Duration::from_secs(2),
+        lost: Duration::from_secs(5),
+        ..hurry()
+    };
+    let ana = Ymd::with_patience("Ana", &server, patience);
+    ana.opens().await;
+    server.is_down(true);
+    server.cut(0).await;
+    // It looks after 2 s, after 4 and once more at the end.
+    tokio::time::sleep(Duration::from_millis(4400)).await;
+    server.is_down(false);
+    let room = ana.until("again", |room| room.phase != RoomPhase::Lost);
+    assert_eq!(room.await.phase, RoomPhase::In);
 }
 
 /// F7, before coming in and once inside.
