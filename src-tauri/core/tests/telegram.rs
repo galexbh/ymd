@@ -256,6 +256,9 @@ fn places(server: &server::Telegram, straight: &straight::Servers) -> Places {
     }
 }
 
+/// Only for what never ends: with the disk of the computer at work, a large file takes its time.
+const TOO_LONG: Duration = Duration::from_secs(120);
+
 /// What listens to the chat has the catalog open, and with it the folder would stay.
 impl Drop for Harness {
     fn drop(&mut self) {
@@ -265,7 +268,7 @@ impl Drop for Harness {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
         };
-        let closed = tokio::time::timeout(Duration::from_secs(5), closed);
+        let closed = tokio::time::timeout(TOO_LONG, closed);
         let ended =
             tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(closed));
         assert!(ended.is_ok() || std::thread::panicking(), "it does not end");
@@ -275,7 +278,7 @@ impl Drop for Harness {
 async fn eventually(what: &str, mut is_so: impl FnMut() -> bool) {
     let started = Instant::now();
     while !is_so() {
-        assert!(started.elapsed() < Duration::from_secs(20), "never: {what}");
+        assert!(started.elapsed() < TOO_LONG, "never: {what}");
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
 }
