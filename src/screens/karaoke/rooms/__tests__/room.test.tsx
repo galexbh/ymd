@@ -13,6 +13,8 @@ afterEach(() => {
 });
 
 const desk = () => screen.getByRole("region", { name: "Lo que sigue" });
+/** What a screen reader says of the card. */
+const aloud = () => within(desk()).getAllByRole("status")[0].textContent;
 const line = () =>
   within(screen.getByRole("list", { name: "En la sala, en el orden en que cantan" }))
     .getAllByRole("listitem")
@@ -202,6 +204,8 @@ describe("the room of who opened it", () => {
     expect(desk()).toHaveTextContent("Luis perdió la conexión. Se le guarda el lugar 2:00.");
     await wait(5000);
     expect(line()[1]).toContain("Sin conexión 1:55");
+    // The seconds are to look at: a screen reader would not stop.
+    expect(aloud()).toBe("Luis perdió la conexión");
     await others((rooms) => rooms.returns(1));
     expect(button("Empezar")).toBeEnabled();
     await others((rooms) => rooms.leave(1));
@@ -356,6 +360,7 @@ describe("the room for who came", () => {
     await wait(500);
     await others((rooms) => rooms.loses(0));
     expect(desk()).toHaveTextContent("Ana perdió la conexión. La sala espera 2:00.");
+    expect(aloud()).toBe("Ana perdió la conexión");
   });
 
   it("leaves at once", async () => {

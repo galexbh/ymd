@@ -25,6 +25,15 @@ export function leftText(t: TFunction, minutes: number): string {
   return t("karaoke.room.left.both", { hours, minutes: rest });
 }
 
+/** What `missingText` says with a number that does not stop changing, without it. */
+export function missingAloud(t: TFunction, [one, ...more]: RoomPerson[]): string | null {
+  if (!one || more.length > 0) return null;
+  const { name, copy, awayUntil } = one;
+  if (awayUntil !== null) return t("karaoke.room.sing.gone", { name });
+  const goes = copy.kind === "preparing" && copy.progress !== null;
+  return goes ? t("karaoke.room.desk.preparing", { name }) : null;
+}
+
 /** Who is needed yet, and why. */
 export function missingText(t: TFunction, missing: RoomPerson[], away: number | null): string {
   const [{ name, copy, awayUntil }, ...more] = missing;

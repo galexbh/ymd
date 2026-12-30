@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import i18n, { setupI18n } from "../../../../i18n";
 import type { RoomCopy, RoomPerson } from "../../../../ipc/types";
-import { leftText, listed, missingText, siteName } from "../words";
+import { leftText, listed, missingAloud, missingText, siteName } from "../words";
 
 beforeEach(() => void setupI18n("es"));
 const person = (name: string, copy: RoomCopy, awayUntil: number | null = null): RoomPerson => ({
@@ -39,5 +39,18 @@ describe("what a room says", () => {
       "Noa perdió la conexión. Se le guarda el lugar 1:02.",
     );
     expect(says(missing, person("Sam", { kind: "checking" }))).toBe("Faltan Luis y Sam.");
+  });
+
+  it("says aloud only what does not change at every moment", () => {
+    const aloud = (...people: RoomPerson[]) => missingAloud(i18n.t, people);
+    const missing = person("Luis", { kind: "missing" });
+    expect(aloud(person("Sam", { kind: "preparing", progress: 0.4 }))).toBe(
+      "Solo falta Sam, que está preparando la canción.",
+    );
+    expect(aloud(person("Noa", { kind: "ready" }, 1))).toBe("Noa perdió la conexión");
+    // What is written says it already.
+    expect(aloud(missing)).toBeNull();
+    expect(aloud(missing, person("Noa", { kind: "ready" }, 1))).toBeNull();
+    expect(aloud()).toBeNull();
   });
 });

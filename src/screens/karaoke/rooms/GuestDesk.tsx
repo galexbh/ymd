@@ -42,8 +42,14 @@ export function GuestDesk({ room, ask }: { room: Room; ask: (order: Promise<void
   const get = () => ask(api.roomGetSong());
   const known = song.itemId !== null;
   const gets = kind === "missing" && (known || song.gettable);
+  const turn = room.playing ? room.turns[nowIn(room.turns)] : undefined;
+  const aloud = () => {
+    if (turn && kind !== "ready") {
+      return turn.state === "singing" ? t("karaoke.room.sing.sings", { name: turn.name }) : null;
+    }
+    return host && host.awayUntil !== null ? t("karaoke.room.sing.gone", { name }) : null;
+  };
   const says = () => {
-    const turn = room.playing ? room.turns[nowIn(room.turns)] : undefined;
     // Without a copy that goes along, they are not heard: what they do is told.
     if (turn && kind !== "ready") {
       return turn.state === "singing"
@@ -109,7 +115,7 @@ export function GuestDesk({ room, ask }: { room: Room; ask: (order: Promise<void
           actions={fixes(song.error.code, get)}
         />
       ) : (
-        <Says>{says()}</Says>
+        <Says aloud={aloud()}>{says()}</Says>
       )}
     </>
   );

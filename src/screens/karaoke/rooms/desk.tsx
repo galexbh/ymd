@@ -65,11 +65,23 @@ export function Difficulty({
   );
 }
 
-/** One sentence that says how things are, and what else can be done. */
-export function Says({ children, action }: { children: string; action?: ReactNode }) {
+/** One sentence that says how things are, and what else can be done. With a number that does not stop
+ * changing, `aloud` is what a screen reader says of it, once. */
+export function Says({
+  children,
+  aloud = null,
+  action,
+}: {
+  children: string;
+  aloud?: string | null;
+  action?: ReactNode;
+}) {
   return (
     <div className={s.says}>
-      <p role="status">{children}</p>
+      <p className={aloud === null ? undefined : "visually-hidden"} role="status">
+        {aloud ?? children}
+      </p>
+      {aloud !== null && <p>{children}</p>}
       {action}
     </div>
   );

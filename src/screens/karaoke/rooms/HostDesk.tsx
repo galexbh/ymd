@@ -8,7 +8,7 @@ import { useSeconds } from "./left";
 import { isComplete } from "./people";
 import { missingIn, readyIn } from "./table";
 import { useCover } from "./useCover";
-import { clock, missingText } from "./words";
+import { clock, missingAloud, missingText } from "./words";
 
 /** For whoever opened the room: the song, how hard it is, and when it begins. */
 export function HostDesk({
@@ -79,6 +79,7 @@ export function HostDesk({
         </Button>
       </SongRow>
       <Says
+        aloud={people.length > 1 ? missingAloud(t, missing) : null}
         action={
           missing.length > 0 &&
           people.length - missing.length > 1 &&
