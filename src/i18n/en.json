@@ -1355,6 +1355,198 @@
           "body": "A point of character.json is outside its cell or too far away. Fix it, or remove it to use the one of the template."
         }
       }
+    },
+    "online": {
+      "menu": "Sing online",
+      "create": "Create a room",
+      "createHint": "Your friends come in with an invitation.",
+      "enter": "Join a room",
+      "enterHint": "With the invitation you were sent.",
+      "mine": "My room server",
+      "mineHint": "Update it or remove it.",
+      "again": "Open it again",
+      "still": {
+        "label": "The room",
+        "host": "Your room is still open",
+        "guest": "You are still in {{name}}'s room",
+        "door": "You are still at the door",
+        "doorHint": "Whoever invited you has to let you in.",
+        "over": "The room is over",
+        "overHint": "Go back to see how it ended.",
+        "lost": "The connection was lost. ymd is going back in.",
+        "knocks_one": "{{names}} is at the door.",
+        "knocks_other": "{{names}} are at the door.",
+        "singing": "{{name}} is singing now.",
+        "noSong": "There is no song yet.",
+        "missing_one": "{{title}}: {{names}} doesn't have it yet.",
+        "missing_other": "{{title}}: {{names}} don't have it yet.",
+        "ready": "{{title}}: everybody has it.",
+        "back": "Back to the room"
+      },
+      "me": {
+        "title": "You come in as",
+        "name": "Your name in the room",
+        "missing": "Write your name, so they know who you are."
+      },
+      "heard": {
+        "title": "They will hear you sing",
+        "body": "The others in the room, and nobody else. If you'd rather not, choose Don't let them hear me."
+      },
+      "recorded": {
+        "title": "They could record you",
+        "body": "Anybody in the room can, as in a call. Sing with people you trust."
+      },
+      "wide": {
+        "title": "The permission is wide",
+        "button": "It allows editing the servers of your account. ymd only touches the one it creates, and gives it back when it is done.",
+        "byHand": "It allows editing the servers of your account. ymd uses it once, doesn't keep it, and helps you delete it at the end."
+      },
+      "before": {
+        "title": "Sing together, each one at home",
+        "body": "The room lives in your free Cloudflare account and ymd sets it up by itself. It is done once and takes half a minute.",
+        "bodyByHand": "The room lives in your free Cloudflare account. You give ymd a permission and it sets everything up. It is done once.",
+        "account": "No account? You create one right there, with an email. Your friends don't need any.",
+        "accept": "Before you accept",
+        "connect": "Connect to Cloudflare",
+        "byHand": "Use a copied permission"
+      },
+      "browser": {
+        "title": "Accept in the browser",
+        "body": "Cloudflare is open. Sign in, or create your account, and accept the permission.",
+        "waiting": "Once you accept, ymd goes on by itself."
+      },
+      "accounts": {
+        "title": "Which account is your room for?",
+        "body": "You are in several on Cloudflare. Choose one of your own, not one from work.",
+        "use": "Use this account"
+      },
+      "byHand": {
+        "title": "Give ymd the permission",
+        "accept": "Before you create it",
+        "open": "Open Cloudflare. The page is already filled in: scroll down, press <b>Continue to summary</b> and then <b>Create token</b>.",
+        "openIt": "Open Cloudflare",
+        "copy": "Copy the permission it shows you. ymd takes it by itself.",
+        "waiting": "Waiting for you to copy it",
+        "field": "Permission",
+        "placeholder": "Paste the permission",
+        "use": "Use it",
+        "wrong": "That is not a permission. It begins with cfut_ and has no spaces.",
+        "paste": "Paste it by hand",
+        "detect": "Let ymd take it by itself"
+      },
+      "making": {
+        "make": "Getting your room ready",
+        "update": "Updating your server",
+        "remove": "Removing your server",
+        "cancel": "Canceling",
+        "done": "Your room is ready",
+        "makeFailed": "The room is not ready",
+        "updateFailed": "Your server was not updated",
+        "removeFailed": "Your server was not removed",
+        "progress": "Step {{n}} of {{of}}: {{name}}",
+        "steps": {
+          "permission": "Receive the permission",
+          "account": "Choose the account",
+          "address": "Reserve the address",
+          "upload": "Upload the room",
+          "starting": "Turn it on",
+          "removing": "Remove the server",
+          "givingBack": "Give the permission back"
+        },
+        "state": {
+          "done": "done",
+          "failed": "failed",
+          "now": "under way"
+        },
+        "confirmed": "I confirmed it",
+        "reconnect": "Connect again",
+        "otherAccount": "Use another account"
+      },
+      "ready": {
+        "title": "Your place is ready",
+        "body": "It holds 8 people and lasts up to 4 hours. You let each one in.",
+        "before": "Before you come in"
+      },
+      "outdated": {
+        "title": "There is a newer version of your server",
+        "body": "Updating it asks you again for the wide permission of your account.",
+        "action": "Update"
+      },
+      "leftover": {
+        "copied": {
+          "make": "Your room is ready. Delete the permission",
+          "update": "Your server is up to date. Delete the permission",
+          "remove": "Your server is gone. Delete the permission",
+          "other": "There is a permission to delete",
+          "body": "ymd doesn't need it any more, and only you can delete a copied one. In the list, open the menu of <b>ymd</b> and choose <b>Delete</b>."
+        },
+        "kept": {
+          "make": "Your room is ready, but the permission is still there",
+          "update": "Your server is up to date, but the permission is still there",
+          "remove": "Your server is gone, but the permission is still there",
+          "other": "A permission was left open",
+          "body": "Cloudflare didn't answer when ymd gave it back. Remove it in the list yourself, so it doesn't stay open."
+        },
+        "note": "The permission is still open. If you won't use it again, delete it.",
+        "list": "Open the list",
+        "deleted": "I deleted it",
+        "later": "Delete it later"
+      },
+      "finished": {
+        "update": "Your server is up to date",
+        "updateHint": "You can create a room now.",
+        "remove": "Your server is gone",
+        "removeHint": "If you create another room, ymd sets it up again."
+      },
+      "server": {
+        "where": "It is in your Cloudflare account:",
+        "newer": "There is a newer version.",
+        "current": "It is up to date.",
+        "wide": "To update it or remove it, ymd asks you again for the wide permission of your account.",
+        "gone": "If you remove it, the next room sets it up again.",
+        "update": "Update it",
+        "remove": "Remove my server",
+        "close": "Close",
+        "updating": "Update my server"
+      },
+      "paste": {
+        "field": "Invitation",
+        "placeholder": "Paste the one you were sent",
+        "button": "Paste",
+        "quiet": "ymd connects to nothing until you press Join.",
+        "server": "It goes to <address>{{server}}</address>. Join only if somebody you know sent it.",
+        "incomplete": "It is incomplete. Copy it again, from the beginning to the end.",
+        "wrong": "This is not an invitation to ymd. It begins with https:// and ends in loose letters.",
+        "nothing": "Nothing is copied. Copy the invitation and press Paste again.",
+        "enter": "Join"
+      },
+      "door": {
+        "waiting": "Knocking on the door",
+        "waitingHint": "Whoever invited you has to let you in. Tell them you are here.",
+        "refused": "They didn't let you in",
+        "refusedHint": "Write to whoever invited you, and knock again.",
+        "full": "The room is full",
+        "fullHint": "It holds 8 people. Knock again when somebody leaves.",
+        "lost": "The connection was lost",
+        "lostHint": "Check your internet and knock again.",
+        "failed": "You couldn't get in",
+        "failedHint": "Knock again. If nothing changes, ask for another invitation.",
+        "knock": "Knock again",
+        "other": "Paste another invitation"
+      },
+      "limit": {
+        "title": "That was all the free time for today",
+        "host": "Cloudflare gives about 28 hours of room a day.",
+        "guest": "{{name}}'s account reached its limit for today.",
+        "someone": "The account of whoever created the room reached its limit for today.",
+        "today_one": "It starts again today at {{time}}.",
+        "today_other": "It starts again today at {{time}}.",
+        "tomorrow_one": "It starts again tomorrow at {{time}}.",
+        "tomorrow_other": "It starts again tomorrow at {{time}}.",
+        "daily": "It starts again every day.",
+        "yours": "Your room",
+        "theirs": "{{name}}'s room"
+      }
     }
   },
   "telegram": {

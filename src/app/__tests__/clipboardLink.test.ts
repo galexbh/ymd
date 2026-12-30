@@ -81,6 +81,8 @@ describe("classify: every provider", () => {
   });
 });
 
+const INVITATION = `https://ymd-rooms.ana-cantos.workers.dev/#${"aB3_".repeat(16)}`;
+
 describe("classify: rejects", () => {
   it.each([
     ["lookalike suffix", "https://youtube.com.evil.com/watch?v=a"],
@@ -123,6 +125,9 @@ describe("classify: rejects", () => {
     ["empty", ""],
     ["only spaces", "   \n\t "],
     ["just the scheme", "https://"],
+    // It is a secret: offering to download it would show it.
+    ["an invitation to a karaoke room", INVITATION],
+    ["the same, in capitals", INVITATION.replace("https", "HTTPS").replace("workers", "WORKERS")],
   ])("%s", (_, text) => {
     expect(classify(text, "known")).toBeNull();
     expect(classify(text, "any")).toBeNull();
@@ -133,6 +138,12 @@ describe("classify: rejects", () => {
     expect(known(long)).toBeNull();
     expect(classify(long, "any")).toBeNull();
     expect(known("x".repeat(1_000_000))).toBeNull();
+  });
+
+  it("other pages of those servers are links like any other", () => {
+    const url = "https://videos.example.workers.dev/watch?v=a";
+    expect(classify(url, "any")).toMatchObject({ url, known: false });
+    expect(parseLinks(`${url} ${INVITATION}`)).toMatchObject({ valid: [url] });
   });
 
   it("accepts a long but reasonable link", () => {

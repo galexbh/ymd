@@ -1355,6 +1355,198 @@
           "body": "Un punto de character.json está fuera de su casilla o muy lejos. Corrígelo, o quítalo para usar el de la plantilla."
         }
       }
+    },
+    "online": {
+      "menu": "Cantar en línea",
+      "create": "Crear sala",
+      "createHint": "Tus amigos entran con una invitación.",
+      "enter": "Entrar a una sala",
+      "enterHint": "Con la invitación que te mandaron.",
+      "mine": "Mi servidor de salas",
+      "mineHint": "Actualizarlo o quitarlo.",
+      "again": "Abrir otra vez",
+      "still": {
+        "label": "La sala",
+        "host": "Tu sala sigue abierta",
+        "guest": "Sigues en la sala de {{name}}",
+        "door": "Sigues tocando la puerta",
+        "doorHint": "Quien te invitó tiene que dejarte entrar.",
+        "over": "La sala terminó",
+        "overHint": "Vuelve para ver cómo quedó.",
+        "lost": "Se perdió la conexión. ymd está volviendo a entrar.",
+        "knocks_one": "{{names}} toca la puerta.",
+        "knocks_other": "{{names}} tocan la puerta.",
+        "singing": "Ahora canta {{name}}.",
+        "noSong": "Falta elegir la canción.",
+        "missing_one": "{{title}}: falta {{names}}.",
+        "missing_other": "{{title}}: faltan {{names}}.",
+        "ready": "{{title}}: ya la tiene todo el grupo.",
+        "back": "Volver a la sala"
+      },
+      "me": {
+        "title": "Entras como",
+        "name": "Tu nombre en la sala",
+        "missing": "Escribe tu nombre, para que sepan quién eres."
+      },
+      "heard": {
+        "title": "Te oirán cuando cantes",
+        "body": "Los demás en la sala, y nadie más. Si no quieres, eliges Que no me oigan."
+      },
+      "recorded": {
+        "title": "Podrían grabarte",
+        "body": "Cualquiera de la sala puede hacerlo, como en una llamada. Entra con gente de confianza."
+      },
+      "wide": {
+        "title": "El permiso es amplio",
+        "button": "Deja editar los servidores de tu cuenta. ymd solo toca el que él crea, y lo devuelve al terminar.",
+        "byHand": "Deja editar los servidores de tu cuenta. ymd lo usa una vez, no lo guarda, y al final te ayuda a borrarlo."
+      },
+      "before": {
+        "title": "Canten juntos, cada quien en su casa",
+        "body": "La sala vive en tu cuenta gratis de Cloudflare y ymd la prepara solo. Se hace una vez y tarda medio minuto.",
+        "bodyByHand": "La sala vive en tu cuenta gratis de Cloudflare. Tú le das un permiso a ymd y él la prepara. Se hace una vez.",
+        "account": "¿No tienes cuenta? La creas ahí mismo, con un correo. Tus amigos no necesitan ninguna.",
+        "accept": "Antes de aceptar",
+        "connect": "Conectar con Cloudflare",
+        "byHand": "Usar un permiso copiado"
+      },
+      "browser": {
+        "title": "Acepta en el navegador",
+        "body": "Se abrió Cloudflare. Entra con tu cuenta, o créala, y acepta el permiso.",
+        "waiting": "Cuando aceptes, ymd sigue solo."
+      },
+      "accounts": {
+        "title": "¿En cuál cuenta va tu sala?",
+        "body": "Entras a varias en Cloudflare. Elige una tuya, no una del trabajo.",
+        "use": "Usar esta cuenta"
+      },
+      "byHand": {
+        "title": "Dale el permiso a ymd",
+        "accept": "Antes de crearlo",
+        "open": "Abre Cloudflare. La página ya viene llena: baja, pulsa <b>Continue to summary</b> y luego <b>Create token</b>.",
+        "openIt": "Abrir Cloudflare",
+        "copy": "Copia el permiso que te enseña. ymd lo toma solo.",
+        "waiting": "Esperando a que lo copies",
+        "field": "Permiso",
+        "placeholder": "Pega el permiso",
+        "use": "Usarlo",
+        "wrong": "Eso no es un permiso. Empieza con cfut_ y va sin espacios.",
+        "paste": "Pegarlo a mano",
+        "detect": "Que ymd lo tome solo"
+      },
+      "making": {
+        "make": "Preparando tu sala",
+        "update": "Actualizando tu servidor",
+        "remove": "Quitando tu servidor",
+        "cancel": "Cancelando",
+        "done": "Tu sala está lista",
+        "makeFailed": "La sala no quedó lista",
+        "updateFailed": "Tu servidor no se actualizó",
+        "removeFailed": "Tu servidor no se quitó",
+        "progress": "Paso {{n}} de {{of}}: {{name}}",
+        "steps": {
+          "permission": "Recibir el permiso",
+          "account": "Elegir la cuenta",
+          "address": "Reservar la dirección",
+          "upload": "Subir la sala",
+          "starting": "Encenderla",
+          "removing": "Quitar el servidor",
+          "givingBack": "Devolver el permiso"
+        },
+        "state": {
+          "done": "hecho",
+          "failed": "falló",
+          "now": "en marcha"
+        },
+        "confirmed": "Ya lo confirmé",
+        "reconnect": "Conectar otra vez",
+        "otherAccount": "Usar otra cuenta"
+      },
+      "ready": {
+        "title": "Tu lugar ya está listo",
+        "body": "Caben 8 personas y la sala dura hasta 4 horas. Tú dejas entrar a cada una.",
+        "before": "Antes de entrar"
+      },
+      "outdated": {
+        "title": "Hay una versión más nueva de tu servidor",
+        "body": "Actualizarlo vuelve a pedirte el permiso amplio de tu cuenta.",
+        "action": "Actualizar"
+      },
+      "leftover": {
+        "copied": {
+          "make": "Tu sala está lista. Borra el permiso",
+          "update": "Tu servidor quedó al día. Borra el permiso",
+          "remove": "Tu servidor ya no está. Borra el permiso",
+          "other": "Falta borrar un permiso",
+          "body": "ymd ya no lo necesita, y uno copiado solo lo puedes borrar tú. En la lista, abre el menú de <b>ymd</b> y elige <b>Delete</b>."
+        },
+        "kept": {
+          "make": "Tu sala está lista, pero quedó el permiso",
+          "update": "Tu servidor quedó al día, pero quedó el permiso",
+          "remove": "Tu servidor ya no está, pero quedó el permiso",
+          "other": "Quedó un permiso abierto",
+          "body": "Cloudflare no contestó cuando ymd lo devolvió. Quítalo tú en la lista, para que no quede abierto."
+        },
+        "note": "El permiso sigue abierto. Si ya no lo vas a usar, bórralo.",
+        "list": "Abrir la lista",
+        "deleted": "Ya lo borré",
+        "later": "Borrarlo después"
+      },
+      "finished": {
+        "update": "Tu servidor quedó al día",
+        "updateHint": "Ya puedes crear una sala.",
+        "remove": "Tu servidor ya no está",
+        "removeHint": "Si creas otra sala, ymd lo monta otra vez."
+      },
+      "server": {
+        "where": "Está en tu cuenta de Cloudflare:",
+        "newer": "Hay una versión más nueva.",
+        "current": "Está al día.",
+        "wide": "Para actualizarlo o quitarlo, ymd vuelve a pedirte el permiso amplio de tu cuenta.",
+        "gone": "Si lo quitas, la próxima sala lo monta otra vez.",
+        "update": "Actualizarlo",
+        "remove": "Quitar mi servidor",
+        "close": "Cerrar",
+        "updating": "Actualizar mi servidor"
+      },
+      "paste": {
+        "field": "Invitación",
+        "placeholder": "Pega la que te mandaron",
+        "button": "Pegar",
+        "quiet": "ymd no se conecta a nada hasta que pulses Entrar.",
+        "server": "Lleva a <address>{{server}}</address>. Entra solo si te la mandó alguien que conoces.",
+        "incomplete": "Está incompleta. Cópiala otra vez, desde el principio hasta el final.",
+        "wrong": "Esto no es una invitación de ymd. Empieza con https:// y termina en letras sueltas.",
+        "nothing": "No hay nada copiado. Copia la invitación y pulsa Pegar otra vez.",
+        "enter": "Entrar"
+      },
+      "door": {
+        "waiting": "Tocando la puerta",
+        "waitingHint": "Quien te invitó tiene que dejarte entrar. Avísale que ya llegaste.",
+        "refused": "No te dejaron entrar",
+        "refusedHint": "Escríbele a quien te invitó, y vuelve a tocar.",
+        "full": "La sala está llena",
+        "fullHint": "Caben 8 personas. Vuelve a tocar cuando alguien salga.",
+        "lost": "Se perdió la conexión",
+        "lostHint": "Revisa tu internet y vuelve a tocar.",
+        "failed": "No se pudo entrar",
+        "failedHint": "Vuelve a tocar. Si sigue igual, pide otra invitación.",
+        "knock": "Tocar otra vez",
+        "other": "Pegar otra invitación"
+      },
+      "limit": {
+        "title": "Se acabó lo gratis de hoy",
+        "host": "Cloudflare da unas 28 horas de sala al día.",
+        "guest": "La cuenta de {{name}} llegó a su tope del día.",
+        "someone": "La cuenta de quien creó la sala llegó a su tope del día.",
+        "today_one": "Se renueva hoy a la {{time}}.",
+        "today_other": "Se renueva hoy a las {{time}}.",
+        "tomorrow_one": "Se renueva mañana a la {{time}}.",
+        "tomorrow_other": "Se renueva mañana a las {{time}}.",
+        "daily": "Se renueva cada día.",
+        "yours": "Tu sala",
+        "theirs": "La sala de {{name}}"
+      }
     }
   },
   "telegram": {

@@ -9,7 +9,7 @@ import { hasKaraoke, useDeps } from "../../store/deps";
 import { useHistory } from "../../store/history";
 import { toReview, useKaraoke } from "../../store/karaoke";
 import { useNav } from "../../store/nav";
-import { useRooms } from "../../store/rooms";
+import { placeOf, useRooms } from "../../store/rooms";
 import {
   Button,
   Dialog,
@@ -34,6 +34,10 @@ import { LyricsScreen } from "./LyricsScreen";
 import { formatPoints } from "./points";
 import { PrepareDialog } from "./PrepareDialog";
 import { PrepNotice } from "./PrepNotice";
+import { CreateScreen } from "./rooms/entry/CreateScreen";
+import { EnterScreen } from "./rooms/entry/EnterScreen";
+import { RoomLimit } from "./rooms/entry/LimitScreen";
+import { OnlineMenu, StillThere } from "./rooms/entry/Online";
 import { RoomScreen } from "./rooms/RoomScreen";
 import { SingScreen } from "./SingScreen";
 import s from "./karaoke.module.css";
@@ -47,7 +51,8 @@ export function KaraokeScreen() {
   const view = useNav((n) => n.karaoke);
   const songs = useKaraoke((st) => st.songs);
   const song = "itemId" in view ? songs?.find((one) => one.itemId === view.itemId) : null;
-  const inRoom = useRooms((st) => st.room !== null);
+  const place = useRooms((st) => placeOf(st.room));
+  const limited = useRooms(({ room }) => room?.phase.kind === "out" && room.phase.why === "limit");
   if (!known || !present) {
     return (
       <div className={screen.screen}>
@@ -70,7 +75,9 @@ export function KaraokeScreen() {
       </div>
     );
   }
-  if (inRoom && view.kind === "room") return <RoomScreen />;
+  if (view.kind === "create") return <CreateScreen />;
+  if (view.kind === "enter" || (view.kind === "room" && place === "door")) return <EnterScreen />;
+  if (view.kind === "room" && place) return limited ? <RoomLimit /> : <RoomScreen />;
   if (song && view.kind === "sing") return <SingScreen key={song.itemId} song={song} />;
   if (song && view.kind === "before") return <BeforeScreen key={song.itemId} song={song} />;
   if (song && view.kind === "lyrics") return <LyricsScreen key={song.itemId} song={song} />;
@@ -102,7 +109,17 @@ function Songs({ songs }: { songs: KaraokeSong[] | null }) {
   );
   return (
     <div className={screen.screen}>
-      <ScreenHeader title={t("nav.karaoke")} description={t("karaoke.description")} actions={add} />
+      <ScreenHeader
+        title={t("nav.karaoke")}
+        description={t("karaoke.description")}
+        actions={
+          <>
+            <OnlineMenu />
+            {add}
+          </>
+        }
+      />
+      <StillThere />
       {failed.map((run) => (
         <div key={run.runId} className={s.failed}>
           {/* The notice itself says it to a screen reader. */}

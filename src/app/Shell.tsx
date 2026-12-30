@@ -1,4 +1,4 @@
-import { useCallback, useRef, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import {
   Blocks,
   ExternalLink,
@@ -160,6 +160,12 @@ export function Shell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const singing = useSinging();
   const main = useRef<HTMLElement>(null);
+  const seq = useNav((n) => n.seq);
+  // Every screen scrolls in the same place: each one opens at its top. Before the effects of the
+  // screen, which may go to a part of it.
+  useLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = 0;
+  }, [seq]);
   // the title strip gets a soft edge once content is under it; an attribute, not state, so
   // scrolling never re-renders the screen
   const onScroll = useCallback(() => {

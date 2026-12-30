@@ -1,12 +1,11 @@
 // When there is no more room: why, and what can be done now.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { toCommandError } from "../../../ipc/commands";
-import type { CommandError, Room, RoomOut } from "../../../ipc/types";
+import type { Room, RoomOut } from "../../../ipc/types";
 import { useCharacters } from "../../../store/characters";
+import { useNav } from "../../../store/nav";
 import { useRooms } from "../../../store/rooms";
-import { Button, ErrorNotice } from "../../../ui";
-import { useErrorFixes } from "../../shared/errorFixes";
+import { Button } from "../../../ui";
 import { ScreenHeader } from "../../shared/ScreenHeader";
 import { leaveRoom } from "./ask";
 import { hostOf, performerOf, personOf } from "./people";
@@ -28,9 +27,7 @@ const whyOf = ({ phase, host, endsAt }: Room, now: number): Why => {
 export function Over({ room }: { room: Room }) {
   const { t } = useTranslation();
   const performers = useCharacters((st) => st.performers);
-  const fixes = useErrorFixes();
   const [now] = useState(() => Date.now());
-  const [error, setError] = useState<CommandError | null>(null);
   const { host } = room;
   const why = whyOf(room, now);
   const name = hostOf(room)?.name ?? "";
@@ -39,17 +36,15 @@ export function Over({ room }: { room: Room }) {
     why === "time" || why === "lost"
       ? t(`karaoke.room.over.${why}.${host ? "body" : "guest"}`, { name })
       : t(`karaoke.room.over.${why}.body`, { name });
-  /** the way back, where there is one */
-  const again = async () => {
+  /** the way back, where there is one: the screens of the way in say how it goes */
+  const again = () => {
     if (!mine) return;
-    setError(null);
-    const { open, callAgain } = useRooms.getState();
-    const me = { name: mine.name, character: mine.character };
-    try {
-      await (host ? open(me) : callAgain(me));
-    } catch (e) {
-      setError(toCommandError(e));
-    }
+    const { callAgain, settle } = useRooms.getState();
+    if (host) {
+      leaveRoom();
+      settle();
+    } else void callAgain({ name: mine.name, character: mine.character }).catch(() => {});
+    useNav.getState().openOnline(host ? "create" : "enter");
   };
   const goesOn = !!mine && (host ? why === "time" || why === "lost" : why === "lost");
   return (
@@ -74,16 +69,9 @@ export function Over({ room }: { room: Room }) {
           <h2>{t(`karaoke.room.over.${why}.title`)}</h2>
           <p>{says}</p>
         </div>
-        {error && (
-          <ErrorNotice
-            code={error.code}
-            detail={error.detail || undefined}
-            actions={fixes(error.code)}
-          />
-        )}
         <div className={s.actions}>
           {goesOn && (
-            <Button variant="primary" onClick={() => void again()}>
+            <Button variant="primary" onClick={again}>
               {t(`karaoke.room.over.${host ? "create" : "knock"}`)}
             </Button>
           )}

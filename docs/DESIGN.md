@@ -210,6 +210,7 @@ A 6px track with a violet fill (gray when nothing is moving it) whose width is e
 - **Buttons** are pills: primary (one per view), secondary (translucent, outlined), ghost, and danger only in the confirmation of something irreversible. Inside an error notice the main action is secondary.
 - **Fields and selects** are pills too. In the counter the link field drops its outline, since the panel is its frame; the ring still shows on focus.
 - **Segmented control**: a well with one raised pill. Options may carry a count, which is part of their name.
+- **Menu**: hangs from a **⋯**, or from any button with a chevron when what it holds is worth a name (**Cantar en línea**). Each action may have a line with what it is for.
 - **Checkbox and playlist entries** always draw their mark. A selected entry gets a violet ring and a check.
 
 ### Notices
@@ -263,6 +264,15 @@ Where each one chooses who acts for them. The characters are what one looks at, 
 - Choosing is one click and it is done: nothing closes, and there is nothing to accept.
 - The window measures the same in all its views, so **Volver** and **Listo** stay where they were.
 - What others wrote, a name or an author, is text on one line, cut with an ellipsis; the card of the character has all of it.
+
+#### The way into an online room
+Creating a room and coming into one share a page: the theater of paper on top, seen from its wings or from its door, and under it what to do.
+
+- The picture says how far it is, and the text says it too: one lamp for each step that is done, the curtain and the door open when the room is ready, a light at the door while somebody calls. It is still, and a screen reader skips it.
+- On the left there is one thing to do; on the right, what is worth knowing before it. When the moment changes, the keyboard goes to its title.
+- What gives away something is said before the button that does it: how wide the permission is, who will hear, who could record.
+- An invitation and a permission are secrets: their fields show dots, and no notice repeats them. An invitation is in sight only where its host copies it.
+- A room goes on while somebody looks at something else. A card over the songs says what waits for them there, in one line, with the way back; it takes the place of **Cantar en línea**.
 
 ## Browser extension
 

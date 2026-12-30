@@ -28,8 +28,8 @@ export const SETTINGS_SECTIONS = [
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 type SongView = "lyrics" | "before" | "sing";
-/** The online room there is. */
-type OnlineView = "room";
+/** Opening an online room, coming into one, or the one there is. */
+type OnlineView = "create" | "enter" | "room";
 /** Where in Karaoke: the songs, the lyrics of one, what is chosen before singing it, or singing; or
  * what is done with others. */
 export type KaraokeView =
