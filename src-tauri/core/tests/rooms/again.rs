@@ -70,7 +70,7 @@ async fn whoever_waited_for_their_turn_still_has_it() {
     let all = [&ana, &beto, &caro];
     together(&all).await;
     chooses(&all, item).await;
-    plays(&all, &[0, 2]).await;
+    plays(&all, &[0, 2, 1]).await;
     ana.does("sing", "performs 500");
     let song = ana.sings().await;
     caro.hears().await;
@@ -92,9 +92,9 @@ async fn whoever_waited_for_their_turn_still_has_it() {
         let waits = |room: &Room| {
             let turns = room.turns.iter();
             let turns: Vec<_> = turns.map(|turn| (turn.who, turn.state)).collect();
-            turns == [(0, Turn::Next), (1, Turn::Next)]
+            turns == [(0, Turn::Next), (1, Turn::Next), (2, Turn::Next)]
         };
-        ymd.until("the two turns", waits).await;
+        ymd.until("the three turns", waits).await;
     }
     ana.does("sing", "performs 4000");
     let song = ana.sings().await;
