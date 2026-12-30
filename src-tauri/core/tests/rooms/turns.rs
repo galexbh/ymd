@@ -198,6 +198,16 @@ async fn somebody_sang() -> (Server, String) {
     let its = |room: &Room| room.people[1].character.as_ref().map(|c| c.id.clone());
     ana.until("a character", |room| its(room).as_deref() == Some("xolo-1"))
         .await;
+    // The host says it to everybody, but not at once if they just said who they are.
+    let invitation = ana.room().invitation.unwrap();
+    let is_told = || {
+        let said = read(&server, &invitation).said;
+        said.iter()
+            .any(|(_, said, _)| said["people"][1]["character"]["id"] == "xolo-1")
+    };
+    while !is_told() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     // One of their own is nobody else's.
     beto.rooms.me(&me("mine")).unwrap();
     ana.until("no character", |room| its(room).is_none()).await;
@@ -206,7 +216,6 @@ async fn somebody_sang() -> (Server, String) {
     let song = beto.sings().await;
     beto.sung(&song, SingPhase::Ended).await;
     done(&[&ana, &beto], 0, Turn::Done).await;
-    let invitation = ana.room().invitation.unwrap();
     (server, invitation)
 }
 

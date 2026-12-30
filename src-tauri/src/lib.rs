@@ -319,6 +319,7 @@ pub fn run() {
             commands::rooms::room_admit,
             commands::rooms::room_refuse,
             commands::rooms::room_put_out,
+            commands::rooms::room_renew,
             commands::rooms::room_song,
             commands::rooms::room_turns,
             commands::rooms::room_start,

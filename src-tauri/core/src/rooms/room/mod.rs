@@ -24,10 +24,11 @@ use crate::karaoke::share::Beat;
 use crate::model::{
     CommandError, JobId, Room, RoomCopy, RoomOut, RoomPerson, RoomPhase, SingDifficulty,
 };
-use people::{person, Call, Told};
+use people::{person, turns_away, Call, Told};
 use song::{copy_of, Song};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use turns::Begun;
 pub use turns::Ended;
 
 /// How long the place of somebody without a connection waits, in milliseconds.
@@ -66,8 +67,6 @@ pub struct State {
     seat: Option<Seat>,
     calls: Vec<Call>,
     told: BTreeMap<u8, Told>,
-    /// Whoever is here has another name, or character, than when they came in.
-    renamed: bool,
     /// What they said of only listening, if they did.
     listens: Option<bool>,
     /// Those without a connection, known or not, and until when their place waits.
@@ -80,8 +79,8 @@ pub struct State {
     singer: Option<u8>,
     /// What is being sung, here or somewhere else.
     go: Option<Go>,
-    /// How many times something began to be sung here.
-    times: u8,
+    /// How the turn that is sung began, here or somewhere else.
+    begun: Option<Begun>,
     /// What was done in the last turn from here, until the table of the host has it.
     done: Option<(u32, Points)>,
     /// A turn that somebody has to sing again, and the number it had.
@@ -125,7 +124,6 @@ impl State {
             seat: None,
             calls: Vec::new(),
             told: BTreeMap::new(),
-            renamed: false,
             listens: None,
             away: Vec::new(),
             song: None,
@@ -133,7 +131,7 @@ impl State {
             turns: 0,
             singer: None,
             go: None,
-            times: 0,
+            begun: None,
             done: None,
             again: None,
             copy: None,
@@ -198,7 +196,7 @@ impl State {
                 self.room.knocks.retain(|knock| knock.call != call);
                 Vec::new()
             }
-            FromServer::Joined { id, call } => self.joined(id, call),
+            FromServer::Joined { id, call } => self.joined(id, call, door),
             FromServer::Away { id } => {
                 self.away.retain(|(other, _)| *other != id);
                 self.away.push((id, now.saturating_add(PLACE_WAITS)));
@@ -251,8 +249,11 @@ impl State {
         self.room.knocks.clear();
         let mut to_do = Vec::new();
         if let Some(door) = door {
-            let door = door.text().to_owned();
-            to_do.push(Do::Ask(ToServer::Open { door }));
+            let text = door.text().to_owned();
+            to_do.push(Do::Ask(ToServer::Open { door: text }));
+            let known = |id: u8| id == me || self.room.people.iter().any(|p| p.id == id);
+            let strangers = people.iter().filter(|id| !known(**id));
+            to_do.extend(strangers.map(|id| turns_away(*id, door)));
         }
         let gone: Vec<_> = self.room.people.iter().map(|person| person.id).collect();
         for id in gone.into_iter().filter(|id| !people.contains(id)) {
@@ -326,9 +327,8 @@ impl State {
             }
             to_do.push(Do::Tell(to, self.table()));
         } else if to == HOST || to == ALL {
-            if self.renamed {
-                to_do.push(Do::Say(HOST, Said::Card(self.mine.clone())));
-            }
+            // Sealed with their number: who has it is not only what the server says.
+            to_do.push(Do::Say(HOST, Said::Card(self.mine.clone())));
             if let Some((turn, points)) = self.done {
                 to_do.push(Do::Say(HOST, Said::Sung { turn, points }));
             }
@@ -352,10 +352,7 @@ impl State {
     /// What anybody says. It comes from who the server says that it does.
     pub fn said(&mut self, from: u8, said: Said) -> Vec<Do> {
         match said {
-            Said::Card(card) if self.is_host() => {
-                self.names(from, &trust::card(&card));
-                vec![Do::Tell(ALL, self.people())]
-            }
+            Said::Card(card) if self.is_host() => self.meets_again(from, &trust::card(&card)),
             Said::Listens { listens } => self.listens(from, listens),
             Said::Copy {
                 song,

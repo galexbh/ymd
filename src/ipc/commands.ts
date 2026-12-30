@@ -261,6 +261,8 @@ export const api = {
   roomRefuse: (call: number) => invoke<void>("room_refuse", { call }),
   /** the invitation is another one from then on */
   roomPutOut: (id: number) => invoke<void>("room_put_out", { id }),
+  /** another invitation, and nobody is put out: who calls with the one before is left out */
+  renewRoom: () => invoke<void>("room_renew"),
   /** a song of Karaoke, or none */
   roomSong: (itemId: number | null) => invoke<void>("room_song", { itemId }),
   /** plans who sings, and in which order: nobody begins yet */

@@ -10,6 +10,8 @@
 //     Host <key>           the owner of this server: opens the room, or comes back to it
 //     Door <door>          somebody with the invitation, who waits until the host lets them in
 //     Seat <seat>          somebody who was inside and lost the connection
+//                        Without a WebSocket: 403 for another key, 404 for a room that is not there
+//                        or another door, 409 when nobody else fits, 429 when the day is used up
 //
 // The protocol is in docs/specs/salas.md of https://github.com/Sakuori/ymd
 
@@ -48,8 +50,8 @@ const PAGE = `<!doctype html>
 <meta name="color-scheme" content="light dark">
 <title>ymd</title>
 <style>body{max-width:34rem;margin:15vh auto;padding:0 1.5rem;font:1.125rem/1.6 system-ui}</style>
-<p>Esto es una invitación para cantar con ymd. Copia la dirección de esta página y pégala en ymd: <b>Karaoke → Entrar a una sala</b>.</p>
-<p lang="en">This is an invitation to sing with ymd. Copy the address of this page and paste it in ymd: <b>Karaoke → Join a room</b>.</p>
+<p>Esto es una invitación para cantar con ymd. Copia la dirección de esta página y pégala en ymd: <b>Karaoke → Cantar en línea → Entrar a una sala</b>.</p>
+<p lang="en">This is an invitation to sing with ymd. Copy the address of this page and paste it in ymd: <b>Karaoke → Sing online → Join a room</b>.</p>
 </html>
 `;
 const PAGE_HEADERS = {
@@ -142,18 +144,15 @@ export class Room {
     return response;
   }
 
-  // Connects somebody who calls at the door.
+  // Connects somebody who calls at the door. Whoever does not fit gets no connection at all: one
+  // that is only asked to close stays for as long as they want.
   #call() {
-    const caller = newMember(null);
-    const response = this.#connect(caller);
     const fits = this.#people.size < PEOPLE && this.#callers.size < CALLERS;
-    if (fits && spend(this.#arrivals, COMING_IN)) {
-      caller.call = ++this.#lastCall;
-      this.#callers.set(caller.call, caller);
-    } else {
-      this.#cut(caller, "full");
-    }
-    return response;
+    if (!fits || !spend(this.#arrivals, COMING_IN)) return answer(409);
+    const caller = newMember(null);
+    caller.call = ++this.#lastCall;
+    this.#callers.set(caller.call, caller);
+    return this.#connect(caller);
   }
 
   #connect(member) {

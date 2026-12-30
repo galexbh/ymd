@@ -613,8 +613,14 @@ impl Cloud {
     ) -> Result<HostServer, Failure> {
         let old = self.state().server.clone();
         let accounts = api.accounts(permission).await?;
-        let last = old.as_ref().map(|server| server.account.as_str());
-        let account = self.choose(accounts, chosen, last).await?;
+        let account = match &old {
+            Some(old) => its_account(api, &accounts, old).await?,
+            None => None,
+        };
+        let account = match account {
+            Some(account) => account,
+            None => self.choose(accounts, chosen).await?,
+        };
         self.state().place.account = Some(account.clone());
         let account = account.id;
 
@@ -658,21 +664,16 @@ impl Cloud {
         })
     }
 
-    /// The account the server goes in: the one asked for, the one it was in, the only one there
-    /// is, or the one the person says.
+    /// The account a new server goes in: the one asked for, the only one there is, or the one the
+    /// person says.
     async fn choose(
         &self,
         accounts: Vec<RoomAccount>,
         chosen: Option<String>,
-        last: Option<&str>,
     ) -> Result<RoomAccount, Failure> {
-        let one = |id: &str| accounts.iter().find(|account| account.id == id).cloned();
         if let Some(chosen) = chosen {
             let other = || Failure::Unfit("the permission is for another account".into());
-            return one(&chosen).ok_or_else(other);
-        }
-        if let Some(last) = last.and_then(one) {
-            return Ok(last);
+            return of(&accounts, &chosen).ok_or_else(other);
         }
         if let [only] = accounts.as_slice() {
             return Ok(only.clone());
@@ -737,6 +738,25 @@ impl Cloud {
         self.state().server = None;
         Ok(())
     }
+}
+
+fn of(accounts: &[RoomAccount], id: &str) -> Option<RoomAccount> {
+    accounts.iter().find(|account| account.id == id).cloned()
+}
+
+/// The account of the server there is already, whatever is asked: in another one, ymd would leave it
+/// there, working, and forget its key. Nothing if it is not there any more, so any account is good.
+async fn its_account(
+    api: &Api,
+    accounts: &[RoomAccount],
+    server: &HostServer,
+) -> Result<Option<RoomAccount>, Failure> {
+    let its = of(accounts, &server.account);
+    if its.is_none() && !api.is_gone(&server.host).await {
+        let why = "the server is in another account, and the permission is not for it";
+        return Err(Failure::Unfit(why.into()));
+    }
+    Ok(its)
 }
 
 fn no_server() -> CommandError {

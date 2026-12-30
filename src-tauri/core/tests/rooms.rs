@@ -11,6 +11,8 @@ mod ymd;
 mod coming;
 #[path = "rooms/getting.rs"]
 mod getting;
+#[path = "rooms/hostile.rs"]
+mod hostile;
 #[path = "rooms/real.rs"]
 mod real;
 #[path = "rooms/turns.rs"]

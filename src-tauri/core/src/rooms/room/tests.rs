@@ -225,8 +225,12 @@ fn somebody_can_change_their_name() {
         let people = &state.room().people;
         assert_eq!((&*people[0].name, &*people[1].name), ("Eva", "Beto"));
         assert_eq!(people[1].character, character);
+        let turns = &state.room().turns;
+        assert_eq!((&*turns[0].name, &*turns[1].name), ("Beto", "Eva"));
     }
-    assert_eq!(party.all[0].room().turns[0].name, "Beto");
+    // To say the same again says nothing to the others.
+    assert!(party.all[0].said(1, Said::Card(new)).is_empty());
+    assert!(party.all[0].said(9, Said::Card(card("Nobody"))).is_empty());
     // Also if the host was not there to hear of it.
     party.cut(0);
     let to_do = party.all[2].rename(&card("Dani"));
@@ -442,6 +446,86 @@ fn whoever_leaves_or_is_put_out_sings_no_more() {
     assert!(party.all[0].put_out(0, &door, String::new()).is_err());
 }
 
+/// What the host asked can be lost with the connection. Who the server has and they do not know does not
+/// stay there without anybody seeing them.
+#[test]
+fn who_the_host_does_not_know_is_put_out() {
+    let mut party = Party::of(2);
+    let host = &mut party.all[0];
+    let puts_out = |to_do: &[Do], door: &Door| -> Vec<u8> {
+        let ids = to_do.iter().filter_map(|one| match one {
+            Do::Ask(ToServer::PutOut { id, door: said }) if said == door.text() => Some(*id),
+            _ => None,
+        });
+        ids.collect()
+    };
+    // One is put out and another one is let in, and nobody hears of it.
+    let door = Door::fresh().unwrap();
+    host.put_out(1, &door, "new".into()).unwrap();
+    host.knock(12, Some(card("Caro")));
+    host.answer(12, true).unwrap();
+    host.lost();
+    let to_do = host.server(comes(0, &[0, 1, 2], &[1]), Some(&door), 0);
+    assert!(matches!(&to_do[0], Do::Ask(ToServer::Open { door: said }) if said == door.text()));
+    assert_eq!(puts_out(&to_do, &door), [1, 2]);
+    assert_eq!(host.room().people.len(), 1);
+    // Nor does somebody who comes in without having been let in.
+    let to_do = host.server(FromServer::Joined { id: 3, call: 99 }, Some(&door), 0);
+    assert_eq!(puts_out(&to_do, &door), [3]);
+    // Who they know stays.
+    host.knock(13, Some(card("Dani")));
+    host.answer(13, true).unwrap();
+    let to_do = host.server(FromServer::Joined { id: 4, call: 13 }, Some(&door), 0);
+    assert_eq!(puts_out(&to_do, &door), [0; 0]);
+    let to_do = host.server(comes(0, &[0, 4], &[]), Some(&door), 0);
+    assert_eq!(puts_out(&to_do, &door), [0; 0]);
+    assert_eq!(host.room().people.len(), 2);
+    // A guest puts out nobody.
+    let guest = &mut party.all[1];
+    let to_do = guest.server(comes(1, &[0, 1, 7], &[]), None, 0);
+    assert_eq!(puts_out(&to_do, &door), [0; 0]);
+}
+
+/// F18: only the invitation is another one.
+#[test]
+fn a_new_invitation_puts_nobody_out() {
+    let mut party = Party::of(3);
+    let door = Door::fresh().unwrap();
+    assert!(party.all[1].renew_invitation(&door, "new".into()).is_err());
+    let host = &mut party.all[0];
+    let to_do = host.renew_invitation(&door, "new".into()).unwrap();
+    let [Do::Ask(ToServer::Open { door: said })] = &to_do[..] else {
+        panic!("only the door changes");
+    };
+    assert_eq!(said, door.text());
+    let room = host.room();
+    assert_eq!(
+        (room.people.len(), room.invitation.as_deref()),
+        (3, Some("new"))
+    );
+    host.lost();
+    let refused = host.renew_invitation(&door, "other".into());
+    assert_eq!(refused.err().unwrap().code, ErrorCode::RoomUnreachable);
+    assert_eq!(host.room().invitation.as_deref(), Some("new"));
+}
+
+/// S4: which number each one has is what they say with it, and not only what the server told the host.
+#[test]
+fn a_name_is_of_who_has_the_number() {
+    let mut party = Party::of(3);
+    // The server gives to each one the number of the other.
+    for (who, number) in [(1, 2), (2, 1)] {
+        let to_do = party.all[who].server(comes(number, &[0, 1, 2], &[]), None, 0);
+        for one in to_do {
+            if let Do::Say(HOST, said @ Said::Card(_)) = one {
+                party.all[0].said(number, said);
+            }
+        }
+    }
+    let people = &party.all[0].room().people;
+    assert_eq!((&*people[1].name, &*people[2].name), ("Guest 2", "Guest 1"));
+}
+
 /// F4, with a guest that is no ymd: neither orders of a guest nor what they say of others count.
 #[test]
 fn only_the_host_decides() {
@@ -555,6 +639,83 @@ fn a_new_song_starts_the_table_again() {
     party.sings(1, go);
     party.ends(1, go, Ended::Sung(GOOD));
     assert_eq!(party.table(), []);
+}
+
+/// S7: each time that a turn begins, the song opens in every computer. It goes forward, and not without
+/// end.
+#[test]
+fn a_turn_does_not_begin_without_end() {
+    let mut party = Party::of(3);
+    party.choose();
+    party.play(&[1, 2]);
+    let first = party.begin(1);
+    party.sings(1, first);
+    let again = party.begin(1);
+    party.sings(1, again);
+    assert!(again.turn == first.turn && again.time > first.time);
+    party.heard.clear();
+    party.sings(1, first);
+    assert_eq!(party.heard, [], "what was sung before is not");
+    party.sings(1, again);
+    assert_eq!(party.heard.len(), 2);
+    // To fail is to begin again too, with another number.
+    party.ends(1, again, Ended::Failed);
+    let other = party.begin(1);
+    assert_ne!(other.turn, first.turn);
+    party.sings(1, other);
+    let mut last = other;
+    for _ in 3..10 {
+        last = party.begin(1);
+        party.sings(1, last);
+    }
+    assert!(party.all[1].begin().is_err());
+    // Somebody whose ymd is another one does not get further.
+    party.heard.clear();
+    let time = 200;
+    party.sings(1, Go { time, ..last });
+    assert_eq!(party.heard, []);
+    party.sings(1, last);
+    assert_eq!(party.heard.len(), 2);
+    // It is only that turn, and only this time.
+    party.orders(|host| host.skip(last.turn));
+    let next = party.begin(2);
+    party.sings(2, next);
+    party.ends(2, next, Ended::Left);
+    party.orders(State::start);
+    party.heard.clear();
+    let go = party.begin(1);
+    party.sings(1, go);
+    assert_eq!(party.heard.len(), 2);
+}
+
+/// F16: whoever closes what they hear is not made to hear it by who sings.
+#[test]
+fn what_somebody_closed_does_not_open_again_in_that_turn() {
+    let mut party = Party::of(3);
+    party.choose();
+    party.play(&[1, 1]);
+    let first = party.begin(1);
+    party.sings(1, first);
+    party.all[2].closes_ears(first);
+    party.heard.clear();
+    party.sings(1, first);
+    let again = party.begin(1);
+    party.sings(1, again);
+    party.ends(1, again, Ended::Failed);
+    let other = party.begin(1);
+    party.sings(1, other);
+    let heard = |party: &Party, who| {
+        party
+            .heard
+            .iter()
+            .any(|(id, go)| *id == who && go.is_some())
+    };
+    assert!(heard(&party, 0) && !heard(&party, 2));
+    // The next turn is another thing, although it is of the same person.
+    party.ends(1, other, Ended::Left);
+    let next = party.begin(1);
+    party.sings(1, next);
+    assert!(heard(&party, 2));
 }
 
 #[test]

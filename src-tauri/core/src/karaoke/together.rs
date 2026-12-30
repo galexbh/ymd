@@ -123,6 +123,11 @@ impl Karaoke {
         self.stage.heard(run_id, beat)
     }
 
+    /// Whether the person closed it, and not somebody else or itself.
+    pub fn closed_other(&self, run_id: &JobId) -> bool {
+        self.stage.closed_heard(run_id)
+    }
+
     /// Nothing more comes of who sings: once all of it is heard, it is over.
     pub fn other_ended(&self, run_id: &JobId) {
         self.stage.heard_all(run_id);

@@ -83,6 +83,21 @@ describe("mock backend: a room of this computer", () => {
     await expect(api.roomPutOut(luis)).rejects.toMatchObject({ code: "unknown" });
   });
 
+  it("changes the invitation without putting anybody out, except who was at the door", async () => {
+    const { rooms, tick, now } = await host();
+    const { invitation } = now();
+    const [sam] = [rooms.knock(), rooms.knock()];
+    await api.roomAdmit(sam);
+    await api.renewRoom();
+    expect(now().invitation).not.toBe(invitation);
+    expect(await api.roomRead(now().invitation!)).toBe(ROOM_SERVER);
+    expect(now().knocks).toEqual([]);
+    await tick(500);
+    expect(peopleOf(now())).toEqual(["Ana", "Luis", "Sam"]);
+    rooms.knock();
+    expect(now().knocks.map((knock) => knock.name)).toEqual(["Noa"]);
+  });
+
   it("everybody looks at the copy that they have of the song", async () => {
     const app = await host();
     const { rooms, tick, now, luis, song } = app;

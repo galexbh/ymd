@@ -110,6 +110,73 @@ async fn who_is_put_out_hears_nothing_more() {
     assert_eq!(server.cuts(), [""; 0]);
 }
 
+/// F18: whoever was refused stops calling, and who is inside stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn another_invitation_leaves_out_who_was_at_the_door() {
+    let server = Server::new().await;
+    let (ana, beto, caro) = (
+        Ymd::new("Ana", &server),
+        Ymd::new("Beto", &server),
+        Ymd::new("Caro", &server),
+    );
+    together(&[&ana, &beto]).await;
+    let old = ana.room().invitation.unwrap();
+    caro.rooms.join(&old, caro.me()).await.unwrap();
+    ana.until("a knock", |room| !room.knocks.is_empty()).await;
+    assert!(beto.rooms.renew().is_err(), "only the host");
+    ana.rooms.renew().unwrap();
+    let refused = RoomPhase::Out {
+        why: RoomOut::Refused,
+        until: None,
+    };
+    caro.until("refused", |room| room.phase == refused).await;
+    let room = ana.until("nobody", |room| room.knocks.is_empty()).await;
+    let new = room.invitation.unwrap();
+    assert_ne!(new, old);
+    caro.rooms.leave().await;
+    let no = caro.rooms.join(&old, caro.me()).await.unwrap_err();
+    assert_eq!(no.code, ErrorCode::RoomNotFound);
+    // The new one is good, also after losing the connection.
+    server.cut(0).await;
+    ana.until("lost", |room| room.phase == RoomPhase::Lost)
+        .await;
+    ana.is_in().await;
+    together_with(&ana, &new, &[&caro]).await;
+    assert_eq!(names(&beto.room()), ["Ana", "Beto", "Caro"]);
+    assert_eq!(server.cuts(), [""; 0]);
+}
+
+/// F2, when what the host asks is lost with the connection and nobody knows yet that there is none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn who_was_put_out_without_a_connection_does_not_stay() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    together(&[&ana, &beto]).await;
+    let old = ana.room().invitation.unwrap();
+    server.is_dumb(true);
+    ana.rooms.put_out(1).unwrap();
+    // The server took it, and did nothing.
+    let asked = |server: &Server| {
+        let passed = server.passed().into_iter().filter_map(|passed| passed.text);
+        passed.filter(|text| text.contains("put_out")).count()
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!((asked(&server), ana.room().people.len()), (0, 1));
+    server.cut(0).await;
+    server.is_dumb(false);
+    let out = RoomPhase::Out {
+        why: RoomOut::PutOut,
+        until: None,
+    };
+    beto.until("out", |room| room.phase == out).await;
+    // Nor can they come again with what they had.
+    beto.rooms.leave().await;
+    let no = beto.rooms.join(&old, beto.me()).await.unwrap_err();
+    assert_eq!(no.code, ErrorCode::RoomNotFound);
+    ana.is_in().await;
+    assert_eq!(names(&ana.room()), ["Ana"]);
+}
+
 /// The same as `together`, in a room that is open already.
 async fn together_with(host: &Ymd, invitation: &str, guests: &[&Ymd]) {
     for guest in guests {
@@ -120,9 +187,10 @@ async fn together_with(host: &Ymd, invitation: &str, guests: &[&Ymd]) {
         host.until("they are in", |room| room.people.len() > many)
             .await;
     }
+    let all = host.room().people.len();
     for guest in guests {
         guest
-            .until("everybody", |room| room.people.len() == guests.len() + 1)
+            .until("everybody", |room| room.people.len() == all)
             .await;
     }
 }
@@ -382,7 +450,7 @@ async fn why_there_is_no_way_in_is_told() {
     let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
     for (status, code) in [
         (403, ErrorCode::RoomServerMissing),
-        (404, ErrorCode::RoomNotFound),
+        (404, ErrorCode::RoomServerMissing),
         (200, ErrorCode::RoomUnreachable),
         (500, ErrorCode::RoomUnreachable),
         (503, ErrorCode::RoomUnreachable),
@@ -397,6 +465,28 @@ async fn why_there_is_no_way_in_is_told() {
         assert!(!e.detail.contains("127.0.0.1"), "{}", e.detail);
         assert!(ana.rooms.room().is_none());
     }
+    // Somebody took the server away in Cloudflare, before opening a room and with one open. To a guest
+    // it is the room that is not there.
+    let gone = Answer {
+        status: 404,
+        headers: String::new(),
+        body: "error code: 1042".into(),
+    };
+    server.answers(None);
+    let invitation = ana.opens().await;
+    server.answers(Some(gone));
+    let e = beto.rooms.join(&invitation, beto.me()).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::RoomNotFound);
+    server.cut(0).await;
+    let lost = RoomPhase::Out {
+        why: RoomOut::Lost,
+        until: None,
+    };
+    ana.until("there is no server", |room| room.phase == lost)
+        .await;
+    ana.rooms.leave().await;
+    let e = ana.rooms.open(ana.me()).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::RoomServerMissing);
     server.answers(None);
     server.is_down(true);
     let e = ana.rooms.open(ana.me()).await.unwrap_err();

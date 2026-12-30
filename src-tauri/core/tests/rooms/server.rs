@@ -346,6 +346,8 @@ impl Room {
             "Door" if is_door => 101,
             _ => 404,
         };
+        let full = self.people.len() >= PEOPLE || self.callers.len() >= CALLERS;
+        let status = if is_door && full { 409 } else { status };
         if status != 101 {
             return refuse(stream, no(status)).await;
         }
@@ -423,10 +425,6 @@ impl Room {
     fn calls(&mut self, socket: (u64, mpsc::UnboundedSender<Message>)) {
         let mut caller = self.member(None);
         caller.socket = Some(socket);
-        if self.people.len() >= PEOPLE || self.callers.len() >= CALLERS {
-            Self::goodbye(&mut caller, Some("full"));
-            return;
-        }
         self.last_call += 1;
         caller.call = self.last_call;
         self.callers.insert(self.last_call, caller);

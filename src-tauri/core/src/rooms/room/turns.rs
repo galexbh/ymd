@@ -10,6 +10,44 @@ use crate::rooms::wire::{ToServer, ALL, HOST};
 
 /// The most turns that fit in what is told of them.
 const TURNS_MAX: usize = 32;
+/// The most times that somebody begins the same turn, also after losing the connection. Each one opens
+/// the song in the computer of everybody.
+const BEGINS_MAX: u8 = 10;
+
+/// What was sung in a place of the table. Whoever has to start again gets another number for their turn
+/// and keeps the place, so this counts all of it.
+pub(super) struct Begun {
+    place: usize,
+    last: Go,
+    times: u8,
+    /// Whoever is here closed it.
+    closed: bool,
+}
+
+impl Begun {
+    fn at(place: usize, last: Go) -> Self {
+        let (times, closed) = (1, false);
+        Self {
+            place,
+            last,
+            times,
+            closed,
+        }
+    }
+
+    /// Whether this is what is being sung now, or something newer that can still begin.
+    fn goes_on(&mut self, go: Go) -> bool {
+        if go == self.last {
+            return true;
+        }
+        let newer = go.turn != self.last.turn || go.time > self.last.time;
+        let begins = newer && self.times < BEGINS_MAX;
+        if begins {
+            (self.last, self.times) = (go, self.times + 1);
+        }
+        begins
+    }
+}
 
 pub(super) fn is_over(turn: &RoomTurn) -> bool {
     matches!(turn.state, RoomTurnState::Done | RoomTurnState::Left)
@@ -39,9 +77,37 @@ pub enum Ended {
 impl State {
     /// While they play, the first turn that is not over: the one that is sung.
     fn current(&self) -> Option<&RoomTurn> {
-        let mut turns = self.room.turns.iter();
-        let first = turns.find(|turn| !is_over(turn));
+        self.current_place().map(|(_, turn)| turn)
+    }
+
+    /// The same, with its place in the table.
+    fn current_place(&self) -> Option<(usize, &RoomTurn)> {
+        let mut turns = self.room.turns.iter().enumerate();
+        let first = turns.find(|(_, turn)| !is_over(turn));
         first.filter(|_| self.room.playing)
+    }
+
+    /// Whether what somebody sings in the turn of now is of use: the same as until now, or something
+    /// newer, but not without end.
+    fn goes_on(&mut self, go: Go) -> bool {
+        let place = self.current_place().map(|(place, _)| place);
+        let Some(place) = place else {
+            return false;
+        };
+        match self.begun.as_mut().filter(|begun| begun.place == place) {
+            Some(begun) => begun.goes_on(go),
+            None => {
+                self.begun = Some(Begun::at(place, go));
+                true
+            }
+        }
+    }
+
+    /// Whoever is here closed what they heard: whoever sings does not open it again.
+    pub fn closes_ears(&mut self, go: Go) {
+        if let Some(begun) = self.begun.as_mut().filter(|begun| begun.last == go) {
+            begun.closed = true;
+        }
     }
 
     fn turn(&mut self, turn: u32) -> Option<&mut RoomTurn> {
@@ -154,6 +220,7 @@ impl State {
             return Err(wrong("there is nobody to sing"));
         }
         self.sets(&who);
+        self.begun = None;
         self.room.playing = true;
         Ok(self.tells_table())
     }
@@ -244,6 +311,9 @@ impl State {
         }
         (self.room.turns, self.room.difficulty) = (taken, difficulty);
         self.room.playing = playing;
+        if !playing {
+            self.begun = None;
+        }
         let done = self.done.map(|(turn, _)| turn);
         let known = done.and_then(|done| self.turn(done));
         if known.is_none_or(|turn| is_over(turn)) {
@@ -318,9 +388,13 @@ impl State {
         let turn = self.current().filter(|turn| turn.who == me);
         let turn = turn.filter(|_| ready).map(|turn| turn.turn);
         let turn = turn.ok_or_else(|| wrong("it is not their turn"))?;
-        self.times = self.times.wrapping_add(1);
-        let time = self.times;
+        let last = self.begun.as_ref().map(|begun| begun.last);
+        let last = last.filter(|last| last.turn == turn);
+        let time = last.map_or(1, |last| last.time.saturating_add(1));
         let go = Go { turn, time };
+        if !self.goes_on(go) {
+            return Err(wrong("the turn began too many times"));
+        }
         self.go = Some(go);
         Ok((go, self.starts(turn)))
     }
@@ -416,11 +490,15 @@ impl State {
         if from == self.room.me || !theirs || !trust::is_beat(&beat, ms, self.lines()) {
             return Vec::new();
         }
+        if !self.goes_on(go) {
+            return Vec::new();
+        }
         self.go = Some(go);
         let mut to_do = self.starts(go.turn);
         let me = self.room.me;
-        let hears = self.person(me).is_some_and(|p| p.copy == RoomCopy::Ready);
-        // Whoever cannot hear them sees at least their points, each time that a line is over.
+        let closed = self.begun.as_ref().is_some_and(|begun| begun.closed);
+        let hears = !closed && self.person(me).is_some_and(|p| p.copy == RoomCopy::Ready);
+        // Whoever does not hear them sees at least their points, each time that a line is over.
         if let Some(turn) = self
             .turn(go.turn)
             .filter(|_| !hears && !beat.lines.is_empty())
@@ -431,7 +509,9 @@ impl State {
                 best: beat.best,
             }));
         }
-        to_do.push(Do::Hear(go, beat));
+        if !closed {
+            to_do.push(Do::Hear(go, beat));
+        }
         to_do
     }
 }

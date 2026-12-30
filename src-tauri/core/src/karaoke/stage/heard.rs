@@ -141,6 +141,10 @@ impl Stage {
         Goes::On
     }
 
+    pub fn closed_heard(&self, run_id: &JobId) -> bool {
+        self.lock().unwanted == Some(*run_id)
+    }
+
     /// Whoever sang is done. What came of them is still heard, and then it is over.
     pub fn heard_all(&self, run_id: &JobId) {
         if let Some(heard) = self.lock().heard(run_id) {
@@ -157,6 +161,7 @@ impl Stage {
         match *order {
             SingOrder::Stop => {
                 place.over = Some(heard.state.run_id);
+                place.unwanted = place.over;
                 self.clear(place);
             }
             SingOrder::Volume { music, voice } => {

@@ -145,7 +145,7 @@ const guests = [];
 for (let i = 0; i < 6; i++) guests.push(await comeIn(connect(`Door ${door}`)));
 const unlucky = await comeIn(connectBare(`Door ${door}`));
 const [singer, quiet, listener, , flooder, unwelcome] = guests;
-assert.equal((await connect(`Door ${door}`).then((one) => one.hears("out"))).why, "full");
+assert.equal(await status(`Door ${door}`), 409);
 print("Inside", (await singer.hears("joined", 6)).id + 1);
 
 // ───────────── A minute of singing, with everything going on ─────────────

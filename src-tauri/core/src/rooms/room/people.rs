@@ -36,6 +36,14 @@ pub(super) fn person(id: u8, card: &Card, copy: RoomCopy) -> RoomPerson {
     }
 }
 
+/// Puts out somebody who is in the server and the host does not know: they were put out, or let in,
+/// right when the connection was lost, and the other end never heard of it. With the invitation that
+/// there is now they can call again.
+pub(super) fn turns_away(id: u8, door: &Door) -> Do {
+    let door = door.text().to_owned();
+    Do::Ask(ToServer::PutOut { id, door })
+}
+
 impl State {
     /// How the copy that somebody has of the song is, as far as it is known.
     pub(super) fn copy_of(&self, id: u8) -> RoomCopy {
@@ -110,13 +118,21 @@ impl State {
             return Err(wrong("they are not in the room"));
         }
         self.room.invitation = Some(invitation);
-        let door = door.text().to_owned();
-        let mut to_do = vec![Do::Ask(ToServer::PutOut { id, door })];
+        let mut to_do = vec![turns_away(id, door)];
         to_do.extend(self.left(id));
         Ok(to_do)
     }
 
-    pub(super) fn joined(&mut self, id: u8, call: u32) -> Vec<Do> {
+    /// There is another invitation, and nobody is put out: `door` and `invitation` are the new ones. Who
+    /// waits at the door with the old one is left out by the server, which says so.
+    pub fn renew_invitation(&mut self, door: &Door, invitation: String) -> CmdResult<Vec<Do>> {
+        self.commands()?;
+        self.room.invitation = Some(invitation);
+        let door = door.text().to_owned();
+        Ok(vec![Do::Ask(ToServer::Open { door })])
+    }
+
+    pub(super) fn joined(&mut self, id: u8, call: u32, door: Option<&Door>) -> Vec<Do> {
         self.room.knocks.retain(|knock| knock.call != call);
         if !self.is_host() {
             // The host says who they are.
@@ -124,7 +140,7 @@ impl State {
         }
         let place = self.calls.iter().position(|other| other.call == call);
         let Some(Call { card, .. }) = place.map(|place| self.calls.swap_remove(place)) else {
-            return Vec::new();
+            return door.map(|door| turns_away(id, door)).into_iter().collect();
         };
         self.forget(id);
         let copy = self.copy_of(id);
@@ -150,7 +166,6 @@ impl State {
     /// Whoever is here has another name or another character.
     pub fn rename(&mut self, card: &Card) -> Vec<Do> {
         self.mine = trust::card(card);
-        self.renamed = true;
         let me = self.room.me;
         if self.person(me).is_none() {
             // Everybody is told once they are in.
@@ -162,6 +177,18 @@ impl State {
             return vec![Do::Tell(ALL, self.people())];
         }
         vec![Do::Say(HOST, Said::Card(card))]
+    }
+
+    /// Somebody says who they are to the host. If it is what they were, there is nothing to tell.
+    pub(super) fn meets_again(&mut self, id: u8, card: &Card) -> Vec<Do> {
+        let same = |person: &mut RoomPerson| {
+            person.name == card.name && person.character == card.character
+        };
+        if self.person(id).is_none_or(same) {
+            return Vec::new();
+        }
+        self.names(id, card);
+        vec![Do::Tell(ALL, self.people())]
     }
 
     pub(super) fn names(&mut self, id: u8, card: &Card) {
@@ -231,6 +258,12 @@ impl State {
                 listens,
                 copy,
             });
+        }
+        for turn in &mut self.room.turns {
+            // Whoever left keeps the name that they had.
+            if let Some(person) = met.iter().find(|person| person.id == turn.who) {
+                turn.name.clone_from(&person.name);
+            }
         }
         self.room.people = met;
     }

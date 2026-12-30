@@ -12,6 +12,11 @@ use crate::rooms::room::Ended;
 use crate::rooms::say::Points;
 use crate::rooms::wrong;
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// How often what somebody else sings can be opened again: each time, a program starts.
+const OPENS_EVERY: Duration = Duration::from_secs(1);
 
 /// How what was sung here for others ended.
 pub type Finished = (Go, Ended);
@@ -120,17 +125,23 @@ impl Live {
         self.happens(|state| state.ends(go, how));
     }
 
-    /// Somebody else sings this. Without the same song here it is not heard.
+    /// Somebody else sings this. Without the same song here it is not heard, nor if whoever is here
+    /// closed it before.
     pub(super) fn hears(&self, inner: &mut Inner, go: Go, beat: Beat) {
         let Some(own) = inner.own() else {
             return;
         };
-        if let Some(heard) = inner.heard.filter(|heard| heard.go == go) {
-            if self.karaoke.other_sings(&heard.run_id, beat.clone()) != Goes::Aside {
+        if let Some(heard) = inner.heard {
+            if self.karaoke.closed_other(&heard.run_id) {
+                return inner.state.closes_ears(go);
+            }
+            let same = heard.go == go;
+            if same && self.karaoke.other_sings(&heard.run_id, beat.clone()) != Goes::Aside {
                 return;
             }
         }
-        if beat.over {
+        let early = |opened: Instant| opened.elapsed() < OPENS_EVERY;
+        if beat.over || inner.opened.is_some_and(early) {
             return;
         }
         inner.heard = self.karaoke.hear_other(copy(own)).map(|run_id| {
@@ -138,6 +149,18 @@ impl Live {
             let _ = self.karaoke.other_sings(&run_id, beat);
             Heard { go, run_id }
         });
+        if inner.heard.is_some() {
+            inner.opened = Some(Instant::now());
+        }
+    }
+
+    /// Nothing of what is heard goes on. If it was closed here, it stays so if they start again.
+    pub(super) fn stops_hearing(&self, inner: &mut Inner) {
+        if let Some(heard) = inner.heard.take() {
+            if self.karaoke.closed_other(&heard.run_id) {
+                inner.state.closes_ears(heard.go);
+            }
+        }
     }
 
     /// Whoever sang got to the end: what is left of it is heard.
