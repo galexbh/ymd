@@ -884,18 +884,26 @@ async fn a_permission_is_taken_from_the_clipboard() {
 /// Not every computer lets a program read the clipboard.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_permission_can_be_pasted() {
-    let home = Home::by_hand();
+    // The clipboard is looked at much later.
+    let slow = Pace {
+        poll: Duration::from_secs(5),
+        ..pace()
+    };
+    let home = Home::with(false, slow);
     let early = home.cloud.paste(MADE);
     assert_eq!(code(early), Some(ErrorCode::Unknown), "nobody waits for it");
     home.cloud.make(None, false).await.unwrap();
     home.page().await;
     let other = home.cloud.paste("hunter2");
     assert_eq!(code(other), Some(ErrorCode::CloudflarePermission));
+    home.copy(MADE);
     home.cloud.paste(&format!("{MADE}\n")).unwrap();
     let server = home.ended().await;
     assert_eq!((server.state, server.leftover), (ready(), true));
     let used = home.cloudflare.asked_for(VERIFY)[0].permission.clone();
     assert_eq!(used.as_deref(), Some(MADE));
+    // It does not stay where it came from.
+    assert_eq!(*home.env.clipboard.lock().unwrap(), None);
 }
 
 /// For who does not want to sign in from ymd, or cannot.
@@ -1105,6 +1113,13 @@ async fn what_cloudflare_refuses_is_told_apart() {
         let server = home.make().await;
         assert_eq!(server.state, ready(), "{what}");
         assert_eq!((server.account, server.address), (None, None));
+        // Nor was there when it began.
+        for told in home.env.told.lock().unwrap().iter() {
+            let step = Step::Browser;
+            if told.state == (Shown::Making { step }) {
+                assert_eq!((&told.account, &told.address), (&None, &None));
+            }
+        }
     }
 }
 
