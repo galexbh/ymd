@@ -439,6 +439,11 @@ async fn the_song_of_a_room_is_a_download_like_any_other() {
     }
     assert!(shell.names().contains(&"job://update"));
     assert!(app.rooms.room().is_none());
+    // Until nobody has the database open, Windows does not delete it.
+    app.shutdown().await;
+    let core = Arc::downgrade(&app.core);
+    drop(app);
+    wait_for("everything to close", || core.strong_count() == 0).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
