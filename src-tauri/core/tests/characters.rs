@@ -785,8 +785,8 @@ async fn a_local_character_stays_here() {
     let failed = Err(ErrorCode::CharacterFailed);
     for (what, data, sheet, expected) in [
         ("as it should be", &data, XOLO, Ok(None)),
-        ("too short", &short, XOLO, failed.clone()),
-        ("too much to read", &long, XOLO, failed.clone()),
+        ("too short", &short, XOLO, failed),
+        ("too much to read", &long, XOLO, failed),
         ("not a picture", &data, b"<svg onload=\"a\"/>", failed),
         ("too large", &data, &huge, Ok(Some(Fault::Size))),
     ] {
