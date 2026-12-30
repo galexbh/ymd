@@ -49,6 +49,8 @@ pub struct Answer {
 
 #[derive(Default)]
 struct Shared {
+    /// How many times somebody connected, even if they asked for nothing.
+    connections: usize,
     passed: Vec<Passed>,
     /// The head of every request.
     requests: Vec<String>,
@@ -126,6 +128,7 @@ impl Server {
         let (its, ask) = (Arc::clone(&shared), asks.clone());
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
+                its.lock().unwrap().connections += 1;
                 tokio::spawn(meet(stream, Arc::clone(&its), ask.clone()));
             }
         });
@@ -170,6 +173,11 @@ impl Server {
 
     pub fn passed(&self) -> Vec<Passed> {
         self.shared.lock().unwrap().passed.clone()
+    }
+
+    /// How many times somebody connected, whatever they asked for.
+    pub fn connections(&self) -> usize {
+        self.shared.lock().unwrap().connections
     }
 
     pub fn requests(&self) -> Vec<String> {
