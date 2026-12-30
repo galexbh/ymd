@@ -540,7 +540,6 @@ describe("without connection", () => {
     expect(button("Seguir")).toHaveFocus();
     expect(points()).toBe(before);
     expect(screen.getByRole("banner")).toHaveTextContent(/0:1\d de/);
-    // To try the microphone would lose the place.
     expect(screen.queryByTestId("mic-level")).toBeNull();
     await wait(1000);
     expect(room.asked("room_sing")).toHaveLength(1);
@@ -577,24 +576,38 @@ describe("without connection", () => {
     expect(points()).toBe(0);
   });
 
-  it.each([
-    // Its microphone is open, to look at it before the song.
-    ["a microphone", /^Lado B/, "karaoke_check", 2],
-    ["a line of another song", /^Dos Manos/, "karaoke_sing", 1],
-  ])("begins the own turn again if %s was opened meanwhile", async (_, song, asks, times) => {
-    const room = await singing();
+  /** Without connection, somebody goes to another song and comes back when there is. */
+  async function meanwhile(room: InRoom, song: RegExp, does: () => void) {
     await room.others((rooms) => rooms.lose());
     press("Karaoke");
     fireEvent.click(screen.getByRole("button", { name: song }));
     await wait(1000);
-    const line = screen.queryByRole("button", { name: "Escuchar la línea 2" });
-    if (line) fireEvent.click(line);
+    does();
     await wait(1000);
-    expect(room.asked(asks)).toHaveLength(times);
     press("Karaoke");
     await room.others((rooms) => rooms.recover());
     press("Volver a la sala");
     await wait(100);
+  }
+
+  it("goes on where it was although a microphone was tried meanwhile", async () => {
+    const room = await singing();
+    const before = points();
+    await meanwhile(room, /^Lado B/, () => {
+      // It is open to look at it before a song.
+      expect(screen.getByTestId("mic-level")).toBeVisible();
+    });
+    expect(sheet()).toHaveAccessibleName("En pausa");
+    press("Seguir");
+    await wait(OPENS);
+    expect(phase()).toBe("playing");
+    expect(points()).toBeGreaterThanOrEqual(before);
+    expect(room.be.snapshot().karaoke.sing!.ms).toBeGreaterThan(12_000);
+  });
+
+  it("begins the own turn again if another song was opened meanwhile", async () => {
+    const room = await singing();
+    await meanwhile(room, /^Dos Manos/, () => press("Escuchar la línea 2"));
     expect(phase()).toBe("next");
     expect(sheet()).toHaveAccessibleName("Te toca");
     press("Empezar");

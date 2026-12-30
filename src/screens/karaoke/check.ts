@@ -5,7 +5,6 @@ import { useEffect, useEffectEvent } from "react";
 import { api, toCommandError } from "../../ipc/commands";
 import { events } from "../../ipc/events";
 import type { CommandError, SoundCheck, SoundCheckKind } from "../../ipc/types";
-import { forgetRested } from "../../store/roomStage";
 import { ALIVE_MS } from "./singer";
 
 /** Opens one, and tells how it goes. Returns what closes it. */
@@ -36,7 +35,6 @@ function tryOut(
     try {
       deaf = await events.onKaraokeCheck(receive);
       if (gone) return deaf();
-      forgetRested();
       const check = await api.karaokeCheck({ kind, microphone });
       if (gone) return stop(check.runId);
       runId = check.runId;

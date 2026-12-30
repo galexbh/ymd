@@ -825,8 +825,8 @@ export class MockKaraoke {
   private tryOut({ kind }: SoundCheckRequest): SoundCheck {
     this.endCheck();
     this.clear();
-    // The place of the song that was closed in the middle is lost.
-    this.left = null;
+    // The turn of a room keeps its place: a microphone is tried right before it.
+    if (!this.left?.turn?.shared) this.left = null;
     if (this.isPlaying) this.setSing({ phase: "ended", why: null, microphone: false });
     this.sing = null;
     const runId = `check-${this.nextRun++}`;

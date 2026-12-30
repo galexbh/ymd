@@ -43,7 +43,7 @@ export function restedIn({ roomId, me, turns }: Room): Rested | null {
   return now?.turn === rested.turn && now.who === me ? rested : null;
 }
 
-/** ymd only keeps the place of a song until something else is opened, also a microphone to try it. */
+/** ymd only keeps the place of a song until another one is opened. */
 export const forgetRested = () => useRoomStage.setState({ rested: null });
 
 export const resetRoomStageStore = () => useRoomStage.setState(FRESH);
