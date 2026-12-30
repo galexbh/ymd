@@ -49,6 +49,8 @@ interface Seed {
   paint: Paint[];
   iris: string;
   bytes: number;
+  /** how much bigger its head is than that of the model */
+  head?: number;
   /** the version on this computer, if it is here */
   here?: number;
   /** the one of the gallery; null if it was withdrawn */
@@ -83,6 +85,7 @@ export const CHARACTER_SEED: Seed[] = [
       { from: 34, to: 60, by: 170 },
       { from: 0, to: 14, by: 260 },
     ],
+    head: 1.35,
     there: 1,
   },
   {
@@ -92,14 +95,24 @@ export const CHARACTER_SEED: Seed[] = [
   },
 ];
 
-const character = (seed: Seed, version: number): KaraokeCharacter => ({
-  id: seed.id,
-  version,
-  author: seed.author,
-  license: "CC-BY-4.0",
-  withdrawn: seed.there === null,
-  data: { ...seed.of.data, name: seed.name, face: { ...seed.of.data.face, iris: seed.iris } },
-});
+function character(seed: Seed, version: number): KaraokeCharacter {
+  const { data } = seed.of;
+  const { head } = data.pieces;
+  const by = seed.head ?? 1;
+  return {
+    id: seed.id,
+    version,
+    author: seed.author,
+    license: "CC-BY-4.0",
+    withdrawn: seed.there === null,
+    data: {
+      ...data,
+      name: seed.name,
+      pieces: { ...data.pieces, head: { ...head, scale: head.scale * by } },
+      face: { ...data.face, scale: data.face.scale * by, iris: seed.iris },
+    },
+  };
+}
 
 const commandError = (code: ErrorCode, detail: string): CommandError => ({ code, detail });
 const copy = <T>(v: T): T => structuredClone(v);
@@ -285,7 +298,7 @@ async function painted(of: Model, paint: Paint[], size: number): Promise<string>
   canvas.width = Math.round(image.naturalWidth * size);
   canvas.height = Math.round(image.naturalHeight * size);
   x.imageSmoothingQuality = "high";
-  x.drawImage(image, 0, 0, canvas.width, canvas.height);
+  x.drawImage(image, 0, 0, image.naturalWidth * size, image.naturalHeight * size);
   const all = x.getImageData(0, 0, canvas.width, canvas.height);
   const first = Math.round(of.from * size) * canvas.width * 4;
   for (let i = first; i < all.data.length; i += 4) repaint(all.data, i, paint);

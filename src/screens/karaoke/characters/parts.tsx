@@ -97,7 +97,7 @@ export function InSight({ of, children }: { of: unknown; children: ReactNode }) 
 /** Cards that are on their way. */
 export function Blanks({ label }: { label: string }) {
   return (
-    <div className={s.grid} role="status" aria-busy="true">
+    <div className={s.grid} role="status">
       <span className="visually-hidden">{label}</span>
       {[0, 1, 2, 3].map((i) => (
         <span key={i} className={s.blank} aria-hidden="true" />

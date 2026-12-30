@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { CharacterData } from "../../../ipc/types";
 import { picture } from "../stage/pictures";
-import { Posing, partOf } from "./posing";
+import { Posing } from "./posing";
 import s from "./characters.module.css";
 
 /** A character, whole, on its bit of stage. Whoever shows it says who it is. */
@@ -40,10 +40,9 @@ export function Model({
       const at = ++attempt;
       const image = await picture(await drawing());
       if (at !== attempt) return;
-      const part = small ? partOf(data, image.naturalWidth) : 1;
       const shadow = getComputedStyle(el).getPropertyValue("--sing-ground").trim();
       const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const made = new Posing(el, x, data, image, part, shadow, still);
+      const made = new Posing(el, x, data, image, small, shadow, still);
       posing.current = made;
       made.fit();
       el.dataset.drawn = "";

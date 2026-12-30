@@ -822,7 +822,7 @@ export type GalleryState = "new" | "here" | "newer";
 
 export interface GalleryCharacter {
   character: KaraokeCharacter;
-  /** its drawing, smaller: `data:image/png` */
+  /** its drawing with half of its width and of its height: `data:image/png` */
   small: string;
   /** what its drawing weighs */
   bytes: number;

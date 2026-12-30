@@ -14,6 +14,8 @@ const FADES_S = 0.6;
 const LATE_S = 0.05;
 /** How much of the music of a song it moves with. */
 const POWER = 0.6;
+/** The gallery has each sheet with half of its width and of its height. */
+const SMALL = 1 / 2;
 
 export class Posing {
   private readonly puppet = new Puppet(0, false);
@@ -30,8 +32,8 @@ export class Posing {
     private readonly x: CanvasRenderingContext2D,
     private readonly who: CharacterData,
     private readonly image: HTMLImageElement,
-    /** what a pixel of the sheet measures in this picture of it */
-    private readonly part: number,
+    /** the picture is the one of the gallery */
+    private readonly small: boolean,
     private readonly shadow: string,
     /** for who asked for less motion */
     private readonly still: boolean,
@@ -52,10 +54,9 @@ export class Posing {
     this.box = { w, h, tall, dense };
     this.canvas.width = Math.round(w * dense);
     this.canvas.height = Math.round(h * dense);
-    this.sheet =
-      this.part < 1
-        ? { image: this.image, scale: this.part }
-        : shrink(this.image, sizeOf(this.who, tall) * dense);
+    this.sheet = this.small
+      ? { image: this.image, scale: SMALL }
+      : shrink(this.image, sizeOf(this.who, tall) * dense);
     this.paint();
   }
 
@@ -99,12 +100,4 @@ export class Posing {
     const feet = { x: box.w / 2, y: box.h * 0.95 };
     drawCharacter(x, sheet, this.who, this.puppet.pose, feet, box.tall, this.shadow);
   }
-}
-
-/** The picture of the gallery is smaller than the sheet, and its data are for the sheet: how much
- * smaller it is can be known from where the pieces end. */
-export function partOf({ pieces }: CharacterData, width: number): number {
-  const ends = Math.max(...Object.values(pieces).map(({ x, w }) => x + w));
-  const off = (part: number) => Math.abs(Math.log(width / ends / part));
-  return [1, 1 / 2, 1 / 4].reduce((best, part) => (off(part) < off(best) ? part : best));
 }

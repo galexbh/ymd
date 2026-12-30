@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INCLUDED } from "../../../../store/characters";
 import { LIGHTS_AT, NO_STREAK } from "../../stage/streak";
-import { Posing, partOf } from "../posing";
+import { Posing } from "../posing";
 import {
   PRETEND_MS,
   PRETEND_NOTES,
@@ -31,17 +31,20 @@ describe("a character by itself", () => {
   function pose(still = false) {
     const canvas = document.createElement("canvas");
     canvas.getBoundingClientRect = () => new DOMRect(0, 0, 200, 240);
-    const paint = { count: 0, moves: [] as number[] };
+    const paint = { count: 0, moves: [] as number[], pictures: [] as number[][] };
     const x = new Proxy({} as Record<string, unknown>, {
       get: (_, name: string) => {
         if (name === "clearRect") return () => paint.count++;
+        if (name === "drawImage") {
+          return (_: unknown, ...at: number[]) => paint.pictures.push(at.slice(0, 4));
+        }
         if (name === "rotate") return (angle: number) => paint.moves.push(angle);
         if (name === "canvas") return canvas;
         return () => {};
       },
       set: () => true,
     });
-    const posing = new Posing(canvas, x as never, data, new Image(), 1 / 4, "", still);
+    const posing = new Posing(canvas, x as never, data, new Image(), true, "", still);
     posing.fit();
     const frame = () => {
       paint.moves = [];
@@ -91,10 +94,10 @@ describe("a character by itself", () => {
     expect(waiting()).toBe(0);
   });
 
-  it.each([1, 1 / 2, 1 / 4])("knows that a picture has %f of the sheet", (part) => {
-    // How wide the sheets of the two of ymd are.
-    expect(partOf(INCLUDED[0].data, 359 * part)).toBe(part);
-    expect(partOf(INCLUDED[1].data, 287 * part)).toBe(part);
+  it("draws the picture of the gallery with the numbers of the sheet, by half", () => {
+    const { paint } = pose();
+    const { head } = data.pieces;
+    expect(paint.pictures).toContainEqual([head.x, head.y, head.w, head.h].map((n) => n / 2));
   });
 });
 
