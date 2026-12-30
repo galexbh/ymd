@@ -146,7 +146,6 @@ function ShortcutHelp() {
 
 /** Somebody is singing, here or in an online room: the song takes the whole window. */
 const useSinging = () => {
-  const inRoom = useNav((n) => n.route === "karaoke" && n.karaoke.kind === "room");
   const staged = useRoomStage((st) => st.staged);
   const id = useNav((n) =>
     n.route === "karaoke" && n.karaoke.kind === "sing" ? n.karaoke.itemId : null,
@@ -154,7 +153,7 @@ const useSinging = () => {
   const present = useDeps((st) => hasKaraoke(st.report));
   // It can leave the catalog while it is sung, and then what is there is the list.
   const there = useKaraoke((st) => !!st.songs?.some((song) => song.itemId === id));
-  return present && (there || (inRoom && staged));
+  return present && (there || staged);
 };
 
 export function Shell({ children }: { children: ReactNode }) {

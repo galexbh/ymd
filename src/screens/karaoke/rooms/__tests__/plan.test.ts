@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INCLUDED } from "../../../../store/characters";
-import { LAMPS, QUIET, lookOf, middleOf, planOf, type Scene, type Standing } from "../plan";
+import { LAMPS, QUIET, doorOf, lookOf, middleOf, planOf, type Scene, type Standing } from "../plan";
 
 // What is left for the wings in each window: 880×560, 1180×760, 1920×1080, and in one that is wider.
 const SIZES = [
@@ -29,6 +29,12 @@ describe.each(cases)("wings of $w×$h with $people people (ticket: $ticket)", (a
   it("leaves room for what there is to press", () => {
     if (at.ticket) expect(plan.door).toBeGreaterThanOrEqual(190);
     if (at.w >= 832) expect(plan.column).toBeGreaterThanOrEqual(78);
+  });
+
+  it("has a whole door, but for a crowd", () => {
+    const { middle, wide, high } = doorOf(plan);
+    expect(high).toBeLessThan(at.h);
+    if (at.people <= 5 || at.ticket) expect(middle + wide / 2).toBeLessThanOrEqual(at.w - 8);
   });
 });
 

@@ -160,6 +160,13 @@ describe("the delay", () => {
   });
 });
 
+it("being heard in a room is told only once", () => {
+  expect(st().warned).toBe(false);
+  st().choose({ warned: true });
+  resetSingingStore();
+  expect(st().warned).toBe(true);
+});
+
 it("what is kept and makes no sense is left aside", () => {
   localStorage.setItem(
     KEY,

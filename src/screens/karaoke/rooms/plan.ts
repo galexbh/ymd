@@ -58,17 +58,29 @@ export interface Plan {
 /** The places that are marked on the floor, if there is room. */
 const PLACES = 8;
 
+/** How wide a door is for its height, and what its frame and its sides take. */
+const DOOR = 0.53;
+const AROUND = 36;
+
 /** `ticket`: there is something to press under the door. */
 export function planOf(w: number, h: number, people: number, ticket: boolean): Plan {
   const crowd = people > 5;
   const opening = clamp(w * (crowd ? 0.11 : 0.16), 76, crowd ? 190 : 270);
+  const whole = h * 0.5 * DOOR + AROUND;
   // With nothing to press, as wide as the door is; a crowd leaves less.
-  const alone = crowd ? clamp(w * 0.07, 48, 190) : clamp(Math.max(w * 0.12, h * 0.31), 48, 272);
-  const door = ticket ? clamp(w * 0.2, 190, 272) : alone;
+  const [least, most, share] = ticket ? [190, 272, 0.2] : [48, 190, crowd ? 0.07 : 0.12];
+  const door = Math.max(clamp(w * share, least, most), crowd && !ticket ? 0 : whole);
   const rest = w - opening - door;
   const roomy = Math.floor(rest / clamp(w / 7, 128, 200));
   const slots = Math.max(people, Math.min(PLACES, roomy), 1);
   return { w, h, opening, door, slots, column: rest / slots };
+}
+
+/** The door of the wings. Without room for all of it, the end of the wall cuts it. */
+export function doorOf({ w, h, door }: Plan): { middle: number; wide: number; high: number } {
+  const high = Math.min(h * 0.68, Math.max(door * 1.35, h * 0.5));
+  const wide = high * DOOR;
+  return { wide, high, middle: Math.max(w - door / 2, w - door + wide / 2 + 12) };
 }
 
 /** The middle of a place of the line. */

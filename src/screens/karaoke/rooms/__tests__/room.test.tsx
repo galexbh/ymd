@@ -106,6 +106,18 @@ describe("the room of who opened it", () => {
     expect(screen.getByTestId("room-stage")).toBeVisible();
   });
 
+  it("begins again after the others sang without who opened it", async () => {
+    const { others } = await readyRoom();
+    await others((rooms) => rooms.copy(0, { kind: "missing" }));
+    press("Empezar sin Ana");
+    await wait();
+    // Without the song there is nothing to hear.
+    expect(screen.queryByTestId("room-stage")).toBeNull();
+    await others((rooms) => [rooms.hostStop(), rooms.copy(0, { kind: "ready" })]);
+    expect(button("Empezar")).toBeEnabled();
+    expect(button("Empezar")).not.toHaveAttribute("aria-busy");
+  });
+
   it("begins when everybody is ready, in the order that it says", async () => {
     const { asked } = await readyRoom();
     expect(main()).toEqual(["Empezar"]);

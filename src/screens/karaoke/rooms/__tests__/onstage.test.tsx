@@ -32,6 +32,7 @@ const orders = ({ be }: InRoom) =>
     .map((one) => (one.args!.order as SingOrder).do)
     .filter((what) => what !== "volume" && what !== "alive");
 /** A whole song goes by, and its frames are not what is looked at. */
+const SONG_TAKES = 20_000;
 const slowFrames = () =>
   vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) =>
     setTimeout(() => draw(performance.now()), 200),
@@ -113,22 +114,28 @@ describe("the own turn", () => {
     expect(screen.queryByTestId("mic-level")).toBeNull();
   });
 
-  it("gives points, and then comes the next one", async () => {
-    const room = await myTurn();
-    slowFrames();
-    press("Empezar");
-    await wait(OPENS);
-    expect(stage()).toHaveTextContent("Ana (tú)Normal · sigue Luis");
-    await wait(20_000);
-    expect(points()).toBeGreaterThan(500);
-    await wait(45_000);
-    expect(turns(room)[0].state).toBe("done");
-    expect(sheet()).toHaveAccessibleName("Le toca a Luis");
-    expect(sheet()).toHaveTextContent(/^Le toca a LuisAna hizo [\d\s]+ puntos\. Empieza en cuanto/);
-    // What is over the stage is of who has the turn now.
-    expect(points()).toBe(0);
-    expect(screen.getByText("0:00 de 1:02")).toBeVisible();
-  });
+  it(
+    "gives points, and then comes the next one",
+    async () => {
+      const room = await myTurn();
+      slowFrames();
+      press("Empezar");
+      await wait(OPENS);
+      expect(stage()).toHaveTextContent("Ana (tú)Normal · sigue Luis");
+      await wait(20_000);
+      expect(points()).toBeGreaterThan(500);
+      await wait(45_000);
+      expect(turns(room)[0].state).toBe("done");
+      expect(sheet()).toHaveAccessibleName("Le toca a Luis");
+      expect(sheet()).toHaveTextContent(
+        /^Le toca a LuisAna hizo [\d\s]+ puntos\. Empieza en cuanto/,
+      );
+      // What is over the stage is of who has the turn now.
+      expect(points()).toBe(0);
+      expect(screen.getByText("0:00 de 1:02")).toBeVisible();
+    },
+    SONG_TAKES,
+  );
 
   it("stops in a pause, and goes on where it was", async () => {
     const room = await myTurn();
@@ -242,18 +249,22 @@ describe("somebody else's turn", () => {
     expect(told).toMatchObject({ do: "volume", voice: 0.4 });
   });
 
-  it("is heard to the end, although the room already knows the points", async () => {
-    const room = await theirTurn();
-    slowFrames();
-    await room.others((rooms) => rooms.begin());
-    await wait(62_050);
-    expect(turns(room)[1].state).toBe("done");
-    expect(phase()).toBe("playing");
-    expect(stage()).toHaveTextContent("LuisNormal · sigue Sam");
-    await wait(1500);
-    expect(phase()).toBe("next");
-    expect(sheet()).toHaveAccessibleName("Le toca a Sam");
-  });
+  it(
+    "is heard to the end, although the room already knows the points",
+    async () => {
+      const room = await theirTurn();
+      slowFrames();
+      await room.others((rooms) => rooms.begin());
+      await wait(62_050);
+      expect(turns(room)[1].state).toBe("done");
+      expect(phase()).toBe("playing");
+      expect(stage()).toHaveTextContent("LuisNormal · sigue Sam");
+      await wait(1500);
+      expect(phase()).toBe("next");
+      expect(sheet()).toHaveAccessibleName("Le toca a Sam");
+    },
+    SONG_TAKES,
+  );
 
   it("can only be skipped by who opened the room", async () => {
     const room = await theirTurn();

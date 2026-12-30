@@ -7,7 +7,7 @@ import { drawCharacter, shrink, sizeOf, type Sheet } from "../stage/drawing";
 import { REST, type Pose } from "../stage/gestures";
 import { ease, mix } from "../stage/motion";
 import type { Art, PropName, StageInks } from "../stage/scenery";
-import { LAMPS, lookOf, middleOf, type Plan, type Scene } from "./plan";
+import { LAMPS, doorOf, lookOf, middleOf, type Plan, type Scene } from "./plan";
 
 type Canvas = CanvasRenderingContext2D;
 
@@ -245,11 +245,7 @@ export class WingsPainter {
   }
 
   private doorway(x: Canvas, { caller }: Scene, plan: Plan, ground: number): void {
-    const { w, h, door } = plan;
-    const high = Math.min(h * 0.68, Math.max(door * 1.35, h * 0.5));
-    const wide = high * 0.53;
-    // Without room, the end of the wall cuts it.
-    const middle = Math.max(w - door / 2, w - door + wide / 2 + 12);
+    const { middle, wide, high } = doorOf(plan);
     this.leaf(x, { x: middle - wide / 2, y: ground + 2 - high, w: wide, h: high }, this.door);
     if (caller) this.person(x, caller, middle - wide * 0.02, ground, high * 0.9, 1);
   }
