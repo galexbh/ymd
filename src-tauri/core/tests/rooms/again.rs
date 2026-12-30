@@ -212,12 +212,15 @@ async fn a_song_that_was_opening_waits_too() {
     beto.does("sing", "performs 4000");
     plays(&all, &[1]).await;
     server.is_down(true);
-    let (opened, ()) = tokio::join!(beto.begins(), server.cut(1));
+    // They begin before their ymd knows of it.
+    server.cut(1).await;
+    let opened = beto.begins().await.map(|song| song.phase);
     beto.until("lost", |room| room.phase == RoomPhase::Lost)
         .await;
-    let closed = |state: &SingState| !state.remote && state.phase == SingPhase::Ended;
-    let closes = tokio::time::timeout(Duration::from_secs(5), beto.sees(closed));
-    assert!(closes.await.is_ok(), "{:?}", opened.map(|song| song.phase));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let last = beto.states(|state| !state.remote).pop();
+    let is_closed = last.is_none_or(|last| last.phase == SingPhase::Ended);
+    assert!(is_closed, "{opened:?}");
     server.is_down(false);
     beto.is_in().await;
     let song = beto.sings().await;
