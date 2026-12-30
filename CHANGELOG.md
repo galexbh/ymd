@@ -17,6 +17,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ### Correcciones
 
+- Cada pantalla se abre desde arriba. Antes heredaba la altura a la que habías dejado la anterior.
 - **Karaoke**: una canción con un título muy largo ya no saca los controles de la pantalla.
 - **Ajustes → Avanzado → ymd**: si la versión nueva no tiene instalador para tu sistema, como pasa a veces en Mac, **Buscar actualización** lo dice. Antes salía un error.
 - **Linux**: otro programa de la misma PC ya no puede cortarle a ymd las notificaciones y el llavero del sistema, ni hacer que gaste memoria de más (RUSTSEC-2026-0740 y RUSTSEC-2026-0741).
