@@ -845,7 +845,7 @@ export type CharacterFault =
   | "outside"
   /** `character.json` has something that is not understood */
   | "data"
-  /** the name or the author is not there, or is too long */
+  /** the name or the author is not there, is too long or has something that nobody sees */
   | "text"
   /** a point is out of its cell, or no arm or leg could be like that */
   | "point";

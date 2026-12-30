@@ -1,8 +1,8 @@
 //! The short texts of a character: its name, who made it and its license.
 //!
 //! They can be in any script, and nothing in them can be hidden: neither a name that nobody sees nor
-//! one that looks like another. `ymd-karaoke` has the same rule in its `characters/data.rs`, so what
-//! it takes is what ymd shows.
+//! that of another with something that is not seen. `ymd-karaoke` has the same rule in its
+//! `characters/data.rs`, so what it takes is what ymd shows.
 
 /// The longest one.
 const LETTERS: usize = 40;
@@ -10,9 +10,9 @@ const LETTERS: usize = 40;
 /// A short line, as it can be shown. Nothing if it is not one.
 pub fn line(given: &str) -> Option<String> {
     let text = given.trim();
-    let seen = |letter: char| !letter.is_whitespace() && unseen(letter).is_none();
-    let is_short = text.chars().take(LETTERS + 1).count() <= LETTERS;
-    (is_short && text.chars().any(seen) && !has_hidden(text)).then(|| text.to_owned())
+    let letters = text.chars().take(LETTERS + 1).count();
+    // One where nothing is hidden has something to see.
+    ((1..=LETTERS).contains(&letters) && !has_hidden(text)).then(|| text.to_owned())
 }
 
 /// What is in a text and nobody sees.

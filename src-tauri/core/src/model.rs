@@ -1362,7 +1362,7 @@ pub enum CharacterFault {
     Outside,
     /// `character.json` is not understood, or has something that is not known.
     Data,
-    /// There is no name or author, or it is too long.
+    /// There is no name or author, it is too long or it has something that nobody sees.
     Text,
     /// A point is outside its cell, or leaves an arm or a leg that cannot be.
     Point,
