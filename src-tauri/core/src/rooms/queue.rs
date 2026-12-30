@@ -216,11 +216,6 @@ impl Queue {
         });
     }
 
-    /// Leaves the parts of the song there was.
-    pub fn drop_song(&self) {
-        self.lock().large.clear();
-    }
-
     pub fn next(&self, now: Instant) -> Next {
         let mut inner = self.lock();
         inner.count(now);
@@ -314,9 +309,6 @@ mod tests {
         queue.hand(ALL, 3, Arc::new(["a".into()]));
         queue.hand(1, 4, Arc::new(["c".into()]));
         assert_eq!(all(&queue, Instant::now()), [part(1, 4, 0, "c")]);
-        queue.hand(1, 4, Arc::new(["c".into()]));
-        queue.drop_song();
-        assert_eq!(all(&queue, Instant::now()).len(), 0);
     }
 
     #[test]
