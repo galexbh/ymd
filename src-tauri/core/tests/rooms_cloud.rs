@@ -935,6 +935,8 @@ async fn the_permission_can_be_made_by_hand_although_there_is_a_button() {
     assert_eq!(home.ended().await.state, ready());
     assert_eq!(home.env.looks.load(Ordering::SeqCst), looks);
 
+    // Without the one that is still copied, which would be taken at once.
+    home.env.clear_clipboard();
     home.cloud.remove(true).await.unwrap();
     assert!(home.page().await.starts_with(KEYS_PAGE));
     home.cloud.paste(MADE).unwrap();
