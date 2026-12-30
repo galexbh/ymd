@@ -9,7 +9,6 @@ pub mod history;
 pub mod jobs;
 pub mod karaoke;
 pub mod open;
-pub mod room;
 pub mod rooms;
 pub mod separate;
 pub mod settings;

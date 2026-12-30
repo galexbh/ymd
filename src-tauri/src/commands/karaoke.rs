@@ -129,7 +129,7 @@ pub async fn karaoke_sing(
 }
 
 /// Tells Karaoke whether somebody sees the window. Some systems give no event when it changes.
-fn look(window: &WebviewWindow, state: &State<'_>) {
+pub(super) fn look(window: &WebviewWindow, state: &State<'_>) {
     let seen = in_view(window.is_visible(), window.is_minimized());
     state.karaoke.in_view(seen);
 }

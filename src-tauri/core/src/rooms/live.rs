@@ -271,6 +271,7 @@ impl Live {
                         self.hears_of(heard);
                         if let Some(entered) = entered.take_if(|_| server) {
                             self.lock().told = true;
+                            // They can leave meanwhile.
                             let _ = entered.send(Ok(()));
                         }
                     }
