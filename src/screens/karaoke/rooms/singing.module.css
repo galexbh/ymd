@@ -57,6 +57,9 @@
   font-size: var(--text-sm);
   white-space: nowrap;
 }
+.hears[data-doubt] {
+  color: var(--sing-focus);
+}
 .unheard[aria-pressed="true"] {
   background: var(--sing-focus);
   color: var(--sing-tag);

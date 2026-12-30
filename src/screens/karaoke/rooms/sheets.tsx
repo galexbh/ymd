@@ -101,10 +101,13 @@ function Skip({ children, onSkip }: { children: string; onSkip: (() => void) | n
 export function TheirTurn({
   turn,
   before,
+  back,
   onSkip,
 }: {
   turn: RoomTurn;
   before: RoomTurn | undefined;
+  /** they were singing when they lost the connection */
+  back: boolean;
   onSkip: (() => void) | null;
 }) {
   const { t } = useTranslation();
@@ -113,7 +116,13 @@ export function TheirTurn({
   return (
     <Sheet title={t("karaoke.room.sing.theirTurn", { name })}>
       <p>
-        {did} {t("karaoke.room.sing.waits", { name })}
+        {back ? (
+          t("karaoke.room.sing.back", { name })
+        ) : (
+          <>
+            {did} {t("karaoke.room.sing.waits", { name })}
+          </>
+        )}
       </p>
       <Skip onSkip={onSkip}>{t("karaoke.room.sing.skip")}</Skip>
     </Sheet>
@@ -177,7 +186,8 @@ export function MyPause({
   onGiveUp,
   onLeave,
 }: {
-  why: SingState["why"];
+  /** `cut`: the connection was lost, and it is back */
+  why: SingState["why"] | "cut";
   host: boolean;
   onGoOn: () => void;
   onGiveUp: () => void;
@@ -193,6 +203,7 @@ export function MyPause({
     silence: () => t("karaoke.screen.why.silence"),
     waiting: () => t("karaoke.room.sing.waitFor"),
     asked: () => t("karaoke.room.sing.waitFor"),
+    cut: () => t("karaoke.room.sing.cut"),
   }[why ?? "asked"]();
   return (
     <Sheet above title={t("karaoke.screen.paused")} about={about}>

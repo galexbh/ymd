@@ -1,13 +1,21 @@
 // Singing in a room: the stage is the one of always, for whoever has the turn and for those who hear
 // them. What is said over it, and what each one can do, depends on whose turn it is.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { DoorOpen, Ear, EarOff, Mic, Pause } from "lucide-react";
+import { DoorOpen, Ear, EarOff, Mic, Pause, WifiOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api, toCommandError } from "../../../ipc/commands";
-import type { CommandError, KaraokeNote, KaraokePulse, Room, RoomSheet } from "../../../ipc/types";
+import type {
+  CommandError,
+  KaraokeNote,
+  KaraokePulse,
+  Room,
+  RoomSheet,
+  SingDifficulty,
+  SingTurn,
+} from "../../../ipc/types";
 import { useCharacters } from "../../../store/characters";
 import { useKaraoke } from "../../../store/karaoke";
-import { useRoomStage } from "../../../store/roomStage";
+import { restedIn, useRoomStage } from "../../../store/roomStage";
 import { delayOf, lagOf, microphoneOf, useSinging } from "../../../store/singing";
 import { Icon, cx } from "../../../ui";
 import { NotesBoard } from "../NotesBoard";
@@ -51,6 +59,12 @@ interface Song {
   pulse: KaraokePulse | null;
 }
 
+/** How the own turn is sung, with what was chosen last. */
+function ownTurn(name: string, difficulty: SingDifficulty): SingTurn {
+  const st = useSinging.getState();
+  return { name, difficulty, microphone: microphoneOf(st), delay: delayOf(st) };
+}
+
 export function Performance({
   room,
   table,
@@ -70,7 +84,15 @@ export function Performance({
   // ───────────── what is heard ─────────────
   const volume = useKaraoke((st) => st.volume);
   const others = useRoomStage((st) => st.others);
+  /** the own turn, which was going on when the connection was lost */
+  const [left] = useState(() => {
+    const rested = restedIn(room);
+    return rested && { ...rested, how: ownTurn(personOf(table, me)?.name ?? "", difficulty) };
+  });
   const [player] = useState(() => new RoomPlayer(useKaraoke.getState().volume));
+  useLayoutEffect(() => {
+    if (left) player.goesOn(left.how, left.state);
+  }, [player, left]);
   const view = useSyncExternalStore(player.subscribe, () => player.view);
   useEffect(() => void player.attend().catch(() => {}), [player]);
   const { state } = view;
@@ -109,7 +131,7 @@ export function Performance({
 
   // ───────────── the own turn ─────────────
   /** the last one that was begun here: when it has to be sung again, it has another number */
-  const [begun, setBegun] = useState<number | null>(null);
+  const [begun, setBegun] = useState<number | null>(left?.turn ?? null);
   const singing = mine && begun === turn.turn;
   /** The song could not be opened here: the own one, or that of somebody who is singing. */
   const error = turn && !!state?.remote === !mine ? view.error : null;
@@ -117,14 +139,19 @@ export function Performance({
   const warned = useSinging((st) => st.warned);
   const begin = async () => {
     if (!turn) return;
-    const st = useSinging.getState();
-    st.choose({ warned: true });
+    useSinging.getState().choose({ warned: true });
     setBegun(turn.turn);
-    const { name } = turn;
-    player.setTurn({ name, difficulty, microphone: microphoneOf(st), delay: delayOf(st) });
+    player.setTurn(ownTurn(turn.name, difficulty));
     // Unless somebody asked it to wait.
     if ((await player.open(3)) && player.view.count !== null) player.countIn();
   };
+  const { roomId } = room;
+  useEffect(() => {
+    if (!singing || !state || state.remote || state.phase === "error") return;
+    useRoomStage.setState({ rested: { roomId, turn: begun, state } });
+  }, [singing, state, roomId, begun]);
+  /** nothing was done yet since the connection is back */
+  const cut = !!left && state?.runId === left.state.runId;
   const giveUp = () => ask(api.roomPass());
   /** somebody at the door, who only the host hears */
   const knock = room.knocks.length > 0 ? room.knocks[0] : null;
@@ -168,6 +195,9 @@ export function Performance({
             : "coming";
   const stopped = phase === "paused" || phase === "failed";
   const plays = goes && !stopped && phase !== "gone";
+
+  /** Their voice goes out, and nothing says that it gets there. */
+  const doubt = singing && plays && room.unheard && !room.muted ? "youMayNot" : null;
 
   const [leaving, setLeaving] = useState(false);
   const out = () => {
@@ -229,7 +259,11 @@ export function Performance({
       ? { at: "turn", who }
       : { at: !here || ["gone", "opening", "failed"].includes(phase) ? "closed" : "song", who };
   const streak = useStreak(player);
-  const score = here ? (state?.score ?? null) : (turn?.score ?? null);
+  /** While the song opens again, the points are those that there were. */
+  const kept = useRoomStage(({ rested }) =>
+    singing && !state && rested?.turn === begun && rested.roomId === roomId ? rested : null,
+  );
+  const score = here ? (state ?? kept?.state)?.score : turn?.score;
   const notes = loaded?.sheet.notes ?? NO_NOTES;
   const theater = stage !== "none";
   const quiet = over || phase === "next" || phase === "gone";
@@ -278,6 +312,9 @@ export function Performance({
       </p>
       <p className="visually-hidden" role="status">
         {knock && t("karaoke.room.door.knock", { name: knock.name })}
+      </p>
+      <p className="visually-hidden" role="status">
+        {doubt && t(`karaoke.room.sing.${doubt}`)}
       </p>
       <Head
         title={song.title}
@@ -373,12 +410,18 @@ export function Performance({
             onPass={giveUp}
           />
         ) : phase === "next" ? (
-          <TheirTurn key={turn.turn} turn={turn} before={previous} onSkip={skip} />
+          <TheirTurn
+            key={turn.turn}
+            turn={turn}
+            before={previous}
+            back={heard?.turn === turn.turn}
+            onSkip={skip}
+          />
         ) : phase === "failed" && error ? (
           <Broken error={error} />
         ) : phase === "paused" && singing ? (
           <MyPause
-            why={view.why}
+            why={cut ? "cut" : view.why}
             host={host}
             onGoOn={() => player.countIn()}
             onGiveUp={giveUp}
@@ -414,14 +457,14 @@ export function Performance({
           </button>
         )}
         {plays && turn && phase !== "coming" && (
-          <div className={cx(k.mic, s.hears)}>
-            <Icon icon={mine ? Mic : other?.muted ? EarOff : Ear} size={16} />
+          <div className={cx(k.mic, s.hears)} data-doubt={!!doubt || undefined}>
+            <Icon icon={doubt ? WifiOff : mine ? Mic : other?.muted ? EarOff : Ear} size={16} />
             <span>
               {mine
-                ? t(`karaoke.room.sing.${room.muted ? "youAreNot" : "youAreHeard"}`)
+                ? t(`karaoke.room.sing.${doubt ?? (room.muted ? "youAreNot" : "youAreHeard")}`)
                 : t("karaoke.room.sing.sings", { name: turn.name })}
             </span>
-            <Level singer={player} />
+            {!doubt && <Level singer={player} />}
           </div>
         )}
         {knock ? (

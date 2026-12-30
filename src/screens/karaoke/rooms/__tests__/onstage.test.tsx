@@ -394,10 +394,14 @@ describe("somebody else's turn", () => {
     await room.others((rooms) => rooms.loses(1));
     expect(phase()).toBe("gone");
     expect(sheet()).toHaveAccessibleName("Luis perdió la conexión");
-    expect(sheet()).toHaveTextContent("Si vuelve antes de 2:00, repite su turno.");
+    expect(sheet()).toHaveTextContent("Tiene 2:00 para volver a su turno.");
     expect(queue()[1]).toBe("Luis2:00");
     await room.others((rooms) => rooms.returns(1));
     expect(sheet()).toHaveAccessibleName("Le toca a Luis");
+    expect(sheet()).toHaveTextContent("Luis ya volvió. La canción sigue cuando quiera.");
+    await room.others((rooms) => rooms.begin());
+    await wait(1000);
+    expect(phase()).toBe("playing");
     await room.others((rooms) => rooms.loses(1));
     press("Seguir con Sam");
     await wait(100);
@@ -482,6 +486,122 @@ describe("when the lyrics come", () => {
 });
 
 describe("without connection", () => {
+  /** Ana sings, and has some points. */
+  async function singing() {
+    const room = await myTurn();
+    press("Empezar");
+    await wait(OPENS + 12_000);
+    expect(points()).toBeGreaterThan(0);
+    return room;
+  }
+
+  /** The program takes half a second to open. */
+  function opensSlowly() {
+    const { roomSing } = api;
+    vi.spyOn(api, "roomSing").mockImplementationOnce(async (how) => {
+      await new Promise((opens) => setTimeout(opens, 500));
+      return roomSing(how);
+    });
+  }
+
+  it("says to who sings that they may not be heard, for as long as it lasts", async () => {
+    const room = await singing();
+    const says = (text: string) => screen.queryByText(text, { ignore: "[role=status]" });
+    expect(says("Te oyen")).toBeVisible();
+    await room.others((rooms) => rooms.setUnheard(true));
+    expect(says("Quizá no te oyen")).toBeVisible();
+    expect(says("Te oyen")).toBeNull();
+    expect(within(stage()).getAllByRole("status")[2]).toHaveTextContent("Quizá no te oyen");
+    expect(phase()).toBe("playing");
+    // Whoever did not want to be heard already knows.
+    press("Que no me oigan");
+    await wait(100);
+    expect(says("No te oyen")).toBeVisible();
+    press("Que no me oigan");
+    await room.others((rooms) => rooms.setUnheard(false));
+    expect(says("Te oyen")).toBeVisible();
+    expect(within(stage()).getAllByRole("status")[2]).toBeEmptyDOMElement();
+  });
+
+  it("goes on with the own turn where it was, with its points", async () => {
+    const room = await singing();
+    const before = points();
+    const { turn } = turns(room)[0];
+    await room.others((rooms) => rooms.lose());
+    expect(screen.queryByTestId("room-stage")).toBeNull();
+    await wait(5000);
+    await room.others((rooms) => rooms.recover());
+    expect(turns(room)[0]).toMatchObject({ turn, state: "next" });
+    expect(phase()).toBe("paused");
+    expect(sheet()).toHaveAccessibleName("En pausa");
+    expect(sheet()).toHaveAccessibleDescription(
+      "Se cortó tu conexión. Sigues donde ibas, con tus puntos.",
+    );
+    expect(button("Seguir")).toHaveFocus();
+    expect(points()).toBe(before);
+    expect(screen.getByRole("banner")).toHaveTextContent(/0:1\d de/);
+    // To try the microphone would lose the place.
+    expect(screen.queryByTestId("mic-level")).toBeNull();
+    await wait(1000);
+    expect(room.asked("room_sing")).toHaveLength(1);
+
+    opensSlowly();
+    press("Seguir");
+    await wait(1900);
+    expect(phase()).toBe("opening");
+    expect(points()).toBe(before);
+    await wait(1000);
+    expect(phase()).toBe("playing");
+    expect(room.asked("room_sing")).toHaveLength(2);
+    expect(room.be.snapshot().karaoke.sing).toMatchObject({ microphone: true });
+    // What stops it from now on is told as always.
+    key("Escape");
+    await wait(100);
+    expect(sheet()).toHaveAccessibleDescription("Los demás te esperan.");
+  });
+
+  it("keeps the points of a turn for that one only", async () => {
+    const room = await singing();
+    key("Escape");
+    await wait(100);
+    press("Dejar mi turno");
+    await wait(100);
+    await room.others((rooms) => [rooms.begin(), rooms.finish(), rooms.begin(), rooms.finish()]);
+    await wait(100);
+    press("Otra vez");
+    await wait(300);
+    opensSlowly();
+    press("Empezar");
+    await wait(200);
+    expect(phase()).toBe("opening");
+    expect(points()).toBe(0);
+  });
+
+  it.each([
+    // Its microphone is open, to look at it before the song.
+    ["a microphone", /^Lado B/, "karaoke_check", 2],
+    ["a line of another song", /^Dos Manos/, "karaoke_sing", 1],
+  ])("begins the own turn again if %s was opened meanwhile", async (_, song, asks, times) => {
+    const room = await singing();
+    await room.others((rooms) => rooms.lose());
+    press("Karaoke");
+    fireEvent.click(screen.getByRole("button", { name: song }));
+    await wait(1000);
+    const line = screen.queryByRole("button", { name: "Escuchar la línea 2" });
+    if (line) fireEvent.click(line);
+    await wait(1000);
+    expect(room.asked(asks)).toHaveLength(times);
+    press("Karaoke");
+    await room.others((rooms) => rooms.recover());
+    press("Volver a la sala");
+    await wait(100);
+    expect(phase()).toBe("next");
+    expect(sheet()).toHaveAccessibleName("Te toca");
+    press("Empezar");
+    await wait(OPENS);
+    expect(room.be.snapshot().karaoke.sing!.ms).toBeLessThan(3000);
+  });
+
   it("goes back to the wings, and to the song when it is back", async () => {
     const room = await theirTurn();
     await room.others((rooms) => rooms.begin());

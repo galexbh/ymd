@@ -83,6 +83,7 @@ interface MockRooms {
   finish: () => void;
   passes: () => void;
   setLeft: (ms: number) => void;
+  setUnheard: (unheard: boolean) => void;
   lose: () => void;
   recover: () => void;
   forgets: () => void;

@@ -6,6 +6,7 @@
 import { api, toCommandError } from "../../ipc/commands";
 import { events } from "../../ipc/events";
 import { settleListeners } from "../../store/listen";
+import { forgetRested } from "../../store/roomStage";
 import type {
   CommandError,
   LyricLine,
@@ -174,6 +175,7 @@ export class Singer {
   /** Asks for the song. */
   protected ask(turn: SingTurn | null, after: string | null): Promise<SingState> {
     const { itemId, volume } = this;
+    forgetRested();
     return api.karaokeSing({ itemId, ...volume, turn, after });
   }
 

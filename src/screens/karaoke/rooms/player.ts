@@ -20,6 +20,14 @@ export class RoomPlayer extends Singer {
     super(ROOM_SONG, volume);
   }
 
+  /** The song that was left in the middle, as after a long pause: it opens again where it was. */
+  goesOn(turn: SingTurn, { score, ...state }: SingState): void {
+    if (this.view.state) return;
+    this.setTurn(turn);
+    const kept = score && { ...score, last: null };
+    this.adopt({ ...state, score: kept, phase: "ended", why: "silence", microphone: false });
+  }
+
   protected async ask(turn: SingTurn | null): Promise<SingState> {
     const { microphone = null, delay = 0 } = turn ?? {};
     this.asking = true;
