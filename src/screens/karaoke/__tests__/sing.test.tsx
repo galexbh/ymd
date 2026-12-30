@@ -178,6 +178,37 @@ describe("Cantar", () => {
     expect(be.snapshot().karaoke.sing).toBeNull();
   });
 
+  it("says that somebody is there while what it needs to play opens", async () => {
+    // Bluetooth headphones can take longer than the two seconds that the program waits for a word.
+    const send = api.karaokeOrder;
+    const said: string[] = [];
+    vi.spyOn(api, "karaokeOrder").mockImplementation(async (runId, order) => {
+      said.push(order.do);
+      if (order.do !== "play") return send(runId, order);
+      setTimeout(() => void send(runId, order), 2600);
+      return true;
+    });
+    const alive = () => said.filter((what) => what === "alive").length;
+    await open();
+    await wait(300 + 3 * 600 + 50);
+    expect(said.slice(-1)).toEqual(["play"]);
+    await wait(2500);
+    expect(phase()).toBe("counting");
+    expect(alive()).toBe(3);
+    await wait(200);
+    expect(phase()).toBe("playing");
+    // Whoever changes their mind before it plays is no longer there.
+    fireEvent.click(screen.getByRole("button", { name: "Pausa" }));
+    await wait(50);
+    fireEvent.click(screen.getByRole("button", { name: "Seguir" }));
+    await wait(3 * 600 + 1000);
+    expect(phase()).toBe("counting");
+    key("Escape");
+    const before = alive();
+    await wait(5000);
+    expect(alive()).toBe(before);
+  });
+
   it("says that somebody is there only while it plays in view", async () => {
     const { did } = await start();
     const alive = () => did().filter((what) => what === "alive").length;
