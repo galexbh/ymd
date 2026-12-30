@@ -148,8 +148,8 @@
 }
 /* As far from the edge as what is under the stage. */
 @container (min-width: 68.6rem) {
-  .singing .sync {
-    right: var(--space-4);
+  .singing > div {
+    --side: 7rem;
   }
 }
 @container (max-width: 68.6rem) {

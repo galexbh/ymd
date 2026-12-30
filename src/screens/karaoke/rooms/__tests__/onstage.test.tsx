@@ -433,6 +433,18 @@ describe("somebody at the door", () => {
   });
 });
 
+it("who was refused during a song is remembered when it is over", async () => {
+  const { others } = await theirTurn(1);
+  await others((rooms) => rooms.knock());
+  press(/^No dejar entrar a/);
+  await wait();
+  await others((rooms) => [rooms.begin(), rooms.finish()]);
+  await wait(100);
+  key("Escape");
+  await wait();
+  expect(button("Cambiar invitación")).toBeVisible();
+});
+
 describe("the results", () => {
   /** Luis and Sam sing at once; Ana does not. */
   async function results(guests = 2) {

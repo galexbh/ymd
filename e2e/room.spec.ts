@@ -103,6 +103,19 @@ for (const [width, height, letters] of [
     await expect(button(page, /^Dejar entrar a/)).toBeInViewport({ ratio: 1 });
     await fits(page);
     if (letters === 1) await expect(button(page, "Empezar")).toBeInViewport({ ratio: 1 });
+    // Refused, they call again: the invitation is changed with them there.
+    await button(page, /^No dejar entrar a/).click();
+    await mock(page, (be) => void be.rooms.knock());
+    await expect(button(page, /^Dejar entrar a/)).toBeInViewport({ ratio: 1 });
+    await fits(page);
+    const change = button(page, "Cambiar invitación");
+    if (letters === 1) await expect(change).toBeInViewport({ ratio: 1 });
+    await change.click();
+    await expect(button(page, "Copiar invitación")).toBeFocused();
+    await expect(button(page, "Copiar invitación")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText("La invitación es nueva.")).toBeVisible();
+    await fits(page);
+    await mock(page, (be) => void be.rooms.knock());
     await button(page, /^Dejar entrar a/).click();
     await expect.poll(() => line(page)).toHaveLength(5);
 
@@ -175,8 +188,16 @@ for (const [width, height, letters] of [
   });
 }
 
-/** What is sung is in sight, under the stage. */
+/** What is sung is in sight, under the stage, and nothing is over it however long it is. */
 async function read(page: Page) {
+  const sync = page.getByRole("group", { name: "Momento de la letra" });
+  await expect(sync).toBeInViewport({ ratio: 1 });
+  const room = await page.getByTestId("sing-next").evaluate((el) => {
+    const lines = el.parentElement!;
+    const { right } = lines.getBoundingClientRect();
+    return right - parseFloat(getComputedStyle(lines).paddingInlineEnd);
+  });
+  expect(room).toBeLessThanOrEqual((await sync.boundingBox())!.x + 0.5);
   const [scene, words] = [await box(page, "stage"), await box(page, "sing-line")];
   expect(scene.y + scene.height).toBeLessThanOrEqual(words.y);
   await expect(page.getByTestId("sing-line")).toBeInViewport({ ratio: 1 });

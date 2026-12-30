@@ -8,9 +8,19 @@ interface RoomStageState {
   others: number;
   /** The song of the room waits for an add-on that is being installed. */
   installing: boolean;
+  /** `Room.roomId` of the one where somebody was refused, who can call again. */
+  refusedIn: string | null;
+  /** `Room.roomId` of the one that has a new invitation, until it is copied. */
+  renewedIn: string | null;
 }
 
-const FRESH: RoomStageState = { staged: false, others: 1, installing: false };
+const FRESH: RoomStageState = {
+  staged: false,
+  others: 1,
+  installing: false,
+  refusedIn: null,
+  renewedIn: null,
+};
 
 export const useRoomStage = create<RoomStageState>(() => FRESH);
 

@@ -1053,7 +1053,10 @@
         "no": "No",
         "noNamed": "Don't let {{name}} in",
         "yes": "Let in",
-        "yesNamed": "Let {{name}} in"
+        "yesNamed": "Let {{name}} in",
+        "change": "Change invitation",
+        "changeHint": "With another invitation, the one before stops working. Nobody leaves the room.",
+        "renewed": "The invitation is new."
       },
       "desk": {
         "label": "What comes next",

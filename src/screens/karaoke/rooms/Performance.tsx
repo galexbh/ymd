@@ -19,6 +19,7 @@ import { useStage } from "../stage/useStage";
 import { useStreak } from "../stage/useStreak";
 import { Answers } from "./Answers";
 import { leaveRoom, useAsk } from "./ask";
+import { answer } from "./invitation";
 import { hostOf, performerOf } from "./people";
 import { RoomPlayer, isGone } from "./player";
 import { Queue } from "./Queue";
@@ -123,8 +124,8 @@ export function Performance({
   const giveUp = () => ask(api.roomPass());
   /** somebody at the door, who only the host hears */
   const knock = room.knocks.length > 0 ? room.knocks[0] : null;
-  const answer = (call: number, comesIn: boolean) => {
-    ask(comesIn ? api.roomAdmit(call) : api.roomRefuse(call));
+  const answers = (call: number, comesIn: boolean) => {
+    ask(answer(room, call, comesIn));
     // The button goes away with them, and the keys still have to work.
     screen.current?.focus({ preventScroll: true });
   };
@@ -412,7 +413,7 @@ export function Performance({
           // In the place of the turns, so that neither the notes nor the lyrics move.
           <div className={s.caller} data-testid="room-caller">
             <span aria-hidden="true">{t("karaoke.room.door.knock", { name: knock.name })}</span>
-            <Answers knock={knock} onAnswer={answer} />
+            <Answers knock={knock} onAnswer={answers} />
           </div>
         ) : (
           <Queue turns={turns} at={at} begun={goes} away={away} me={me} faces={faces} />

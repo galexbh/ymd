@@ -5,7 +5,7 @@ import { api } from "../../../../ipc/commands";
 import { useDeps } from "../../../../store/deps";
 import { useNav } from "../../../../store/nav";
 import { useSinging } from "../../../../store/singing";
-import { button, enterRoom, none, press, readyRoom, wait, withSong } from "./inRoom";
+import { button, enterRoom, none, press, readyRoom, wait, withSong, type InRoom } from "./inRoom";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -66,6 +66,94 @@ describe("the room of who opened it", () => {
     expect(names()).toEqual(["Ana", "Luis"]);
     expect(asked("room_refuse")).toEqual([{ call: 2 }]);
     expect(button("Copiar invitación")).toHaveFocus();
+  });
+
+  describe("with somebody who does not stop calling", () => {
+    const CHANGE = "Cambiar invitación";
+    const invitation = ({ be }: InRoom) => be.snapshot().rooms.room!.invitation;
+    async function pestered() {
+      const room = await readyRoom(1);
+      await room.others((rooms) => rooms.knock());
+      expect(none(CHANGE)).toBe(true);
+      press("No dejar entrar a Sam");
+      await wait();
+      return room;
+    }
+
+    it("changes the invitation, nobody leaves, and the new one is what comes next", async () => {
+      const room = await pestered();
+      const { others, asked, people } = room;
+      const write = vi.spyOn(navigator.clipboard, "writeText");
+      const before = invitation(room);
+      expect(button(CHANGE)).toHaveAccessibleDescription(
+        "Con otra invitación, la de antes deja de servir. Nadie sale de la sala.",
+      );
+      expect(main()).toEqual(["Empezar"]);
+      // They call again, and with them there the way out is still at hand.
+      await others((rooms) => rooms.knock());
+      expect(main()).toEqual(["Dejar entrar"]);
+      button(CHANGE).focus();
+      press(CHANGE);
+      await wait();
+      expect(asked("room_renew")).toHaveLength(1);
+      expect(invitation(room)).not.toBe(before);
+      expect(people()).toHaveLength(2);
+      expect(none(/^Dejar entrar/)).toBe(true);
+      expect(none(CHANGE)).toBe(true);
+      expect(screen.getByText("La invitación es nueva.")).toHaveRole("status");
+      expect(button("Copiar invitación")).toHaveFocus();
+      expect(main()).toEqual(["Copiar invitación"]);
+      // Going somewhere else does not make it less necessary.
+      act(() => useNav.getState().navigate("catalog"));
+      await wait();
+      act(() => useNav.getState().openOnline("room"));
+      await wait();
+      expect(main()).toEqual(["Copiar invitación"]);
+      press("Copiar invitación");
+      await wait();
+      expect(write).toHaveBeenLastCalledWith(invitation(room));
+      expect(main()).toEqual(["Empezar"]);
+      await wait(6100);
+      expect(screen.getByText("¿Falta alguien?")).toBeVisible();
+    });
+
+    it("still asks for it if it could not be copied", async () => {
+      await pestered();
+      vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("busy"));
+      press(CHANGE);
+      await wait();
+      press("Copiar invitación");
+      await wait();
+      expect(screen.getByText("No se pudo copiar. Prueba otra vez.")).toBeVisible();
+      expect(main()).toEqual(["Copiar invitación"]);
+    });
+
+    it("can be changed too when nobody else gets to the door", async () => {
+      const { others } = await readyRoom(1);
+      await others((rooms) => [rooms.knock(), rooms.knock(), rooms.knock()]);
+      expect(none(CHANGE)).toBe(true);
+      await others((rooms) => rooms.knock());
+      expect(button(CHANGE)).toBeEnabled();
+    });
+
+    it("is of no use once somebody was put out, because it changed already", async () => {
+      await pestered();
+      choose("Luis", /^Sacar de la sala/);
+      await wait();
+      expect(none(CHANGE)).toBe(true);
+    });
+
+    it("says why it could not be changed, and it is still there", async () => {
+      const room = await pestered();
+      const before = invitation(room);
+      vi.spyOn(api, "renewRoom").mockRejectedValue({ code: "network", detail: "" });
+      press(CHANGE);
+      await wait();
+      expect(screen.getByText("Se perdió la conexión")).toBeVisible();
+      expect(invitation(room)).toBe(before);
+      expect(button(CHANGE)).toBeEnabled();
+      expect(main()).toEqual(["Empezar"]);
+    });
   });
 
   it("chooses one of the songs that have a voice", async () => {
