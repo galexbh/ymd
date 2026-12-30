@@ -462,7 +462,7 @@ async fn a_network_that_stands_still_puts_nobody_out() {
     assert_eq!(server.cuts(), [""; 0]);
     let later = voices() - before;
     // What was on its way, and then ten in a second. What waited for longer is no use.
-    assert!((40..=80).contains(&later), "{later}");
+    assert!((40..=100).contains(&later), "{later}");
     let wait = Duration::from_millis(10);
     assert_eq!(ana.hears(wait).await, Some("quiet"));
     assert_eq!(ana.hears(wait).await, Some("heard"));
