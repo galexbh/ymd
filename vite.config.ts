@@ -54,7 +54,7 @@ export default defineConfig(() => ({
     environment: "jsdom",
     globals: false,
     setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/*.{test,spec}.{ts,tsx}", "scripts/**/*.test.mjs"],
+    include: ["src/**/*.{test,spec}.{ts,tsx}", "scripts/**/*.test.mjs", "rooms/**/*.test.ts"],
     exclude: ["node_modules", "dist", "e2e/**", "src-tauri/**"],
     restoreMocks: true,
     coverage: {

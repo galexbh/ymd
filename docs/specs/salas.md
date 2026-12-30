@@ -39,7 +39,7 @@ En el código, quien creó la sala es el **anfitrión** (`host`) y los demás, *
 | S4  | Voz, letra, nombres y puntos van cifrados de extremo a extremo. La clave viaja en la parte de la invitación que nunca llega al servidor. Cloudflare solo ve direcciones, horas y tamaños                                                            | `the_server_reads_nothing`                              |
 | S5  | Solo el dueño crea salas en su servidor, con una llave que queda en el llavero del sistema. El servidor marca de quién es cada mensaje, y solo acepta órdenes del anfitrión                                                                         | `a_stranger_opens_no_room`, `nobody_speaks_for_another` |
 | S6  | Una invitación solo vale si apunta a `https://….workers.dev`, sin redirecciones, y ymd enseña el nombre del servidor antes de conectar. Una canción solo puede venir de un sitio que yt-dlp conoce por su nombre, y no se descarga nada sin un clic | `an_invitation_cannot_lead_elsewhere`                   |
-| S7  | Lo que llega de la sala se trata como ajeno: texto simple, mensajes de 4 KB como mucho, 20 por segundo por persona y puntos dentro de lo posible. A quien no da abasto se le corta sin frenar a los demás                                           | `a_rude_guest_is_put_out`, `a_slow_guest_delays_nobody` |
+| S7  | Lo que llega de la sala se trata como ajeno: texto simple, mensajes de 4 KB como mucho, 20 por segundo por persona y puntos dentro de lo posible. A quien no da abasto se le corta sin frenar a los demás, y puede volver                           | `a_rude_guest_is_put_out`, `a_slow_guest_delays_nobody` |
 | S8  | El servidor no guarda nada ni lleva registros. Es un solo archivo, `rooms/server.js`                                                                                                                                                                | Revisión del código                                     |
 | S9  | Los registros de ymd no llevan nombres, invitaciones, letras ni direcciones de servidor                                                                                                                                                             | Revisión del código                                     |
 | S10 | `ymd-karaoke` sigue sin red: la voz va y viene por ymd                                                                                                                                                                                              | Su CI                                                   |
@@ -66,37 +66,60 @@ La **puerta** es lo que cambia al sacar a alguien: sin la nueva nadie puede ni l
 
 ## El servidor
 
-Un Worker con un Durable Object por sala. No guarda nada: la sala vive en su memoria mientras haya alguien conectado (`accept()`, sin hibernación ni `storage`).
+Un Worker con un Durable Object por sala. No guarda nada: la sala vive en su memoria mientras haya alguien conectado (`accept()`, sin hibernación ni `storage`). No usa alarmas: necesitan `storage`, y solo servirían para despertar una sala que ya se olvidó. El reloj es un `setTimeout` de 5 s que se renueva, así que los plazos se cumplen con hasta 5 s de retraso.
 
 `GET /` responde la página simple. `GET /v1` responde `{"ymd":"rooms","version":1}`. `GET /v1/rooms/<sala>` con `Upgrade: websocket` entra, con una de estas cabeceras `Authorization`:
 
-| Cabecera         | Quién es                                   | Si no vale                                             |
-| ---------------- | ------------------------------------------ | ------------------------------------------------------ |
-| `Host <llave>`   | El dueño. Abre la sala, o vuelve a ella    | 403                                                    |
-| `Door <puerta>`  | Alguien que llama                          | 404, igual si la sala no existe que si la puerta no es |
-| `Seat <asiento>` | Alguien que ya estaba y perdió la conexión | 404                                                    |
+| Cabecera         | Quién es                                | Si no vale                                             |
+| ---------------- | --------------------------------------- | ------------------------------------------------------ |
+| `Host <llave>`   | El dueño. Abre la sala, o vuelve a ella | 403                                                    |
+| `Door <puerta>`  | Alguien que llama                       | 404, igual si la sala no existe que si la puerta no es |
+| `Seat <asiento>` | Un invitado que ya estaba y volvió      | 404                                                    |
+
+Además: 403 si la petición trae `Origin`, 405 si no es `GET`, 426 si no pide un WebSocket, 429 si la cuenta llegó al tope gratis del día (se renueva a las 00:00 UTC) y 503 si Cloudflare falla. Si se acaban las peticiones del Worker, el 429 lo pone Cloudflare con su propia página.
 
 La llave del dueño está en el Worker como `secret_text`, `HOST_KEY` (32 bytes, base64url), y se compara en tiempo constante. Una petición con `Origin` se rechaza: ymd no es una página.
 
-**Control:** mensajes de texto, JSON. El anfitrión es siempre el `0`, y los demás del 1 al 250, sin repetir un número en la misma sala.
+**Control:** mensajes de texto, JSON. El anfitrión es siempre el `0`, y los demás del 1 al 250, sin repetir un número en la misma sala. El número se da al entrar: quien llama tiene uno aparte, el de su llamada (`call`), que no se acaba. Si no, llamar 250 veces dejaría la sala sin números.
 
-| Del servidor                                                                                 | Cuándo                                                                                                                                                    |
-| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `{"t":"in","you":3,"seat":"…","left":14400,"people":[0,3]}`                                  | Ya está dentro. `left` son los segundos que le quedan a la sala                                                                                           |
-| `{"t":"wait"}`                                                                               | Llamó, y espera                                                                                                                                           |
-| `{"t":"knock","id":4,"card":"…"}`                                                            | Al anfitrión: alguien llama. `card` es base64url de algo cifrado                                                                                          |
-| `{"t":"unknock","id":4}`                                                                     | Al anfitrión: se cansó de esperar                                                                                                                         |
-| `{"t":"joined","id":4}`, `{"t":"away","id":4}`, `{"t":"back","id":4}`, `{"t":"left","id":4}` | A todos. `away` guarda el sitio 2 minutos                                                                                                                 |
-| `{"t":"out","why":"…"}`                                                                      | La última. `refused`, `put_out`, `over` (se acabó el tiempo o la cerró el anfitrión), `full`, `rude`, `slow`, `replaced` (entró otra vez desde otro lado) |
+| Del servidor                                                             | Cuándo                                                                                                                       |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `{"t":"in","you":3,"seat":"…","left":14400,"people":[0,2,3],"away":[2]}` | Ya está dentro, o volvió. `left` son los segundos que le quedan a la sala. `people` incluye a todos, también a los de `away` |
+| `{"t":"wait"}`                                                           | Llamó, y espera                                                                                                              |
+| `{"t":"knock","call":17,"card":"…"}`                                     | Al anfitrión: alguien llama. `card` es base64url de algo cifrado. Si el anfitrión vuelve, se repite por cada quien espera    |
+| `{"t":"unknock","call":17}`                                              | Al anfitrión: esa llamada terminó sin entrar, por lo que sea                                                                 |
+| `{"t":"joined","id":4,"call":17}`                                        | A los demás: entró, y es quien llamó con ese `call`                                                                          |
+| `{"t":"away","id":4}`                                                    | A los demás: perdió la conexión. Se le guarda el sitio 2 minutos                                                             |
+| `{"t":"back","id":4}`                                                    | A los demás: volvió. También si nadie había notado el corte, porque hay que contarle otra vez cómo va todo                   |
+| `{"t":"left","id":4}`                                                    | A los demás: ya no está, y su asiento no vale                                                                                |
+| `{"t":"here"}`                                                           | Contesta a `here`                                                                                                            |
+| `{"t":"out","why":"…"}`                                                  | La última                                                                                                                    |
 
-| Al servidor                                     | Quién       | Qué hace                                                   |
-| ----------------------------------------------- | ----------- | ---------------------------------------------------------- |
-| `{"t":"open","door":"…"}`                       | Anfitrión   | Lo primero al abrir. También cambia la puerta              |
-| `{"t":"knock","card":"…"}`                      | Quien llama | Lo primero. `card`, 1 KB como mucho                        |
-| `{"t":"admit","id":4}`, `{"t":"refuse","id":4}` | Anfitrión   | Deja entrar, o no                                          |
-| `{"t":"put_out","id":4,"door":"…"}`             | Anfitrión   | Saca y cambia la puerta, todo a la vez                     |
-| `{"t":"singer","id":4}`                         | Anfitrión   | De quién pasan los mensajes del canal 3. `null` para nadie |
-| `{"t":"leave"}`                                 | Todos       | Se va. Si es el anfitrión, la sala termina                 |
+| `why`      | Qué pasó                                                             | ¿Puede volver con su asiento?                 |
+| ---------- | -------------------------------------------------------------------- | --------------------------------------------- |
+| `refused`  | El anfitrión no lo dejó entrar, o cambió la puerta mientras esperaba | No tenía                                      |
+| `full`     | Ya son 8, ya llaman 4, llaman demasiado seguido o no quedan números  | No tenía                                      |
+| `put_out`  | El anfitrión lo sacó                                                 | No                                            |
+| `over`     | Se acabó el tiempo, o el anfitrión se fue                            | No                                            |
+| `rude`     | Se saltó el protocolo o un límite                                    | No. El anfitrión sí, con su llave             |
+| `slow`     | No lee lo que le llega, o lleva 45 s sin decir nada                  | Sí, en 2 minutos: para los demás es un `away` |
+| `replaced` | Entró otra vez desde otro lado con el mismo asiento                  | La conexión nueva es la que vale              |
+
+| Al servidor                                           | Quién       | Qué hace                                                                   |
+| ----------------------------------------------------- | ----------- | -------------------------------------------------------------------------- |
+| `{"t":"open","door":"…"}`                             | Anfitrión   | Lo primero, al abrir y cada vez que vuelve. También cambia la puerta       |
+| `{"t":"knock","card":"…"}`                            | Quien llama | Lo primero, y una sola vez. `card`, 1024 letras como mucho                 |
+| `{"t":"admit","call":17}`, `{"t":"refuse","call":17}` | Anfitrión   | Deja entrar, o no                                                          |
+| `{"t":"put_out","id":4,"door":"…"}`                   | Anfitrión   | Saca y cambia la puerta, todo a la vez. La cambia aunque ya se hubiera ido |
+| `{"t":"singer","id":4}`                               | Anfitrión   | De quién pasan los mensajes del canal 3. `null` para nadie                 |
+| `{"t":"here"}`                                        | Todos       | Sigue ahí. Cada 15 s, también quien espera en la puerta                    |
+| `{"t":"leave"}`                                       | Todos       | Se va. Si es el anfitrión, la sala termina                                 |
+
+Un mensaje que no está aquí, o que no le toca a quien lo manda, es `rude`. Nombrar a alguien que se acaba de ir no lo es: se ignora.
+
+Al cambiar la puerta, a quien estaba llamando con la anterior se le corta (`refused`): podría ser la persona que se sacó.
+
+**Si se pierde la sala.** Cloudflare puede reiniciar el objeto, y si no queda nadie conectado puede olvidarlo antes de los 2 minutos (desde los 70 s). El anfitrión lo nota al volver: su `seat` en `in` es otro. La sala empieza entonces de cero, con la misma puerta que ymd manda en `open`, y ymd olvida los números y los contadores de antes. A los demás su asiento les da 404, y vuelven a llamar con la invitación.
 
 **Lo que se reparte:** mensajes binarios. De ymd al servidor, `[canal][destino][cifrado…]`; del servidor a ymd, `[canal][de quién][cifrado…]`.
 
@@ -106,7 +129,19 @@ La llave del dueño está en el Worker como `secret_text`, `HOST_KEY` (32 bytes,
 | 2     | Órdenes                            | Solo el anfitrión            | Igual                                        |
 | 3     | La voz y los puntos de quien canta | Solo a quien nombró `singer` | 255                                          |
 
-Límites: 4096 bytes por mensaje, 20 por segundo por persona con 60 de margen, 4 llamando a la vez, 8 dentro, 30 s sin decir quién se es, y 256 KB esperando a alguien lento (`bufferedAmount` donde exista; si no, se cuenta con un eco cada 5 s). Quien se los salta sale con `rude` o `slow`. La sala no manda nada a quien llama hasta que lo dejan entrar.
+Un mensaje para un número que no está, o para uno mismo, se ignora. El del canal 3 de quien ya no canta, también.
+
+Límites:
+
+- 4096 bytes por mensaje, y 20 por segundo por persona con 60 de margen. Los de control y `here` cuentan.
+- Volver con el asiento gasta 15 de ese margen, y a la puerta se puede llamar unas 4 veces seguidas y luego 1,3 por segundo entre todos. Cada entrada le da trabajo al anfitrión.
+- 8 dentro, contando a los que se les guarda el sitio, y 4 llamando a la vez.
+- 30 s para decir quién se es, y para que el anfitrión mande `open`. 45 s sin decir nada.
+- 256 KB esperando a alguien lento (`bufferedAmount`).
+
+El anfitrión tiene el mismo límite que los demás: lo que manda a quien vuelve va a su paso, no de golpe.
+
+`close()` solo pide que se cierre: a quien no contesta no se le manda ni se le escucha nada más, pero su conexión sigue abierta. Por eso la sala, 10 s después de terminar, se borra de la memoria con `abort()`, que las corta todas.
 
 ## El cifrado
 
@@ -163,7 +198,7 @@ pub struct RoomServer { pub state: RoomServerState, /* «Conectar»: hay OAuth, 
 pub enum RoomPhase { Connecting, Waiting, In, Lost, Out { why: RoomOut } }
 pub enum RoomCopy { Missing, Preparing { progress: Option<f64> }, Checking, Other, Ready }
 pub struct RoomPerson { pub id: u8, pub name: String, pub character: Option<RoomCharacter>, pub away: bool, pub copy: RoomCopy }
-pub struct RoomKnock { pub id: u8, pub name: String }
+pub struct RoomKnock { pub call: u32, pub name: String }
 pub struct RoomSong { pub item_id: Option<i64>, pub title: String, pub ms: u64, pub site: String }
 pub enum RoomTurnState { Next, Singing, Done, Left }
 pub struct RoomTurn { pub turn: u32, pub who: u8, pub state: RoomTurnState, pub score: Option<SingScore> }
@@ -184,7 +219,7 @@ pub struct Room {
 | `room_read { invitation }`                                                  | Dice el servidor de una invitación, o que no vale. No se conecta                       |
 | `room_join { invitation, me }`                                              | Llama a la puerta                                                                      |
 | `room_leave`                                                                | Se va. Si es el anfitrión, la termina                                                  |
-| `room_admit { id }`, `room_refuse { id }`, `room_put_out { id }`            | Anfitrión                                                                              |
+| `room_admit { call }`, `room_refuse { call }`, `room_put_out { id }`        | Anfitrión                                                                              |
 | `room_song { itemId }`, `room_turns { who, difficulty }`                    | Anfitrión                                                                              |
 | `room_get_song`                                                             | Descarga y prepara la copia propia                                                     |
 | `room_sing { music, voice, microphone, delay }`                             | Empieza el turno propio. Es un `karaoke_sing` normal, con su `SingState` y sus eventos |

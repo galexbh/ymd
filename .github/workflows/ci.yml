@@ -71,6 +71,7 @@ jobs:
               - e2e/**
               - public/**
               - scripts/**
+              - rooms/**
               - index.html
               - package.json
               - pnpm-lock.yaml
