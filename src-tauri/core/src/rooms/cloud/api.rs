@@ -341,6 +341,14 @@ impl Api {
             || limit::renews(status, &String::from_utf8_lossy(&body), chrono::Utc::now()).is_some()
     }
 
+    /// Whether Cloudflare says that nobody has a server at that address: it answers so itself, with
+    /// `404` and its error 1042. Without an answer nobody knows.
+    pub(super) async fn is_gone(&self, host: &str) -> bool {
+        let address = format!("{}/v1", self.places.server(host));
+        let answer = self.http.get(address).send().await;
+        answer.is_ok_and(|answer| answer.status().as_u16() == 404)
+    }
+
     /// Changes the code of a sign-in for the permission.
     pub(super) async fn redeem(&self, form: &[(&str, &str)]) -> Result<Permission, Failure> {
         // Only once: the code is of no use the second time.

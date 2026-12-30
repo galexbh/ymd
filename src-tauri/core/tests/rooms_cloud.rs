@@ -1010,10 +1010,42 @@ async fn with_several_accounts_the_person_chooses() {
 
     // The next time it goes where it was, without asking.
     assert_eq!(home.make().await.state, there);
-    // Unless it is told another one from the beginning.
+    // Also if it is told another one: there are never two.
     home.cloud.make(Some(ONE.into()), false).await.unwrap();
     home.give().await;
-    assert_eq!(home.ended().await.state, ready());
+    assert_eq!(home.ended().await.state, there);
+    assert_eq!(home.cloudflare.has(ONE).scripts.len(), 0);
+    assert_eq!(home.cloudflare.has(TWO).scripts.len(), 1);
+}
+
+/// F8: a server is not left working in an account while ymd forgets its key.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_server_of_another_account_is_not_left_behind() {
+    let home = Home::signs_in();
+    assert_eq!(home.make().await.state, ready());
+    let kept = home.env.store.json();
+    // The permission is for another account, and only for it.
+    let accounts = json!([{ "id": TWO, "name": "Beto", "type": "standard" }]);
+    let body = json!({ "success": true, "errors": [], "messages": [], "result": accounts });
+    home.cloudflare.account(TWO, "Beto", Some("beto"));
+    let only = || Reply::Raw(200, body.to_string().leak());
+    home.cloudflare.next("GET /accounts", only());
+    let server = home.make().await;
+    assert_eq!(failure(&server), ErrorCode::CloudflarePermission);
+    assert_eq!(home.env.store.json(), kept);
+    assert_eq!(home.cloudflare.has(TWO).scripts.len(), 0);
+    // Nor if there is no answer.
+    home.cloudflare.next("GET /accounts", only());
+    home.cloudflare.next(HELLO, Reply::Raw(503, ""));
+    let server = home.make().await;
+    assert_eq!(failure(&server), ErrorCode::CloudflarePermission);
+    // Once it is not there, ymd leaves nothing behind.
+    home.cloudflare.next("GET /accounts", only());
+    home.cloudflare
+        .next(HELLO, Reply::Raw(404, "error code: 1042"));
+    let name = "ymd-rooms.beto.workers.dev".into();
+    let outdated = false;
+    assert_eq!(home.make().await.state, Shown::Ready { name, outdated });
 }
 
 #[tokio::test(flavor = "multi_thread")]
