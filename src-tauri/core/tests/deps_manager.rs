@@ -572,6 +572,21 @@ async fn the_error_of_an_install_does_not_say_whose_it_is() {
     assert!(detail.starts_with(&shown), "{detail}");
     assert_eq!(events.last().message.unwrap(), detail);
     assert!(!cfg!(windows) || !shown.contains(&*place), "{shown}");
+
+    // Nor that of one that is there and does not run.
+    std::fs::remove_file(&e.bin).unwrap();
+    std::fs::create_dir(&e.bin).unwrap();
+    let broken = e.bin.join(exe_name("yt-dlp"));
+    std::fs::write(&broken, "not a program").unwrap();
+    let report = e.mgr.report(false).await.unwrap();
+    let mut deps = report.deps.into_iter();
+    let status = deps.find(|one| one.id == DepId::Ytdlp).unwrap();
+    let detail = status.error.unwrap();
+    let shown = format!(
+        "could not run {}: ",
+        without_home(&broken.to_string_lossy())
+    );
+    assert!(detail.starts_with(&shown), "{detail}");
 }
 
 #[tokio::test]
