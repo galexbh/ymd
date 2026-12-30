@@ -179,7 +179,8 @@ async fn the_real_server_and_the_real_program() {
     dani.until("out", |room| room.phase == out).await;
     since("Dani is out");
     // Whoever comes in now did not know Dani, and sees who had that turn.
-    let eva = Ymd::at("Eva", server.clone(), None, Patience::default());
+    let origin = format!("http://{server}");
+    let eva = Ymd::at("Eva", origin, None, Patience::default());
     let invitation = ana.room().invitation.unwrap();
     eva.rooms.join(&invitation, eva.me()).await.unwrap();
     let room = ana.until("a knock", |room| !room.knocks.is_empty()).await;
