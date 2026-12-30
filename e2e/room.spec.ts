@@ -269,7 +269,7 @@ test("a guest gets the song, and hears who sings", async ({ page, app }) => {
   await button(page, "Descargar y preparar").click();
   const mine = page.getByRole("listitem").filter({ hasText: "Luis" });
   await expect(mine).toContainText("Preparando");
-  await expect(mine).toContainText("Lista", { timeout: 20_000 });
+  await expect(mine).toContainText("Canción lista", { timeout: 20_000 });
   await mock(page, (be) => {
     be.rooms.hostTurns([0, 1]);
     be.rooms.hostStart();

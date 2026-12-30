@@ -97,7 +97,7 @@ describe("the room of who opened it", () => {
   it("shows how each copy goes, and begins without who is missing", async () => {
     const { others, asked } = await readyRoom();
     await others((rooms) => rooms.copy(2, { kind: "preparing", progress: 0.4 }));
-    expect(line()[1]).toContain("Lista");
+    expect(line()[1]).toContain("Canción lista");
     expect(line()[2]).toMatch(/Preparando 40\s?%/);
     expect(desk()).toHaveTextContent(/Solo falta Sam: va por el 40\s?%\./);
     expect(button("Empezar")).toBeDisabled();
