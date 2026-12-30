@@ -266,11 +266,23 @@ impl Live {
 
     /// Puts somebody out, and changes the invitation.
     pub fn put_out(self: &Arc<Self>, id: u8) -> CmdResult<()> {
+        self.changes_door(|state, new| state.put_out(id, &new.door, new.link()))
+    }
+
+    /// Only changes the invitation.
+    pub fn renew(self: &Arc<Self>) -> CmdResult<()> {
+        self.changes_door(|state, new| state.renew_invitation(&new.door, new.link()))
+    }
+
+    fn changes_door(
+        self: &Arc<Self>,
+        what: impl FnOnce(&mut State, &Invitation) -> CmdResult<Vec<Do>>,
+    ) -> CmdResult<()> {
         self.change(|inner| {
             let invitation = inner.invitation.as_ref();
             let invitation = invitation.ok_or_else(|| super::wrong("only the host can do that"))?;
             let new = invitation.with_other_door()?;
-            let to_do = inner.state.put_out(id, &new.door, new.link())?;
+            let to_do = what(&mut inner.state, &new)?;
             inner.invitation = Some(new);
             Ok(((), to_do))
         })

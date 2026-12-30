@@ -110,6 +110,42 @@ async fn who_is_put_out_hears_nothing_more() {
     assert_eq!(server.cuts(), [""; 0]);
 }
 
+/// F18: whoever was refused stops calling, and who is inside stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn another_invitation_leaves_out_who_was_at_the_door() {
+    let server = Server::new().await;
+    let (ana, beto, caro) = (
+        Ymd::new("Ana", &server),
+        Ymd::new("Beto", &server),
+        Ymd::new("Caro", &server),
+    );
+    together(&[&ana, &beto]).await;
+    let old = ana.room().invitation.unwrap();
+    caro.rooms.join(&old, caro.me()).await.unwrap();
+    ana.until("a knock", |room| !room.knocks.is_empty()).await;
+    assert!(beto.rooms.renew().is_err(), "only the host");
+    ana.rooms.renew().unwrap();
+    let refused = RoomPhase::Out {
+        why: RoomOut::Refused,
+        until: None,
+    };
+    caro.until("refused", |room| room.phase == refused).await;
+    let room = ana.until("nobody", |room| room.knocks.is_empty()).await;
+    let new = room.invitation.unwrap();
+    assert_ne!(new, old);
+    caro.rooms.leave().await;
+    let no = caro.rooms.join(&old, caro.me()).await.unwrap_err();
+    assert_eq!(no.code, ErrorCode::RoomNotFound);
+    // The new one is good, also after losing the connection.
+    server.cut(0).await;
+    ana.until("lost", |room| room.phase == RoomPhase::Lost)
+        .await;
+    ana.is_in().await;
+    together_with(&ana, &new, &[&caro]).await;
+    assert_eq!(names(&beto.room()), ["Ana", "Beto", "Caro"]);
+    assert_eq!(server.cuts(), [""; 0]);
+}
+
 /// F2, when what the host asks is lost with the connection and nobody knows yet that there is none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn who_was_put_out_without_a_connection_does_not_stay() {
@@ -151,9 +187,10 @@ async fn together_with(host: &Ymd, invitation: &str, guests: &[&Ymd]) {
         host.until("they are in", |room| room.people.len() > many)
             .await;
     }
+    let all = host.room().people.len();
     for guest in guests {
         guest
-            .until("everybody", |room| room.people.len() == guests.len() + 1)
+            .until("everybody", |room| room.people.len() == all)
             .await;
     }
 }

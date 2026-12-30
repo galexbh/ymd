@@ -123,6 +123,15 @@ impl State {
         Ok(to_do)
     }
 
+    /// There is another invitation, and nobody is put out: `door` and `invitation` are the new ones. Who
+    /// waits at the door with the old one is left out by the server, which says so.
+    pub fn renew_invitation(&mut self, door: &Door, invitation: String) -> CmdResult<Vec<Do>> {
+        self.commands()?;
+        self.room.invitation = Some(invitation);
+        let door = door.text().to_owned();
+        Ok(vec![Do::Ask(ToServer::Open { door })])
+    }
+
     pub(super) fn joined(&mut self, id: u8, call: u32, door: Option<&Door>) -> Vec<Do> {
         self.room.knocks.retain(|knock| knock.call != call);
         if !self.is_host() {

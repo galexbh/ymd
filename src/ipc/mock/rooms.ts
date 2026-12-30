@@ -398,6 +398,9 @@ export class MockRooms {
       case "room_put_out":
         this.commands();
         return this.putOut(Number(a.id));
+      case "room_renew":
+        this.commands();
+        return this.changeDoor();
       case "room_song":
         this.commands();
         return this.choose((a.itemId as number | null | undefined) ?? null);
@@ -550,8 +553,16 @@ export class MockRooms {
 
   private putOut(id: number): void {
     if (id === 0 || !this.guests.has(id)) throw wrong("they are not in the room");
-    this.set({ invitation: invitation(++this.numbers.door) });
+    this.changeDoor();
     this.leave(id);
+  }
+
+  /** Who was at the door has to call at the new one. */
+  private changeDoor(): void {
+    const { knocks } = this.on();
+    this.set({ invitation: invitation(++this.numbers.door), knocks: [] });
+    for (const { call } of knocks) this.callers.delete(call);
+    if (knocks.length > 0) this.calls(NEXT_CALL_MS);
   }
 
   private person(id: number, change: Partial<RoomPerson>): void {

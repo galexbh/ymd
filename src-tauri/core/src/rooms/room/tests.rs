@@ -486,6 +486,29 @@ fn who_the_host_does_not_know_is_put_out() {
     assert_eq!(puts_out(&to_do, &door), [0; 0]);
 }
 
+/// F18: only the invitation is another one.
+#[test]
+fn a_new_invitation_puts_nobody_out() {
+    let mut party = Party::of(3);
+    let door = Door::fresh().unwrap();
+    assert!(party.all[1].renew_invitation(&door, "new".into()).is_err());
+    let host = &mut party.all[0];
+    let to_do = host.renew_invitation(&door, "new".into()).unwrap();
+    let [Do::Ask(ToServer::Open { door: said })] = &to_do[..] else {
+        panic!("only the door changes");
+    };
+    assert_eq!(said, door.text());
+    let room = host.room();
+    assert_eq!(
+        (room.people.len(), room.invitation.as_deref()),
+        (3, Some("new"))
+    );
+    host.lost();
+    let refused = host.renew_invitation(&door, "other".into());
+    assert_eq!(refused.err().unwrap().code, ErrorCode::RoomUnreachable);
+    assert_eq!(host.room().invitation.as_deref(), Some("new"));
+}
+
 /// S4: which number each one has is what they say with it, and not only what the server told the host.
 #[test]
 fn a_name_is_of_who_has_the_number() {

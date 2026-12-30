@@ -101,6 +101,12 @@ pub async fn room_put_out(state: State<'_>, id: u8) -> CmdResult<()> {
     state.rooms.put_out(id)
 }
 
+/// Another invitation, without putting anybody out: with the one before nobody calls any more.
+#[tauri::command]
+pub async fn room_renew(state: State<'_>) -> CmdResult<()> {
+    state.rooms.renew()
+}
+
 /// Chooses a song of Karaoke for everybody, or none.
 #[tauri::command]
 pub async fn room_song(state: State<'_>, item_id: Option<i64>) -> CmdResult<()> {

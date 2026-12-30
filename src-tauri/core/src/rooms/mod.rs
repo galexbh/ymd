@@ -272,6 +272,11 @@ impl Rooms {
         self.live()?.put_out(id)
     }
 
+    /// Changes the invitation, and puts nobody out: with the one before nobody calls any more.
+    pub fn renew(&self) -> CmdResult<()> {
+        self.live()?.renew()
+    }
+
     /// Chooses what is sung, or nothing.
     pub async fn song(&self, item_id: Option<i64>) -> CmdResult<()> {
         let live = self.live()?;
