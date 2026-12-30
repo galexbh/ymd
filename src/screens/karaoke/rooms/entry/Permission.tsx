@@ -89,7 +89,7 @@ function PasteForm() {
   };
   const wrong = error?.code === "cloudflare_permission";
   return (
-    <form onSubmit={(e) => void give(e)}>
+    <form className={s.give} onSubmit={(e) => void give(e)}>
       <div className={s.paste}>
         <TextField
           ref={field}

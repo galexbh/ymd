@@ -259,7 +259,7 @@ Where each one chooses who acts for them. The characters are what one looks at, 
 #### The way into an online room
 Creating a room and coming into one share a page: the theater of paper on top, seen from its wings or from its door, and under it what to do.
 
-- The picture says how far it is, and the text says it too: one lamp for each step that is done, the curtain and the door open when the room is ready, a light at the door while somebody calls. It is still, and a screen reader skips it.
+- The picture says how far it is, and the text says it too: the lamps light as the steps are done, the curtain and the door open when the room is ready, a light at the door while somebody calls. It is still, and a screen reader skips it.
 - On the left there is one thing to do; on the right, what is worth knowing before it. When the moment changes, the keyboard goes to its title.
 - What gives away something is said before the button that does it: how wide the permission is, who will hear, who could record.
 - An invitation and a permission are secrets: their fields show dots, and no notice repeats them. An invitation is in sight only where its host copies it.
