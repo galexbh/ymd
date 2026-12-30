@@ -79,6 +79,7 @@ impl State {
         });
         self.song = song;
         self.room.turns.clear();
+        self.room.playing = false;
         for person in &mut self.room.people {
             person.copy = RoomCopy::Missing;
         }
@@ -127,7 +128,9 @@ impl State {
         let (Some(song), Some(sheet)) = (song, sheet) else {
             return Vec::new();
         };
+        let lines = sheet.lines.len();
         song.sheet = Some(Arc::new(sheet));
+        self.fits_table(lines);
         vec![Do::Look]
     }
 

@@ -1,9 +1,9 @@
 //! Who is in the room and who is at its door.
 
-use super::{wrong, Do, State};
-use crate::model::{CmdResult, CommandError, ErrorCode, RoomCopy, RoomKnock, RoomPerson};
+use super::{turns, wrong, Do, State};
+use crate::model::{CmdResult, CommandError, ErrorCode, RoomCopy, RoomKnock, RoomPerson, RoomTurn};
 use crate::rooms::invite::Door;
-use crate::rooms::say::{Card, Order, Person};
+use crate::rooms::say::{Card, Order, Person, Said};
 use crate::rooms::trust;
 use crate::rooms::wire::{ToServer, ALL, HOST};
 
@@ -21,7 +21,8 @@ pub(super) fn person(id: u8, card: &Card) -> RoomPerson {
         id,
         name: card.name.clone(),
         character: card.character.clone(),
-        away: false,
+        away_until: None,
+        listens: false,
         copy: RoomCopy::Missing,
     }
 }
@@ -44,11 +45,12 @@ impl State {
             return vec![Do::Ask(ToServer::Refuse { call })];
         };
         let card = trust::card(&card);
-        self.room.knocks.retain(|knock| knock.id != call);
+        self.room.knocks.retain(|knock| knock.call != call);
         self.calls.retain(|other| other.call != call);
         self.room.knocks.push(RoomKnock {
-            id: call,
+            call,
             name: card.name.clone(),
+            character: card.character.clone(),
         });
         self.calls.push(Call { call, card });
         Vec::new()
@@ -69,10 +71,10 @@ impl State {
     /// Answers whoever is at the door. They may have left already.
     pub fn answer(&mut self, call: u32, comes_in: bool) -> CmdResult<Vec<Do>> {
         self.commands()?;
-        if !self.room.knocks.iter().any(|knock| knock.id == call) {
+        if !self.room.knocks.iter().any(|knock| knock.call == call) {
             return Ok(Vec::new());
         }
-        self.room.knocks.retain(|knock| knock.id != call);
+        self.room.knocks.retain(|knock| knock.call != call);
         let order = if comes_in {
             ToServer::Admit { call }
         } else {
@@ -96,7 +98,7 @@ impl State {
     }
 
     pub(super) fn joined(&mut self, id: u8, call: u32) -> Vec<Do> {
-        self.room.knocks.retain(|knock| knock.id != call);
+        self.room.knocks.retain(|knock| knock.call != call);
         if !self.is_host() {
             // The host says who they are.
             return self.catch_up(id);
@@ -125,6 +127,57 @@ impl State {
         to_do
     }
 
+    /// Whoever is here has another name or another character.
+    pub fn rename(&mut self, card: &Card) -> Vec<Do> {
+        self.mine = trust::card(card);
+        self.renamed = true;
+        let me = self.room.me;
+        if self.person(me).is_none() {
+            // Everybody is told once they are in.
+            return Vec::new();
+        }
+        let card = self.mine.clone();
+        self.names(me, &card);
+        if self.is_host() {
+            return vec![Do::Tell(ALL, self.people())];
+        }
+        vec![Do::Say(HOST, Said::Card(card))]
+    }
+
+    pub(super) fn names(&mut self, id: u8, card: &Card) {
+        if let Some(person) = self.person(id) {
+            (person.name, person.character) = (card.name.clone(), card.character.clone());
+        }
+        for turn in self.room.turns.iter_mut().filter(|turn| turn.who == id) {
+            turn.name.clone_from(&card.name);
+        }
+    }
+
+    /// Whether whoever is here only wants to listen.
+    pub fn listen(&mut self, listens: bool) -> Vec<Do> {
+        self.listens = Some(listens);
+        let me = self.room.me;
+        let mut to_do = self.listens(me, listens);
+        to_do.push(Do::Say(ALL, Said::Listens { listens }));
+        to_do
+    }
+
+    /// Whoever only listens is in no plan, and leaves the turns they had.
+    pub(super) fn listens(&mut self, id: u8, listens: bool) -> Vec<Do> {
+        let Some(person) = self.person(id) else {
+            return Vec::new();
+        };
+        person.listens = listens;
+        let has = |turn: &RoomTurn| turn.who == id && !turns::is_over(turn);
+        if !listens || !self.is_host() || !self.room.turns.iter().any(has) {
+            return Vec::new();
+        }
+        let mut to_do = self.hushes(id);
+        self.leaves(id);
+        to_do.extend(self.tells_table());
+        to_do
+    }
+
     /// Takes somebody out of the people, and what they had to sing.
     pub(super) fn forget(&mut self, id: u8) {
         self.room.people.retain(|person| person.id != id);
@@ -148,11 +201,13 @@ impl State {
             }
             let known = self.room.people.iter().find(|person| person.id == other.id);
             let copy = known.map_or(RoomCopy::Missing, |person| person.copy);
+            let listens = known.is_some_and(|person| person.listens);
             met.push(RoomPerson {
                 id: other.id,
                 name: other.name,
                 character: other.character,
-                away: self.away.contains(&other.id),
+                away_until: self.away_until(other.id),
+                listens,
                 copy,
             });
         }

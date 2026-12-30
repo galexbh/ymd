@@ -1,6 +1,6 @@
 use super::turns::Ended;
 use super::*;
-use crate::model::{ErrorCode, RoomCharacter, RoomCopy, RoomTurnState, SingVerdict};
+use crate::model::{CmdResult, ErrorCode, RoomCharacter, RoomCopy, RoomTurnState, SingVerdict};
 use crate::rooms::say::{Turn, TurnState};
 use crate::rooms::sheet::tests::sheet;
 use pretty_assertions::assert_eq;
@@ -180,9 +180,16 @@ impl Party {
         self.heard.clear();
     }
 
-    fn arrange(&mut self, who: &[u8]) {
-        let to_do = self.all[0].arrange(who, SingDifficulty::Normal).unwrap();
+    /// The host orders something.
+    fn orders(&mut self, order: impl FnOnce(&mut State) -> CmdResult<Vec<Do>>) {
+        let to_do = order(&mut self.all[0]).unwrap();
         self.does(0, to_do);
+    }
+
+    /// Plans who sings, and begins.
+    fn play(&mut self, who: &[u8]) {
+        self.orders(|host| host.plan(who, SingDifficulty::Normal));
+        self.orders(State::start);
     }
 
     fn begin(&mut self, who: u8) -> Go {
@@ -233,7 +240,7 @@ use RoomTurnState::{Done, Left, Next, Singing};
 fn everybody_sees_the_same_room() {
     let mut party = Party::of(3);
     party.choose();
-    party.arrange(&[1, 0, 2]);
+    party.play(&[1, 0, 2]);
     let names = |state: &State| -> Vec<_> {
         let people = state.room().people.iter();
         people.map(|p| (p.id, p.name.clone(), p.copy)).collect()
@@ -262,7 +269,7 @@ fn everybody_sees_the_same_room() {
 fn they_sing_by_turns() {
     let mut party = Party::of(3);
     party.choose();
-    party.arrange(&[1, 0]);
+    party.play(&[1, 0]);
     assert_eq!(party.singer, Some(1));
     assert!(party.all[0].begin().is_err(), "it is not their turn");
     let go = party.begin(1);
@@ -279,13 +286,200 @@ fn they_sing_by_turns() {
     party.ends(0, go, Ended::Left);
     assert_eq!(party.table()[1], (0, Left, None));
     assert_eq!(party.singer, None);
-    // What was done stays when there are more turns, and not with another difficulty.
-    party.arrange(&[2]);
-    let done = [(1, Done, Some(8420)), (0, Left, None), (2, Next, None)];
-    assert_eq!(party.table(), done);
-    let to_do = party.all[0].arrange(&[0], SingDifficulty::Hard).unwrap();
+    // That was the last one. The results stay until it begins again, with the same people.
+    assert!(party.all.iter().all(|state| !state.room().playing));
+    assert_eq!(party.table()[0], (1, Done, Some(8420)));
+    party.orders(State::start);
+    assert_eq!(party.table(), [(1, Next, None), (0, Next, None)]);
+    assert!(party.all.iter().all(|state| state.room().playing));
+    assert_eq!(party.singer, Some(1));
+}
+
+/// The plan is one thing, and to begin is another one.
+#[test]
+fn nobody_sings_until_it_starts() {
+    let mut party = Party::of(3);
+    party.choose();
+    assert!(party.all[0].start().is_err(), "nobody was planned");
+    party.orders(|host| host.plan(&[1, 0, 2], SingDifficulty::Hard));
+    assert_eq!(
+        party.table(),
+        [(1, Next, None), (0, Next, None), (2, Next, None)]
+    );
+    let room = party.all[2].room();
+    assert_eq!(
+        (room.playing, room.difficulty),
+        (false, SingDifficulty::Hard)
+    );
+    assert_eq!(party.singer, None);
+    assert!(party.all[1].begin().is_err());
+    party.orders(|host| host.plan(&[1, 0], SingDifficulty::Normal));
+    party.orders(State::start);
+    assert_eq!(party.singer, Some(1));
+    // Meanwhile it does not change.
+    let changed = party.all[0].plan(&[2], SingDifficulty::Normal);
+    assert!(changed.is_err() && party.all[0].start().is_err());
+    let go = party.begin(1);
+    party.sings(1, go);
+    party.heard.clear();
+    party.orders(State::stop);
+    assert_eq!(party.table(), [(1, Left, None), (0, Left, None)]);
+    assert!(party.all.iter().all(|state| !state.room().playing));
+    assert_eq!(party.singer, None);
+    party.heard.sort();
+    assert_eq!(party.heard, [(0, None), (1, None), (2, None)]);
+}
+
+/// Whoever only listens is in no plan, and says it to those who come later too.
+#[test]
+fn whoever_only_listens_is_left_out() {
+    let mut party = Party::of(3);
+    party.choose();
+    party.orders(|host| host.plan(&[0, 1, 2], SingDifficulty::Normal));
+    let to_do = party.all[1].listen(true);
+    party.does(1, to_do);
+    assert_eq!(party.table(), [(0, Next, None), (2, Next, None)]);
+    let listen = |state: &State| -> Vec<_> {
+        state
+            .room()
+            .people
+            .iter()
+            .map(|person| person.listens)
+            .collect()
+    };
+    for state in &party.all {
+        assert_eq!(listen(state), [false, true, false]);
+    }
+    party.play(&[1, 2, 0]);
+    assert_eq!(party.table(), [(2, Next, None), (0, Next, None)]);
+    let go = party.begin(2);
+    party.sings(2, go);
+    party.heard.clear();
+    let to_do = party.all[2].listen(true);
+    party.does(2, to_do);
+    assert_eq!(party.table()[0], (2, Left, None));
+    assert_eq!(party.singer, Some(0));
+    party.heard.sort();
+    assert_eq!(party.heard, [(0, None), (1, None), (2, None)]);
+    party.cut(0);
+    party.comes_back(0);
+    assert_eq!(listen(&party.all[0]), [false, true, true]);
+}
+
+#[test]
+fn a_turn_can_be_passed_or_skipped() {
+    let mut party = Party::of(3);
+    party.choose();
+    party.play(&[1, 2, 1, 0]);
+    assert!(party.all[2].pass().is_err(), "it is not their turn");
+    // Before they sing, and while they do.
+    let to_do = party.all[1].pass().unwrap();
+    party.does(1, to_do);
+    let go = party.begin(2);
+    party.sings(2, go);
+    party.heard.clear();
+    let to_do = party.all[2].pass().unwrap();
+    party.does(2, to_do);
+    assert_eq!(party.table()[..2], [(1, Left, None), (2, Left, None)]);
+    party.heard.sort();
+    assert_eq!(party.heard, [(0, None), (1, None), (2, None)]);
+    // The host skips one while it is sung, and the last one before.
+    let go = party.begin(1);
+    party.sings(1, go);
+    party.heard.clear();
+    let last = party.all[0].room().turns[3].turn;
+    assert!(party.all[1].skip(last).is_err(), "only the host");
+    party.orders(|host| host.skip(last));
+    assert_eq!(party.heard, []);
+    party.orders(|host| host.skip(go.turn));
+    party.heard.sort();
+    assert_eq!(party.heard, [(0, None), (1, None), (2, None)]);
+    assert!(party.table().iter().all(|(_, state, _)| *state == Left));
+    assert!(!party.all[1].room().playing);
+    assert!(party.all[0].skip(last).is_err());
+}
+
+#[test]
+fn somebody_can_change_their_name() {
+    let mut party = Party::of(3);
+    party.choose();
+    party.play(&[1, 0]);
+    let character = Some(RoomCharacter {
+        id: "xolo-1".into(),
+        version: 2,
+    });
+    let mut new = card("Beto");
+    new.character = character.clone();
+    let to_do = party.all[1].rename(&new);
+    party.does(1, to_do);
+    let to_do = party.all[0].rename(&card("Eva"));
     party.does(0, to_do);
-    assert_eq!(party.table(), [(0, Next, None)]);
+    for state in &party.all {
+        let people = &state.room().people;
+        assert_eq!((&*people[0].name, &*people[1].name), ("Eva", "Beto"));
+        assert_eq!(people[1].character, character);
+    }
+    assert_eq!(party.all[0].room().turns[0].name, "Beto");
+    // Also if the host was not there to hear of it.
+    party.cut(0);
+    let to_do = party.all[2].rename(&card("Dani"));
+    party.does(2, to_do);
+    party.comes_back(0);
+    assert!(party
+        .all
+        .iter()
+        .all(|state| state.room().people[2].name == "Dani"));
+}
+
+/// Without the song, or with another version of it, the points are seen anyway.
+#[test]
+fn whoever_cannot_hear_sees_the_points() {
+    let mut party = Party::of(3);
+    party.choose();
+    let to_do = party.all[2].copy(1, RoomCopy::Other, None, None);
+    party.does(2, to_do);
+    party.play(&[1]);
+    let go = party.begin(1);
+    let verdict = SingVerdict::Good;
+    let beat = Beat {
+        points: 700,
+        lines: vec![crate::model::LineVerdict { line: 0, verdict }],
+        ..Beat::default()
+    };
+    let points = |state: &State| state.room().turns[0].score.as_ref().map(|s| s.points);
+    for id in [0, 2] {
+        party.all[id].beat(1, go, beat.clone());
+    }
+    assert_eq!(
+        (points(&party.all[0]), points(&party.all[2])),
+        (None, Some(700))
+    );
+}
+
+/// The server forgot the room, and it is another one with the same name: the host keeps the song and
+/// what was sung, and the others knock again.
+#[test]
+fn a_room_that_started_over_has_nobody_else() {
+    let mut party = Party::of(3);
+    party.choose();
+    party.play(&[1, 2, 0]);
+    let go = party.begin(1);
+    party.sings(1, go);
+    party.ends(1, go, Ended::Sung(GOOD));
+    party.cut(0);
+    let again = r#"{"t":"in","you":0,"seat":"def","left":60,"people":[0],"away":[]}"#;
+    party.server(0, FromServer::read(again).unwrap());
+    let host = party.all[0].room();
+    assert_eq!(host.people.len(), 1);
+    assert!(host.song.is_some());
+    let states: Vec<_> = host.turns.iter().map(|turn| turn.state).collect();
+    assert_eq!(states, [Done, Left, Next]);
+    assert_eq!(party.singer, Some(0));
+
+    let again = r#"{"t":"in","you":1,"seat":"def","left":60,"people":[0,1],"away":[]}"#;
+    party.server(2, FromServer::read(again).unwrap());
+    let guest = party.all[2].room();
+    assert_eq!((guest.me, guest.people.len()), (1, 1));
 }
 
 /// F6: the points stay, and whoever was singing starts again.
@@ -293,7 +487,7 @@ fn they_sing_by_turns() {
 fn whoever_was_singing_starts_again() {
     let mut party = Party::of(3);
     party.choose();
-    party.arrange(&[1, 2]);
+    party.play(&[1, 2]);
     let go = party.begin(1);
     party.sings(1, go);
     party.heard.clear();
@@ -303,7 +497,7 @@ fn whoever_was_singing_starts_again() {
         party.server(other, FromServer::Away { id: 1 });
     }
     assert_eq!(party.heard, [(1, None), (0, None), (2, None)]);
-    assert!(party.all[2].room().people[1].away);
+    assert_eq!(party.all[2].room().people[1].away_until, Some(120_000));
     let states = |state: &State| state.room().turns[0].state;
     assert_eq!((states(&party.all[0]), states(&party.all[2])), (Next, Next));
     // What it was singing is of no turn, nor how it ended.
@@ -312,7 +506,7 @@ fn whoever_was_singing_starts_again() {
     assert_eq!(party.heard, []);
 
     party.comes_back(1);
-    assert!(!party.all[2].room().people[1].away);
+    assert_eq!(party.all[2].room().people[1].away_until, None);
     assert_eq!(party.table(), [(1, Next, None), (2, Next, None)]);
     let go = party.begin(1);
     party.sings(1, go);
@@ -336,14 +530,14 @@ fn whoever_was_singing_starts_again() {
 fn the_host_can_be_cut_too() {
     let mut party = Party::of(3);
     party.choose();
-    party.arrange(&[1, 0]);
+    party.play(&[1, 0]);
     let go = party.begin(1);
     party.sings(1, go);
     party.cut(0);
     for other in [1, 2] {
         party.server(other, FromServer::Away { id: 0 });
     }
-    let refused = party.all[0].arrange(&[2], SingDifficulty::Normal);
+    let refused = party.all[0].plan(&[2], SingDifficulty::Normal);
     assert_eq!(refused.err().unwrap().code, ErrorCode::RoomUnreachable);
     // It ends meanwhile, and the host does not hear of it.
     party.ends(1, go, Ended::Sung(GOOD));
@@ -368,7 +562,7 @@ fn the_host_can_be_cut_too() {
 fn whoever_leaves_or_is_put_out_sings_no_more() {
     let mut party = Party::of(3);
     party.choose();
-    party.arrange(&[1, 2, 1]);
+    party.play(&[1, 2, 1]);
     let go = party.begin(1);
     party.sings(1, go);
     party.heard.clear();
@@ -402,7 +596,7 @@ fn whoever_leaves_or_is_put_out_sings_no_more() {
 fn only_the_host_decides() {
     let mut party = Party::of(3);
     party.choose();
-    party.arrange(&[1, 2]);
+    party.play(&[1, 2]);
     let before = party.all[2].room().clone();
     let turns = vec![Turn {
         turn: 9,
@@ -412,7 +606,11 @@ fn only_the_host_decides() {
     }];
     let difficulty = SingDifficulty::Easy;
     let orders = [
-        Order::Turns { turns, difficulty },
+        Order::Turns {
+            turns,
+            difficulty,
+            playing: true,
+        },
         Order::Song { song: 9, is: None },
         Order::People { people: vec![] },
     ];
@@ -421,7 +619,7 @@ fn only_the_host_decides() {
         assert!(party.all[0].ordered(1, order).is_empty());
     }
     assert!(*party.all[2].room() == before);
-    assert!(party.all[1].arrange(&[1], SingDifficulty::Easy).is_err());
+    assert!(party.all[1].plan(&[1], SingDifficulty::Easy).is_err());
     assert!(party.all[1].choose(None).is_err());
     assert!(party.all[1].answer(1, true).is_err());
     // Nobody ends the turn of somebody else, nor sings in it.
@@ -479,7 +677,7 @@ fn what_others_say_is_a_short_text() {
 fn a_new_song_starts_the_table_again() {
     let mut party = Party::of(2);
     party.choose();
-    party.arrange(&[1]);
+    party.play(&[1]);
     let go = party.begin(1);
     party.sings(1, go);
     party.heard.clear();
@@ -489,7 +687,7 @@ fn a_new_song_starts_the_table_again() {
     assert_eq!(party.table(), []);
     assert_eq!(party.singer, None);
     assert!(party.all[1].room().song.is_none());
-    assert!(party.all[0].arrange(&[1], SingDifficulty::Normal).is_err());
+    assert!(party.all[0].plan(&[1], SingDifficulty::Normal).is_err());
     // What was of the song before is of none.
     party.sings(1, go);
     party.ends(1, go, Ended::Sung(GOOD));
@@ -500,7 +698,7 @@ fn a_new_song_starts_the_table_again() {
 fn a_beat_can_only_be_of_the_song() {
     let mut party = Party::of(2);
     party.choose();
-    party.arrange(&[1]);
+    party.play(&[1]);
     let go = party.begin(1);
     let verdict = SingVerdict::Good;
     let line = crate::model::LineVerdict { line: 999, verdict };

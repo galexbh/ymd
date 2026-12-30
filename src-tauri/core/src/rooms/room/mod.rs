@@ -19,12 +19,15 @@ use super::parts::Parts;
 use super::say::{self, Card, Chosen, Order, Points, Said};
 use super::sheet::Sheet;
 use super::trust;
-use super::wire::{FromServer, ToServer, Why, ALL, HOST};
+use super::wire::{FromServer, Seat, ToServer, Why, ALL, HOST};
 use crate::karaoke::share::Beat;
 use crate::model::{CommandError, JobId, Room, RoomOut, RoomPerson, RoomPhase, SingDifficulty};
 use people::{person, Call};
 use song::{copy_of, Song};
 use std::sync::Arc;
+
+/// How long the place of somebody without a connection waits, in milliseconds.
+const PLACE_WAITS: i64 = 2 * 60 * 1000;
 
 /// What there is to do after something happens, in this order.
 pub enum Do {
@@ -51,9 +54,15 @@ pub enum Do {
 pub struct State {
     room: Room,
     mine: Card,
+    /// The place of whoever is here.
+    seat: Option<Seat>,
     calls: Vec<Call>,
-    /// Those without a connection, known or not.
-    away: Vec<u8>,
+    /// Whoever is here has another name, or character, than when they came in.
+    renamed: bool,
+    /// What they said of only listening, if they did.
+    listens: Option<bool>,
+    /// Those without a connection, known or not, and until when their place waits.
+    away: Vec<(u8, i64)>,
     song: Option<Song>,
     /// The last number of a song and of a turn.
     songs: u32,
@@ -98,12 +107,16 @@ impl State {
             song: None,
             difficulty: SingDifficulty::Normal,
             turns: Vec::new(),
+            playing: false,
             muted: false,
         };
         Self {
             room,
             mine,
+            seat: None,
             calls: Vec::new(),
+            renamed: false,
+            listens: None,
             away: Vec::new(),
             song: None,
             songs: 0,
@@ -147,14 +160,24 @@ impl State {
         match said {
             FromServer::In {
                 you,
+                seat,
                 left,
                 people,
                 away,
-                ..
             } => {
+                if self
+                    .seat
+                    .replace(seat.clone())
+                    .is_some_and(|had| had != seat)
+                {
+                    self.starts_over();
+                }
                 let left = i64::try_from(left).unwrap_or(0).saturating_mul(1000);
                 self.room.ends_at = now.saturating_add(left);
-                self.comes_in(you, &people, &away, door)
+                // Nobody says since when. They have that at most.
+                let until = now.saturating_add(PLACE_WAITS);
+                self.away = away.into_iter().map(|id| (id, until)).collect();
+                self.comes_in(you, &people, door)
             }
             FromServer::Wait => {
                 self.room.phase = RoomPhase::Waiting;
@@ -162,17 +185,18 @@ impl State {
             }
             FromServer::Unknock { call } => {
                 self.calls.retain(|other| other.call != call);
-                self.room.knocks.retain(|knock| knock.id != call);
+                self.room.knocks.retain(|knock| knock.call != call);
                 Vec::new()
             }
             FromServer::Joined { id, call } => self.joined(id, call),
             FromServer::Away { id } => {
-                self.away.push(id);
+                self.away.retain(|(other, _)| *other != id);
+                self.away.push((id, now.saturating_add(PLACE_WAITS)));
                 self.shows_away();
                 self.cut(id)
             }
             FromServer::Back { id } => {
-                self.away.retain(|other| *other != id);
+                self.away.retain(|(other, _)| *other != id);
                 self.shows_away();
                 // Even if nobody had noticed that they were gone.
                 let mut to_do = self.cut(id);
@@ -195,7 +219,21 @@ impl State {
         }
     }
 
-    fn comes_in(&mut self, me: u8, people: &[u8], away: &[u8], door: Option<&Door>) -> Vec<Do> {
+    /// The server lost the room, and this is another one with the same name: nobody is who they were.
+    /// The host keeps the song and what was sung, and tells it to whoever comes in again.
+    fn starts_over(&mut self) {
+        let others = self.room.people.iter().map(|person| person.id);
+        let others: Vec<_> = others.filter(|id| *id != HOST).collect();
+        for id in others {
+            self.forget(id);
+        }
+        if !self.is_host() {
+            self.room.people.clear();
+        }
+        self.done = None;
+    }
+
+    fn comes_in(&mut self, me: u8, people: &[u8], door: Option<&Door>) -> Vec<Do> {
         self.room.phase = RoomPhase::In;
         self.room.me = me;
         // Those who wait are told again.
@@ -214,7 +252,7 @@ impl State {
             let mine = person(me, &self.mine);
             self.room.people.push(mine);
         }
-        self.away = away.iter().copied().filter(|id| *id != me).collect();
+        self.away.retain(|(id, _)| *id != me);
         self.shows_away();
         if self.is_host() {
             // It can be another room with the same name, if the server started again.
@@ -225,9 +263,18 @@ impl State {
     }
 
     fn shows_away(&mut self) {
+        let away = std::mem::take(&mut self.away);
         for person in &mut self.room.people {
-            person.away = self.away.contains(&person.id);
+            let theirs = away.iter().find(|(id, _)| *id == person.id);
+            person.away_until = theirs.map(|(_, until)| *until);
         }
+        self.away = away;
+    }
+
+    fn away_until(&self, id: u8) -> Option<i64> {
+        let mut away = self.away.iter();
+        away.find(|(other, _)| *other == id)
+            .map(|(_, until)| *until)
     }
 
     /// The connection was lost, and it is being looked for. Whoever was singing has to start again.
@@ -262,8 +309,16 @@ impl State {
                 to_do.push(Do::Hand(to, song.number, Arc::clone(&song.texts)));
             }
             to_do.push(Do::Tell(to, self.table()));
-        } else if let Some((turn, points)) = self.done.filter(|_| to == HOST || to == ALL) {
-            to_do.push(Do::Say(HOST, Said::Sung { turn, points }));
+        } else if to == HOST || to == ALL {
+            if self.renamed {
+                to_do.push(Do::Say(HOST, Said::Card(self.mine.clone())));
+            }
+            if let Some((turn, points)) = self.done {
+                to_do.push(Do::Say(HOST, Said::Sung { turn, points }));
+            }
+        }
+        if let Some(listens) = self.listens {
+            to_do.push(Do::Say(to, Said::Listens { listens }));
         }
         if let Some((song, state, progress)) = self.copy {
             let copy = Said::Copy {
@@ -282,13 +337,10 @@ impl State {
     pub fn said(&mut self, from: u8, said: Said) -> Vec<Do> {
         match said {
             Said::Card(card) if self.is_host() => {
-                let card = trust::card(&card);
-                let Some(person) = self.person(from) else {
-                    return Vec::new();
-                };
-                (person.name, person.character) = (card.name, card.character);
+                self.names(from, &trust::card(&card));
                 vec![Do::Tell(ALL, self.people())]
             }
+            Said::Listens { listens } => self.listens(from, listens),
             Said::Copy {
                 song,
                 state,
@@ -318,7 +370,11 @@ impl State {
             }
             Order::Song { song, is } => self.changes_song(song, is),
             Order::Part { song, part, data } => self.takes(song, part, &data),
-            Order::Turns { turns, difficulty } => self.takes_table(turns, difficulty),
+            Order::Turns {
+                turns,
+                difficulty,
+                playing,
+            } => self.takes_table(turns, difficulty, playing),
             Order::Other => Vec::new(),
         }
     }

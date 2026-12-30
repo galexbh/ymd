@@ -62,6 +62,10 @@ pub enum Said {
         #[serde(default)]
         again: bool,
     },
+    /// Whether they only want to listen.
+    Listens {
+        listens: bool,
+    },
     #[serde(other)]
     Other,
 }
@@ -125,6 +129,9 @@ pub enum Order {
     Turns {
         turns: Vec<Turn>,
         difficulty: SingDifficulty,
+        /// They are being sung, and not only planned.
+        #[serde(default)]
+        playing: bool,
     },
     #[serde(other)]
     Other,
@@ -159,7 +166,10 @@ mod tests {
         let read: Said = serde_json::from_value(sung.clone()).unwrap();
         assert!(read == Said::Sung { turn: 5, points });
         assert_eq!(to_value(read).unwrap(), sung);
-        let turns = json!({"t": "turns", "difficulty": "normal",
+        let listens: Said =
+            serde_json::from_value(json!({"t": "listens", "listens": true})).unwrap();
+        assert!(listens == Said::Listens { listens: true });
+        let turns = json!({"t": "turns", "difficulty": "normal", "playing": true,
             "turns": [{"turn": 5, "who": 0, "state": "next", "points": null}]});
         let read: Order = serde_json::from_value(turns.clone()).unwrap();
         assert_eq!(to_value(read).unwrap(), turns);

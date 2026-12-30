@@ -1502,8 +1502,10 @@ pub struct RoomPerson {
     pub id: u8,
     pub name: String,
     pub character: Option<RoomCharacter>,
-    /// They lost the connection. Their place waits two minutes.
-    pub away: bool,
+    /// They lost the connection, and their place waits for them until then: milliseconds since 1970.
+    pub away_until: Option<i64>,
+    /// They only want to listen: they are in no plan of who sings.
+    pub listens: bool,
     pub copy: RoomCopy,
 }
 
@@ -1511,9 +1513,10 @@ pub struct RoomPerson {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomKnock {
-    /// For `room_admit` and `room_refuse`. It is not the one that they will have inside.
-    pub id: u32,
+    /// For `room_admit` and `room_refuse`. Inside they will have another number.
+    pub call: u32,
     pub name: String,
+    pub character: Option<RoomCharacter>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -1537,7 +1540,7 @@ pub enum RoomTurnState {
     Next,
     Singing,
     Done,
-    /// They left it, or the room.
+    /// They passed, the host skipped it or stopped, or they left the room.
     Left,
 }
 
@@ -1550,6 +1553,8 @@ pub struct RoomTurn {
     /// They may no longer be there when the table is shown.
     pub name: String,
     pub state: RoomTurnState,
+    /// While they sing, only whoever cannot hear them gets it here: the others have it in the
+    /// `SingState` of what they hear.
     pub score: Option<SingScore>,
 }
 
@@ -1572,8 +1577,11 @@ pub struct Room {
     pub knocks: Vec<RoomKnock>,
     pub song: Option<RoomSong>,
     pub difficulty: SingDifficulty,
-    /// The first one that is not over is the one who sings.
+    /// Who sings and in which order. While it is played, the first one that is not over is the one
+    /// who sings.
     pub turns: Vec<RoomTurn>,
+    /// From `room_start` until every turn is over, or the host stops it.
+    pub playing: bool,
     /// Nobody hears who sings here: only their points go out.
     pub muted: bool,
 }

@@ -940,16 +940,19 @@ export interface RoomPerson {
   id: number;
   name: string;
   character: RoomCharacter | null;
-  /** they lost the connection: their place waits two minutes */
-  away: boolean;
+  /** they lost the connection, and their place waits for them until then: milliseconds since 1970 */
+  awayUntil: number | null;
+  /** they only want to listen: they are in no plan of who sings */
+  listens: boolean;
   copy: RoomCopy;
 }
 
 /** Somebody at the door. */
 export interface RoomKnock {
-  /** for `roomAdmit` and `roomRefuse`; it is not the one that they will have inside */
-  id: number;
+  /** for `roomAdmit` and `roomRefuse`; inside they will have another number */
+  call: number;
   name: string;
+  character: RoomCharacter | null;
 }
 
 export interface RoomSong {
@@ -969,7 +972,7 @@ export type RoomTurnState =
   | "next"
   | "singing"
   | "done"
-  /** they left it, or the room */
+  /** they passed, the host skipped it or stopped, or they left the room */
   | "left";
 
 export interface RoomTurn {
@@ -979,6 +982,8 @@ export interface RoomTurn {
   /** they may no longer be there when the table is shown */
   name: string;
   state: RoomTurnState;
+  /** While they sing, only whoever cannot hear them gets it here: the others have it in the
+   * `SingState` of what they hear. */
   score: SingScore | null;
 }
 
@@ -999,8 +1004,11 @@ export interface Room {
   knocks: RoomKnock[];
   song: RoomSong | null;
   difficulty: SingDifficulty;
-  /** the first one that is not over is the one who sings */
+  /** Who sings and in which order. While it is played, the first one that is not over is the one who
+   * sings. */
   turns: RoomTurn[];
+  /** from `roomStart` until every turn is over, or the host stops it */
+  playing: boolean;
   /** nobody hears who sings here: only their points go out */
   muted: boolean;
 }
