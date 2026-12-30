@@ -3,9 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../ipc/commands";
 import { installMockBackend, type MockBackend, type MockBackendOptions } from "../../ipc/mock";
 import { INVITATION } from "../../ipc/mock/rooms";
-import { EVT_ROOM_UPDATE, type Room } from "../../ipc/types";
+import { EVT_ROOM_UPDATE, type Room, type SingState } from "../../ipc/types";
 import { resetNav, useNav } from "../nav";
 import { connectRooms, isOpen, onRoomChange, placeOf, resetRoomsStore, useRooms } from "../rooms";
+import { forgetRested, resetRoomStageStore, useRoomStage } from "../roomStage";
 
 const ANA = { name: "Ana", character: null };
 const st = () => useRooms.getState();
@@ -244,6 +245,21 @@ describe("where somebody is with the room", () => {
     be.rooms.letIn();
     be.rooms.out("put_out");
     expect(placeOf(st().room)).toBe("inside");
+  });
+});
+
+describe("what was heard last in a room", () => {
+  it("is forgotten with another song only if it was sung here", () => {
+    const keep = (remote: boolean) => {
+      const state = { runId: "sing-1", ms: 5000, remote } as SingState;
+      useRoomStage.setState({ rested: { roomId: "room-1", turn: 1, state } });
+      forgetRested();
+      return useRoomStage.getState().rested !== null;
+    };
+    expect(keep(false)).toBe(false);
+    // Whoever sang it goes on in their own computer.
+    expect(keep(true)).toBe(true);
+    resetRoomStageStore();
   });
 });
 

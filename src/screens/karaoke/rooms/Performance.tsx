@@ -146,10 +146,13 @@ export function Performance({
     if ((await player.open(3)) && player.view.count !== null) player.countIn();
   };
   const { roomId } = room;
+  /** whose turn is what the player has */
+  const known = singing ? begun : isHeard ? heard.turn : null;
   useEffect(() => {
-    if (!singing || !state || state.remote || state.phase === "error") return;
-    useRoomStage.setState({ rested: { roomId, turn: begun, state } });
-  }, [singing, state, roomId, begun]);
+    // Until it is open it knows less than what there was.
+    if (known === null || !state || state.phase === "loading" || state.phase === "error") return;
+    useRoomStage.setState({ rested: { roomId, turn: known, state } });
+  }, [known, state, roomId]);
   /** nothing was done yet since the connection is back */
   const cut = !!left && state?.runId === left.state.runId;
   const giveUp = () => ask(api.roomPass());
@@ -262,11 +265,12 @@ export function Performance({
       ? { at: "turn", who }
       : { at: !here || ["gone", "opening", "failed"].includes(phase) ? "closed" : "song", who };
   const streak = useStreak(player);
-  /** While the song opens again, the points are those that there were. */
+  const isOpen = here && !!state && state.phase !== "loading";
+  /** While whoever has the turn is gone, and until their song is open again: what there was. */
   const kept = useRoomStage(({ rested }) =>
-    singing && !state && rested?.turn === begun && rested.roomId === roomId ? rested : null,
+    !isOpen && rested?.roomId === roomId && rested.turn === turn?.turn ? rested.state : null,
   );
-  const score = here ? (state ?? kept?.state)?.score : turn?.score;
+  const score = (kept ?? (here ? state : turn))?.score;
   const notes = loaded?.sheet.notes ?? NO_NOTES;
   const theater = stage !== "none";
   const quiet = over || phase === "next" || phase === "gone";
@@ -323,13 +327,13 @@ export function Performance({
         title={song.title}
         length={loaded?.sheet.ms ?? song.ms}
         singer={player}
-        begun={over || here}
+        still={kept ? Math.max(0, kept.ms - lag) : over || here ? null : 0}
         who={{
           name: named(lead.who, lead.name),
           note: [t(`karaoke.before.${difficulty}`), ...(comes || [])].join(" · "),
         }}
         points={over ? (ranked[0]?.points ?? 0) : (score?.points ?? 0)}
-        streak={theater && !over ? (here ? streak.count : 0) : null}
+        streak={theater && !over ? (here || kept ? streak.count : 0) : null}
       />
       <div
         className={k.stage}

@@ -2,7 +2,7 @@
 import { create } from "zustand";
 import type { Room, SingState } from "../ipc/types";
 
-/** The last that was known of what is sung here in a room. */
+/** The last that was known of who has the turn in a room, here or somewhere else. */
 interface Rested {
   roomId: string;
   turn: number;
@@ -20,7 +20,8 @@ interface RoomStageState {
   refusedIn: string | null;
   /** `Room.roomId` of the one that has a new invitation, until it is copied. */
   renewedIn: string | null;
-  /** With it, whoever loses the connection while they sing finds their song where it was. */
+  /** With it, whoever loses the connection while they sing finds their song where it was, and so do
+   * those who heard them. */
   rested: Rested | null;
 }
 
@@ -43,7 +44,8 @@ export function restedIn({ roomId, me, turns }: Room): Rested | null {
   return now?.turn === rested.turn && now.who === me ? rested : null;
 }
 
-/** ymd only keeps the place of a song until another one is opened. */
-export const forgetRested = () => useRoomStage.setState({ rested: null });
+/** ymd only keeps the place of a song of this computer until another one is opened. */
+export const forgetRested = () =>
+  useRoomStage.setState(({ rested }) => (rested?.state.remote ? {} : { rested: null }));
 
 export const resetRoomStageStore = () => useRoomStage.setState(FRESH);

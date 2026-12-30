@@ -403,9 +403,45 @@ describe("somebody else's turn", () => {
     await wait(1000);
     expect(phase()).toBe("playing");
     await room.others((rooms) => rooms.loses(1));
+    // Of whoever comes next nothing was heard.
     press("Seguir con Sam");
     await wait(100);
     expect(sheet()).toHaveAccessibleName("Le toca a Sam");
+  });
+
+  it("keeps what was heard of who lost the connection until they are heard again", async () => {
+    const room = await theirTurn();
+    await room.others((rooms) => rooms.begin());
+    await wait(13_000);
+    const before = points();
+    const time = () => screen.getByRole("banner").textContent.match(/\d+:\d\d de/)![0];
+    const at = time();
+    expect(before).toBeGreaterThan(0);
+    expect(at).toMatch(/^0:1/);
+    const same = () => expect([points(), time()]).toEqual([before, at]);
+    await room.others((rooms) => rooms.loses(1));
+    expect(phase()).toBe("gone");
+    same();
+    // They are back, and did not go on yet.
+    await room.others((rooms) => rooms.returns(1));
+    await wait(2000);
+    expect(phase()).toBe("next");
+    same();
+    await room.others((rooms) => [rooms.begin(), rooms.setStuck(true)]);
+    await wait(1000);
+    expect(phase()).toBe("coming");
+    same();
+    await room.others((rooms) => rooms.setStuck(false));
+    await wait(3000);
+    expect(phase()).toBe("playing");
+    expect(points()).toBeGreaterThanOrEqual(before);
+    expect(time() > at).toBe(true);
+    // Whoever comes next begins with nothing.
+    await room.others((rooms) => rooms.loses(1));
+    press("Seguir con Sam");
+    await wait(100);
+    expect(sheet()).toHaveAccessibleName("Le toca a Sam");
+    expect([points(), time()]).toEqual([0, "0:00 de"]);
   });
 
   it("goes to the next one when somebody leaves", async () => {
