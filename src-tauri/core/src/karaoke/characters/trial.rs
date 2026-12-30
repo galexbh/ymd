@@ -123,17 +123,21 @@ async fn listen(out: ChildStdout, wrong: &mut Option<Wrong>) -> Result<Option<()
     }
 }
 
-/// Runs it, and closes it if after `limit` it has not said how it ended, whatever it does meanwhile.
+/// Runs it, and closes it if when `limit` ends it has not said how it ended, whatever it does meanwhile.
 /// It is gone when this ends: nothing holds its files nor the folder where it worked.
 async fn run(
     mut command: Command,
-    limit: Duration,
+    limit: impl Future<Output = ()>,
     wrong: &mut Option<Wrong>,
     cancel: impl Future<Output = ()>,
 ) -> Result<(), Failure> {
     let heard = |out| async move {
-        let ended = tokio::time::timeout(limit, listen(out, wrong)).await;
-        ended.unwrap_or_else(|_| Err(failed("took too long")))
+        tokio::select! {
+            // If it ends just in time, it ended.
+            biased;
+            ended = listen(out, wrong) => ended,
+            () = limit => Err(failed("took too long")),
+        }
     };
     program::run(NAME, &mut command, heard, cancel).await
 }
@@ -142,7 +146,7 @@ async fn run(
 pub async fn template(
     exe: &Path,
     out: &Path,
-    limit: Duration,
+    limit: impl Future<Output = ()>,
     cancel: impl Future<Output = ()>,
 ) -> Result<(), Failure> {
     let mut command = crate::process::command(exe);
@@ -158,7 +162,7 @@ pub async fn clean(
     exe: &Path,
     folder: &Path,
     out: &Path,
-    limit: Duration,
+    limit: impl Future<Output = ()>,
     cancel: impl Future<Output = ()>,
 ) -> Result<Result<(), Wrong>, Failure> {
     let mut command = crate::process::command(exe);

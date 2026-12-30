@@ -13,6 +13,8 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 use ymd_core::addon::Later;
 use ymd_core::deps::karaoke::Karaoke as Program;
 use ymd_core::karaoke::characters::{CharacterEnv, Characters, LIMIT};
@@ -41,10 +43,9 @@ const NOBODY: &str = "http://127.0.0.1:9";
 
 const READY: &str = r#"{"type":"ready","protocol":1}"#;
 const DONE: &str = r#"{"type":"done"}"#;
-/// A busy computer can take seconds to start a program.
-const CALM: Duration = Duration::from_secs(20);
-/// Where it hangs, and what is seen is that ymd does not wait for it.
-const HURRY: Duration = Duration::from_secs(4);
+/// Only so that what never ends does not hold the tests. Nothing here depends on how fast this
+/// computer is: a busy one can take many seconds to start a program, and to close it.
+const FOREVER: Duration = Duration::from_secs(20);
 
 struct FakeEnv {
     root: PathBuf,
@@ -54,6 +55,8 @@ struct FakeEnv {
     english: Mutex<bool>,
     /// The pages, folders and files that were opened.
     opened: Mutex<Vec<String>>,
+    /// Whoever tests it says when the program had its time.
+    time: Notify,
 }
 
 impl CharacterEnv for FakeEnv {
@@ -85,6 +88,9 @@ impl CharacterEnv for FakeEnv {
     fn show_file(&self, file: &Path) -> CmdResult<()> {
         self.open_page(&file.to_string_lossy())
     }
+    fn time_is_up(&self) -> Later<'_, ()> {
+        Box::pin(self.time.notified())
+    }
 }
 
 struct Harness {
@@ -94,7 +100,7 @@ struct Harness {
 }
 
 /// ymd on a folder, with the gallery at `gallery`.
-fn ymd(root: &Path, gallery: &str, key: Option<&str>, limit: Duration) -> Harness {
+fn ymd(root: &Path, gallery: &str, key: Option<&str>) -> Harness {
     for name in ["tmp", "bin", "Dibujos"] {
         std::fs::create_dir_all(root.join(name)).unwrap();
     }
@@ -109,10 +115,11 @@ fn ymd(root: &Path, gallery: &str, key: Option<&str>, limit: Duration) -> Harnes
         key: key.map(Into::into),
         english: Mutex::default(),
         opened: Mutex::default(),
+        time: Notify::new(),
     });
     Harness {
         root: root.to_owned(),
-        characters: Characters::with_limit(env.clone(), limit),
+        characters: Characters::new(env.clone()),
         env,
     }
 }
@@ -123,7 +130,7 @@ fn key() -> &'static str {
 
 /// ymd with the gallery of a server.
 fn visitor(root: &tempfile::TempDir, gallery: &str) -> Harness {
-    ymd(root.path(), gallery, Some(key()), CALM)
+    ymd(root.path(), gallery, Some(key()))
 }
 
 /// ymd with nobody to ask, for who only draws.
@@ -228,8 +235,21 @@ fn code<T>(result: CmdResult<T>) -> ErrorCode {
 async fn wait_for(what: &str, is_so: impl Fn() -> bool) {
     let started = Instant::now();
     while !is_so() {
-        assert!(started.elapsed() < CALM, "{what}");
+        assert!(started.elapsed() < FOREVER, "{what}");
         tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// Waits until the program of `work` has noted that it is there. If `work` ends before, it never will.
+async fn begins<T: std::fmt::Debug>(work: &mut JoinHandle<T>, pids: &Path) {
+    let noted = async {
+        while !std::fs::read_to_string(pids).is_ok_and(|pids| pids.ends_with('\n')) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        ended = work => panic!("it ended before it began: {ended:?}"),
+        () = noted => {}
     }
 }
 
@@ -473,7 +493,7 @@ async fn an_unsigned_list_is_refused() {
 
     // Without a key there is nobody to believe, so nobody is asked.
     let list = serve(&server, "/gallery.json", FIRST);
-    let h = ymd(dir.path(), &server.base_url(), None, CALM);
+    let h = ymd(dir.path(), &server.base_url(), None);
     for failed in [
         h.characters.gallery().await.map(drop),
         h.characters.get("xolo-1").await.map(drop),
@@ -654,7 +674,6 @@ async fn a_wrong_piece_is_named() {
 /// S2: whatever is in the folder, the program has a while and no more.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cleaning_that_hangs_ends() {
-    assert_eq!(LIMIT, Duration::from_secs(10));
     let halfway = [READY, r#"{"type":"progress"}"#, "hang"];
     // Without a word, half way, and when it says that it is over.
     tokio::join!(
@@ -667,26 +686,24 @@ async fn a_cleaning_that_hangs_ends() {
 
 async fn it_ends(what: &str, lines: &[&str]) {
     let dir = tempfile::tempdir().unwrap();
-    // The first time that a program runs, the system may look at it for longer than `HURRY`.
     let h = painter(&dir);
     let folder = h.drawing("luna", "Luna");
-    h.characters.try_out(folder.clone()).await.unwrap();
-
-    let h = ymd(dir.path(), NOBODY, None, HURRY);
     let pids = h.root.join("pids");
     let pid = format!("pid {}", pids.to_string_lossy());
     h.does(what, &[&[pid.as_str()], lines].concat());
-    let started = Instant::now();
-    let failed = match what {
-        "template" => h.characters.template(h.root.join("Dibujos")).await.err(),
-        _ => h.characters.try_out(folder).await.err(),
-    };
-    assert_eq!(
-        failed.unwrap().code,
-        ErrorCode::CharacterFailed,
-        "{lines:?}"
-    );
-    assert!(started.elapsed() < HURRY * 3, "{lines:?}");
+    let (characters, place) = (Arc::clone(&h.characters), h.root.join("Dibujos"));
+    let is_template = what == "template";
+    let mut work = tokio::spawn(async move {
+        match is_template {
+            true => characters.template(place).await.err(),
+            false => characters.try_out(folder).await.err(),
+        }
+    });
+    begins(&mut work, &pids).await;
+    h.env.time.notify_one();
+    let failed = tokio::time::timeout(FOREVER, work).await;
+    let failed = failed.expect("it goes on").unwrap().unwrap();
+    assert_eq!(failed.code, ErrorCode::CharacterFailed, "{lines:?}");
     wait_for("it is closed", || !is_running(&pids)).await;
     // Nothing is left half done.
     assert!(h.files("tmp").is_empty() && h.opened().is_empty());
@@ -841,17 +858,18 @@ async fn closing_does_not_wait_for_who_draws() {
     let pid = format!("pid {}", pids.to_string_lossy());
     h.does("character", &[&pid, READY, "hang"]);
     let characters = Arc::clone(&h.characters);
-    let trial = tokio::spawn(async move { characters.try_out(folder).await });
-    wait_for("it begins", || pids.exists()).await;
+    let mut trial = tokio::spawn(async move { characters.try_out(folder).await });
+    begins(&mut trial, &pids).await;
     assert!(h.characters.needs_karaoke());
     assert_eq!(h.files("tmp").len(), 1);
     let work = h.characters.ids().into_iter().next().unwrap();
     assert_eq!(h.files("tmp"), [work.to_string()]);
-    let started = Instant::now();
+    // Its time is never up, and it never ends by itself.
     h.characters.shutdown().await;
-    assert!(started.elapsed() < Duration::from_secs(4));
-    assert!(trial.await.unwrap().is_err());
-    assert!(!is_running(&pids) && h.files("tmp").is_empty() && h.characters.ids().is_empty());
+    let ended = tokio::time::timeout(FOREVER, trial).await;
+    assert!(ended.expect("it goes on").unwrap().is_err());
+    wait_for("it is closed", || !is_running(&pids)).await;
+    assert!(h.files("tmp").is_empty() && h.characters.ids().is_empty());
 }
 
 /// With the program itself: what it leaves is what ymd takes, up to its own limits.
@@ -864,8 +882,7 @@ async fn the_real_program_and_ymd_agree() {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
-    // With the limit that ymd has.
-    let h = ymd(dir.path(), NOBODY, None, LIMIT);
+    let h = ymd(dir.path(), NOBODY, None);
     *h.env.program.lock().unwrap() = Program::Ready(program);
     let folder = h.characters.template(h.root.join("Dibujos")).await;
     let folder = folder.unwrap();
@@ -910,6 +927,7 @@ async fn the_real_program_and_ymd_agree() {
         let started = Instant::now();
         let trial = h.characters.try_out(folder.clone()).await.unwrap();
         let took = started.elapsed();
+        assert!(took < LIMIT, "{took:?}");
         assert_eq!((trial.fault, trial.piece), (None, None), "{eye}");
         let character = trial.character.unwrap();
         assert_eq!(character.license, "CC-BY-4.0");
@@ -955,7 +973,7 @@ async fn a_real_gallery_is_understood() {
     let _list = serve(&server, "/gallery.json", read("gallery.json"));
     let dir = tempfile::tempdir().unwrap();
     let key = key.lines().nth(1);
-    let h = ymd(dir.path(), &server.base_url(), key, CALM);
+    let h = ymd(dir.path(), &server.base_url(), key);
     let offered = h.offered().await;
     assert!(!offered.is_empty());
     for (id, version, _) in &offered {
