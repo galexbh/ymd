@@ -1062,7 +1062,7 @@
         "noSongGuest": "{{name}} chooses it.",
         "pick": "Choose a song",
         "change": "Change",
-        "yours": "{{time}} · with your lyrics and your notes",
+        "yours": "{{time}} · your lyrics and notes",
         "chosenBy": "{{time}} · chosen by {{name}}",
         "start": "Start",
         "without": "Start without {{name}}",
