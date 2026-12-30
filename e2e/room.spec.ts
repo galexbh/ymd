@@ -131,9 +131,12 @@ for (const [width, height, letters] of [
     const before = await box(page, "notes");
     await mock(page, (be) => {
       be.rooms.leave(7);
-      be.rooms.knock();
+      be.rooms.knock({ name: "Luis Alejandro", character: null, sings: ["perfect"] });
     });
-    await expect(page.getByTestId("room-caller")).toBeVisible();
+    const caller = page.getByTestId("room-caller").getByText("Luis Alejandro quiere entrar");
+    await expect(caller).toBeVisible();
+    if (letters === 1)
+      expect(await caller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await page.clock.runFor(100);
     expect(await box(page, "notes")).toEqual(before);
     await expect(button(page, /^No dejar entrar a/)).toBeInViewport({ ratio: 1 });
@@ -242,6 +245,21 @@ test("with only the keyboard: inviting, letting in, the order, the song and begi
   await expect(page.getByRole("group", { name: "Le toca a Luis" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("group", { name: "¿Cerrar la sala?" })).toBeVisible();
+});
+
+test("what others wrote does not push anything out", async ({ page, app }) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await room(page, app, { host: false });
+  await mock(page, (be) => {
+    const [name, title] = ["Wwwwwwwwwwwwwwwwwwwwwwww", "Rindfleischetikettierung".repeat(6)];
+    for (let i = 0; i < 5; i++) be.rooms.enter({ name, character: null, sings: ["perfect"] });
+    be.rooms.hostSong(title);
+  });
+  await expect(button(page, "Descargar y preparar")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("list", { name: /^En la sala/ }).getByRole("listitem")).toHaveCount(
+    8,
+  );
+  await fits(page);
 });
 
 test("a guest gets the song, and hears who sings", async ({ page, app }) => {
