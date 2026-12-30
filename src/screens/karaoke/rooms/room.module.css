@@ -155,6 +155,15 @@ button.tag {
     clip-path: inset(50%);
   }
 }
+/* A word that needs all the room says it without its icon. */
+@container (max-width: 5.5rem) {
+  .state {
+    gap: 0.1875rem;
+  }
+  .state[data-wide] svg {
+    display: none;
+  }
+}
 /* With eight in the smallest window, only «you» is left of oneself. */
 @container (max-width: 5rem) {
   .tag[data-me] .name b {

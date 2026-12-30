@@ -159,7 +159,7 @@
     },
     "separator_missing": {
       "title": "Falta el Separador",
-      "action": "Instálalo en Add-ons y vuelve a separar el archivo."
+      "action": "Instálalo en Add-ons y vuelve a intentarlo."
     },
     "separate_failed": {
       "title": "No se pudo separar la voz",
@@ -250,12 +250,12 @@
       "action": "Reintenta. Si vuelve a fallar, copia el detalle técnico si necesitas reportarlo."
     },
     "cloudflare_denied": {
-      "title": "Cloudflare no te dio permiso",
-      "action": "Vuelve a conectar y pulsa Autorizar en la página que se abre."
+      "title": "ymd no recibió el permiso",
+      "action": "Vuelve a intentarlo y dáselo en la página de Cloudflare."
     },
     "cloudflare_permission": {
       "title": "El permiso de Cloudflare no alcanza",
-      "action": "Crea otro con los permisos que ymd te indica, para la misma cuenta."
+      "action": "Vuelve a intentarlo desde ymd. La página de Cloudflare ya viene lista: no cambies nada."
     },
     "cloudflare_unreachable": {
       "title": "No se pudo conectar con Cloudflare",
@@ -611,7 +611,7 @@
     }
   },
   "catalog": {
-    "description": "Todo lo que ymd ha archivado. Busca por título, enlace, ruta o número de ingreso.",
+    "description": "Todo lo que ymd ha archivado.",
     "search": "Buscar en el catálogo",
     "searchPlaceholder": "Título, enlace, carpeta o N.º",
     "kind": "Tipo",
@@ -811,6 +811,10 @@
     },
     "absent": {
       "body": "Karaoke es un add-on. Instálalo para cantar las canciones de tu Catálogo."
+    },
+    "behind": {
+      "title": "Karaoke tiene una versión nueva",
+      "body": "Esta versión de ymd la necesita para cantar. Tus canciones y tus marcas se quedan como están."
     },
     "prepare": {
       "title": "Preparar la canción",
@@ -1035,7 +1039,7 @@
         "other": "Otra versión",
         "otherShort": "Otra",
         "ready": "Canción lista",
-        "readyShort": "Ya está",
+        "readyShort": "Listo",
         "listens": "Solo escucha",
         "listensShort": "Escucha",
         "away": "Sin conexión {{time}}",
@@ -1053,7 +1057,10 @@
         "no": "No",
         "noNamed": "No dejar entrar a {{name}}",
         "yes": "Dejar entrar",
-        "yesNamed": "Dejar entrar a {{name}}"
+        "yesNamed": "Dejar entrar a {{name}}",
+        "change": "Cambiar invitación",
+        "changeHint": "Con otra invitación, la de antes deja de servir. Nadie sale de la sala.",
+        "renewed": "La invitación es nueva."
       },
       "desk": {
         "label": "Lo que sigue",
@@ -1084,8 +1091,10 @@
         "waiting": "{{name}} todavía no elige la canción.",
         "get": "Descargar y preparar",
         "getHint": "La descarga tu ymd desde {{site}}. Tarda unos minutos.",
+        "getWith": "La descarga tu ymd desde {{site}}, junto con el Separador ({{size}}).",
         "prepare": "Preparar",
         "prepareHint": "Ya está en tu Catálogo. Solo falta prepararla.",
+        "prepareWith": "Ya está en tu Catálogo. Para prepararla se descarga el Separador ({{size}}).",
         "byHand": "ymd no puede descargarla aquí. Búscala en {{site}}, descárgala desde Recibir y prepárala en Karaoke.",
         "preparing": "Se está preparando en tu equipo. Puedes seguir usando ymd.",
         "downloading": "Descargando",
@@ -1112,7 +1121,7 @@
         "done": "Listo",
         "again": "Buscar otra vez",
         "mute": "Que no me oigan",
-        "muteHint": "Solo mandas tus puntos."
+        "muteHint": "Solo mandas tus notas y tus puntos."
       },
       "pick": {
         "title": "Elegir la canción",
@@ -1142,10 +1151,12 @@
         "theirTurn": "Le toca a {{name}}",
         "waits": "Empieza en cuanto {{name}} pulse Empezar.",
         "skip": "Saltar su turno",
+        "comes": "{{name}} está por empezar",
         "sings": "Canta {{name}}",
         "youAreHeard": "Te oyen",
         "youAreNot": "No te oyen",
         "voiceOf": "Voz de {{name}}",
+        "silent": "{{name}} apagó su voz",
         "waitFor": "Los demás te esperan.",
         "noMicrophone": "No se puede usar el micrófono. Conéctalo otra vez, o deja tu turno.",
         "noPermission": "El sistema no deja que ymd use el micrófono. Dale permiso en los ajustes de privacidad, o deja tu turno.",
@@ -1181,14 +1192,18 @@
         "toRoom": "Volver a la sala",
         "next": "{{name}} elige la que sigue."
       },
+      "trouble": {
+        "title": "No se pudo",
+        "body": "Prueba otra vez en un momento."
+      },
       "over": {
         "put_out": {
-          "title": "Te sacaron de la sala",
-          "body": "Para volver hace falta una invitación nueva. La que tenías ya no sirve."
+          "title": "Ya no estás en la sala",
+          "body": "{{name}} te sacó. Para volver hace falta una invitación nueva."
         },
         "closed": {
           "title": "La sala terminó",
-          "body": "{{name}} la cerró. Para seguir otro día hace falta una invitación nueva."
+          "body": "{{name}} la cerró o perdió la conexión. Para seguir hace falta una invitación nueva."
         },
         "time": {
           "title": "La sala terminó",
@@ -1370,8 +1385,8 @@
         "guest": "Sigues en la sala de {{name}}",
         "door": "Sigues tocando la puerta",
         "doorHint": "Quien te invitó tiene que dejarte entrar.",
-        "over": "La sala terminó",
         "overHint": "Vuelve para ver cómo quedó.",
+        "look": "Ver",
         "lost": "Se perdió la conexión. ymd está volviendo a entrar.",
         "knocks_one": "{{names}} toca la puerta.",
         "knocks_other": "{{names}} tocan la puerta.",
@@ -1527,6 +1542,7 @@
       "door": {
         "waiting": "Tocando la puerta",
         "waitingHint": "Quien te invitó tiene que dejarte entrar. Avísale que ya llegaste.",
+        "againHint": "Se perdió la conexión con la sala. {{name}} tiene que dejarte entrar otra vez.",
         "refused": "No te dejaron entrar",
         "refusedHint": "Escríbele a quien te invitó, y vuelve a tocar.",
         "full": "La sala está llena",
@@ -1736,7 +1752,7 @@
     }
   },
   "deps": {
-    "description": "ymd instala estas herramientas en tu carpeta de usuario, comprueba su firma cuando el autor la publica y las mantiene al día.",
+    "description": "Herramientas que ymd instala y mantiene al día.",
     "check": "Buscar actualizaciones",
     "installAll": "Instalar todo lo recomendado",
     "install": "Instalar",
@@ -1822,8 +1838,9 @@
     }
   },
   "addons": {
-    "description": "Funciones que puedes sumar a ymd. Abre una para ver qué hace; se quitan cuando quieras.",
+    "description": "Funciones que puedes sumar a ymd y quitar cuando quieras.",
     "notInstalled": "Sin instalar",
+    "newVersion": "Versión nueva",
     "unavailable": "No disponible",
     "facts": {
       "size": "Espacio que ocupa",
@@ -1890,7 +1907,7 @@
     },
     "karaoke": {
       "tagline": "Canta tus canciones con la letra en pantalla.",
-      "about": "Toma una canción del Catálogo, separa la voz de la música y te muestra la letra a tiempo para que cantes encima. La voz original puede quedar bajita, como guía.",
+      "about": "Toma una canción del Catálogo, separa la voz de la música y te muestra la letra a tiempo para que cantes encima. La voz original puede quedar bajita, como guía. También se canta en línea, hasta ocho personas.",
       "how": "Para usarlo, abre el Catálogo y elige Cantar en el menú de una canción. La primera vez se prepara, y tarda unos minutos. Es para uso personal: los derechos de la canción siguen siendo de sus autores.",
       "use": "Abrir Karaoke",
       "features": {
@@ -1899,8 +1916,8 @@
           "body": "La que alguien escribió en el sitio, la que tú pegues o un borrador para corregir."
         },
         "offline": {
-          "title": "Todo en tu equipo",
-          "body": "La canción se prepara y suena en tu PC. La letra se le pide a su sitio y, si la buscas tú, a LRCLIB."
+          "title": "En tu equipo",
+          "body": "La canción se prepara aquí. La letra se pide a su sitio o, si la buscas, a LRCLIB. Tu voz solo sale si cantas en línea."
         }
       },
       "needs": "El Separador. Si falta, se descarga con la primera canción."

@@ -274,12 +274,13 @@ describe("Crear sala, when it does not go well", () => {
   });
 
   it.each([
-    ["browser", "cloudflare_denied", "Conectar otra vez"],
-    ["account", "cloudflare_email", "Ya lo confirmé"],
-    ["account", "cloudflare_permission", "Conectar otra vez"],
-    ["account", "cloudflare_unreachable", "Reintentar"],
-  ] as const)("%s: %s", async (step, code, again) => {
+    ["browser", "cloudflare_denied", "Conectar otra vez", "dáselo en la página de Cloudflare."],
+    ["account", "cloudflare_email", "Ya lo confirmé", "confírmalo y reintenta."],
+    ["account", "cloudflare_permission", "Conectar otra vez", "ya viene lista: no cambies nada."],
+    ["account", "cloudflare_unreachable", "Reintentar", "Revisa tu conexión y reintenta."],
+  ] as const)("%s: %s", async (step, code, again, says) => {
     const { be, user, alert } = await fail(step, code);
+    expect(screen.getByRole("alert")).toHaveTextContent(says);
     await user.click(alert.getByRole("button", { name: again }));
     expect(calls(be, "room_server_make")).toHaveLength(2);
   });

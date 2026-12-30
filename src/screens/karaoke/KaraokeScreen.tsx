@@ -1,11 +1,21 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Blocks, Clock, MicVocal, Music, NotebookPen, Plus, Trash2, X } from "lucide-react";
+import {
+  Blocks,
+  Clock,
+  MicVocal,
+  Music,
+  NotebookPen,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { currentLocale } from "../../i18n";
 import { toCommandError } from "../../ipc/commands";
 import type { CommandError, KaraokePrep, KaraokePrepStage, KaraokeSong } from "../../ipc/types";
-import { hasKaraoke, useDeps } from "../../store/deps";
+import { depById, hasKaraoke, useDeps } from "../../store/deps";
 import { useHistory } from "../../store/history";
 import { toReview, useKaraoke } from "../../store/karaoke";
 import { useNav } from "../../store/nav";
@@ -48,6 +58,7 @@ export function KaraokeScreen() {
   const { t } = useTranslation();
   const known = useDeps((st) => st.report !== null);
   const present = useDeps((st) => hasKaraoke(st.report));
+  const behind = useDeps((st) => depById(st.report, "karaoke")?.updateAvailable === true);
   const view = useNav((n) => n.karaoke);
   const songs = useKaraoke((st) => st.songs);
   const song = "itemId" in view ? songs?.find((one) => one.itemId === view.itemId) : null;
@@ -75,6 +86,7 @@ export function KaraokeScreen() {
       </div>
     );
   }
+  if (behind) return <Behind />;
   if (view.kind === "create") return <CreateScreen />;
   if (view.kind === "enter" || (view.kind === "room" && place === "door")) return <EnterScreen />;
   if (view.kind === "room" && place) return limited ? <RoomLimit /> : <RoomScreen />;
@@ -82,6 +94,35 @@ export function KaraokeScreen() {
   if (song && view.kind === "before") return <BeforeScreen key={song.itemId} song={song} />;
   if (song && view.kind === "lyrics") return <LyricsScreen key={song.itemId} song={song} />;
   return <Songs songs={songs} />;
+}
+
+/** The program there is goes with another version of ymd. */
+function Behind() {
+  const { t } = useTranslation();
+  const installing = useDeps((st) => st.busy.karaoke === "install");
+  const error = useDeps((st) => st.errors.karaoke);
+  return (
+    <div className={screen.screen}>
+      <ScreenHeader title={t("nav.karaoke")} />
+      {error && <ErrorNotice code={error.code} detail={error.detail} />}
+      <EmptyState
+        icon={MicVocal}
+        title={t("karaoke.behind.title")}
+        actions={
+          <Button
+            variant="primary"
+            leadingIcon={RefreshCw}
+            loading={installing}
+            onClick={() => void useDeps.getState().install("karaoke")}
+          >
+            {t("deps.update")}
+          </Button>
+        }
+      >
+        <p>{t("karaoke.behind.body")}</p>
+      </EmptyState>
+    </div>
+  );
 }
 
 function addSong(t: TFunction) {

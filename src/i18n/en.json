@@ -159,7 +159,7 @@
     },
     "separator_missing": {
       "title": "The Separator is missing",
-      "action": "Install it in Add-ons and separate the file again."
+      "action": "Install it in Add-ons and try again."
     },
     "separate_failed": {
       "title": "Couldn’t separate the voice",
@@ -215,7 +215,7 @@
     },
     "room_server_missing": {
       "title": "You don’t have a server for your rooms yet",
-      "action": "Click Connect with Cloudflare and ymd sets it up in your account."
+      "action": "Click Connect to Cloudflare and ymd sets it up in your account."
     },
     "room_other_version": {
       "title": "Your copy is another version of the song",
@@ -250,12 +250,12 @@
       "action": "Retry. If it fails again, copy the technical detail if you need to report it."
     },
     "cloudflare_denied": {
-      "title": "Cloudflare didn’t get your permission",
-      "action": "Connect again and click Authorize on the page that opens."
+      "title": "ymd didn’t get the permission",
+      "action": "Try again and give it on the Cloudflare page."
     },
     "cloudflare_permission": {
       "title": "The Cloudflare permission isn’t enough",
-      "action": "Create another one with the permissions ymd lists, for the same account."
+      "action": "Try again from ymd. The Cloudflare page comes ready: don’t change anything."
     },
     "cloudflare_unreachable": {
       "title": "Couldn’t reach Cloudflare",
@@ -611,7 +611,7 @@
     }
   },
   "catalog": {
-    "description": "Everything ymd has archived. Search by title, link, path or accession number.",
+    "description": "Everything ymd has archived.",
     "search": "Search the catalog",
     "searchPlaceholder": "Title, link, folder or No.",
     "kind": "Type",
@@ -811,6 +811,10 @@
     },
     "absent": {
       "body": "Karaoke is an add-on. Install it to sing the songs of your Catalog."
+    },
+    "behind": {
+      "title": "Karaoke has a new version",
+      "body": "This version of ymd needs it to sing. Your songs and your best scores stay as they are."
     },
     "prepare": {
       "title": "Prepare the song",
@@ -1053,7 +1057,10 @@
         "no": "No",
         "noNamed": "Don't let {{name}} in",
         "yes": "Let in",
-        "yesNamed": "Let {{name}} in"
+        "yesNamed": "Let {{name}} in",
+        "change": "Change invitation",
+        "changeHint": "With another invitation, the one before stops working. Nobody leaves the room.",
+        "renewed": "The invitation is new."
       },
       "desk": {
         "label": "What comes next",
@@ -1084,8 +1091,10 @@
         "waiting": "{{name}} has not chosen the song yet.",
         "get": "Download and prepare",
         "getHint": "Your ymd downloads it from {{site}}. It takes a few minutes.",
+        "getWith": "Your ymd downloads it from {{site}}, along with the Separator ({{size}}).",
         "prepare": "Prepare",
         "prepareHint": "It is already in your Catalog. It only has to be prepared.",
+        "prepareWith": "It is already in your Catalog. Preparing it downloads the Separator ({{size}}).",
         "byHand": "ymd cannot download it here. Look for it on {{site}}, download it from Receive and prepare it in Karaoke.",
         "preparing": "It is being prepared on your computer. You can keep using ymd.",
         "downloading": "Downloading",
@@ -1112,7 +1121,7 @@
         "done": "Done",
         "again": "Look again",
         "mute": "Don't let them hear me",
-        "muteHint": "You only send your points."
+        "muteHint": "You only send your notes and your points."
       },
       "pick": {
         "title": "Choose the song",
@@ -1142,10 +1151,12 @@
         "theirTurn": "{{name}}'s turn",
         "waits": "It begins as soon as {{name}} presses Start.",
         "skip": "Skip their turn",
+        "comes": "{{name}} is about to start",
         "sings": "{{name}} is singing",
         "youAreHeard": "They hear you",
         "youAreNot": "They don't hear you",
         "voiceOf": "{{name}}'s voice",
+        "silent": "{{name}} turned their voice off",
         "waitFor": "The others are waiting for you.",
         "noMicrophone": "The microphone cannot be used. Connect it again, or give up your turn.",
         "noPermission": "The system does not let ymd use the microphone. Allow it in the privacy settings, or give up your turn.",
@@ -1181,14 +1192,18 @@
         "toRoom": "Back to the room",
         "next": "{{name}} chooses the next one."
       },
+      "trouble": {
+        "title": "That didn't work",
+        "body": "Try again in a moment."
+      },
       "over": {
         "put_out": {
-          "title": "You were put out of the room",
-          "body": "To come back you need a new invitation. The one you had no longer works."
+          "title": "You are no longer in the room",
+          "body": "{{name}} took you out. To come back you need a new invitation."
         },
         "closed": {
           "title": "The room is over",
-          "body": "{{name}} closed it. To go on another day you need a new invitation."
+          "body": "{{name}} closed it or lost the connection. To go on you need a new invitation."
         },
         "time": {
           "title": "The room is over",
@@ -1370,8 +1385,8 @@
         "guest": "You are still in {{name}}'s room",
         "door": "You are still at the door",
         "doorHint": "Whoever invited you has to let you in.",
-        "over": "The room is over",
         "overHint": "Go back to see how it ended.",
+        "look": "View",
         "lost": "The connection was lost. ymd is going back in.",
         "knocks_one": "{{names}} is at the door.",
         "knocks_other": "{{names}} are at the door.",
@@ -1527,6 +1542,7 @@
       "door": {
         "waiting": "Knocking on the door",
         "waitingHint": "Whoever invited you has to let you in. Tell them you are here.",
+        "againHint": "The connection with the room was lost. {{name}} has to let you in again.",
         "refused": "They didn't let you in",
         "refusedHint": "Write to whoever invited you, and knock again.",
         "full": "The room is full",
@@ -1736,7 +1752,7 @@
     }
   },
   "deps": {
-    "description": "ymd installs these tools in your user folder, checks their signature when the author publishes one, and keeps them up to date.",
+    "description": "Tools that ymd installs and keeps up to date.",
     "check": "Check for updates",
     "installAll": "Install everything recommended",
     "install": "Install",
@@ -1822,8 +1838,9 @@
     }
   },
   "addons": {
-    "description": "Features you can add to ymd. Open one to see what it does; you can remove it whenever you like.",
+    "description": "Features you can add to ymd and remove whenever you like.",
     "notInstalled": "Not installed",
+    "newVersion": "New version",
     "unavailable": "Not available",
     "facts": {
       "size": "Space it takes",
@@ -1890,7 +1907,7 @@
     },
     "karaoke": {
       "tagline": "Sing your songs with the lyrics on screen.",
-      "about": "Takes a song from the Catalog, separates the voice from the music and shows you the lyrics in time, so you can sing over it. The original voice can stay low, as a guide.",
+      "about": "Takes a song from the Catalog, separates the voice from the music and shows you the lyrics in time, so you can sing over it. The original voice can stay low, as a guide. You can also sing online, up to eight people.",
       "how": "To use it, open the Catalog and choose Sing in the menu of a song. The first time it gets the song ready, which takes a few minutes. It is for personal use: the rights to the song still belong to its authors.",
       "use": "Open Karaoke",
       "features": {
@@ -1899,8 +1916,8 @@
           "body": "The ones somebody wrote on the site, the ones you paste, or a draft to correct."
         },
         "offline": {
-          "title": "All on your computer",
-          "body": "The song is prepared and played on your PC. Its site is asked for the lyrics and, if you look for them, so is LRCLIB."
+          "title": "On your computer",
+          "body": "It is prepared here, with lyrics from its site or LRCLIB. Your voice only leaves if you sing online."
         }
       },
       "needs": "The Separator. If it is missing, it downloads with the first song."

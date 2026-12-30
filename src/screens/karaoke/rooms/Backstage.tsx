@@ -8,17 +8,26 @@ import type { Room } from "../../../ipc/types";
 import { useCharacters } from "../../../store/characters";
 import { useNav } from "../../../store/nav";
 import { useSinging } from "../../../store/singing";
-import { Button, Dialog, Icon, cx, useToasts } from "../../../ui";
+import { Button, Dialog, Icon, cx } from "../../../ui";
 import { ScreenHeader } from "../../shared/ScreenHeader";
-import { complain, leaveRoom, useAsk } from "./ask";
-import { Lost, Strangers } from "./desk";
+import { complain, leaveRoom, settle, tell, useAsk } from "./ask";
+import { ChangeInvitation, Lost, Strangers } from "./desk";
 import { Door } from "./Door";
+import {
+  answer,
+  changeInvitation,
+  invitationCopied,
+  isOpen,
+  putOut,
+  useIsPestered,
+  useIsRenewed,
+} from "./invitation";
 import { GuestDesk } from "./GuestDesk";
 import { HostDesk } from "./HostDesk";
 import { SOON_MINUTES, useMinutes } from "./left";
 import { Line } from "./Line";
 import { MyVoice } from "./MyVoice";
-import { PEOPLE_MAX, hostOf, lineOf, personOf, sceneOf, strangersOf } from "./people";
+import { hostOf, lineOf, personOf, sceneOf, strangersOf } from "./people";
 import { Picker } from "./Picker";
 import { isPlanned, nowIn } from "./table";
 import { Wings } from "./Wings";
@@ -51,6 +60,7 @@ export function Backstage({ room, picks }: { room: Room; picks: boolean }) {
   }, [plan, difficulty]);
   const start = async (singers: number[]) => {
     setStarting(true);
+    settle();
     try {
       if (!isPlanned(room, singers, difficulty)) await api.roomTurns(singers, difficulty);
       await api.roomStart();
@@ -61,7 +71,9 @@ export function Backstage({ room, picks }: { room: Room; picks: boolean }) {
   };
 
   const owner = hostOf(room)?.name ?? "";
-  const ticket = hosts && people.length < PEOPLE_MAX;
+  const ticket = isOpen(room);
+  const pestered = useIsPestered(room);
+  const renewed = useIsRenewed(room);
   const strangers = inside ? strangersOf(people, performers) : [];
   const singing = room.playing ? room.turns[nowIn(room.turns)]?.who : undefined;
   return (
@@ -102,7 +114,7 @@ export function Backstage({ room, picks }: { room: Room; picks: boolean }) {
                   ? {
                       onOrder: (ids, dropped) => setOrder({ ids, dropped }),
                       onListen: (listens) => ask(api.roomListen(listens)),
-                      onPutOut: (id) => ask(api.roomPutOut(id)),
+                      onPutOut: (id) => ask(putOut(id)),
                     }
                   : undefined
               }
@@ -112,9 +124,9 @@ export function Backstage({ room, picks }: { room: Room; picks: boolean }) {
                 invitation={room.invitation ?? ""}
                 knock={room.knocks[0]}
                 alone={people.length === 1}
-                onAnswer={(call, comesIn) =>
-                  ask(comesIn ? api.roomAdmit(call) : api.roomRefuse(call))
-                }
+                renewed={renewed}
+                onCopied={invitationCopied}
+                onAnswer={(call, comesIn) => ask(answer(room, call, comesIn))}
               />
             )}
           </>
@@ -138,6 +150,9 @@ export function Backstage({ room, picks }: { room: Room; picks: boolean }) {
             ) : (
               <GuestDesk room={room} ask={ask} />
             )}
+            {ticket && pestered && (
+              <ChangeInvitation onChange={() => ask(changeInvitation(room))} />
+            )}
             <Strangers people={strangers} />
             <MyVoice
               listens={personOf(room, me)?.listens ?? false}
@@ -155,11 +170,10 @@ export function Backstage({ room, picks }: { room: Room; picks: boolean }) {
             setPicking(false);
             void api.roomSong(itemId).catch((e: unknown) => {
               if (toCommandError(e).code !== "unsupported_url") return complain(t, e);
-              const [title, body] = [
-                t("karaoke.room.pick.unknown"),
-                t("karaoke.room.pick.unknownHint"),
-              ];
-              useToasts.getState().push({ tone: "error", title, body });
+              tell({
+                title: t("karaoke.room.pick.unknown"),
+                body: t("karaoke.room.pick.unknownHint"),
+              });
             });
           }}
         />

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { Room, RoomPerson, SingDifficulty } from "../../../ipc/types";
 import { Button } from "../../../ui";
 import { Difficulty, Says, SongRow } from "./desk";
+import { isOpen, useIsRenewed } from "./invitation";
 import { useSeconds } from "./left";
 import { isComplete } from "./people";
 import { missingIn, readyIn } from "./table";
@@ -33,8 +34,10 @@ export function HostDesk({
   const { t } = useTranslation();
   const { song, people } = room;
   const cover = useCover(song);
-  // One button at a time stands out: with somebody at the door, it is the one that lets them in.
-  const calls = room.knocks.length > 0;
+  // One button at a time stands out: with somebody at the door it is the one that lets them in, and
+  // with a new invitation, the one that copies it.
+  const renewed = useIsRenewed(room);
+  const door = isOpen(room) && (room.knocks.length > 0 || renewed);
   const missing = missingIn(people);
   const ready = readyIn(line);
   const away = missing.length === 1 ? missing[0].awayUntil : null;
@@ -44,7 +47,7 @@ export function HostDesk({
       <>
         <SongRow title={t("karaoke.room.desk.noSong")} fact={t("karaoke.room.desk.noSongHost")}>
           <Button
-            variant={people.length > 1 && !calls ? "primary" : "secondary"}
+            variant={people.length > 1 && !door ? "primary" : "secondary"}
             leadingIcon={Music}
             onClick={onPick}
           >
@@ -69,7 +72,7 @@ export function HostDesk({
         </Button>
         <Difficulty value={difficulty} onChange={onDifficulty} />
         <Button
-          variant={calls ? "secondary" : "primary"}
+          variant={door ? "secondary" : "primary"}
           leadingIcon={MicVocal}
           disabled={!complete}
           loading={starting}

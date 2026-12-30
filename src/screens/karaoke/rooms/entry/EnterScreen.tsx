@@ -3,33 +3,19 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ClipboardPaste, DoorOpen } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
 import { readClipboardText } from "../../../../app/native";
-import type { ErrorCode, RoomOut } from "../../../../ipc/types";
 import { useNav } from "../../../../store/nav";
 import { placeOf, useRooms } from "../../../../store/rooms";
 import { Button, TextField } from "../../../../ui";
+import { hostOf } from "../people";
 import { QUIET, type Scene } from "../Wings";
 import { useReading, type Reading } from "./invitation";
 import { LimitScreen, RoomLimit } from "./LimitScreen";
 import { MeField } from "./MeField";
 import { HeardWarning, Moment, Page, RecordedWarning, Warnings } from "./parts";
+import { refusalBy, refusalOf, refusalText, type Refusal } from "./refusal";
 import { useArrival } from "./useArrival";
 import { useMe, type Me } from "./useMe";
 import s from "./entry.module.css";
-
-/** Why somebody is still outside, as the screen tells it. */
-type Refusal = "refused" | "full" | "gone" | "unreachable" | "lost" | "failed";
-
-const BY_ROOM: Partial<Record<RoomOut, Refusal>> = {
-  refused: "refused",
-  full: "full",
-  over: "gone",
-  lost: "lost",
-};
-const BY_ERROR: Partial<Record<ErrorCode, Refusal>> = {
-  room_not_found: "gone",
-  room_invitation: "gone",
-  room_unreachable: "unreachable",
-};
 
 export function EnterScreen() {
   const { t } = useTranslation();
@@ -64,9 +50,9 @@ export function EnterScreen() {
   if (phase?.kind === "out" && phase.why === "limit") return <RoomLimit />;
 
   const refusal =
-    phase?.kind === "out"
-      ? (BY_ROOM[phase.why] ?? "failed")
-      : entryError && (BY_ERROR[entryError.code] ?? "failed");
+    phase?.kind === "out" ? refusalOf(phase.why) : entryError && refusalBy(entryError.code);
+  /** They were in already: the server lost the room, and everybody has to be let in again. */
+  const owner = room && room.me !== 0 ? hostOf(room)?.name : undefined;
   const waits = !refusal && (entering === "join" || room !== null);
   const scene: Scene = {
     ...QUIET,
@@ -82,7 +68,11 @@ export function EnterScreen() {
     >
       {waits ? (
         <Moment key="waits" big waits title={t("karaoke.online.door.waiting")}>
-          <p role="status">{t("karaoke.online.door.waitingHint")}</p>
+          <p role="status">
+            {owner
+              ? t("karaoke.online.door.againHint", { name: owner })
+              : t("karaoke.online.door.waitingHint")}
+          </p>
           <div className={s.actions}>
             <Button onClick={stop}>{t("common.cancel")}</Button>
           </div>
@@ -221,12 +211,7 @@ function Refused({
   onHome: () => void;
 }) {
   const { t } = useTranslation();
-  const [title, body] =
-    why === "gone"
-      ? [t("error.room_not_found.title"), t("error.room_not_found.action")]
-      : why === "unreachable"
-        ? [t("error.room_unreachable.title"), t("error.room_unreachable.action")]
-        : [t(`karaoke.online.door.${why}`), t(`karaoke.online.door.${why}Hint`)];
+  const { title, body } = refusalText(t, why);
   return (
     <Moment big title={title}>
       <p role="status">{body}</p>

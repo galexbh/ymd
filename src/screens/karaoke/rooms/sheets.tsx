@@ -5,8 +5,9 @@ import { Mic, MicVocal, Play, SkipForward } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { CommandError, RoomTurn, SingState } from "../../../ipc/types";
 import { microphoneOf, useSinging } from "../../../store/singing";
-import { Button, ErrorNotice, Icon, Switch, formatDuration } from "../../../ui";
+import { Button, Icon, Switch, formatDuration } from "../../../ui";
 import { useErrorFixes } from "../../shared/errorFixes";
+import { RoomError } from "./RoomError";
 import { MicLevel } from "../MicLevel";
 import { formatPoints } from "../points";
 import { Sheet } from "../Sheet";
@@ -250,7 +251,7 @@ export function Broken({
   return (
     <div className={k.scrim}>
       <div className={k.failed}>
-        <ErrorNotice
+        <RoomError
           code={error.code}
           detail={error.detail || undefined}
           actions={[

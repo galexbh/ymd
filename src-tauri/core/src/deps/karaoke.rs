@@ -16,7 +16,8 @@ pub const VERSION: &str = "v0.1.0";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Karaoke {
     Ready(PathBuf),
-    /// ymd can install it.
+    /// ymd can install it. Also when the one there is goes with another version of ymd: each one brings
+    /// orders that the one before does not know.
     Missing,
     /// There is none for this system.
     Unavailable,

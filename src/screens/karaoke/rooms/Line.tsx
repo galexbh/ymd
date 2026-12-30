@@ -46,6 +46,8 @@ const DRAG_PX = 8;
 const CLICK_MS = 60;
 /** What fits in the place of a long word. */
 const BRIEF = 13;
+/** What fits next to its icon in the smallest place. */
+const SHORT = 6;
 
 type State =
   | "here"
@@ -305,6 +307,7 @@ function Tag({
     percent: formatPercent(progress, currentLocale()),
   };
   const long = state && t(`karaoke.room.state.${state}`, says);
+  const short = state && t(`karaoke.room.state.${state}Short`, says);
   return (
     <>
       <span className={s.name}>
@@ -312,14 +315,14 @@ function Tag({
         {mine && <span className={s.you}>{t("karaoke.room.line.you")}</span>}
         {menu && <Icon icon={Ellipsis} size={14} className={s.more} />}
       </span>{" "}
-      {state && long && (
-        <span className={s.state}>
+      {state && long && short && (
+        <span className={s.state} data-wide={short.length > SHORT || undefined}>
           <Icon icon={ICONS[state]} size={14} />
           <span className={s.long} data-brief={long.length < BRIEF || undefined}>
             {long}
           </span>
           <span className={s.short} aria-hidden="true">
-            {t(`karaoke.room.state.${state}Short`, says)}
+            {short}
           </span>
         </span>
       )}

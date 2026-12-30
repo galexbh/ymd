@@ -146,6 +146,10 @@ describe("Add-ons", () => {
     const flag = "Hay un add-on con una versión nueva";
     expect(within(screen.getByTestId("nav-addons")).getByLabelText(flag)).toBeInTheDocument();
     expect(within(screen.getByTestId("nav-deps")).queryByRole("img")).toBeNull();
+    expect(screen.getByTestId("nav-addons").title).toContain(flag);
+    // the card says which one it is
+    expect(screen.getByTestId("addon-transcriber")).toHaveTextContent("Versión nueva");
+    expect(screen.getByTestId("addon-separator")).not.toHaveTextContent("Versión nueva");
     await open(user);
     await user.click(screen.getByTestId("addon-update-transcriber"));
     await tick(0);
@@ -224,7 +228,10 @@ describe("Add-ons", () => {
     expect(screen.queryByTestId("nav-karaoke")).toBeNull();
     await user.click(screen.getByTestId("addon-karaoke"));
     const about = screen.getByRole("dialog", { name: "Karaoke" });
-    expect(about).toHaveAccessibleDescription(/separa la voz de la música/);
+    expect(about).toHaveAccessibleDescription(/separa la voz de la música.*se canta en línea/);
+    // In an online room not everything stays in the computer.
+    expect(within(about).getByText(/Tu voz solo sale si cantas en línea\./)).toBeInTheDocument();
+    expect(within(about).queryByText("Todo en tu equipo")).toBeNull();
     expect(within(about).getByText(/Es para uso personal/)).toBeInTheDocument();
     expect(within(about).getByText("También necesita")).toBeInTheDocument();
     // It has no model of its own to give credit for.

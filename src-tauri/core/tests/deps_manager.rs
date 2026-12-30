@@ -884,6 +884,7 @@ async fn a_karaoke_program_ymd_did_not_install_is_not_run() {
             sha256: sha(&archive).into(),
         }),
     });
+    let mut next = spec.clone();
     let mgr = e.mgr.with_spec(spec);
     let exe = e.bin.join(exe);
     std::fs::create_dir_all(&e.bin).unwrap();
@@ -906,6 +907,22 @@ async fn a_karaoke_program_ymd_did_not_install_is_not_run() {
         .await;
     installed.unwrap();
     assert_eq!(std::fs::read(&exe).unwrap(), b"v0.1.0");
+    assert_eq!(mgr.karaoke(), Karaoke::Ready(exe.clone()));
+
+    // The next ymd goes with another one: this one is not run until it is updated, and it says so.
+    if let Some(source) = &mut next.source {
+        source.tag = Some("v9.9.9".into());
+    }
+    let mgr = mgr.with_spec(next);
+    assert_eq!(mgr.karaoke(), Karaoke::Missing);
+    let report = mgr.report(false).await.unwrap();
+    let karaoke = report.deps.iter().find(|dep| dep.id == DepId::Karaoke);
+    let karaoke = karaoke.map(|dep| (dep.state, dep.update_available));
+    assert_eq!(karaoke, Some((DepState::Installed, true)));
+    let updated = mgr
+        .install(DepId::Karaoke, Events::default().callback())
+        .await;
+    updated.unwrap();
     assert_eq!(mgr.karaoke(), Karaoke::Ready(exe.clone()));
     mgr.remove(DepId::Karaoke).await.unwrap();
     assert!(!exe.exists());

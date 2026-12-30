@@ -68,6 +68,7 @@ interface MockRooms {
   setLively: (lively: boolean) => void;
   setEntryFails: (why: string | null) => void;
   setGetFails: (code: string | null) => void;
+  setOrdersFail: (code: string | null) => void;
   knock: (guest?: object) => number;
   unknock: (call: number) => void;
   enter: (guest?: object, copy?: object) => number;
@@ -78,11 +79,13 @@ interface MockRooms {
   leave: (id: number) => void;
   begin: () => void;
   setStuck: (stuck: boolean) => void;
+  mutes: (id: number, muted: boolean) => void;
   finish: () => void;
   passes: () => void;
   setLeft: (ms: number) => void;
   lose: () => void;
   recover: () => void;
+  forgets: () => void;
   out: (why: string, until?: number | null) => void;
   letIn: () => void;
   hostSong: (title?: string | null, gettable?: boolean) => void;

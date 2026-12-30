@@ -15,12 +15,17 @@ export function Door({
   invitation,
   knock,
   alone,
+  renewed,
+  onCopied,
   onAnswer,
 }: {
   invitation: string;
   knock: RoomKnock | undefined;
   /** nobody else is here yet, so it is what comes next */
   alone: boolean;
+  /** it is another invitation, and those who are to come need it: nothing comes before it */
+  renewed: boolean;
+  onCopied: () => void;
   onAnswer: (call: number, comesIn: boolean) => void;
 }) {
   const { t } = useTranslation();
@@ -37,10 +42,16 @@ export function Door({
     answered.current = false;
     ticket.current?.querySelector("button")?.focus();
   }, [call]);
+  useEffect(() => {
+    // What it was changed with went away with the focus.
+    const lost = document.activeElement === document.body;
+    if (renewed && lost) ticket.current?.querySelector("button")?.focus();
+  }, [renewed]);
 
   const copy = async () => {
     const ok = await copyText(invitation);
     setCopied({ what: invitation, ok });
+    if (ok) onCopied();
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(null), COPIED_MS);
   };
@@ -49,8 +60,9 @@ export function Door({
     onAnswer(call, comesIn);
   };
   const told = copied?.what === invitation ? copied : null;
-  const says = told ? (told.ok ? "copied" : "notCopied") : alone ? "invite" : "anyone";
-  const main = alone && !told?.ok;
+  const asks = renewed ? "renewed" : alone ? "invite" : "anyone";
+  const says = told ? (told.ok ? "copied" : "notCopied") : asks;
+  const main = (alone || renewed) && !told?.ok;
   return (
     <div ref={ticket} className={s.ticket} data-knock={!!knock || undefined}>
       <p role="status">

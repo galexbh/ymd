@@ -106,6 +106,8 @@ const DOWNLOAD_STEPS = 10;
 /** What is heard of somebody comes this much later than what they sing. */
 const BEAT_MS = 100;
 const LATE_MS = 600;
+/** «3, 2, 1», with `lively`. */
+const COUNT_MS = 1800;
 /** What the others take, with `lively`. */
 const CALL_MS = 3500;
 const NEXT_CALL_MS = 2600;
@@ -160,6 +162,7 @@ export class MockRooms {
   private readonly places = new Map<number, TimerId>();
   private entryFails: ErrorCode | RoomOut | null = null;
   private getFails: ErrorCode | null = null;
+  private ordersFail: ErrorCode | null = null;
   private entering = 0;
   private numbers = { room: 0, call: 0, person: 0, turn: 0, door: 1, song: 0 };
 
@@ -188,6 +191,11 @@ export class MockRooms {
    * another one. */
   setGetFails(code: ErrorCode | null): void {
     this.getFails = code;
+  }
+
+  /** Why the host can do nothing in the room from now on, though ymd is still in it. */
+  setOrdersFail(code: ErrorCode | null): void {
+    this.ordersFail = code;
   }
 
   /** Somebody is at the door of a room of this computer. Returns their call. */
@@ -261,9 +269,12 @@ export class MockRooms {
     if (!turn || turn.who === this.on().me) throw new Error("nobody else has the turn");
     if (this.going?.turn === turn.turn) return;
     this.hushed();
-    const ms = this.rested?.turn === turn.turn ? this.rested.ms : 0;
+    const start = this.lively ? -COUNT_MS : 0;
+    const ms = this.rested?.turn === turn.turn ? this.rested.ms : start;
     this.going = { turn: turn.turn, who: turn.who, ms, runId: null, stuck: false };
     this.turn(turn.turn, { state: "singing" });
+    // Until something of theirs comes, there is nothing to hear.
+    this.hears(this.going, this.guests.get(turn.who)!, null);
     this.beat(this.going);
   }
 
@@ -319,6 +330,15 @@ export class MockRooms {
     this.plays();
   }
 
+  /** The server lost the room: whoever is in one of somebody else has to be let in again. */
+  forgets(): void {
+    if (this.on().host) throw new Error("the host opens it again");
+    this.hushed();
+    this.host.karaoke.hush();
+    this.mine = null;
+    this.set({ phase: { kind: "waiting" }, unheard: false });
+  }
+
   /** There is no more room. With `limit`, `until` is when it starts again. */
   out(why: RoomOut, until: number | null = why === "limit" ? nextDay(Date.now()) : null): void {
     const gone = { invitation: null, knocks: [], unheard: false };
@@ -337,7 +357,7 @@ export class MockRooms {
     this.guests.set(0, owner);
     this.guests.set(2, other);
     this.numbers.person = 2;
-    const mine = this.on().people[0];
+    const mine = this.on().people.find((one) => one.id === this.on().me)!;
     const is = ({ name, character }: RoomGuest, id: number): RoomPerson => ({
       ...{ id, name, character },
       ...{ ...NEW_HERE, copy: MISSING },
@@ -459,6 +479,7 @@ export class MockRooms {
     const { host, phase } = this.on();
     if (!host) throw wrong("only who opened the room can do that");
     if (phase.kind !== "in") throw commandError("room_unreachable", "there is no connection");
+    if (this.ordersFail) throw commandError(this.ordersFail, "nobody answered");
   }
 
   // ───────────── coming in and going out ─────────────

@@ -2,7 +2,8 @@ import { Check, LoaderCircle, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { CommandError, RoomServer } from "../../../../ipc/types";
 import { useRooms } from "../../../../store/rooms";
-import { Button, ErrorNotice, Icon, cx, type NoticeAction } from "../../../../ui";
+import { Button, Icon, cx, type NoticeAction } from "../../../../ui";
+import { RoomError } from "../RoomError";
 import { LeftoverNote } from "./Leftover";
 import { CLOUDFLARE_SERVERS, openPage } from "./links";
 import { Moment } from "./parts";
@@ -114,7 +115,7 @@ function Failure({ error, server }: { error: CommandError; server: RoomServer })
   }
   return (
     <>
-      <ErrorNotice code={code} detail={detail} actions={actions} />
+      <RoomError code={code} detail={detail} actions={actions} />
       {server.leftover && <LeftoverNote page={server.page} />}
     </>
   );

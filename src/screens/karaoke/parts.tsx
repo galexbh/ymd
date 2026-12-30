@@ -1,9 +1,12 @@
 // What a song has around it while it is sung, alone or in an online room: who sings and how they go,
-// the lyrics, how loud they are heard and how loud it sounds.
+// the lyrics and when they come, how loud they are heard and how loud it sounds.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { currentLocale } from "../../i18n";
 import type { LyricLine, LyricsMarks } from "../../ipc/types";
-import { formatDuration } from "../../ui";
+import { LAG_MAX, LAG_STEP, lagOf, useSinging } from "../../store/singing";
+import { Icon, cx, formatDuration } from "../../ui";
 import { comesIn, lineAt, sung } from "./lines";
 import { formatPoints } from "./points";
 import type { Singer } from "./singer";
@@ -162,6 +165,41 @@ export function Lyrics({
         ))}
       </div>
     </>
+  );
+}
+
+/** Some headphones sound later than they say, and only who listens can tell. */
+export function Sync({ className }: { className?: string }) {
+  const { t } = useTranslation();
+  const lag = useSinging(lagOf);
+  const seconds = (Math.abs(lag) / 1000).toLocaleString(currentLocale(), {
+    minimumFractionDigits: 2,
+  });
+  const move = (by: number, name: string, icon: typeof ChevronLeft) => (
+    <button
+      type="button"
+      className={s.move}
+      aria-label={name}
+      title={name}
+      disabled={Math.abs(lag + by) > LAG_MAX}
+      // The space bar still has to stop the song after using it.
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => useSinging.getState().setLag(lag + by)}
+    >
+      <Icon icon={icon} size={16} />
+    </button>
+  );
+  return (
+    <div className={cx(s.sync, className)} role="group" aria-label={t("karaoke.screen.sync.label")}>
+      <span>{t("karaoke.screen.lyrics")}</span>
+      {move(-LAG_STEP, t("karaoke.screen.sync.sooner"), ChevronLeft)}
+      <output className={s.lag} data-testid="sing-lag">
+        {lag === 0
+          ? t("karaoke.screen.sync.none")
+          : t(`karaoke.screen.sync.${lag > 0 ? "after" : "before"}`, { seconds })}
+      </output>
+      {move(LAG_STEP, t("karaoke.screen.sync.later"), ChevronRight)}
+    </div>
   );
 }
 

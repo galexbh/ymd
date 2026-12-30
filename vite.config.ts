@@ -57,6 +57,8 @@ export default defineConfig(() => ({
     include: ["src/**/*.{test,spec}.{ts,tsx}", "scripts/**/*.test.mjs", "rooms/**/*.test.ts"],
     exclude: ["node_modules", "dist", "e2e/**", "src-tauri/**"],
     restoreMocks: true,
+    // A test that draws the whole app takes a second, and several with the computer at work.
+    testTimeout: 20_000,
     coverage: {
       provider: "v8" as const,
       reporter: ["text-summary", "html", "lcov", "json-summary"],

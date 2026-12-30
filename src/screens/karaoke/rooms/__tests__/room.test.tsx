@@ -2,9 +2,11 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../../ipc/commands";
+import { useDeps } from "../../../../store/deps";
 import { useNav } from "../../../../store/nav";
+import { useRooms } from "../../../../store/rooms";
 import { useSinging } from "../../../../store/singing";
-import { button, enterRoom, none, press, readyRoom, wait, withSong } from "./inRoom";
+import { button, enterRoom, none, press, readyRoom, wait, withSong, type InRoom } from "./inRoom";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -65,6 +67,151 @@ describe("the room of who opened it", () => {
     expect(names()).toEqual(["Ana", "Luis"]);
     expect(asked("room_refuse")).toEqual([{ call: 2 }]);
     expect(button("Copiar invitación")).toHaveFocus();
+  });
+
+  describe("with somebody who does not stop calling", () => {
+    const CHANGE = "Cambiar invitación";
+    const invitation = ({ be }: InRoom) => be.snapshot().rooms.room!.invitation;
+    async function pestered() {
+      const room = await readyRoom(1);
+      await room.others((rooms) => rooms.knock());
+      expect(none(CHANGE)).toBe(true);
+      press("No dejar entrar a Sam");
+      await wait();
+      return room;
+    }
+
+    it("changes the invitation, nobody leaves, and the new one is what comes next", async () => {
+      const room = await pestered();
+      const { others, asked, people } = room;
+      const write = vi.spyOn(navigator.clipboard, "writeText");
+      const before = invitation(room);
+      expect(button(CHANGE)).toHaveAccessibleDescription(
+        "Con otra invitación, la de antes deja de servir. Nadie sale de la sala.",
+      );
+      expect(main()).toEqual(["Empezar"]);
+      // They call again, and with them there the way out is still at hand.
+      await others((rooms) => rooms.knock());
+      expect(main()).toEqual(["Dejar entrar"]);
+      button(CHANGE).focus();
+      press(CHANGE);
+      await wait();
+      expect(asked("room_renew")).toHaveLength(1);
+      expect(invitation(room)).not.toBe(before);
+      expect(people()).toHaveLength(2);
+      expect(none(/^Dejar entrar/)).toBe(true);
+      expect(none(CHANGE)).toBe(true);
+      expect(screen.getByText("La invitación es nueva.")).toHaveRole("status");
+      expect(button("Copiar invitación")).toHaveFocus();
+      expect(main()).toEqual(["Copiar invitación"]);
+      // Going somewhere else does not make it less necessary.
+      act(() => useNav.getState().navigate("catalog"));
+      await wait();
+      act(() => useNav.getState().openOnline("room"));
+      await wait();
+      expect(main()).toEqual(["Copiar invitación"]);
+      press("Copiar invitación");
+      await wait();
+      expect(write).toHaveBeenLastCalledWith(invitation(room));
+      expect(main()).toEqual(["Empezar"]);
+      await wait(6100);
+      expect(screen.getByText("¿Falta alguien?")).toBeVisible();
+    });
+
+    it("still asks for it if it could not be copied", async () => {
+      await pestered();
+      vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("busy"));
+      press(CHANGE);
+      await wait();
+      press("Copiar invitación");
+      await wait();
+      expect(screen.getByText("No se pudo copiar. Prueba otra vez.")).toBeVisible();
+      expect(main()).toEqual(["Copiar invitación"]);
+    });
+
+    it("can be changed too when nobody else gets to the door", async () => {
+      const { others } = await readyRoom(1);
+      await others((rooms) => [rooms.knock(), rooms.knock(), rooms.knock()]);
+      expect(none(CHANGE)).toBe(true);
+      await others((rooms) => rooms.knock());
+      expect(button(CHANGE)).toBeEnabled();
+    });
+
+    it("is of no use once somebody was put out, because it changed already", async () => {
+      await pestered();
+      choose("Luis", /^Sacar de la sala/);
+      await wait();
+      expect(none(CHANGE)).toBe(true);
+    });
+
+    it("says why it could not be changed, and it is still there", async () => {
+      const room = await pestered();
+      const before = invitation(room);
+      vi.spyOn(api, "renewRoom").mockRejectedValue({ code: "network", detail: "" });
+      press(CHANGE);
+      await wait();
+      expect(screen.getByText("Se perdió la conexión")).toBeVisible();
+      expect(invitation(room)).toBe(before);
+      expect(button(CHANGE)).toBeEnabled();
+      expect(main()).toEqual(["Empezar"]);
+    });
+  });
+
+  describe("when something can't be done", () => {
+    const UNKNOWN = { code: "unknown", detail: "nobody answered" };
+    const told = () => screen.queryAllByText("No se pudo").length;
+
+    it("says so without speaking of downloads, once, and it goes away", async () => {
+      const { others } = await readyRoom();
+      await others((rooms) => rooms.setOrdersFail("unknown"));
+      for (let i = 0; i < 2; i++) {
+        press("Empezar");
+        await wait();
+      }
+      expect(told()).toBe(1);
+      expect(screen.getByText("Prueba otra vez en un momento.")).toBeVisible();
+      expect(screen.queryByText(/descarga/)).toBeNull();
+      // Above, and not over the button that is pressed again.
+      const region = screen.getByText("No se pudo").closest("[aria-live]");
+      expect(region).toHaveAttribute("data-high");
+      expect(button("Empezar")).toBeEnabled();
+      await wait(8100);
+      expect(told()).toBe(0);
+      act(() => useNav.getState().navigate("catalog"));
+      expect(region).not.toHaveAttribute("data-high");
+    });
+
+    it("says it once also for two things at the same time", async () => {
+      await readyRoom();
+      vi.spyOn(api, "roomMute").mockRejectedValue(UNKNOWN);
+      const mute = screen.getByRole("switch", { name: /^Que no me oigan/ });
+      fireEvent.click(mute);
+      fireEvent.click(mute);
+      await wait();
+      expect(told()).toBe(1);
+    });
+
+    it("still says what is known, until something else is asked for", async () => {
+      await readyRoom();
+      vi.spyOn(api, "roomStart").mockRejectedValueOnce({ code: "room_unreachable", detail: "" });
+      press("Empezar");
+      await wait();
+      expect(told()).toBe(0);
+      expect(screen.getByText("No se pudo conectar con la sala")).toBeVisible();
+      press("Empezar");
+      await wait(100);
+      expect(screen.getByTestId("room-stage")).toBeVisible();
+      expect(screen.queryByText("No se pudo conectar con la sala")).toBeNull();
+    });
+  });
+
+  it("is never an empty page", async () => {
+    await enterRoom();
+    // Nothing in ymd says it of whoever opened it.
+    act(() => useRooms.setState((st) => ({ room: { ...st.room!, phase: { kind: "waiting" } } })));
+    expect(screen.getByRole("heading", { level: 1, name: "Tu sala" })).toBeVisible();
+    expect(desk()).toHaveTextContent("Volviendo a entrar");
+    expect(button("Cerrar la sala")).toBeEnabled();
   });
 
   it("chooses one of the songs that have a voice", async () => {
@@ -311,6 +458,89 @@ describe("the room for who came", () => {
     expect(within(desk()).queryByRole("alert")).toBeNull();
   });
 
+  describe("without the Separator", () => {
+    const SAYS = /desde YouTube, junto con el Separador \(\d+.*MiB\)\./;
+    const installing = () =>
+      within(desk()).queryByText("Instalando lo que falta. La canción seguirá sola");
+    async function without() {
+      const room = await enterRoom({ host: false });
+      await act(() => useDeps.getState().remove("separator"));
+      await room.others((rooms) => rooms.hostSong());
+      await wait(500);
+      return room;
+    }
+
+    it("says it before, and one button brings both", async () => {
+      const { asked } = await without();
+      expect(desk()).toHaveTextContent(SAYS);
+      expect(main()).toEqual(["Descargar y preparar"]);
+      press("Descargar y preparar");
+      await wait(100);
+      expect(installing()).toBeVisible();
+      expect(none("Descargar y preparar")).toBe(true);
+      expect(asked("room_get_song")).toEqual([]);
+      // Leaving the room on screen does not leave it half done.
+      act(() => useNav.getState().navigate("receive"));
+      await wait(10_000);
+      expect(asked("deps_install")).toEqual([{ id: "separator" }]);
+      expect(asked("room_get_song")).toHaveLength(1);
+      act(() => useNav.getState().openOnline("room"));
+      await wait(60_000);
+      expect(desk()).toHaveTextContent("Ya la tienes. Falta Sam.");
+    });
+
+    it("can be stopped, and the button is there again", async () => {
+      const { asked } = await without();
+      press("Descargar y preparar");
+      await wait(100);
+      press("Cancelar: La Retreta - Barrilete");
+      await wait(1000);
+      expect(installing()).toBeNull();
+      expect(button("Descargar y preparar")).toHaveFocus();
+      expect(desk()).toHaveTextContent(SAYS);
+      await wait(60_000);
+      expect(asked("room_get_song")).toEqual([]);
+    });
+
+    it("says why it could not be installed, and tries again", async () => {
+      const { be, asked } = await without();
+      be.setDepFails("separator", true);
+      press("Descargar y preparar");
+      await wait(20_000);
+      const alert = within(desk()).getByRole("alert");
+      expect(alert).toHaveTextContent("No se pudo instalar Separador");
+      expect(asked("room_get_song")).toEqual([]);
+      be.setDepFails("separator", false);
+      fireEvent.click(within(alert).getByRole("button", { name: /^Reintentar/ }));
+      await wait(20_000);
+      expect(asked("room_get_song")).toHaveLength(1);
+    });
+
+    it("does not get a song that is no longer the one", async () => {
+      const { others, asked } = await without();
+      press("Descargar y preparar");
+      await wait(100);
+      await others((rooms) => rooms.hostSong("La Retreta - Papalote"));
+      await wait(20_000);
+      expect(installing()).toBeNull();
+      expect(asked("room_get_song")).toEqual([]);
+      expect(desk()).toHaveTextContent("La descarga tu ymd desde YouTube. Tarda unos minutos.");
+    });
+
+    it("leads to Add-ons when ymd knows it only at the end", async () => {
+      const { others } = await enterRoom({ host: false });
+      await others((rooms) => [rooms.hostSong(), rooms.setGetFails("separator_missing")]);
+      await wait(500);
+      press("Descargar y preparar");
+      await wait(6000);
+      const alert = within(desk()).getByRole("alert");
+      expect(alert).toHaveTextContent("Instálalo en Add-ons y vuelve a intentarlo.");
+      fireEvent.click(within(alert).getByRole("button", { name: "Abrir Add-ons" }));
+      await wait();
+      expect(screen.getByRole("heading", { level: 1, name: "Add-ons" })).toBeVisible();
+    });
+  });
+
   it("only prepares one that is in the catalog", async () => {
     const { others } = await enterRoom({ host: false });
     await others((rooms) => rooms.hostSong("Taller Kirie - Noche de papel"));
@@ -417,7 +647,9 @@ describe("the own microphone", () => {
 
   it("is not needed to be heard by nobody", async () => {
     const { asked, be } = await enterRoom();
-    fireEvent.click(screen.getByRole("switch", { name: /^Que no me oigan/ }));
+    const mute = screen.getByRole("switch", { name: /^Que no me oigan/ });
+    expect(mute.closest("label")).toHaveTextContent("Solo mandas tus notas y tus puntos.");
+    fireEvent.click(mute);
     await wait();
     expect(asked("room_mute")).toEqual([{ muted: true }]);
     expect(be.snapshot().rooms.room?.muted).toBe(true);

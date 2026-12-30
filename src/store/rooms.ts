@@ -201,7 +201,13 @@ export function resetRoomsStore() {
 /** Whether there is a room to come back to, and not one that is over. */
 export const isOpen = (room: Room | null): boolean => room !== null && room.phase.kind !== "out";
 
-/** Where somebody is with the room there is: still at its door, or inside. Whoever was never let in
- * stays at the door, also when it is over. */
-export const placeOf = (room: Room | null): "door" | "inside" | null =>
-  room && (!room.host && room.me === 0 && room.phase.kind !== "in" ? "door" : "inside");
+/** Where somebody is with the room there is: at its door, or inside. Whoever was never let in stays at
+ * the door, also when it is over; and whoever was inside is there again if the server lost the room. */
+export function placeOf(room: Room | null): "door" | "inside" | null {
+  if (!room) return null;
+  const { host, me, phase } = room;
+  if (host || phase.kind === "in") return "inside";
+  const calls = phase.kind === "waiting" || phase.kind === "connecting";
+  const refused = phase.kind === "out" && (phase.why === "refused" || phase.why === "full");
+  return calls || refused || me === 0 ? "door" : "inside";
+}

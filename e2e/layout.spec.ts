@@ -139,3 +139,46 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect((await strip()).equals(atRest)).toBe(true);
   });
 }
+
+test("the add-ons of a row say how they are at the same height", async ({ page, app }) => {
+  await app.open({ karaoke: "songs" });
+  await page.getByTestId("nav-addons").click();
+  const cards = page.getByRole("button", { name: /Instalado|Sin instalar|Desactivado/ });
+  await expect(cards).toHaveCount(5);
+  const rows = await cards.evaluateAll((all) => {
+    const heights: Record<number, number[]> = {};
+    for (const card of all) {
+      const top = Math.round(card.getBoundingClientRect().top);
+      const state = card.querySelector("[data-stage]")!.getBoundingClientRect();
+      (heights[top] ??= []).push(Math.round(state.bottom));
+    }
+    return Object.values(heights);
+  });
+  expect(rows[0].length).toBeGreaterThan(1);
+  // Some say what they do in one line, and others in two.
+  for (const row of rows) expect(new Set(row).size, String(row)).toBe(1);
+});
+
+for (const [language, name] of [
+  ["es", "Español"],
+  ["en", "English"],
+]) {
+  test(`each section says what it is in one line — ${language}`, async ({ page, app }) => {
+    await page.setViewportSize({ width: 880, height: 560 });
+    await app.open({ karaoke: "songs" });
+    await page.getByTestId("nav-settings").click();
+    await page.getByTestId("settings-tab-language").click();
+    await page.getByRole("radio", { name }).click();
+    for (const section of ["queue", "catalog", "karaoke", "deps", "addons"]) {
+      await page.getByTestId(`nav-${section}`).click();
+      const about = page.locator("#main h1").locator("xpath=following::p[1]");
+      await expect(about, section).toHaveText(/^[^.]+\.$/);
+      const lines = await about.evaluate((el) => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        return text.getClientRects().length;
+      });
+      expect(lines, section).toBe(1);
+    }
+  });
+}
