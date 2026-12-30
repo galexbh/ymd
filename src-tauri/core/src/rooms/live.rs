@@ -403,7 +403,7 @@ impl Live {
         }
     }
 
-    /// The songs of this computer are others.
+    /// The songs of this computer are others, or the entries of the catalog are.
     pub fn songs_changed(&self) {
         self.look.put(());
     }
