@@ -2,14 +2,15 @@
 //! tests. Nothing else in ymd knows that there is a window.
 
 use crate::model::{
-    DepProgress, DepsReport, Job, JobId, KaraokePrep, QueueSchedule, SeparationJob, SingState,
-    SingVoice, SoundCheck, TelegramSend, TelegramStatus, TranscriptJob, EVT_DEPS_CHANGED,
-    EVT_DEPS_PROGRESS, EVT_HIDDEN_TO_TRAY, EVT_JOB_REMOVED, EVT_JOB_UPDATE, EVT_KARAOKE_CHECK,
-    EVT_KARAOKE_PREP, EVT_KARAOKE_SING, EVT_KARAOKE_SONGS, EVT_KARAOKE_VOICE, EVT_OPEN_URL,
-    EVT_QUEUE_SCHEDULE, EVT_SEPARATION_UPDATE, EVT_TELEGRAM_SEND, EVT_TELEGRAM_STATUS,
-    EVT_TRANSCRIPT_UPDATE,
+    CmdResult, DepProgress, DepsReport, Job, JobId, KaraokePrep, QueueSchedule, SeparationJob,
+    SingState, SingVoice, SoundCheck, TelegramSend, TelegramStatus, TranscriptJob,
+    EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS, EVT_HIDDEN_TO_TRAY, EVT_JOB_REMOVED, EVT_JOB_UPDATE,
+    EVT_KARAOKE_CHECK, EVT_KARAOKE_PREP, EVT_KARAOKE_SING, EVT_KARAOKE_SONGS, EVT_KARAOKE_VOICE,
+    EVT_OPEN_URL, EVT_QUEUE_SCHEDULE, EVT_SEPARATION_UPDATE, EVT_TELEGRAM_SEND,
+    EVT_TELEGRAM_STATUS, EVT_TRANSCRIPT_UPDATE,
 };
 use serde::Serialize;
+use std::path::Path;
 
 pub trait Shell: Send + Sync + 'static {
     /// Tells the window something. It must not call back into ymd nor wait: some lists are held
@@ -21,6 +22,11 @@ pub trait Shell: Send + Sync + 'static {
     /// is looking. May block.
     fn clipboard(&self) -> Option<String>;
     fn clear_clipboard(&self);
+    /// Opens a page in the browser. May block, as the next two.
+    fn open_page(&self, page: &str) -> CmdResult<()>;
+    fn open_folder(&self, folder: &Path) -> CmdResult<()>;
+    /// Shows a file in the folder it is in.
+    fn show_file(&self, file: &Path) -> CmdResult<()>;
 }
 
 /// Everything the window is told. It serializes as its payload.

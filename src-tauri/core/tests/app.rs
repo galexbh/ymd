@@ -16,10 +16,10 @@ use ymd_core::deps::{karaoke, separator};
 use ymd_core::history::songs::{Lyrics, Song};
 use ymd_core::history::{History, PENDING_MAX_AGE_DAYS};
 use ymd_core::model::{
-    CookieSource, DepId, DepState, EnqueueRequest, Job, JobId, JobStage, KaraokeLyricsFrom,
-    KaraokePrepRequest, KaraokeStage, Language, LyricLine, LyricsMarks, LyricsSource, OpenTarget,
-    PendingJob, SeparateRequest, SeparationOutput, SeparationQuality, SeparationStage, Settings,
-    SiteCredential, TranscribeRequest, TranscriptStage,
+    CmdResult, CookieSource, DepId, DepState, EnqueueRequest, Job, JobId, JobStage,
+    KaraokeLyricsFrom, KaraokePrepRequest, KaraokeStage, Language, LyricLine, LyricsMarks,
+    LyricsSource, OpenTarget, PendingJob, SeparateRequest, SeparationOutput, SeparationQuality,
+    SeparationStage, Settings, SiteCredential, TranscribeRequest, TranscriptStage,
 };
 use ymd_core::paths::exe_name;
 use ymd_core::ytdlp::progress::SavedFile;
@@ -30,6 +30,8 @@ const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 #[derive(Default)]
 struct FakeShell {
     told: Mutex<Vec<(&'static str, Value)>>,
+    /// The pages, folders and files that were opened.
+    opened: Mutex<Vec<String>>,
 }
 
 impl Shell for FakeShell {
@@ -44,6 +46,18 @@ impl Shell for FakeShell {
         None
     }
     fn clear_clipboard(&self) {}
+    fn open_page(&self, page: &str) -> CmdResult<()> {
+        self.opened.lock().unwrap().push(page.into());
+        Ok(())
+    }
+    fn open_folder(&self, folder: &Path) -> CmdResult<()> {
+        let folder = folder.to_string_lossy().into_owned();
+        self.opened.lock().unwrap().push(folder);
+        Ok(())
+    }
+    fn show_file(&self, file: &Path) -> CmdResult<()> {
+        self.open_folder(file)
+    }
 }
 
 /// The site, the user and the password of each one.
@@ -108,6 +122,23 @@ impl Home {
 
     fn tmp(&self, name: &str) -> PathBuf {
         self.root.join("data").join("tmp").join(name)
+    }
+
+    /// Notes the program of Karaoke that is there as one that ymd installed.
+    fn note_karaoke(&self) {
+        let entry = Entry {
+            tag: "v0.1.0".into(),
+            revision: "v0.1.0".into(),
+            asset: "program.tar.gz".into(),
+            verified: true,
+            installed_at: "2026-12-29T10:00:00Z".into(),
+            files: vec![exe_name("ymd-karaoke")],
+        };
+        let manifest = Manifest {
+            deps: [("karaoke".into(), entry)].into(),
+            ..Manifest::default()
+        };
+        manifest.save(&self.root.join("bin")).unwrap();
     }
 
     fn history(&self) -> History {
@@ -616,19 +647,7 @@ async fn removing_karaoke_leaves_the_songs() {
         std::fs::write(folder.join("voice.opus"), "sound").unwrap();
         let song = song_in(id);
         assert!(app.core.history.save_song(item_id, &song).unwrap());
-        let entry = Entry {
-            tag: "v0.1.0".into(),
-            revision: "v0.1.0".into(),
-            asset: "program.tar.gz".into(),
-            verified: true,
-            installed_at: "2026-12-29T10:00:00Z".into(),
-            files: vec![exe_name("ymd-karaoke")],
-        };
-        let manifest = Manifest {
-            deps: [("karaoke".into(), entry)].into(),
-            ..Manifest::default()
-        };
-        manifest.save(&home.root.join("bin")).unwrap();
+        home.note_karaoke();
         app.remove_tool(DepId::Karaoke).await.unwrap();
         assert!(!program.exists());
         app.sweep_temporaries();

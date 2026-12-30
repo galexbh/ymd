@@ -132,6 +132,15 @@ impl Shell for Window {
         None
     }
     fn clear_clipboard(&self) {}
+    fn open_page(&self, _: &str) -> CmdResult<()> {
+        panic!("nothing is opened")
+    }
+    fn open_folder(&self, _: &Path) -> CmdResult<()> {
+        panic!("nothing is opened")
+    }
+    fn show_file(&self, _: &Path) -> CmdResult<()> {
+        panic!("nothing is opened")
+    }
 }
 
 struct NoAccounts;
