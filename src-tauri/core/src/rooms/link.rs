@@ -118,6 +118,8 @@ pub enum Refused {
     NotFound,
     /// The key of the server is another one.
     Key,
+    /// There is no server where the host has theirs.
+    NoServer,
     /// All that is free in a day is gone, until then.
     Limit(DateTime<Utc>),
     /// There are eight people already, or too many call.
@@ -134,6 +136,10 @@ impl Refused {
             Self::NotFound => CommandError::new(ErrorCode::RoomNotFound, "there is no such room"),
             Self::Key => {
                 let why = "the server does not take the key that there is of it";
+                CommandError::new(ErrorCode::RoomServerMissing, why)
+            }
+            Self::NoServer => {
+                let why = "there is no server where it was";
                 CommandError::new(ErrorCode::RoomServerMissing, why)
             }
             Self::Limit(until) => CommandError::new(ErrorCode::RoomLimit, until.to_rfc3339()),
@@ -271,12 +277,20 @@ impl Line {
                     Err(_) => Refused::Unreachable("the server takes too long to answer"),
                 },
             };
-            // The host can still open the room again, if the server lost it.
             let guest = matches!(self.entry, Entry::Guest(..));
+            let refused = match refused {
+                // A server always opens the room for its host: it is Cloudflare who says that there
+                // is none.
+                Refused::NotFound if !guest => Refused::NoServer,
+                refused => refused,
+            };
             let looks = match refused {
-                Refused::Unreachable(_) => true,
-                Refused::NotFound => guest,
-                Refused::Key | Refused::Limit(_) | Refused::Full | Refused::TooMuch => false,
+                Refused::Unreachable(_) | Refused::NotFound => true,
+                Refused::Key
+                | Refused::NoServer
+                | Refused::Limit(_)
+                | Refused::Full
+                | Refused::TooMuch => false,
             };
             let time = lost.is_some_and(|lost| lost.elapsed() + wait < self.patience.lost);
             if !looks || !time {

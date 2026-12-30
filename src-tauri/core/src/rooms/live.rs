@@ -370,7 +370,7 @@ impl Live {
                 // It is over, or its door is another one.
                 Refused::NotFound => state.out(RoomOut::Over, None),
                 Refused::Full => state.out(RoomOut::Full, None),
-                Refused::Key | Refused::TooMuch | Refused::Unreachable(_) => {
+                Refused::Key | Refused::NoServer | Refused::TooMuch | Refused::Unreachable(_) => {
                     state.out(RoomOut::Lost, None)
                 }
             }),

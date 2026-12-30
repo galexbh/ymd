@@ -450,7 +450,7 @@ async fn why_there_is_no_way_in_is_told() {
     let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
     for (status, code) in [
         (403, ErrorCode::RoomServerMissing),
-        (404, ErrorCode::RoomNotFound),
+        (404, ErrorCode::RoomServerMissing),
         (200, ErrorCode::RoomUnreachable),
         (500, ErrorCode::RoomUnreachable),
         (503, ErrorCode::RoomUnreachable),
@@ -465,6 +465,28 @@ async fn why_there_is_no_way_in_is_told() {
         assert!(!e.detail.contains("127.0.0.1"), "{}", e.detail);
         assert!(ana.rooms.room().is_none());
     }
+    // Somebody took the server away in Cloudflare, before opening a room and with one open. To a guest
+    // it is the room that is not there.
+    let gone = Answer {
+        status: 404,
+        headers: String::new(),
+        body: "error code: 1042".into(),
+    };
+    server.answers(None);
+    let invitation = ana.opens().await;
+    server.answers(Some(gone));
+    let e = beto.rooms.join(&invitation, beto.me()).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::RoomNotFound);
+    server.cut(0).await;
+    let lost = RoomPhase::Out {
+        why: RoomOut::Lost,
+        until: None,
+    };
+    ana.until("there is no server", |room| room.phase == lost)
+        .await;
+    ana.rooms.leave().await;
+    let e = ana.rooms.open(ana.me()).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::RoomServerMissing);
     server.answers(None);
     server.is_down(true);
     let e = ana.rooms.open(ana.me()).await.unwrap_err();
