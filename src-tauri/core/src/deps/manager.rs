@@ -1003,12 +1003,17 @@ impl DepsManager {
     pub fn karaoke(&self) -> Karaoke {
         self.clean_now();
         let spec = self.spec(DepId::Karaoke);
-        if spec.source.is_none() {
+        let Some(source) = &spec.source else {
             return Karaoke::Unavailable;
-        }
+        };
         let bin_dir = &self.paths.bin_dir;
         let exe = self.paths.bin(spec.exe);
-        if !exe.is_file() || !is_whole(bin_dir, &spec, &Manifest::load(bin_dir)) {
+        let manifest = Manifest::load(bin_dir);
+        let its = |entry: &manifest::Entry| Some(&entry.tag) == source.tag.as_ref();
+        if !exe.is_file()
+            || !is_whole(bin_dir, &spec, &manifest)
+            || !manifest.get(spec.id).is_some_and(its)
+        {
             return Karaoke::Missing;
         }
         Karaoke::Ready(exe)
