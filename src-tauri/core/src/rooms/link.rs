@@ -5,7 +5,7 @@
 //! - If it is lost it comes back by itself, each time after a longer wait, until there is no place to
 //!   come back to. Whoever leaves says so, and it closes at once.
 //! - The server can lose the room and start it again. Then a guest has no place in it, and knocks
-//!   again; and who has each number is somebody else, so what was counted of them is forgotten.
+//!   again. What was heard before is still not heard again: a server can say that it is another room.
 //! - What goes out is sealed here, and what comes in is opened here: nobody else has the keys.
 //! - A server that says more than what a room can is left for good, as one that does not work.
 //! - What makes no sense is as if it had not come. No log gets any of it.
@@ -187,7 +187,7 @@ impl Link {
             entry,
             seat: None,
             me: AtomicU8::new(wire::HOST),
-            sealer: Sealer::new(Arc::clone(&key)),
+            sealer: Sealer::new(Arc::clone(&key))?,
             opener: Opener::new(Arc::clone(&key)),
             key,
             queue,
@@ -284,8 +284,8 @@ impl Line {
                 let _ = self.news.send(News::Gone(refused)).await;
                 return;
             }
-            if refused == Refused::NotFound && self.seat.take().is_some() {
-                self.opener = Opener::new(Arc::clone(&self.key));
+            if refused == Refused::NotFound {
+                self.seat = None;
             }
             tokio::select! {
                 () = left(&mut leaves) => return,
@@ -501,10 +501,7 @@ impl Hears<'_> {
         match &said {
             FromServer::In { you, seat, .. } => {
                 self.me.store(*you, Ordering::Relaxed);
-                let had = self.seat.replace(seat.clone());
-                if had.is_some_and(|had| had != *seat) {
-                    *self.opener = Opener::new(Arc::clone(self.key));
-                }
+                *self.seat = Some(seat.clone());
             }
             FromServer::Knock { call, card } => {
                 return Some(News::Knock(*call, self.card(card)));

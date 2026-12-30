@@ -19,7 +19,9 @@ use tokio_tungstenite::WebSocketStream;
 use ymd_core::model::{RoomCopy, RoomOut, RoomPhase};
 use ymd_core::rooms::accept::accept;
 use ymd_core::rooms::invite::{encode, Invitation, ServerName};
+use ymd_core::rooms::link::{Entry, Link, News};
 use ymd_core::rooms::parts;
+use ymd_core::rooms::queue::Queue;
 use ymd_core::rooms::say::{Card, Chosen, Order, Said};
 use ymd_core::rooms::seal::{RoomKey, Sealer};
 use ymd_core::rooms::wire::{frame, Channel, FromServer, ALL};
@@ -77,7 +79,7 @@ impl Guest {
         let mut guest = Self {
             sink,
             stream,
-            sealer: Sealer::new(key),
+            sealer: Sealer::new(key).unwrap(),
             id: 0,
         };
         while guest.id == 0 {
@@ -273,7 +275,8 @@ async fn a_stream_of_songs_is_not_all_read() {
     let beto = server.guest("Beto");
     let invitation = invitation();
     let mut ws = server.takes(&beto, &invitation).await;
-    let mut host = Sealer::new(RoomKey::new(&invitation.room, &invitation.secret));
+    let key = RoomKey::new(&invitation.room, &invitation.secret);
+    let mut host = Sealer::new(key).unwrap();
     // Two messages that turn into some megabytes.
     let large = format!(
         r#"{{"version":1,"ms":60000,"marks":"words","lines":[],"sure":[],"notes":[],"loudness":[],"pitch":[{}null]}}"#,
@@ -319,4 +322,55 @@ async fn a_stream_of_songs_is_not_all_read() {
         })
         .collect();
     assert!(read.len() <= 8, "{read:?}");
+}
+
+/// S4: the server says that this is another room with the same name, or that somebody just came in, and
+/// repeats what the host said before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_the_server_repeats_is_not_heard() {
+    let mut server = Hostile::new().await;
+    let invitation = invitation();
+    let key = RoomKey::new(&invitation.room, &invitation.secret);
+    let address = format!("{}/v1/rooms/{}", server.origin, invitation.room.text());
+    let entry = Entry::Guest(invitation.door.clone(), card("Beto"));
+    let queue = Arc::<Queue>::default();
+    let opened = Link::open(address, entry, Arc::clone(&key), queue, hurry());
+    let (link, mut news) = opened.unwrap();
+    let mut ws = server.came.recv().await.unwrap();
+    let (mut host, mut again) = (Sealer::new(key.clone()).unwrap(), Sealer::new(key).unwrap());
+    let order = |song| serde_json::to_vec(&Order::Song { song, is: None }).unwrap();
+    let says = |of: &mut Sealer, song| {
+        let sealed = of.seal(Channel::Orders, 0, &order(song)).unwrap();
+        Message::binary(frame(Channel::Orders, 0, &sealed))
+    };
+    let (first, second) = (says(&mut host, 1), says(&mut host, 2));
+    let other = |seat: &str| Message::text(IN.replace("aaaa", seat));
+    for message in [
+        first.clone(),
+        first.clone(),
+        other("bbbb"),
+        first.clone(),
+        second.clone(),
+        // A host that comes again is another one.
+        says(&mut again, 3),
+        other("cccc"),
+        first.clone(),
+        second.clone(),
+    ] {
+        ws.send(message).await.unwrap();
+    }
+    // Nor in another connection, once there is no place for them.
+    drop(ws);
+    let mut ws = server.came.recv().await.unwrap();
+    for message in [first, second, says(&mut host, 4)] {
+        ws.send(message).await.unwrap();
+    }
+    let mut heard = Vec::new();
+    while heard.last() != Some(&4) {
+        if let News::Ordered(0, Order::Song { song, .. }) = news.recv().await.unwrap() {
+            heard.push(song);
+        }
+    }
+    assert_eq!(heard, [1, 2, 3, 4]);
+    link.leave().await;
 }
