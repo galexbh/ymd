@@ -10,11 +10,20 @@
 //!   that is being tried is closed.
 //! - The points of a song are here too, with the lyrics that they are of. A song that was closed
 //!   after a long pause leaves them, for whoever opens it again right after with the same ones.
+//! - A song can be sung for others ([`sharing`]), and there can be one that somebody else sings
+//!   ([`heard`]).
 //! - How it goes is told with its place held, so that it comes out in order and nothing is said of
 //!   what was closed. Who hears it must not ask for anything.
 
+mod heard;
+mod sharing;
+
+pub use heard::{Copy, Goes, OpenedHeard};
+pub use sharing::{Ended, Out, Shared};
+
 use super::check;
-use super::score::{Heard, Loudness, Score, CLEAR, USUAL};
+use super::score::{self, Loudness, Score, CLEAR, USUAL};
+use super::share::Voice;
 use super::sing::{self, End};
 use super::talk::{DELAYS, NAME};
 use crate::addon::program::Failure;
@@ -25,6 +34,8 @@ use crate::model::{
     SingPause, SingPhase, SingScore, SingState, SingVoice, SongMark, SoundCheck, SoundCheckKind,
     SoundCheckPhase,
 };
+use heard::{Heard, Volume};
+use sharing::Sharing;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::{mpsc, watch};
@@ -96,6 +107,8 @@ struct Song {
     state: SingState,
     folder: JobId,
     singer: Option<Singer>,
+    /// It is sung for others.
+    sharing: Option<Sharing>,
     orders: mpsc::Sender<SingOrder>,
     _alive: watch::Sender<()>,
 }
@@ -103,6 +116,9 @@ struct Song {
 impl Song {
     fn count(&mut self, last: Option<LineVerdict>) {
         self.state.score = self.singer.as_ref().map(|singer| singer.told(last));
+        if let Some(sharing) = &mut self.sharing {
+            sharing.score(self.state.ms, self.state.score.as_ref());
+        }
     }
 
     fn last(&self) -> Option<LineVerdict> {
@@ -121,6 +137,7 @@ struct Trial {
 enum On {
     Song(Box<Song>),
     Trial(Box<Trial>),
+    Heard(Box<Heard>),
 }
 
 impl On {
@@ -128,6 +145,16 @@ impl On {
         match self {
             Self::Song(song) => &song.state.run_id,
             Self::Trial(trial) => &trial.state.run_id,
+            Self::Heard(heard) => &heard.state.run_id,
+        }
+    }
+
+    /// The folder of the song that sounds.
+    fn folder(&self) -> Option<&JobId> {
+        match self {
+            Self::Song(song) => Some(&song.folder),
+            Self::Heard(heard) => Some(&heard.copy.folder),
+            Self::Trial(_) => None,
         }
     }
 }
@@ -151,6 +178,10 @@ struct Place {
     /// How loud who sings is with each microphone. The empty name is the one that the system uses:
     /// no other has it.
     usual: HashMap<String, f32>,
+    /// How loud those who sing somewhere else are heard.
+    volume: Volume,
+    /// The last one of them that was closed, or that ended.
+    over: Option<JobId>,
 }
 
 impl Place {
@@ -216,6 +247,7 @@ impl Stage {
         match place.on.take() {
             Some(On::Song(song)) => self.end(*song, |_| {}),
             Some(On::Trial(trial)) => self.end_trial(place, *trial, |_| {}),
+            Some(On::Heard(heard)) => self.end_heard(*heard, |_| {}),
             None => {}
         }
     }
@@ -225,6 +257,8 @@ impl Stage {
         (song.state.why, song.state.microphone) = (None, false);
         how(&mut song.state);
         (self.announce)(Told::Song(&song.state));
+        // Whoever closes it for another reason says so before.
+        song.stops_sharing(Ended::Cut);
     }
 
     fn end_trial(&self, place: &mut Place, trial: Trial, how: impl FnOnce(&mut SoundCheck)) {
@@ -266,6 +300,7 @@ impl Stage {
         folder: JobId,
         singer: Option<Singer>,
         after: Option<JobId>,
+        out: Option<Out>,
     ) -> Option<Opened<SingState>> {
         let mut place = self.lock();
         if place.closed {
@@ -304,10 +339,12 @@ impl Stage {
                 why: None,
                 microphone: false,
                 score: None,
+                remote: false,
                 error: None,
             },
             folder,
             singer,
+            sharing: out.map(Sharing::new),
             orders,
             _alive: alive,
         };
@@ -370,7 +407,7 @@ impl Stage {
     /// Closes the song, if it is one of those. It is known by its folder.
     pub fn close(&self, which: impl Fn(&JobId) -> bool) {
         let mut place = self.lock();
-        if matches!(&place.on, Some(On::Song(song)) if which(&song.folder)) {
+        if place.on.as_ref().and_then(On::folder).is_some_and(which) {
             self.clear(&mut place);
         }
     }
@@ -406,10 +443,7 @@ impl Stage {
 
     /// The folder of the song.
     pub fn now(&self) -> Option<JobId> {
-        match &self.lock().on {
-            Some(On::Song(song)) => Some(song.folder),
-            _ => None,
-        }
+        self.lock().on.as_ref().and_then(On::folder).copied()
     }
 
     /// Gives an order to what there is, and says whether it gets it. One for something that is over
@@ -418,9 +452,18 @@ impl Stage {
     pub fn order(&self, run_id: &JobId, order: SingOrder) -> CmdResult<bool> {
         let mut place = self.lock();
         let hidden = place.hidden;
-        let on = place.on.as_mut().filter(|on| on.run_id() == run_id);
+        if place.on.as_ref().is_some_and(|on| on.run_id() != run_id) {
+            return Ok(matches!(order, SingOrder::Stop));
+        }
+        if let Some(On::Heard(_)) = place.on {
+            return self.order_heard(&mut place, &order);
+        }
+        let on = place.on.as_mut();
         if matches!(order, SingOrder::Stop) {
-            if on.is_some() {
+            if let Some(On::Song(song)) = on {
+                song.stops_sharing(Ended::Left);
+            }
+            if place.on.is_some() {
                 self.clear(&mut place);
             }
             return Ok(true);
@@ -429,6 +472,12 @@ impl Stage {
             return Ok(false);
         }
         let sent = match on {
+            // The others would hear it jump, and it would be another song than theirs.
+            Some(On::Song(song))
+                if song.sharing.is_some() && matches!(order, SingOrder::Seek { .. }) =>
+            {
+                return Ok(false)
+            }
             Some(On::Song(song)) => {
                 let order = match order {
                     // It is only for the points.
@@ -473,13 +522,16 @@ impl Stage {
                     singer.score.restart(signed(ms));
                     singer.whole = ms == 0;
                 }
+                if let Some(sharing) = &mut song.sharing {
+                    sharing.restart();
+                }
                 return song.count(None);
             }
             sing::News::Voice { ms, note, level } => {
                 let Some(singer) = &mut song.singer else {
                     return;
                 };
-                let heard = singer.score.hear(Heard {
+                let heard = singer.score.hear(score::Heard {
                     ms: signed(ms),
                     note: note.map(|note| note as f32),
                     level: level as f32,
@@ -491,7 +543,21 @@ impl Stage {
                     level,
                     heard,
                 };
+                if let Some(sharing) = &mut song.sharing {
+                    sharing.voice(Voice {
+                        ms,
+                        note,
+                        level,
+                        heard,
+                    });
+                }
                 return (self.announce)(Told::Voice(&voice));
+            }
+            sing::News::Sound { ms, opus } => {
+                if let Some(sharing) = &mut song.sharing {
+                    sharing.sound(ms, opus);
+                }
+                return;
             }
             sing::News::Playing { ms, microphone } => {
                 if !microphone {
@@ -511,6 +577,9 @@ impl Stage {
         // A voice comes that much later than what it was sung with.
         let late = song.singer.as_ref().map_or(0, |singer| singer.delay.max(0));
         self.count(song, signed(ms) - i64::from(late));
+        if song.state.phase == SingPhase::Paused {
+            song.shares_pause();
+        }
     }
 
     /// Tells the points, and how each line that is over went, one by one.
@@ -532,11 +601,18 @@ impl Stage {
     pub fn over(&self, run_id: &JobId, total: u64) -> Option<Feat> {
         let mut place = self.lock();
         let song = place.song(run_id)?;
-        song.singer.as_ref()?;
-        (song.state.ms, song.state.at) = (total, now());
-        song.state.microphone = false;
-        // Every line ends before this.
-        self.count(song, i64::MAX);
+        if song.singer.is_some() {
+            (song.state.ms, song.state.at) = (total, now());
+            song.state.microphone = false;
+            // Every line ends before this.
+            self.count(song, i64::MAX);
+        }
+        if song.sharing.is_some() {
+            song.shares_end();
+            song.stops_sharing(Ended::Sung(song.state.score.clone()));
+            // The lyrics are not those of the song.
+            return None;
+        }
         let singer = song.singer.as_ref().filter(|singer| singer.whole)?;
         let points = song.state.score.as_ref()?.points;
         (points > 0).then(|| Feat {
@@ -564,7 +640,8 @@ impl Stage {
         let Some(On::Song(mut song)) = on else {
             return;
         };
-        if matches!(ended, Ok(End::Alone)) {
+        // One that is for others is sung again from its start, with another number.
+        if matches!(ended, Ok(End::Alone)) && song.sharing.is_none() {
             place.kept = Some(Kept {
                 run_id: *run_id,
                 item_id: song.state.item_id,
@@ -669,7 +746,7 @@ mod tests {
                 hears.lock().unwrap().push(state.phase);
             }
         });
-        let song = stage.open(1, JobId::new_v4(), None, None).unwrap();
+        let song = stage.open(1, JobId::new_v4(), None, None, None).unwrap();
         for _ in 0..ORDERS {
             stage.order(&song.state.run_id, SingOrder::Pause).unwrap();
         }

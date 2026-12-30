@@ -33,6 +33,16 @@ pub struct Song {
     pub lyrics: Lyrics,
 }
 
+/// A video as yt-dlp names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Origin {
+    /// The site: `extractor_key`.
+    pub extractor: String,
+    /// Its id there.
+    pub id: String,
+    pub title: String,
+}
+
 /// A value kept with the name it has for the window.
 fn named<T: DeserializeOwned>(name: String) -> anyhow::Result<T> {
     Ok(serde_json::from_value(serde_json::Value::String(name))?)
@@ -146,6 +156,35 @@ impl History {
             })
         })
         .transpose()
+    }
+
+    /// Where an entry came from, if it is a whole video of a site and ymd knows which one.
+    pub fn origin(&self, item_id: i64) -> anyhow::Result<Option<Origin>> {
+        let origin = self.conn().query_row(
+            "SELECT extractor, video_id, title FROM downloads
+             WHERE id = ?1 AND clip = 0 AND extractor IS NOT NULL AND video_id IS NOT NULL",
+            [item_id],
+            |r| {
+                Ok(Origin {
+                    extractor: r.get(0)?,
+                    id: r.get(1)?,
+                    title: r.get(2)?,
+                })
+            },
+        );
+        Ok(origin.optional()?)
+    }
+
+    /// The entries with a song made from a video of a site, from the last one that was prepared.
+    pub fn songs_from(&self, extractor: &str, id: &str) -> anyhow::Result<Vec<i64>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT item_id FROM songs JOIN downloads ON id = item_id
+             WHERE clip = 0 AND video_id = ?1 AND extractor = ?2 COLLATE NOCASE
+             ORDER BY prepared_at DESC, item_id DESC",
+        )?;
+        let items = stmt.query_map([id, extractor], |r| r.get(0))?;
+        Ok(items.collect::<Result<_, _>>()?)
     }
 
     pub fn has_song(&self, item_id: i64) -> anyhow::Result<bool> {

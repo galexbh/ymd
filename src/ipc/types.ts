@@ -350,6 +350,18 @@ export type ErrorCode =
   | "gallery_untrusted"
   /** something of a character failed for a reason that is not of its drawing */
   | "character_failed"
+  /** it is not the invitation to a room, or it goes to a place where there cannot be one */
+  | "room_invitation"
+  /** the room is over, or its invitation is no longer good */
+  | "room_not_found"
+  /** the server of the room does not answer */
+  | "room_unreachable"
+  /** the server gave all that is free in a day. `detail` is when it starts again (RFC 3339) */
+  | "room_limit"
+  /** there is no server to open rooms in */
+  | "room_server_missing"
+  /** the copy of the song that there is here is another version than that of the host */
+  | "room_other_version"
   /** Telegram does not accept the key of the bot, or it is no longer in the keychain */
   | "telegram_key"
   /** another program gets the messages of the bot */
@@ -364,6 +376,20 @@ export type ErrorCode =
   | "telegram_unreachable"
   /** something of Telegram failed for a reason without a code of its own */
   | "telegram_failed"
+  /** the person did not give the permission of Cloudflare: they said no, closed the page or let the
+   * time pass */
+  | "cloudflare_denied"
+  /** the permission does not do: it is not enough, it is for another account or it is not good any
+   * more */
+  | "cloudflare_permission"
+  /** there is no way to Cloudflare from here */
+  | "cloudflare_unreachable"
+  /** the address of the Cloudflare account was not confirmed yet */
+  | "cloudflare_email"
+  /** the account has something else with the name of the server */
+  | "cloudflare_name_taken"
+  /** something of Cloudflare failed for a reason without a code of its own */
+  | "cloudflare_failed"
   | "unknown";
 
 export interface JobError {
@@ -595,8 +621,8 @@ export interface SeparationOptions {
 export const LYRICS_MAX = 20_000;
 
 /** Where the lyrics came from: a person who wrote them on the site, the person who uses ymd, or
- * what a program heard. */
-export type LyricsSource = "written" | "found" | "pasted" | "draft";
+ * what a program heard. `room`: those of the host of an online room, who had the song first. */
+export type LyricsSource = "written" | "found" | "pasted" | "draft" | "room";
 /** Whether each word has its time, or only the whole line. */
 export type LyricsMarks = "words" | "lines";
 
@@ -967,13 +993,17 @@ export interface SingState {
   ms: number;
   at: number;
   /** why it stopped: it was asked, there is no way to the speakers or to the microphone, the system
-   * does not let ymd use that one, or nobody was there. With `ended`, `silence` says that it was
-   * closed after a long pause, and null that the song is over. */
-  why: "asked" | "output" | "microphone" | "permission" | "silence" | null;
+   * does not let ymd use that one, nobody was there, or the voice of who sings somewhere else does
+   * not arrive (`waiting`). With `ended`, `silence` says that it was closed after a long pause, and
+   * null that the song is over. */
+  why: "asked" | "output" | "microphone" | "permission" | "silence" | "waiting" | null;
   /** whether the microphone is open */
   microphone: boolean;
   /** null when it is sung without points */
   score: SingScore | null;
+  /** Somebody else sings it in an online room, and here it is heard: it only takes `volume`,
+   * `alive` and `stop`. */
+  remote: boolean;
   error: JobError | null;
 }
 
@@ -990,6 +1020,220 @@ export type SingOrder =
   /** the screen is still in view: without an order for two seconds, the song stops */
   | { do: "alive" }
   | { do: "stop" };
+
+// ───────────── Rooms ─────────────
+/** Where the server of the rooms is on its way to the Cloudflare account of the person. To take it
+ * away, it goes from `account` to `giving_back`. */
+export type RoomServerStep =
+  /** waiting for the person to agree in the browser, which ymd opened. `RoomServer.page` opens it
+   * again */
+  | "browser"
+  /** waiting for the person to create a permission in `RoomServer.page`, which ymd did not open, and
+   * to copy it. `roomServerPaste` gives it too */
+  | "token"
+  /** looking at which accounts the permission is for */
+  | "account"
+  /** waiting for one of `RoomServer.accounts`: `roomServerMake` with it goes on */
+  | "choice"
+  /** the name that every server of the account ends in */
+  | "address"
+  | "upload"
+  /** it is there, and does not answer yet */
+  | "starting"
+  /** without it ymd can do nothing else in the account. Whatever happened, this comes before it is
+   * told */
+  | "giving_back";
+
+export type RoomServerState =
+  | { kind: "none" }
+  /** it is being put there, or taken away */
+  | { kind: "making"; step: RoomServerStep }
+  /** `name` is `ymd-rooms.<account>.workers.dev`; `outdated`: this ymd brings a newer one */
+  | { kind: "ready"; name: string; outdated: boolean }
+  /** the last try, and the step that did not go well. The server there was, if any, is still there:
+   * `roomServerCancel` forgets the failure and shows it */
+  | { kind: "failed"; step: RoomServerStep; error: JobError };
+
+/** An account of Cloudflare the server can go in. */
+export interface RoomAccount {
+  id: string;
+  name: string;
+}
+
+/** The server of the rooms of the person. Payload of `EVT_ROOM_SERVER`. */
+export interface RoomServer {
+  state: RoomServerState;
+  /** the permission can be given with a button of Cloudflare. If not, the only way is to create it
+   * there and copy it */
+  signsIn: boolean;
+  /** the permission of now, or the one that was left, is one that the person copied */
+  byHand: boolean;
+  /** the ones to choose from, in `choice` */
+  accounts: RoomAccount[];
+  /** the one it goes in, once it is known. Also after a failure */
+  account: RoomAccount | null;
+  /** the name the server will have, once it is known. Also after a failure */
+  address: string | null;
+  /** what there is to open now in Cloudflare: where the permission is given or, with `leftover`,
+   * where it is deleted */
+  page: string | null;
+  /** a permission is still good and only the person can delete it. Until they say that they did, with
+   * `roomServerForgetPermission` */
+  leftover: boolean;
+}
+
+/** A character of ymd or of its gallery, by its name there. */
+export interface RoomCharacter {
+  id: string;
+  version: number;
+}
+
+/** Who opens a room or comes into one. */
+export interface RoomMe {
+  name: string;
+  character: RoomCharacter | null;
+}
+
+export type RoomOut =
+  /** the host did not let them in */
+  | "refused"
+  /** the host put them out */
+  | "put_out"
+  /** its time is over, or the host closed it */
+  | "over"
+  /** there is no place for more people */
+  | "full"
+  /** the server saw something that no ymd does */
+  | "rude"
+  /** they came in again from another computer */
+  | "replaced"
+  /** the connection was lost, and did not come back in time */
+  | "lost"
+  /** the server gave all that is free in a day */
+  | "limit";
+
+export type RoomPhase =
+  | { kind: "connecting" }
+  /** until the host lets them in */
+  | { kind: "waiting" }
+  | { kind: "in" }
+  /** without a connection: ymd tries to come back by itself */
+  | { kind: "lost" }
+  /** with `limit`, `until` is when it starts again: milliseconds since 1970 */
+  | { kind: "out"; why: RoomOut; until: number | null };
+
+/** How the copy that somebody has of the song of the room is. */
+export type RoomCopy =
+  /** they do not have it, or it is not prepared */
+  | { kind: "missing" }
+  /** from 0 to 1, of what it is doing now */
+  | { kind: "preparing"; progress: number | null }
+  /** looking at whether it is the same recording as that of the host */
+  | { kind: "checking" }
+  /** it is another version */
+  | { kind: "other" }
+  | { kind: "ready" };
+
+export interface RoomPerson {
+  /** the host is always 0 */
+  id: number;
+  name: string;
+  character: RoomCharacter | null;
+  /** they lost the connection, and their place waits for them until then: milliseconds since 1970 */
+  awayUntil: number | null;
+  /** they only want to listen: they are in no plan of who sings */
+  listens: boolean;
+  copy: RoomCopy;
+}
+
+/** Somebody at the door. */
+export interface RoomKnock {
+  /** for `roomAdmit` and `roomRefuse`; inside they will have another number */
+  call: number;
+  name: string;
+  character: RoomCharacter | null;
+}
+
+export interface RoomSong {
+  /** `HistoryItem.id` of the copy of this computer, once it is in the catalog */
+  itemId: number | null;
+  title: string;
+  ms: number;
+  /** the name of the site that it is of */
+  site: string;
+  /** ymd can download it by itself. If not, whoever does not have it has to look for it there. */
+  gettable: boolean;
+  /** why `roomGetSong` could not */
+  error: JobError | null;
+}
+
+export type RoomTurnState =
+  | "next"
+  | "singing"
+  | "done"
+  /** they passed, the host skipped it or stopped, or they left the room */
+  | "left";
+
+export interface RoomTurn {
+  turn: number;
+  /** `RoomPerson.id` */
+  who: number;
+  /** they may no longer be there when the table is shown */
+  name: string;
+  state: RoomTurnState;
+  /** While they sing, only whoever cannot hear them gets it here: the others have it in the
+   * `SingState` of what they hear. */
+  score: SingScore | null;
+}
+
+/** An online room, as it is seen from here. Payload of `EVT_ROOM_UPDATE`. */
+export interface Room {
+  roomId: string;
+  phase: RoomPhase;
+  /** the name of its server */
+  server: string;
+  /** `RoomPerson.id`: 0 for the host, and for who is not in yet */
+  me: number;
+  host: boolean;
+  /** when its time is over, in milliseconds since 1970; 0 until it is known */
+  endsAt: number;
+  /** only for the host. It is another one when somebody is put out. */
+  invitation: string | null;
+  people: RoomPerson[];
+  knocks: RoomKnock[];
+  song: RoomSong | null;
+  difficulty: SingDifficulty;
+  /** Who sings and in which order. While it is played, the first one that is not over is the one who
+   * sings. */
+  turns: RoomTurn[];
+  /** from `roomStart` until every turn is over, or the host stops it */
+  playing: boolean;
+  /** nobody hears who sings here: only their points go out */
+  muted: boolean;
+}
+
+/** What the song of a room is sung with, which is the same for everybody. Its places are those of the
+ * copy of this computer, if it has one that is the same song. */
+export interface RoomSheet {
+  /** how long the song is, in milliseconds */
+  ms: number;
+  marks: LyricsMarks;
+  lines: LyricLine[];
+  notes: KaraokeNote[];
+}
+
+/** How somebody sings their turn in a room. The song, the difficulty and the name are those of the
+ * room. */
+export interface RoomSingRequest {
+  /** from 0 to 1 */
+  music: number;
+  /** that of the original voice */
+  voice: number;
+  /** `SoundDevice.id`; null for the one that the system uses */
+  microphone: string | null;
+  /** `SingTurn.delay` */
+  delay: number;
+}
 
 // ───────────── Telegram ─────────────
 export type TelegramStage =
@@ -1153,6 +1397,8 @@ export const EVT_KARAOKE_SONGS = "karaoke://songs";
 export const EVT_KARAOKE_SING = "karaoke://sing";
 export const EVT_KARAOKE_VOICE = "karaoke://voice";
 export const EVT_KARAOKE_CHECK = "karaoke://check";
+export const EVT_ROOM_UPDATE = "room://update";
+export const EVT_ROOM_SERVER = "room://server";
 export const EVT_TELEGRAM_STATUS = "telegram://status";
 export const EVT_TELEGRAM_SEND = "telegram://send";
 export const EVT_DEPS_PROGRESS = "deps://progress";

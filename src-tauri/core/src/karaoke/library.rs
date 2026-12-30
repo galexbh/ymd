@@ -127,13 +127,24 @@ pub fn melody(folder: &Path) -> CmdResult<Melody> {
         notes,
     } = read(folder, SHEET)?;
     let total = Sheet { version, ms }.length()?;
-    let total = i64::try_from(total + ROUNDING).unwrap_or(i64::MAX);
     let wrong = |what: &str| damaged(format!("{SHEET} has {what}"));
-    let long = i64::try_from(melody.pitch.len()).unwrap_or(i64::MAX);
-    if melody.pitch.len() != melody.sure.len() || long > total / STEP {
-        return Err(wrong("a melody that is not as long as it"));
+    melody_of(total, melody.pitch, melody.sure, notes).map_err(wrong)
+}
+
+/// A melody out of its numbers, if somebody can sing it in a song that lasts `ms`. If not, what it
+/// has. How sure each moment is goes from 0 to 100.
+pub fn melody_of(
+    ms: u64,
+    pitch: Vec<Option<f32>>,
+    sure: Vec<f32>,
+    notes: Vec<(u64, u64, f32)>,
+) -> Result<Melody, &'static str> {
+    let total = i64::try_from(ms.saturating_add(ROUNDING)).unwrap_or(i64::MAX);
+    let long = i64::try_from(pitch.len()).unwrap_or(i64::MAX);
+    if pitch.len() != sure.len() || long > total / STEP {
+        return Err("a melody that is not as long as it");
     }
-    let moments = melody.pitch.into_iter().zip(melody.sure);
+    let moments = pitch.into_iter().zip(sure);
     let moments = moments.map(|(pitch, sure)| Moment {
         pitch,
         sure: sure / 100.0,
@@ -144,7 +155,7 @@ pub fn melody(folder: &Path) -> CmdResult<Melody> {
             && (0.0..=1.0).contains(&moment.sure)
     };
     if !moments.iter().all(sung) {
-        return Err(wrong("a melody that nobody can sing"));
+        return Err("a melody that nobody can sing");
     }
     let mut last = 0;
     let notes = notes.into_iter().map(|(start, end, pitch)| {
@@ -155,7 +166,7 @@ pub fn melody(folder: &Path) -> CmdResult<Melody> {
         sung.then_some(Note { start, end, pitch })
     });
     let notes = notes.collect::<Option<_>>();
-    let notes = notes.ok_or_else(|| wrong("notes that make no sense"))?;
+    let notes = notes.ok_or("notes that make no sense")?;
     Ok(Melody { moments, notes })
 }
 
@@ -179,11 +190,17 @@ pub fn pulse(folder: &Path) -> CmdResult<KaraokePulse> {
     if !beats.as_ref().is_none_or(steady) {
         return Err(wrong("a pulse that nobody can follow"));
     }
-    let long = u64::try_from(loudness.len()).unwrap_or(u64::MAX);
-    if long > total / LOUDNESS_STEP || !loudness.iter().all(|loud| (0.0..=1.0).contains(loud)) {
+    if !is_loudness(ms, &loudness) {
         return Err(wrong("music that cannot be that loud"));
     }
     Ok(KaraokePulse { beats, loudness })
+}
+
+/// Whether the music of a song that lasts `ms` can be that loud.
+pub fn is_loudness(ms: u64, loudness: &[f64]) -> bool {
+    let long = u64::try_from(loudness.len()).unwrap_or(u64::MAX);
+    long <= ms.saturating_add(ROUNDING) / LOUDNESS_STEP
+        && loudness.iter().all(|loud| (0.0..=1.0).contains(loud))
 }
 
 /// What was heard in the song. May block (disk).

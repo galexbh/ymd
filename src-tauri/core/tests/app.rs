@@ -22,6 +22,7 @@ use ymd_core::model::{
     SeparationStage, Settings, SiteCredential, TranscribeRequest, TranscriptStage,
 };
 use ymd_core::paths::exe_name;
+use ymd_core::rooms::RoomsEnv;
 use ymd_core::ytdlp::progress::SavedFile;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
@@ -444,6 +445,28 @@ async fn the_window_is_told_what_happens_to_a_download() {
         (&json!(second.id), &json!("done"))
     );
     assert!(app.jobs.list().is_empty());
+}
+
+/// What a room asks for is only its sound, and it comes even if it was downloaded and deleted once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_song_of_a_room_is_a_download_like_any_other() {
+    let home = Home::new();
+    let (app, shell) = home.open();
+    for (usual, archive, preset) in [
+        ("best", false, "m4a"),
+        ("mp3-320", false, "mp3-320"),
+        ("best", true, "other-m4a"),
+    ] {
+        app.core.update_settings(|settings| {
+            settings.default_preset_id = usual.into();
+            settings.use_download_archive = archive;
+        });
+        let id = app.core.download("fake://success").await.unwrap();
+        until(&app, &id, JobStage::Done).await;
+        assert_eq!(app.jobs.job(&id).unwrap().preset_id, preset);
+    }
+    assert!(shell.names().contains(&"job://update"));
+    assert!(app.rooms.room().is_none());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -13,6 +13,8 @@
 //! - An original without a voice ([`original`]) has nothing to compare: it is sung with its words, and
 //!   without a microphone.
 //! - Who sings on the stage can be drawn by others ([`characters`]). It is only to be seen.
+//! - It can also be sung for others who are somewhere else, and heard when they do ([`together`],
+//!   [`share`], [`hear`]).
 //! - Nothing asks a site for anything until somebody wants the options of a song, looks for its
 //!   lyrics or prepares it.
 //! - The logs only get how something ended and its error code: no titles, no paths, not a word of
@@ -22,6 +24,7 @@ pub mod characters;
 pub mod check;
 pub mod devices;
 pub mod engine;
+pub mod hear;
 pub mod library;
 pub mod lrclib;
 pub mod lyrics;
@@ -29,10 +32,12 @@ pub mod melody;
 pub mod original;
 pub mod prepare;
 pub mod score;
+pub mod share;
 pub mod sing;
 pub mod stage;
-mod talk;
+pub(crate) mod talk;
 pub mod timing;
+pub mod together;
 
 use crate::addon::program::{Failure, Limits};
 use crate::addon::runs::Runs;
@@ -50,7 +55,7 @@ use crate::model::{
     SoundCheckRequest, SoundDevices,
 };
 use score::Score;
-use stage::{Feat, Opened, Singer, Stage, Told};
+use stage::{Feat, Opened, Out, Singer, Stage, Told};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -93,6 +98,11 @@ pub trait KaraokeEnv: Send + Sync + 'static {
     fn pretend(&self) -> Vec<std::ffi::OsString> {
         Vec::new()
     }
+    /// The same when it plays what somebody else sings, which needs no microphone.
+    #[cfg(feature = "test-support")]
+    fn pretend_to_hear(&self) -> Vec<std::ffi::OsString> {
+        Vec::new()
+    }
 }
 
 /// How long the programs may go without saying what is expected.
@@ -110,6 +120,23 @@ impl Default for Patience {
             sing: sing::LIMITS,
         }
     }
+}
+
+/// A song to be opened.
+struct Playing {
+    exe: PathBuf,
+    item_id: i64,
+    folder: JobId,
+    /// How long it is.
+    total: u64,
+    singer: Option<Singer>,
+    after: Option<JobId>,
+    music: f64,
+    voice: f64,
+    microphone: Option<String>,
+    delay: i32,
+    /// Where what others hear goes.
+    out: Option<Out>,
 }
 
 pub struct Karaoke {
@@ -430,7 +457,7 @@ impl Karaoke {
         is_device(turn.as_ref().and_then(|turn| turn.microphone.as_deref()))?;
         let exe = self.program().await?;
         let me = Arc::clone(self);
-        let (folder, song, total, singer, (microphone, delay)) = blocking(move || {
+        let (folder, total, singer, (microphone, delay)) = blocking(move || {
             let song = me.env.history().song(item_id)?.ok_or_else(not_prepared)?;
             let place = library::folder(&me.env.songs_dir(), &song.folder);
             let total = library::length(&place)?;
@@ -440,10 +467,41 @@ impl Karaoke {
                 .map(|turn| (turn.microphone.clone(), turn.delay));
             let singer = turn.map(|turn| me.singer(turn, song.lyrics, &place));
             let singer = singer.transpose()?;
-            Ok((song.folder, place, total, singer, ear.unwrap_or_default()))
+            Ok((song.folder, total, singer, ear.unwrap_or_default()))
         })
         .await?;
-        let opened = self.stage.open(item_id, folder, singer, after);
+        self.play(Playing {
+            exe,
+            item_id,
+            folder,
+            total,
+            singer,
+            after,
+            music,
+            voice,
+            microphone,
+            delay,
+            out: None,
+        })
+    }
+
+    /// Opens a song and leaves it working.
+    fn play(self: &Arc<Self>, playing: Playing) -> CmdResult<SingState> {
+        let Playing {
+            exe,
+            item_id,
+            folder,
+            total,
+            singer,
+            after,
+            music,
+            voice,
+            microphone,
+            delay,
+            out,
+        } = playing;
+        let share = out.as_ref().map(|out| out.voice.clone());
+        let opened = self.stage.open(item_id, folder, singer, after, out);
         let Opened {
             state,
             gone,
@@ -451,13 +509,14 @@ impl Karaoke {
         } = opened.ok_or_else(closing)?;
         let request = sing::Request {
             exe,
-            song,
+            song: library::folder(&self.env.songs_dir(), &folder),
             total,
             from: state.ms,
             music,
             voice,
             microphone,
             delay,
+            share,
             limits: self.patience.sing,
             #[cfg(feature = "test-support")]
             pretend: self.env.pretend(),
@@ -663,7 +722,7 @@ fn is_device(id: Option<&str>) -> CmdResult<()> {
 }
 
 /// The name of who sings, as it can be shown: a short line.
-fn name_of(name: &str) -> String {
+pub fn name_of(name: &str) -> String {
     let words = lyrics::plain(name);
     let name: String = words.chars().take(NAME_CHARS).collect();
     name.trim_end().to_owned()

@@ -528,6 +528,7 @@ export class MockKaraoke {
       why: null,
       microphone: false,
       score: left ? left.sing.score && { ...left.sing.score, last: null } : this.turn && NOTHING,
+      remote: false,
       error: null,
     };
     this.lastOrder = this.host.clock.now();

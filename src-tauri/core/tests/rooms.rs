@@ -1,0 +1,17 @@
+//! The rooms from end to end: several ymds in this computer, and a server that does what the one of
+//! Cloudflare does (`rooms/server.rs`). Nothing here connects to anywhere else, and nothing sounds.
+#![cfg(feature = "test-support")]
+
+#[path = "rooms/server.rs"]
+mod server;
+#[path = "rooms/ymd.rs"]
+mod ymd;
+
+#[path = "rooms/coming.rs"]
+mod coming;
+#[path = "rooms/getting.rs"]
+mod getting;
+#[path = "rooms/real.rs"]
+mod real;
+#[path = "rooms/turns.rs"]
+mod turns;

@@ -4,8 +4,10 @@
 //! - It pauses by itself when nobody says that the song is still in view, and ends when nobody has
 //!   for a while. Pausing closes the microphone.
 //! - What the program says is not trusted: it has a limit, and so has the time it takes to answer.
-//! - Of a voice, ymd only gets its note and how loud it is.
+//! - Of a voice, ymd only gets its note and how loud it is, unless it is for others: then it gets the
+//!   voice too, compressed, and only while who sings wants to be heard.
 
+use super::share::Packet;
 use super::talk::{self, failed, DELAYS};
 use crate::addon::program::{Failure, Limits, PROTOCOL};
 use crate::addon::{Gone, Stop};
@@ -15,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::process::{ChildStdin, ChildStdout};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior};
 
 /// How far from where it was sent the song can be when it says that it is there, in milliseconds.
@@ -45,6 +47,9 @@ pub struct Request {
     pub microphone: Option<String>,
     /// How late a voice comes, in milliseconds.
     pub delay: i32,
+    /// It is sung for others, and whether they hear the voice. Without this it never leaves the
+    /// program.
+    pub share: Option<watch::Receiver<bool>>,
     pub limits: Limits,
     /// More arguments, such as a file in the place of the microphone.
     #[cfg(feature = "test-support")]
@@ -66,6 +71,11 @@ pub enum News {
         ms: u64,
         note: Option<f64>,
         level: f64,
+    },
+    /// A tenth of a second for others. It can begin a little before the song does.
+    Sound {
+        ms: i64,
+        opus: Vec<Packet>,
     },
 }
 
@@ -97,6 +107,10 @@ enum Said {
         note: Option<f64>,
         level: f64,
     },
+    Sound {
+        ms: i64,
+        opus: Vec<Packet>,
+    },
     Paused {
         ms: u64,
         #[serde(default)]
@@ -126,6 +140,7 @@ enum Order {
     Seek { ms: u64 },
     Volume { music: f64, voice: f64 },
     Delay { ms: i32 },
+    Share { on: bool },
     Alive,
 }
 
@@ -147,7 +162,7 @@ impl Order {
     }
 }
 
-fn volume(much: f64) -> f64 {
+pub(super) fn volume(much: f64) -> f64 {
     if much.is_finite() {
         much.clamp(0.0, 1.0)
     } else {
@@ -172,9 +187,14 @@ pub async fn run(
     }
     let delay = req.delay.clamp(*DELAYS.start(), *DELAYS.end());
     command.args(["--delay", &delay.to_string()]);
+    let mut share = req.share.clone();
+    if let Some(share) = &mut share {
+        let heard = *share.borrow_and_update();
+        command.args(["--share", if heard { "1" } else { "0" }]);
+    }
     #[cfg(feature = "test-support")]
     command.args(&req.pretend);
-    let talk = |input, out| listen(req, input, out, orders, tell);
+    let talk = |input, out| listen(req, input, out, (orders, share), tell);
     talk::with(command, talk, gone).await
 }
 
@@ -209,7 +229,9 @@ impl Waiting {
             Order::Play { .. } => self.wanted = Some(true),
             Order::Pause => self.wanted = Some(false),
             Order::Seek { ms } => (self.sent, self.back) = (Some(ms), false),
-            Order::Volume { .. } | Order::Delay { .. } | Order::Alive => return,
+            Order::Volume { .. } | Order::Delay { .. } | Order::Share { .. } | Order::Alive => {
+                return
+            }
         }
         self.asked = Some(Duration::ZERO);
     }
@@ -261,12 +283,22 @@ impl Waiting {
     }
 }
 
+/// Whether the voice is for others, once that changes. Never if nobody can change it.
+async fn shares(share: &mut Option<watch::Receiver<bool>>) -> bool {
+    if let Some(on) = share {
+        if on.changed().await.is_ok() {
+            return *on.borrow_and_update();
+        }
+    }
+    std::future::pending().await
+}
+
 /// Gives the program its orders and hears what it says, until it is over.
 async fn listen(
     req: &Request,
     input: ChildStdin,
     out: ChildStdout,
-    mut orders: mpsc::Receiver<SingOrder>,
+    (mut orders, mut share): (mpsc::Receiver<SingOrder>, Option<watch::Receiver<bool>>),
     mut tell: impl FnMut(News),
 ) -> Result<End, Failure> {
     let mut said = std::pin::pin!(talk::said::<Said>(out));
@@ -282,6 +314,10 @@ async fn listen(
         .saturating_add(1000);
     loop {
         let line = tokio::select! {
+            on = shares(&mut share), if waiting.ready && input.is_some() => {
+                send(&mut input, &Order::Share { on }, &mut waiting, req.limits).await?;
+                continue;
+            }
             line = said.next() => line,
             order = orders.recv(), if waiting.ready && input.is_some() => {
                 let Some(order) = order else {
@@ -321,6 +357,7 @@ async fn listen(
             Said::Playing { .. }
             | Said::Position { .. }
             | Said::Voice { .. }
+            | Said::Sound { .. }
             | Said::Paused { .. }
             | Said::Done { .. }
                 if !waiting.ready =>
@@ -371,6 +408,15 @@ async fn listen(
                     tell(News::Voice { ms, note, level });
                 }
             }
+            Said::Sound { .. } if share.is_none() => {
+                return Err(failed("says a voice that nobody asked for"));
+            }
+            Said::Sound { ms, .. } if !(-1000..=beyond).contains(&ms) => {
+                return Err(failed("hears a voice out of the song"));
+            }
+            Said::Sound { ms, opus } if waiting.playing && waiting.asked.is_none() => {
+                tell(News::Sound { ms, opus });
+            }
             // Nobody asks it to: closing its input is what ends it.
             Said::Done { ended: false } => return Err(failed("left the song before its end")),
             Said::Done { ended: true } => {
@@ -380,7 +426,7 @@ async fn listen(
                 }
                 return Ok(End::Over);
             }
-            Said::Position { .. } | Said::Voice { .. } | Said::Other => {}
+            Said::Position { .. } | Said::Voice { .. } | Said::Sound { .. } | Said::Other => {}
         }
     }
 }

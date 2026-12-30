@@ -25,7 +25,7 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 anyhow = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "system-proxy", "stream", "json", "multipart"] }
 futures-util = "0.3"
 sha2 = "0.11"
@@ -47,10 +47,14 @@ tracing = "=0.1.45"
 tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["std", "fmt", "json", "registry"] }
 tracing-appender = "=0.2.6"
 tracing-log = { version = "=0.2.0", default-features = false, features = ["std", "log-tracer"] }
+base64 = "0.23"
 chacha20poly1305 = "0.11"
 getrandom = "0.4"
 # The signature of the gallery of characters. The updater of the app brings the same one.
 minisign-verify = "0.3"
+# The rooms of Karaoke. Only what speaks over a connection that is already open: `reqwest` opens it,
+# with the TLS and the proxy of everything else.
+tokio-tungstenite = { version = "=0.30.0", default-features = false }
 # The protocol of Telegram's own apps, for the files its Bot API does not take. Pinned: nobody has
 # audited them, and each version is reviewed before it comes in (see `telegram/direct.rs`). Only
 # what speaks it: neither their client, nor the database they can keep sessions in, nor proxies.
@@ -67,7 +71,6 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation"] }
 winreg = "0.56"
 
 [dev-dependencies]
-base64 = "0.23"
 # The other end of the protocol, for the servers of the tests. It is in the tree already.
 grammers-crypto = "=0.12.0"
 insta = { version = "1", features = ["yaml", "json"] }

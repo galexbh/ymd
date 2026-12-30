@@ -164,7 +164,8 @@
         "**/*.js",
         "scripts/**/*.mjs",
         "extension/scripts/**/*.mjs",
-        "extension/e2e/**/*.mjs"
+        "extension/e2e/**/*.mjs",
+        "rooms/**/*.mjs"
       ],
       "rules": {
         "constructor-super": "error",
@@ -308,6 +309,16 @@
       "env": {
         "browser": true,
         "node": false
+      }
+    },
+    {
+      "files": ["rooms/server.js"],
+      "env": {
+        "node": false,
+        "worker": true
+      },
+      "globals": {
+        "WebSocketPair": "readonly"
       }
     },
     {

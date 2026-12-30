@@ -32,10 +32,16 @@ import type {
   OwnedItem,
   PendingJob,
   ProbeResult,
+  Room,
+  RoomMe,
+  RoomServer,
+  RoomSheet,
+  RoomSingRequest,
   SeparateRequest,
   SeparationJob,
   SeparationOptions,
   Settings,
+  SingDifficulty,
   SingOrder,
   SingRequest,
   SingState,
@@ -223,6 +229,61 @@ export const api = {
   telegramCancelSend: (runId: string) => invoke<void>("telegram_cancel_send", { runId }),
   /** the runs under way or failed */
   telegramSends: () => invoke<TelegramSend[]>("telegram_sends"),
+
+  // rooms: their server
+  /** it does not connect */
+  roomServer: () => invoke<RoomServer>("room_server"),
+  /** puts it in the account of the person, or brings it up to date. In `choice`, `account` is the
+   * answer. `byHand`: with a permission that they copy. How it goes comes in `onRoomServer` */
+  roomServerMake: (account: string | null = null, byHand = false) =>
+    invoke<void>("room_server_make", { account, byHand }),
+  /** the permission, for who does not copy it */
+  roomServerPaste: (text: string) => invoke<void>("room_server_paste", { text }),
+  roomServerRemove: (byHand = false) => invoke<void>("room_server_remove", { byHand }),
+  /** stops it or, with nothing to stop, forgets what went wrong */
+  roomServerCancel: () => invoke<void>("room_server_cancel"),
+  /** the person deleted the permission that was left */
+  roomServerForgetPermission: () => invoke<void>("room_server_forget_permission"),
+
+  // rooms: how they go comes in `onRoomUpdate`
+  /** the one there is, or the one that ended and nobody left yet */
+  room: () => invoke<Room | null>("room"),
+  /** opens one in the server of the person */
+  roomOpen: (me: RoomMe) => invoke<Room>("room_open", { me }),
+  /** the name of the server that an invitation goes to. It does not connect */
+  roomRead: (invitation: string) => invoke<string>("room_read", { invitation }),
+  /** calls at the door */
+  roomJoin: (invitation: string, me: RoomMe) => invoke<Room>("room_join", { invitation, me }),
+  /** if it is of the host, it is over for everybody */
+  roomLeave: () => invoke<void>("room_leave"),
+  /** `RoomKnock.call`. Only the host, as all of these until `roomSkip` */
+  roomAdmit: (call: number) => invoke<void>("room_admit", { call }),
+  roomRefuse: (call: number) => invoke<void>("room_refuse", { call }),
+  /** the invitation is another one from then on */
+  roomPutOut: (id: number) => invoke<void>("room_put_out", { id }),
+  /** a song of Karaoke, or none */
+  roomSong: (itemId: number | null) => invoke<void>("room_song", { itemId }),
+  /** plans who sings, and in which order: nobody begins yet */
+  roomTurns: (who: number[], difficulty: SingDifficulty) =>
+    invoke<void>("room_turns", { who, difficulty }),
+  /** begins with what was planned, or again with the same people once everybody sang */
+  roomStart: () => invoke<void>("room_start"),
+  roomStop: () => invoke<void>("room_stop"),
+  /** `RoomTurn.turn`: one that is not over */
+  roomSkip: (turn: number) => invoke<void>("room_skip", { turn }),
+  /** gives up the own turn, before singing it or meanwhile */
+  roomPass: () => invoke<void>("room_pass"),
+  roomListen: (listens: boolean) => invoke<void>("room_listen", { listens }),
+  /** another name or another character */
+  roomMe: (me: RoomMe) => invoke<void>("room_me", { me }),
+  /** downloads the song of the room and prepares it */
+  roomGetSong: () => invoke<void>("room_get_song"),
+  /** what the song is sung with, once it is here */
+  roomSheet: () => invoke<RoomSheet>("room_sheet"),
+  /** opens the song for the own turn, in pause: from there it goes as one of `karaokeSing` */
+  roomSing: (request: RoomSingRequest) => invoke<SingState>("room_sing", { request }),
+  /** whether the others only get the points of whoever sings here */
+  roomMute: (muted: boolean) => invoke<void>("room_mute", { muted }),
 
   // settings
   settingsGet: () => invoke<Settings>("settings_get"),

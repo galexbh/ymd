@@ -46,7 +46,7 @@ type Follow = Parameters<Heard["onFrame"]>[0];
 
 const viewOf = (phase: SingState["phase"]): SingerView => ({
   state: {
-    ...{ runId: "", itemId: 0, phase, ms: 0, at: 0, microphone: true },
+    ...{ runId: "", itemId: 0, phase, ms: 0, at: 0, microphone: true, remote: false },
     ...{ why: null, score: null, error: null },
   },
   ...{ error: null, count: null, line: null, why: null },

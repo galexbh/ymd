@@ -45,6 +45,7 @@ import {
   type NetworkSettings,
   type ProbeResult,
   type QueueSchedule,
+  type RoomServer,
   type SeparateRequest,
   type SeparationJob,
   type SeparationOptions,
@@ -1020,8 +1021,43 @@ export class MockBackend {
         return this.diagnosticsExport();
       default:
         if (cmd.startsWith("karaoke_")) return this.karaoke.handle(cmd, a);
+        if (cmd === "room" || cmd.startsWith("room_")) return this.rooms(cmd);
         if (cmd.startsWith("plugin:")) return this.plugin(cmd, a);
         throw commandError("unknown", `mock backend: unhandled command "${cmd}"`);
+    }
+  }
+
+  // ───────────── Rooms ─────────────
+
+  /** A ymd that has no server and is in no room, and with nobody to call. */
+  private rooms(cmd: string): unknown {
+    switch (cmd) {
+      case "room":
+      case "room_leave":
+      case "room_server_cancel":
+      case "room_server_forget_permission":
+        return null;
+      case "room_server":
+        return {
+          state: { kind: "none" },
+          signsIn: false,
+          byHand: false,
+          accounts: [],
+          account: null,
+          address: null,
+          page: null,
+          leftover: false,
+        } satisfies RoomServer;
+      case "room_open":
+        throw commandError("room_server_missing", "there is no server");
+      case "room_read":
+      case "room_join":
+        throw commandError("room_invitation", "it is not an invitation");
+      default:
+        if (cmd.startsWith("room_server_")) {
+          throw commandError("cloudflare_unreachable", "there is no way to Cloudflare");
+        }
+        throw commandError("unknown", "there is no room");
     }
   }
 
