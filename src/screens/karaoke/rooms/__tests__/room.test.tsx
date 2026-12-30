@@ -1,0 +1,426 @@
+// The wings of a room in the running app: what each one sees while nobody sings, and what they do.
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../../../../ipc/commands";
+import { useNav } from "../../../../store/nav";
+import { useSinging } from "../../../../store/singing";
+import { button, enterRoom, none, press, readyRoom, wait, withSong } from "./inRoom";
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
+
+const desk = () => screen.getByRole("region", { name: "Lo que sigue" });
+const line = () =>
+  within(screen.getByRole("list", { name: "En la sala, en el orden en que cantan" }))
+    .getAllByRole("listitem")
+    .map((one) => one.textContent);
+const names = () => line().map((text) => /[A-Z][a-z]+/.exec(text ?? "")![0]);
+/** The one that stands out. */
+const main = () =>
+  screen
+    .getAllByRole("button")
+    .filter((one) => /primary/.test(one.className))
+    .map((one) => one.textContent);
+const menuOf = (name: string) => {
+  press(new RegExp(`^\\d? ?${name} `));
+  return screen.getByRole("menu", { name: `Qué hacer con ${name}` });
+};
+const choose = (name: string, action: RegExp) =>
+  fireEvent.click(within(menuOf(name)).getByRole("menuitem", { name: action }));
+
+describe("the room of who opened it", () => {
+  it("begins with the invitation, and copies it", async () => {
+    const { be } = await enterRoom();
+    const write = vi.spyOn(navigator.clipboard, "writeText");
+    expect(screen.getByRole("heading", { level: 1, name: "Tu sala" })).toBeVisible();
+    expect(screen.getByText("Quedan 4 h")).toBeVisible();
+    expect(main()).toEqual(["Copiar invitación"]);
+    expect(desk()).toHaveTextContent("Quien entre con tu invitación aparece en la fila.");
+    press("Copiar invitación");
+    await wait();
+    expect(write).toHaveBeenCalledWith(be.snapshot().rooms.room!.invitation);
+    expect(screen.getByText("Copiada. Pégala en su chat.")).toBeVisible();
+    await wait(6100);
+    expect(screen.getByText("Invita a tus amigos")).toBeVisible();
+  });
+
+  it("asks before letting somebody in, one at a time", async () => {
+    const { others, asked } = await enterRoom();
+    await others((rooms) => [rooms.knock(), rooms.knock()]);
+    expect(screen.getByText("Luis quiere entrar")).toBeVisible();
+    expect(main()).toEqual(["Dejar entrar"]);
+    press("Dejar entrar a Luis");
+    await wait(300);
+    expect(names()).toEqual(["Ana", "Luis"]);
+    // The next one is there, and so is the keyboard.
+    expect(screen.getByText("Sam quiere entrar")).toBeVisible();
+    expect(button("No dejar entrar a Sam")).toHaveFocus();
+    press("No dejar entrar a Sam");
+    await wait(300);
+    expect(names()).toEqual(["Ana", "Luis"]);
+    expect(asked("room_refuse")).toEqual([{ call: 2 }]);
+    expect(button("Copiar invitación")).toHaveFocus();
+  });
+
+  it("chooses one of the songs that have a voice", async () => {
+    const { others, asked } = await enterRoom();
+    await others((rooms) => rooms.enter());
+    expect(main()).toEqual(["Elegir canción"]);
+    press("Elegir canción");
+    const list = screen.getByRole("dialog", { name: "Elegir la canción" });
+    expect(within(list).queryByRole("button", { name: /Ventana al sur/ })).toBeNull();
+    expect(list).toHaveTextContent("Ventana al surNo trae voz, así que no da puntos");
+    fireEvent.click(within(list).getByRole("button", { name: /Noche de papel/ }));
+    await wait(500);
+    expect(asked("room_song")).toHaveLength(1);
+    expect(screen.queryByRole("dialog", { name: "Elegir la canción" })).toBeNull();
+    expect(within(desk()).getByRole("heading", { name: /Noche de papel/ })).toBeVisible();
+    expect(desk()).toHaveTextContent("Solo falta Luis, que aún no descarga la canción.");
+    expect(button("Empezar")).toBeDisabled();
+  });
+
+  it("says that a song that nobody else could find is of no use", async () => {
+    await enterRoom();
+    const why = { code: "unsupported_url", detail: "a part of a video" };
+    vi.spyOn(api, "roomSong").mockRejectedValueOnce(why);
+    press("Elegir canción");
+    press(/Noche de papel/);
+    await wait();
+    expect(screen.getByText("Esa canción no sirve para una sala")).toBeVisible();
+  });
+
+  it("shows how each copy goes, and begins without who is missing", async () => {
+    const { others, asked } = await readyRoom();
+    await others((rooms) => rooms.copy(2, { kind: "preparing", progress: 0.4 }));
+    expect(line()[1]).toContain("Lista");
+    expect(line()[2]).toMatch(/Preparando 40\s?%/);
+    expect(desk()).toHaveTextContent(/Solo falta Sam: va por el 40\s?%\./);
+    expect(button("Empezar")).toBeDisabled();
+    press("Empezar sin Sam");
+    await wait();
+    expect(asked("room_turns").slice(-1)[0]).toEqual({ who: [0, 1], difficulty: "normal" });
+    expect(asked("room_start")).toHaveLength(1);
+    expect(screen.getByTestId("room-stage")).toBeVisible();
+  });
+
+  it("begins when everybody is ready, in the order that it says", async () => {
+    const { asked } = await readyRoom();
+    expect(main()).toEqual(["Empezar"]);
+    expect(desk()).toHaveTextContent("Abre Ana y sigue Luis.");
+    expect(asked("room_turns").slice(-1)[0]).toEqual({ who: [0, 1, 2], difficulty: "normal" });
+    const planned = asked("room_turns").length;
+    press("Empezar");
+    await wait();
+    // The room knew the plan already.
+    expect(asked("room_turns")).toHaveLength(planned);
+    expect(asked("room_start")).toHaveLength(1);
+  });
+
+  it("changes the order with the menu, and everybody is told once", async () => {
+    const { asked } = await readyRoom();
+    const before = asked("room_turns").length;
+    const first = within(menuOf("Ana")).getByRole("menuitem", { name: "Cantar antes" });
+    expect(first).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Cantar después" }));
+    await wait();
+    expect(names()).toEqual(["Luis", "Ana", "Sam"]);
+    expect(asked("room_turns").slice(before)).toEqual([{ who: [1, 0, 2], difficulty: "normal" }]);
+    expect(desk()).toHaveTextContent("Abre Luis y sigue Ana.");
+  });
+
+  it("changes the order by dragging, and tells it when it is dropped", async () => {
+    const { asked } = await readyRoom();
+    const before = asked("room_turns").length;
+    const sam = screen.getByRole("button", { name: /Sam/ });
+    const at = (type: string, clientX: number) =>
+      act(() => void window.dispatchEvent(new MouseEvent(type, { clientX, bubbles: true })));
+    fireEvent.pointerDown(sam, { button: 0, clientX: 500 });
+    at("pointermove", 503);
+    expect(names()).toEqual(["Ana", "Luis", "Sam"]);
+    at("pointermove", 1);
+    expect(names()).toEqual(["Sam", "Ana", "Luis"]);
+    await wait();
+    expect(asked("room_turns")).toHaveLength(before);
+    at("pointerup", 1);
+    await wait();
+    expect(asked("room_turns").slice(before)).toEqual([{ who: [2, 0, 1], difficulty: "normal" }]);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("only listens, and sings again", async () => {
+    const { asked, be } = await readyRoom();
+    const turns = () => be.snapshot().rooms.room!.turns.map((turn) => turn.who);
+    choose("Ana", /^Solo escuchar/);
+    await wait();
+    // At the end of the line, without a place in it.
+    expect(names()).toEqual(["Luis", "Sam", "Ana"]);
+    expect(line()[2]).toContain("Solo escucha");
+    expect(turns()).toEqual([1, 2]);
+    expect(button("Empezar")).toBeEnabled();
+    choose("Ana", /^Volver a cantar/);
+    await wait();
+    expect(asked("room_listen")).toEqual([{ listens: true }, { listens: false }]);
+    expect(turns()).toEqual([1, 2, 0]);
+  });
+
+  it("puts somebody out, and nobody else can be told to listen", async () => {
+    const { asked } = await readyRoom();
+    expect(within(menuOf("Sam")).queryByRole("menuitem", { name: /^Solo escuchar/ })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Sacar de la sala/ }));
+    await wait();
+    expect(asked("room_put_out")).toEqual([{ id: 2 }]);
+    expect(names()).toEqual(["Ana", "Luis"]);
+  });
+
+  it("says in one line what each level changes, and everybody gets it", async () => {
+    const { asked } = await readyRoom();
+    expect(desk()).toHaveTextContent("Perdona desafinar un poco.");
+    fireEvent.click(screen.getByRole("radio", { name: "Fácil" }));
+    await wait();
+    expect(desk()).toHaveTextContent("Perdona más al desafinar.");
+    expect(asked("room_turns").slice(-1)[0]).toEqual({ who: [0, 1, 2], difficulty: "easy" });
+  });
+
+  it("keeps the place of who loses the connection, and counts it", async () => {
+    const { others } = await readyRoom();
+    await others((rooms) => rooms.loses(1));
+    expect(desk()).toHaveTextContent("Luis perdió la conexión. Se le guarda el lugar 2:00.");
+    await wait(5000);
+    expect(line()[1]).toContain("Sin conexión 1:55");
+    await others((rooms) => rooms.returns(1));
+    expect(button("Empezar")).toBeEnabled();
+    await others((rooms) => rooms.leave(1));
+    expect(names()).toEqual(["Ana", "Sam"]);
+  });
+
+  it("asks before closing, because it is over for everybody", async () => {
+    const { be } = await enterRoom();
+    press("Cerrar la sala");
+    const asks = screen.getByRole("dialog", { name: "Cerrar la sala" });
+    fireEvent.click(within(asks).getByRole("button", { name: "Cancelar" }));
+    expect(be.snapshot().rooms.room).not.toBeNull();
+    press("Cerrar la sala");
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Cerrar la sala" }),
+    );
+    await wait();
+    expect(be.snapshot().rooms.room).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "Karaoke" })).toBeVisible();
+  });
+
+  it("goes back to Karaoke without leaving", async () => {
+    const { be } = await enterRoom();
+    press("Volver a Karaoke, sin salir de la sala");
+    await wait();
+    expect(be.snapshot().rooms.room?.phase.kind).toBe("in");
+    act(() => useNav.getState().openOnline("room"));
+    expect(screen.getByTestId("room")).toBeVisible();
+  });
+
+  it("warns when there is little time left", async () => {
+    const { others } = await enterRoom();
+    const left = () => screen.getByText(/^Queda/).dataset.soon;
+    expect(left()).toBeUndefined();
+    await others((rooms) => rooms.setLeft(9 * 60_000));
+    expect(screen.getByText("Quedan 9 min")).toBeVisible();
+    expect(left()).toBe("true");
+  });
+
+  it("looks for the connection by itself, and says so", async () => {
+    const { others } = await readyRoom();
+    await others((rooms) => rooms.lose());
+    expect(desk()).toHaveTextContent("Volviendo a entrar…");
+    expect(none("Empezar")).toBe(true);
+    expect(none("Copiar invitación")).toBe(true);
+    expect(names()).toEqual(["Ana", "Luis", "Sam"]);
+    await others((rooms) => rooms.recover());
+    expect(button("Empezar")).toBeEnabled();
+  });
+
+  it("has a place for the characters that are not here", async () => {
+    const { others, be } = await enterRoom();
+    expect(none(/^Descargar/)).toBe(true);
+    await others((rooms) => [rooms.enter(), rooms.enter()]);
+    expect(desk()).toHaveTextContent("Sam trae un personaje que no tienes.");
+    press("Descargar el personaje");
+    await wait(3000);
+    expect(be.calls.filter((one) => one.cmd === "karaoke_character_get")).toHaveLength(1);
+    expect(none("Descargar el personaje")).toBe(true);
+  });
+});
+
+describe("the room for who came", () => {
+  it("says who chooses, and gives no orders", async () => {
+    await enterRoom({ host: false });
+    expect(screen.getByRole("heading", { level: 1, name: "La sala de Ana" })).toBeVisible();
+    expect(names()).toEqual(["Ana", "Luis", "Sam"]);
+    expect(desk()).toHaveTextContent("Ana todavía no elige la canción.");
+    expect(none("Elegir canción")).toBe(true);
+    expect(none("Copiar invitación")).toBe(true);
+    expect(none(/Ana/)).toBe(true);
+  });
+
+  it("downloads and prepares its copy, and waits for the others", async () => {
+    const { others } = await enterRoom({ host: false });
+    await others((rooms) => rooms.hostSong());
+    await wait(500);
+    expect(desk()).toHaveTextContent("Dificultad: NormalPerdona desafinar un poco.");
+    expect(desk()).toHaveTextContent("La descarga tu ymd desde YouTube. Tarda unos minutos.");
+    expect(main()).toEqual(["Descargar y preparar"]);
+    press("Descargar y preparar");
+    await wait(1700);
+    expect(desk()).toHaveTextContent(/Descargando · \d0\s?%/);
+    expect(screen.getByRole("progressbar", { name: "Avance de la preparación" })).toBeVisible();
+    await wait(60_000);
+    expect(desk()).toHaveTextContent("Ya la tienes. Falta Sam.");
+    await others((rooms) => rooms.copy(2, { kind: "ready" }));
+    expect(desk()).toHaveTextContent("Todo listo. Ana empieza cuando quiera.");
+  });
+
+  it("says why it did not come, and tries again", async () => {
+    const { others, asked } = await enterRoom({ host: false });
+    await others((rooms) => [rooms.hostSong(), rooms.setGetFails("network")]);
+    await wait(500);
+    press("Descargar y preparar");
+    await wait(6000);
+    const alert = within(desk()).getByRole("alert");
+    expect(alert).toBeVisible();
+    await others((rooms) => rooms.setGetFails(null));
+    fireEvent.click(within(alert).getByRole("button", { name: "Reintentar" }));
+    await wait(500);
+    expect(asked("room_get_song")).toHaveLength(2);
+    expect(within(desk()).queryByRole("alert")).toBeNull();
+  });
+
+  it("only prepares one that is in the catalog", async () => {
+    const { others } = await enterRoom({ host: false });
+    await others((rooms) => rooms.hostSong("Taller Kirie - Noche de papel"));
+    await wait(500);
+    await others((rooms) => rooms.copy(1, { kind: "missing" }));
+    expect(desk()).toHaveTextContent("Ya está en tu Catálogo. Solo falta prepararla.");
+    expect(main()).toEqual(["Preparar"]);
+  });
+
+  it("says what to do when ymd can't download it", async () => {
+    const { others } = await enterRoom({ host: false });
+    await others((rooms) => rooms.hostSong("La Retreta - Barrilete", false));
+    await wait(500);
+    expect(desk()).toHaveTextContent(
+      "ymd no puede descargarla aquí. Búscala en YouTube, descárgala desde Recibir y prepárala en Karaoke.",
+    );
+    expect(main()).toEqual([]);
+  });
+
+  it("says what to do with another version", async () => {
+    const { others } = await enterRoom({ host: false });
+    await others((rooms) => rooms.hostSong());
+    await wait(500);
+    await others((rooms) => rooms.copy(1, { kind: "other" }));
+    expect(desk()).toHaveTextContent("Tu copia es otra versión. Bórrala del Catálogo");
+    press("Abrir Catálogo");
+    await wait();
+    expect(screen.getByRole("heading", { level: 1, name: "Catálogo" })).toBeVisible();
+  });
+
+  it("waits in the wings while the others sing, if it has no copy", async () => {
+    const { others } = await enterRoom({ host: false });
+    await others((rooms) => rooms.hostSong());
+    await wait(500);
+    await others((rooms) => [rooms.hostTurns([0, 2]), rooms.hostStart()]);
+    expect(desk()).toHaveTextContent("Le toca a Ana.");
+    await others((rooms) => rooms.begin());
+    await wait(20_000);
+    expect(desk()).toHaveTextContent(/Canta Ana: [\d\s]+ puntos\./);
+    expect(line()[0]).toContain("Canta ahora");
+    expect(button("Descargar y preparar")).toBeEnabled();
+  });
+
+  it("waits for who opened it", async () => {
+    const { others } = await enterRoom({ host: false });
+    await others((rooms) => rooms.hostSong());
+    await wait(500);
+    await others((rooms) => rooms.loses(0));
+    expect(desk()).toHaveTextContent("Ana perdió la conexión. La sala espera 2:00.");
+  });
+
+  it("leaves at once", async () => {
+    const { be } = await enterRoom({ host: false });
+    press("Salir de la sala");
+    await wait();
+    expect(be.snapshot().rooms.room).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "Karaoke" })).toBeVisible();
+  });
+});
+
+describe("the own microphone", () => {
+  const level = () => screen.queryByTestId("mic-level");
+
+  it("is only open while it is tried, and closes by itself", async () => {
+    const { be } = await enterRoom();
+    expect(level()).toBeNull();
+    expect(be.calls.some((one) => one.cmd === "karaoke_check")).toBe(false);
+    press("Probar");
+    await wait(500);
+    expect(level()).toBeVisible();
+    await wait(19_000);
+    expect(level()).toBeVisible();
+    await wait(1000);
+    expect(level()).toBeNull();
+    press("Probar");
+    await wait(500);
+    press("Listo");
+    expect(level()).toBeNull();
+  });
+
+  it("is the one that is remembered from before", async () => {
+    const room = await enterRoom({
+      before: () => act(() => useSinging.getState().choose({ microphone: "mic:laptop" })),
+    });
+    const list = screen.getByRole("combobox", { name: "Micrófono" });
+    expect(room.asked("room_listen")).toEqual([]);
+    expect(list).toHaveValue("mic:laptop");
+  });
+
+  it("is given up in the list, to only listen", async () => {
+    const { asked } = await enterRoom({ host: false });
+    const list = screen.getByRole("combobox", { name: "Micrófono" });
+    fireEvent.change(list, { target: { value: "-" } });
+    await wait();
+    expect(asked("room_listen")).toEqual([{ listens: true }]);
+    expect(names()).toEqual(["Ana", "Sam", "Luis"]);
+    expect(none("Probar")).toBe(true);
+    expect(screen.queryByRole("switch", { name: /^Que no me oigan/ })).toBeNull();
+    fireEvent.change(list, { target: { value: "" } });
+    await wait();
+    expect(asked("room_listen").slice(-1)[0]).toEqual({ listens: false });
+  });
+
+  it("is not needed to be heard by nobody", async () => {
+    const { asked, be } = await enterRoom();
+    fireEvent.click(screen.getByRole("switch", { name: /^Que no me oigan/ }));
+    await wait();
+    expect(asked("room_mute")).toEqual([{ muted: true }]);
+    expect(be.snapshot().rooms.room?.muted).toBe(true);
+  });
+
+  it("only listens where there is none", async () => {
+    const { asked } = await enterRoom({
+      before: (be) => be.karaoke.setDevices({ microphones: [] }),
+    });
+    await wait();
+    expect(asked("room_listen")).toEqual([{ listens: true }]);
+    expect(button("Buscar otra vez")).toBeEnabled();
+  });
+});
+
+it("chooses the difficulty that is remembered from before", async () => {
+  const room = await enterRoom({
+    before: () => act(() => useSinging.getState().choose({ difficulty: "hard" })),
+  });
+  await room.others((rooms) => rooms.enter());
+  await withSong(room);
+  expect(room.asked("room_turns").slice(-1)[0]).toEqual({ who: [0, 1], difficulty: "hard" });
+});
