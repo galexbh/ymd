@@ -16,7 +16,7 @@ const why = () => screen.getByTestId("room").dataset.why;
 describe("the end of a room", () => {
   it.each<[RoomOut, string, string]>([
     ["put_out", "Te sacaron de la sala", "Para volver hace falta una invitación nueva."],
-    ["over", "La sala terminó", "Ana la cerró."],
+    ["over", "La sala terminó", "Ana la cerró o perdió la conexión."],
     ["replaced", "Entraste desde otra computadora", "La sala sigue allá."],
     ["rude", "El servidor cortó la conexión", "Recibió algo que ymd no manda."],
   ])("tells a guest that it is over: %s", async (out, title, body) => {

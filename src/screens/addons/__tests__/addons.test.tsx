@@ -224,7 +224,10 @@ describe("Add-ons", () => {
     expect(screen.queryByTestId("nav-karaoke")).toBeNull();
     await user.click(screen.getByTestId("addon-karaoke"));
     const about = screen.getByRole("dialog", { name: "Karaoke" });
-    expect(about).toHaveAccessibleDescription(/separa la voz de la música/);
+    expect(about).toHaveAccessibleDescription(/separa la voz de la música.*se canta en línea/);
+    // In an online room not everything stays in the computer.
+    expect(within(about).getByText(/Tu voz solo sale si cantas en línea\./)).toBeInTheDocument();
+    expect(within(about).queryByText("Todo en tu equipo")).toBeNull();
     expect(within(about).getByText(/Es para uso personal/)).toBeInTheDocument();
     expect(within(about).getByText("También necesita")).toBeInTheDocument();
     // It has no model of its own to give credit for.
