@@ -812,6 +812,10 @@
     "absent": {
       "body": "Karaoke is an add-on. Install it to sing the songs of your Catalog."
     },
+    "behind": {
+      "title": "Karaoke has a new version",
+      "body": "This version of ymd needs it to sing. Your songs and your best scores stay as they are."
+    },
     "prepare": {
       "title": "Prepare the song",
       "about": "It is done only once, on your computer, and takes a few minutes. The original file is not touched.",

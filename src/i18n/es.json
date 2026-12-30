@@ -812,6 +812,10 @@
     "absent": {
       "body": "Karaoke es un add-on. Instálalo para cantar las canciones de tu Catálogo."
     },
+    "behind": {
+      "title": "Karaoke tiene una versión nueva",
+      "body": "Esta versión de ymd la necesita para cantar. Tus canciones y tus marcas se quedan como están."
+    },
     "prepare": {
       "title": "Preparar la canción",
       "about": "Se hace una sola vez, en tu equipo, y tarda unos minutos. El archivo original no se toca.",
@@ -1035,7 +1039,7 @@
         "other": "Otra versión",
         "otherShort": "Otra",
         "ready": "Canción lista",
-        "readyShort": "Lista",
+        "readyShort": "Listo",
         "listens": "Solo escucha",
         "listensShort": "Escucha",
         "away": "Sin conexión {{time}}",
