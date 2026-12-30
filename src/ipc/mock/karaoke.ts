@@ -93,6 +93,9 @@ const SHARES: Record<SingVerdict, number> = { perfect: 0.97, good: 0.8, almost: 
 const commandError = (code: ErrorCode, detail: string): CommandError => ({ code, detail });
 const copy = <T>(v: T): T => structuredClone(v);
 
+/** What the lyrics come from. Those of a room, only `prepareForRoom` asks for. */
+type Asked = KaraokePrepRequest["lyrics"] | { kind: "room" };
+
 interface Prepared {
   song: Omit<KaraokeSong, "missing">;
   lines: LyricLine[];
@@ -112,18 +115,36 @@ interface Turn extends SingTurn {
   counts: boolean;
   /** lines that are over */
   over: number;
+  /** how they sing each line, over and over; null for whoever is in front of the microphone */
+  sings: SingVerdict[] | null;
+  /** It is of a room: it leaves no mark, and it can't jump. */
+  shared: boolean;
 }
+
+/** How what was sung for a room ended: to the end, because whoever sang left it, or for another
+ * reason. */
+export type SharedEnd = SingScore | "left" | "cut";
+
+/** What came of telling how somebody goes who sings somewhere else: it is heard, it was closed or is
+ * over, or something of this computer took its place. */
+export type Heard = "on" | "over" | "aside";
 
 export class MockKaraoke {
   /** newest first */
   private songs: Prepared[] = [];
   private runs: KaraokePrep[] = [];
   /** the lyrics each run was asked for with */
-  private readonly asked = new Map<string, KaraokePrepRequest["lyrics"]>();
+  private readonly asked = new Map<string, Asked>();
+  /** who follows a run, besides the window */
+  private readonly watched = new Map<string, (run: KaraokePrep) => void>();
   private sing: SingState | null = null;
   private turn: Turn | null = null;
   /** The run that was closed in a long pause, to go on with it. */
   private left: { sing: SingState; turn: Turn | null } | null = null;
+  /** Who gets how a turn of a room ended. */
+  private ends: ((how: SharedEnd) => void) | null = null;
+  /** The last run of somebody else that was closed, or that is over. */
+  private over: string | null = null;
   private check: SoundCheck | null = null;
   private checking: TimerId | null = null;
   private devices: SoundDevices = SOUND_DEVICES;
@@ -207,6 +228,7 @@ export class MockKaraoke {
     else {
       const error = { code: "karaoke_failed" as const, detail: "it ended with code 3" };
       this.setSing({ phase: "error", error });
+      this.endShared("cut");
     }
   }
 
@@ -240,6 +262,75 @@ export class MockKaraoke {
     if (!run) return false;
     this.stage(run, 0, 0);
     return true;
+  }
+
+  // ───────────── the rooms ─────────────
+
+  /** A song that is prepared; null if it is not. */
+  ready(
+    itemId: number,
+  ): { title: string; ms: number; hasVoice: boolean; lines: LyricLine[] } | null {
+    const found = this.songs.find((p) => p.song.itemId === itemId);
+    if (!found) return null;
+    const { title, ms, hasVoice } = found.song;
+    return copy({ title, ms, hasVoice, lines: found.lines });
+  }
+
+  /** Prepares it with the lyrics of a room, and says how it goes to whoever asks too. */
+  prepareForRoom(itemId: number, tell: (run: KaraokePrep) => void): void {
+    const { runId } = this.prepare({ itemId, lyrics: { kind: "room" } });
+    this.watched.set(runId, tell);
+  }
+
+  /** Opens it for a turn of a room. */
+  async openShared(
+    itemId: number,
+    turn: SingTurn,
+    ends: (how: SharedEnd) => void,
+  ): Promise<SingState> {
+    if (this.refuses) throw commandError(this.refuses, "it could not be opened");
+    const state = this.begin(itemId, { ...turn, ...FRESH, shared: true });
+    this.ends = ends;
+    return state;
+  }
+
+  /** Somebody sings it somewhere else, and here it is heard. Null if something of this computer is
+   * open. */
+  hear(itemId: number, sings: SingVerdict[]): string | null {
+    if (this.check || (this.isPlaying && !this.sing!.remote)) return null;
+    this.clear();
+    const turn = { name: "", difficulty: "normal", microphone: null, delay: 0 } as const;
+    this.turn = { ...turn, ...FRESH, sings, shared: true };
+    this.sing = { ...this.fresh(itemId), remote: true };
+    this.host.emit(EVT_KARAOKE_SING, copy(this.sing));
+    return this.sing.runId;
+  }
+
+  /** Whoever is heard is at `ms`; null, if their voice does not arrive. */
+  heardAt(runId: string, ms: number | null): Heard {
+    if (this.over === runId) return "over";
+    const { sing } = this;
+    if (sing?.runId !== runId || !this.isPlaying) return "aside";
+    if (ms === null) {
+      if (sing.phase !== "paused") this.setSing({ phase: "paused", why: "waiting" });
+      return "on";
+    }
+    this.speak(ms);
+    this.setSing({ phase: "playing", why: null, ms, score: this.count(ms) });
+    return "on";
+  }
+
+  /** All of what they sang was heard. */
+  heardAll(runId: string): void {
+    if (this.sing?.runId !== runId || !this.isPlaying) return;
+    this.clear();
+    this.over = runId;
+  }
+
+  /** Nobody sings for a room any more, here or somewhere else. */
+  hush(): void {
+    this.ends = null;
+    if (this.isPlaying && this.turn?.shared) this.clear();
   }
 
   // ───────────── commands ─────────────
@@ -337,7 +428,7 @@ export class MockKaraoke {
     return !words.trim() || words.includes("zzz") ? [] : copy(FOUND);
   }
 
-  private prepare({ itemId, lyrics }: KaraokePrepRequest): KaraokePrep {
+  private prepare({ itemId, lyrics }: { itemId: number; lyrics: Asked }): KaraokePrep {
     const item = this.host.item(itemId);
     if (!item?.exists) throw commandError("file_changed", "the file is gone");
     if (lyrics.kind === "pasted") checkText(lyrics.text);
@@ -462,6 +553,8 @@ export class MockKaraoke {
       this.asked.delete(run.runId);
     }
     this.host.emit(EVT_KARAOKE_PREP, copy(run));
+    this.watched.get(run.runId)?.(copy(run));
+    if (!this.runs.includes(run)) this.watched.delete(run.runId);
   }
 
   private drop(which: (run: KaraokePrep) => boolean): void {
@@ -513,32 +606,47 @@ export class MockKaraoke {
   private async open({ itemId, turn, after }: SingRequest): Promise<SingState> {
     if (this.refuses) throw commandError(this.refuses, "it could not be opened");
     const { hasVoice } = this.find(itemId).song;
-    this.stopTicking();
-    this.endCheck();
-    const run = `sing-${this.nextRun++}`;
     const left = after && this.left?.sing.runId === after ? this.left : null;
+    if (!left) return this.begin(itemId, hasVoice && turn ? { ...turn, ...FRESH } : null);
+    const score = left.sing.score && { ...left.sing.score, last: null };
+    return this.begin(itemId, left.turn, { ms: left.sing.ms, score });
+  }
+
+  private begin(itemId: number, turn: Turn | null, from: Partial<SingState> = {}): SingState {
+    this.clear();
+    this.endCheck();
     this.left = null;
-    this.turn = left ? left.turn : hasVoice ? turn && { ...turn, counts: true, over: 0 } : null;
-    this.sing = {
-      runId: run,
-      itemId,
-      phase: "loading",
-      ms: left?.sing.ms ?? 0,
-      at: Date.now(),
-      why: null,
-      microphone: false,
-      score: left ? left.sing.score && { ...left.sing.score, last: null } : this.turn && NOTHING,
-      remote: false,
-      error: null,
-    };
+    this.turn = turn;
+    this.sing = { ...this.fresh(itemId), score: turn && NOTHING, ...from };
+    const { runId } = this.sing;
     this.lastOrder = this.host.clock.now();
     this.host.clock.setTimeout(() => {
-      if (this.sing?.runId === run && this.sing.phase === "loading") {
+      if (this.sing?.runId === runId && this.sing.phase === "loading") {
         this.setSing({ phase: "paused", why: "asked" });
         this.tick();
       }
     }, OPEN_MS);
     return copy(this.sing);
+  }
+
+  private fresh(itemId: number): SingState {
+    const none = { why: null, microphone: false, score: null, remote: false, error: null };
+    const runId = `sing-${this.nextRun++}`;
+    return { runId, itemId, phase: "loading", ms: 0, at: Date.now(), ...none };
+  }
+
+  /** Something else is going to be open. A room is told of what it had, and nobody else asks. */
+  private clear(): void {
+    this.stopTicking();
+    if (!this.isPlaying || !this.turn?.shared) return;
+    this.setSing({ phase: "ended", why: null, microphone: false });
+    this.endShared("cut");
+  }
+
+  private endShared(how: SharedEnd): void {
+    const { ends } = this;
+    this.ends = null;
+    ends?.(how);
   }
 
   private order(runId: string, order: SingOrder): boolean {
@@ -550,8 +658,11 @@ export class MockKaraoke {
     const sing = this.sing;
     // It was closed meanwhile: there is nobody to tell.
     if (!sing || sing.runId !== runId || !this.isPlaying) return false;
+    if (sing.remote) return this.orderHeard(sing.runId, order);
     this.lastOrder = this.host.clock.now();
     const { turn } = this;
+    // The others would hear it jump.
+    if (turn?.shared && order.do === "seek") return false;
     switch (order.do) {
       case "play": {
         const microphone = !!turn && order.microphone;
@@ -579,8 +690,17 @@ export class MockKaraoke {
       case "stop":
         this.stopTicking();
         this.sing = null;
+        this.endShared("left");
         break;
     }
+    return true;
+  }
+
+  /** Nobody can tell whoever sings somewhere else to pause. */
+  private orderHeard(runId: string, order: SingOrder): boolean {
+    if (order.do !== "stop") return order.do === "volume" || order.do === "alive";
+    this.clear();
+    this.over = runId;
     return true;
   }
 
@@ -589,8 +709,9 @@ export class MockKaraoke {
       if (!this.sing || !this.isPlaying) return;
       const quiet = (this.host.clock.now() - this.lastOrder) / this.host.speed;
       if (quiet >= CLOSE_MS) {
-        this.left = { sing: this.sing, turn: this.turn };
-        return this.setSing({ phase: "ended", why: "silence" });
+        if (!this.turn?.shared) this.left = { sing: this.sing, turn: this.turn };
+        this.setSing({ phase: "ended", why: "silence" });
+        return this.endShared("cut");
       }
       if (this.sing.phase === "playing") {
         const ms = Math.min(SONG_MS, this.sing.ms + POSITION_MS);
@@ -599,7 +720,7 @@ export class MockKaraoke {
         if (ms === SONG_MS) {
           this.setSing({ phase: "ended", ms, why: null, microphone: false, score });
           if (score?.record) this.host.emit(EVT_KARAOKE_SONGS, null);
-          return;
+          return this.endShared(score ?? NOTHING);
         }
         if (quiet > SILENCE_MS) {
           this.setSing({ phase: "paused", ms, why: "silence", microphone: false, score });
@@ -611,15 +732,15 @@ export class MockKaraoke {
 
   /** What the microphone hears until `ms`: who sings follows the notes, more or less. */
   private speak(ms: number): void {
-    const { runId, itemId, microphone } = this.sing!;
-    if (!microphone) return;
+    const { runId, itemId, microphone, remote } = this.sing!;
+    if (!microphone && !remote) return;
     const { lines } = this.find(itemId);
     const notes = notesFor(lines);
     for (let at = ms - POSITION_MS + VOICE_MS; at <= ms; at += VOICE_MS) {
       const line = lines.findIndex((one) => one.start <= at && at < one.end);
       const pitch = notes.find((one) => one.start <= at && at < one.end)?.pitch;
       const voice: SingVoice = { runId, ms: at, note: null, level: 0, heard: false };
-      if (line >= 0 && this.person.heard === "voice") {
+      if (line >= 0 && this.speaks) {
         const share = SHARES[this.verdictOf(line)];
         // Far from the note for as long as it takes to have that verdict.
         const right = (at - lines[line].start) / (lines[line].end - lines[line].start) < share;
@@ -632,9 +753,14 @@ export class MockKaraoke {
     }
   }
 
+  /** Whether there is a voice at all. */
+  private get speaks(): boolean {
+    return !!this.turn?.sings || this.person.heard === "voice";
+  }
+
   private verdictOf(line: number): SingVerdict {
-    const { sings, heard } = this.person;
-    return heard === "nothing" ? "missed" : sings[line % sings.length];
+    const sings = this.turn?.sings ?? this.person.sings;
+    return this.speaks ? sings[line % sings.length] : "missed";
   }
 
   /** The points until `ms`; at the end, whether they are a record. */
@@ -642,20 +768,13 @@ export class MockKaraoke {
     const { sing, turn } = this;
     if (!sing || !turn?.counts) return null;
     const { lines, song } = this.find(sing.itemId);
-    const shares = lines.map((line, i) => {
-      const went = Math.min(1, Math.max(0, (ms - line.start) / (line.end - line.start)));
-      return this.person.heard === "nothing" ? 0 : went * SHARES[this.verdictOf(i)];
-    });
-    const sung = shares.reduce((sum, share) => sum + share, 0) / lines.length;
-    const whole = shares.filter((share) => share >= 0.7).length / lines.length;
-    const over = lines.filter((line) => line.end + 200 < ms).length;
+    const share = (line: number) => (this.speaks ? SHARES[this.verdictOf(line)] : 0);
+    const { points, hits, best, over } = tally(lines, ms, share);
     // One at a time, as ymd tells them.
     turn.over = Math.min(turn.over + 1, over);
     const last = turn.over - 1;
-    const points = Math.round(9000 * sung + 1000 * whole);
-    const best = shares.indexOf(Math.max(...shares));
     const mark = song.best.find((one) => one.difficulty === turn.difficulty);
-    const record = ms === SONG_MS && points > (mark?.points ?? 0);
+    const record = !turn.shared && ms === SONG_MS && points > (mark?.points ?? 0);
     if (record) {
       const { difficulty, name } = turn;
       const others = song.best.filter((one) => one !== mark);
@@ -665,9 +784,9 @@ export class MockKaraoke {
     }
     return {
       points,
-      hits: Math.round(100 * sung),
+      hits,
       last: last < 0 ? null : { line: last, verdict: this.verdictOf(last) },
-      best: shares[best] >= 0.7 ? best : null,
+      best,
       record,
     };
   }
@@ -676,8 +795,8 @@ export class MockKaraoke {
 
   private tryOut({ kind }: SoundCheckRequest): SoundCheck {
     this.endCheck();
+    this.clear();
     if (this.isPlaying) this.setSing({ phase: "ended", why: null, microphone: false });
-    this.stopTicking();
     this.sing = null;
     const runId = `check-${this.nextRun++}`;
     this.lastOrder = this.host.clock.now();
@@ -747,6 +866,30 @@ export class MockKaraoke {
 
 const LEVELS = ["easy", "normal", "hard"];
 const NOTHING: SingScore = { points: 0, hits: 0, last: null, best: null, record: false };
+/** What a turn has when it begins. */
+const FRESH = { counts: true, over: 0, sings: null, shared: false };
+
+/** What somebody has at `ms` who sings that much of each line. */
+function tally(lines: LyricLine[], ms: number, shareOf: (line: number) => number) {
+  const shares = lines.map((line, i) => {
+    const went = Math.min(1, Math.max(0, (ms - line.start) / (line.end - line.start)));
+    return went * shareOf(i);
+  });
+  const sung = shares.reduce((sum, share) => sum + share, 0) / lines.length;
+  const whole = shares.filter((share) => share >= 0.7).length / lines.length;
+  const best = shares.indexOf(Math.max(...shares));
+  return {
+    points: Math.round(9000 * sung + 1000 * whole),
+    hits: Math.round(100 * sung),
+    best: shares[best] >= 0.7 ? best : null,
+    /** lines that are over */
+    over: lines.filter((line) => line.end + 200 < ms).length,
+  };
+}
+
+/** What somebody has at `ms` who sings each line like that, over and over. */
+export const scoreOf = (lines: LyricLine[], sings: SingVerdict[], ms: number) =>
+  tally(lines, ms, (line) => SHARES[sings[line % sings.length]]);
 
 const textOf = (line: LyricLine) => line.words.map((w) => w.text).join(" ");
 

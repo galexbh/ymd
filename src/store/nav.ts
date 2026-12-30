@@ -28,8 +28,14 @@ export const SETTINGS_SECTIONS = [
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 type SongView = "lyrics" | "before" | "sing";
-/** Where in Karaoke: the songs, the lyrics of one, what is chosen before singing it, or singing. */
-export type KaraokeView = { kind: "songs" } | { kind: SongView; itemId: number };
+/** The online room there is. */
+type OnlineView = "room";
+/** Where in Karaoke: the songs, the lyrics of one, what is chosen before singing it, or singing; or
+ * what is done with others. */
+export type KaraokeView =
+  | { kind: "songs" }
+  | { kind: SongView; itemId: number }
+  | { kind: OnlineView };
 const SONGS: KaraokeView = { kind: "songs" };
 
 interface NavState {
@@ -40,6 +46,7 @@ interface NavState {
   seq: number;
   navigate: (route: Route, section?: SettingsSection) => void;
   openSong: (kind: SongView, itemId: number) => void;
+  openOnline: (kind: OnlineView) => void;
 }
 
 export function parseHash(hash: string): { route: Route; section: SettingsSection } {
@@ -67,6 +74,10 @@ export const useNav = create<NavState>((set, get) => ({
   openSong: (kind, itemId) => {
     get().navigate("karaoke");
     set({ karaoke: { kind, itemId } });
+  },
+  openOnline: (kind) => {
+    get().navigate("karaoke");
+    set({ karaoke: { kind } });
   },
   navigate: (route, section) => {
     // A section always opens at its start.

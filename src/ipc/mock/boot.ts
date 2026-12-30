@@ -12,6 +12,9 @@
 // `?theme=light|dark` and `?lang=es|en` start with those settings instead of the system's; the demo
 // of the website uses them. Read from the URL only.
 // `?karaoke=songs` starts with the add-on installed and some songs that are ready.
+// `?rooms=ready|outdated` starts with a server for the online rooms (default `none`), and
+// `?cloudflare=button` with a ymd that Cloudflare knows, so nobody has to copy a permission. In a
+// room the others do things by themselves; with `?people=quiet`, only what they are told.
 // `?telegram=off|unlinked|on` picks where Telegram is (default `off`), and `?api=on|refused`
 // whether its bot has the API.
 // The live backend is available in devtools as `window.__YMD_MOCK__`.
@@ -38,6 +41,7 @@ const SCENARIOS: DepsScenario[] = ["first-run", "ready", "outdated", "complete",
 const THEMES: ThemeMode[] = ["light", "dark"];
 const LANGUAGES: Language[] = ["es", "en"];
 const TELEGRAM: TelegramStage[] = ["off", "unlinked", "on"];
+const SERVERS = ["none", "ready", "outdated"] as const;
 const API: TelegramApi[] = ["off", "on", "refused"];
 
 function readParam(name: string): string | null {
@@ -87,6 +91,11 @@ export function bootMock(): MockBackend {
     delays: { command: 40, probe: 900, auth: 700 },
     clipboard: url.get("clipboard"),
     karaoke: readParam("karaoke") === "songs" ? "songs" : "empty",
+    rooms: {
+      server: SERVERS.find((server) => server === readParam("rooms")),
+      signsIn: readParam("cloudflare") === "button",
+      lively: readParam("people") !== "quiet",
+    },
     telegram: TELEGRAM.find((stage) => stage === readParam("telegram")),
     telegramApi: API.find((api) => api === readParam("api")),
     settings: { language, theme: { ...DEFAULT_THEME, mode } },

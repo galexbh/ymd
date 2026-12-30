@@ -669,7 +669,6 @@ describe("mock backend — transport & helpers", () => {
     await expect(api.roomOpen(me)).rejects.toMatchObject({ code: "room_server_missing" });
     await expect(api.roomJoin("x", me)).rejects.toMatchObject({ code: "room_invitation" });
     await expect(api.roomStart()).rejects.toMatchObject({ code: "unknown" });
-    await expect(api.roomServerMake()).rejects.toMatchObject({ code: "cloudflare_unreachable" });
   });
 
   it("open_link opens web pages, and nothing else", async () => {

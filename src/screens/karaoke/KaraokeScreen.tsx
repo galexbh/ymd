@@ -9,6 +9,7 @@ import { hasKaraoke, useDeps } from "../../store/deps";
 import { useHistory } from "../../store/history";
 import { toReview, useKaraoke } from "../../store/karaoke";
 import { useNav } from "../../store/nav";
+import { useRooms } from "../../store/rooms";
 import {
   Button,
   Dialog,
@@ -33,18 +34,20 @@ import { LyricsScreen } from "./LyricsScreen";
 import { formatPoints } from "./points";
 import { PrepareDialog } from "./PrepareDialog";
 import { PrepNotice } from "./PrepNotice";
+import { RoomScreen } from "./rooms/RoomScreen";
 import { SingScreen } from "./SingScreen";
 import s from "./karaoke.module.css";
 
-/** Karaoke: the songs, and over them the lyrics of one, what is chosen before singing it, or the song
- * itself. */
+/** Karaoke: the songs, and over them the lyrics of one, what is chosen before singing it, the song
+ * itself, or the online room. */
 export function KaraokeScreen() {
   const { t } = useTranslation();
   const known = useDeps((st) => st.report !== null);
   const present = useDeps((st) => hasKaraoke(st.report));
   const view = useNav((n) => n.karaoke);
   const songs = useKaraoke((st) => st.songs);
-  const song = view.kind === "songs" ? null : songs?.find((one) => one.itemId === view.itemId);
+  const song = "itemId" in view ? songs?.find((one) => one.itemId === view.itemId) : null;
+  const inRoom = useRooms((st) => st.room !== null);
   if (!known || !present) {
     return (
       <div className={screen.screen}>
@@ -67,6 +70,7 @@ export function KaraokeScreen() {
       </div>
     );
   }
+  if (inRoom && view.kind === "room") return <RoomScreen />;
   if (song && view.kind === "sing") return <SingScreen key={song.itemId} song={song} />;
   if (song && view.kind === "before") return <BeforeScreen key={song.itemId} song={song} />;
   if (song && view.kind === "lyrics") return <LyricsScreen key={song.itemId} song={song} />;
