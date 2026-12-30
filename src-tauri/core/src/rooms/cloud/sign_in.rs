@@ -5,9 +5,9 @@
 
 use super::api::{Api, Failure};
 use super::door::Door;
-use super::permission::{Permission, Way};
+use super::permission::{Permission, Person, Way};
 use super::{open, CloudEnv, Pace};
-use crate::addon::{Gone, Later};
+use crate::addon::Later;
 use base64::prelude::{Engine as _, BASE64_URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -51,7 +51,7 @@ struct Given {
 }
 
 impl SignIn {
-    async fn wait(&self) -> Result<Given, Failure> {
+    async fn wait(&self, show: &(dyn Fn(String) + Send + Sync)) -> Result<Given, Failure> {
         let secret = || super::kept::random().map_err(|e| Failure::refused(e.to_string()));
         let (state, verifier) = (secret()?, secret()?);
         let closed = |e: std::io::Error| Failure::refused(format!("no answer can come: {e}"));
@@ -60,6 +60,7 @@ impl SignIn {
             .map_err(closed)?;
         let address = door.address().to_owned();
         let page = self.page_for(&address, &state, &verifier)?;
+        show(page.clone());
         open(&self.env, page).await?;
         let code = door.answer().await?;
         Ok(Given {
@@ -97,12 +98,12 @@ impl SignIn {
 }
 
 impl Way for SignIn {
-    fn ask(&self, gone: Gone) -> Later<'_, Result<Option<Permission>, Failure>> {
+    fn ask<'a>(&'a self, person: Person<'a>) -> Later<'a, Result<Option<Permission>, Failure>> {
         Box::pin(async move {
             let given = tokio::select! {
                 biased;
-                () = gone.wait() => return Ok(None),
-                given = tokio::time::timeout(self.pace.sign_in, self.wait()) => {
+                () = person.gone.wait() => return Ok(None),
+                given = tokio::time::timeout(self.pace.sign_in, self.wait(person.show)) => {
                     given.unwrap_or_else(|_| Err(super::nobody()))?
                 }
             };

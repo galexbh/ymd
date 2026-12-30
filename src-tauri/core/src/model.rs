@@ -651,8 +651,14 @@ pub enum ErrorCode {
     TelegramFailed,
     /// There is no server to open rooms in.
     RoomServerMissing,
-    /// Cloudflare was not given the permission, or it is not enough.
+    /// The person did not give the permission of Cloudflare: they said no, closed the page or let the
+    /// time pass.
     CloudflareDenied,
+    /// The permission does not do: it is not enough, it is for another account or it is not good any
+    /// more.
+    CloudflarePermission,
+    /// There is no way to Cloudflare from here.
+    CloudflareUnreachable,
     /// The address of the Cloudflare account was not confirmed yet.
     CloudflareEmail,
     /// The account has something else with the name of the server.
@@ -1513,16 +1519,23 @@ pub struct TelegramSend {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RoomServerStep {
-    /// Waiting for the person to give it in the browser.
-    Permission,
-    /// With `RoomServer::accounts`, waiting for one of them to be chosen.
+    /// Waiting for the person to agree in the browser, which ymd opened. `RoomServer::page` opens it
+    /// again.
+    Browser,
+    /// Waiting for the person to create a permission in `RoomServer::page`, which ymd did not open,
+    /// and to copy it. `room_server_paste` gives it too.
+    Token,
+    /// Looking at which accounts the permission is for.
     Account,
+    /// Waiting for one of `RoomServer::accounts`: `room_server_make` with it goes on.
+    Choice,
     /// The name that every server of the account ends in.
     Address,
     Upload,
     /// It is there, and does not answer yet.
     Starting,
-    /// Without it ymd can do nothing else in the account.
+    /// Without it ymd can do nothing else in the account. Whatever happened, this comes before it is
+    /// told.
     GivingBack,
 }
 
@@ -1543,6 +1556,8 @@ pub enum RoomServerState {
     /// The last try. The server there was, if any, is still there: `room_server_cancel` forgets the
     /// failure and shows it.
     Failed {
+        /// The one that did not go well.
+        step: RoomServerStep,
         error: JobError,
     },
 }
@@ -1560,12 +1575,22 @@ pub struct RoomAccount {
 #[serde(rename_all = "camelCase")]
 pub struct RoomServer {
     pub state: RoomServerState,
-    /// The permission is given with a button of Cloudflare. If not, it has to be created there and
-    /// copied, and ymd takes it from the clipboard.
+    /// The permission can be given with a button of Cloudflare. If not, the only way is to create it
+    /// there and copy it.
     pub signs_in: bool,
-    /// The ones to choose from, while it waits for one.
+    /// The permission of now, or the one that was left, is one that the person copied.
+    pub by_hand: bool,
+    /// The ones to choose from, in `Choice`.
     pub accounts: Vec<RoomAccount>,
-    /// The permission is still good, and only the person can delete it. ymd opened the page for it.
+    /// The one it goes in, once it is known. Also after a failure.
+    pub account: Option<RoomAccount>,
+    /// The name the server will have, once it is known. Also after a failure.
+    pub address: Option<String>,
+    /// What there is to open now in Cloudflare: where the permission is given or, with `leftover`,
+    /// where it is deleted.
+    pub page: Option<String>,
+    /// A permission is still good and only the person can delete it. Until they say that they did,
+    /// with `room_server_forget_permission`.
     pub leftover: bool,
 }
 

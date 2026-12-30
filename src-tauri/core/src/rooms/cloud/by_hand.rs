@@ -1,13 +1,14 @@
-//! The permission that the person makes: ymd opens the page of Cloudflare where it is made, already
-//! filled in, and takes it from the clipboard once it is there. Only while the person is in that
-//! step, and only what can be nothing else ([`parse`]).
+//! The permission that the person makes, in a page of Cloudflare that is already filled in. ymd takes
+//! it from the clipboard once it is there, only while the person is in that step, and only what can
+//! be nothing else ([`parse`]). They can also paste it in the window.
 //!
-//! ymd cannot delete it: the person does, in the page ymd opens at the end.
+//! ymd cannot delete it: the person does, in the same page. The window opens it both times, once it
+//! has said what there is to do in it.
 
 use super::api::{Api, Failure};
-use super::permission::{Permission, Way};
-use super::{open, CloudEnv, Pace};
-use crate::addon::{blocking, Gone, Later};
+use super::permission::{Permission, Person, Way};
+use super::{CloudEnv, Pace};
+use crate::addon::{blocking, Later};
 use std::sync::Arc;
 use tokio::time::Instant;
 use url::Url;
@@ -45,14 +46,26 @@ impl ByHand {
 }
 
 impl Way for ByHand {
-    fn ask(&self, gone: Gone) -> Later<'_, Result<Option<Permission>, Failure>> {
+    fn ask<'a>(&'a self, person: Person<'a>) -> Later<'a, Result<Option<Permission>, Failure>> {
+        let Person {
+            gone,
+            show,
+            mut pasted,
+        } = person;
         Box::pin(async move {
-            open(&self.env, page()?).await?;
+            show(page()?);
             let until = Instant::now() + self.pace.by_hand;
             let mut gone = std::pin::pin!(gone.wait());
             while Instant::now() < until {
                 tokio::select! {
                     biased;
+                    Some(permission) = pasted.recv() => {
+                        // It comes from the clipboard, and does not stay there.
+                        if let Err(e) = self.look().await {
+                            log::warn!("rooms: the clipboard: {}", e.kind());
+                        }
+                        return Ok(Some(permission));
+                    }
                     () = &mut gone => return Ok(None),
                     () = tokio::time::sleep(self.pace.poll) => {}
                 }
@@ -90,7 +103,7 @@ fn page() -> Result<String, Failure> {
 }
 
 /// `text` if it is a permission and nothing else.
-fn parse(text: &str) -> Option<Permission> {
+pub(super) fn parse(text: &str) -> Option<Permission> {
     let text = text.trim();
     let rest = text.strip_prefix(BEGINS)?;
     let its = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');

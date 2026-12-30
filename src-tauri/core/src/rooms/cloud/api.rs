@@ -58,10 +58,14 @@ mod code {
 /// Why Cloudflare did not do what it was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
-    /// There is no way to it, or it is not well.
+    /// There is no way to it.
     Unreachable(String),
-    /// The permission was not given, or it is not enough.
+    /// It is not well.
+    Unwell(String),
+    /// The person did not give the permission.
     Denied(String),
+    /// The permission does not do for this.
+    Unfit(String),
     /// The address of the account was not confirmed yet.
     Email,
     /// The account has something else with the name of the server.
@@ -80,11 +84,18 @@ impl Failure {
     pub(super) fn kind(&self) -> &'static str {
         match self {
             Self::Unreachable(_) => "unreachable",
+            Self::Unwell(_) => "unwell",
             Self::Denied(_) => "denied",
+            Self::Unfit(_) => "unfit",
             Self::Email => "email",
             Self::NameTaken => "name taken",
             Self::Refused { .. } => "refused",
         }
+    }
+
+    /// Whether it may go well if it is asked again.
+    pub(super) fn passes(&self) -> bool {
+        matches!(self, Self::Unreachable(_) | Self::Unwell(_))
     }
 
     fn is(&self, number: u32) -> bool {
@@ -180,7 +191,7 @@ impl Api {
     /// Whether Cloudflare takes a permission that was made by hand.
     pub(super) async fn verify(&self, permission: &Permission) -> Result<(), Failure> {
         let refused = |failure| match failure {
-            Failure::Refused { why, .. } => Failure::Denied(why),
+            Failure::Refused { why, .. } => Failure::Unfit(why),
             other => other,
         };
         let token: Token = self
@@ -189,7 +200,7 @@ impl Api {
             .map_err(refused)?;
         match token.status.as_str() {
             "active" => Ok(()),
-            _ => Err(Failure::Denied("the permission is not in use".into())),
+            _ => Err(Failure::Unfit("the permission is not in use".into())),
         }
     }
 
@@ -343,9 +354,8 @@ impl Api {
             ));
         }
         Err(match serde_json::from_slice::<Refusal>(&body) {
-            Ok(refusal) => Failure::Denied(cut(&refusal.error)),
-            Err(_) if status.is_server_error() => Failure::Unreachable(status.to_string()),
-            Err(_) => Failure::refused(format!("it answered {status}")),
+            Ok(refusal) => Failure::refused(cut(&refusal.error)),
+            Err(_) => unwell(status.as_u16(), format!("it answered {status}")),
         })
     }
 
@@ -357,8 +367,7 @@ impl Api {
             let status = asked.await.map_err(lost)?.status();
             match status.is_success() {
                 true => Ok(()),
-                false if status.is_server_error() => Err(Failure::Unreachable(status.to_string())),
-                false => Err(Failure::refused(format!("it answered {status}"))),
+                false => Err(unwell(status.as_u16(), format!("it answered {status}"))),
             }
         };
         self.again(ask).await
@@ -383,7 +392,7 @@ impl Api {
         let mut tried = 1;
         loop {
             match ask().await {
-                Err(Failure::Unreachable(_)) if tried < TRIES => {
+                Err(failure) if failure.passes() && tried < TRIES => {
                     tokio::time::sleep(self.pace.poll * tried).await;
                     tried += 1;
                 }
@@ -466,7 +475,7 @@ fn outcome(status: u16, answer: Answer, permission: &Permission) -> Result<Value
         return Err(Failure::Refused { code, why });
     }
     if matches!(status, 401 | 403) || code::DENIED.into_iter().any(has) {
-        return Err(Failure::Denied(why));
+        return Err(Failure::Unfit(why));
     }
     Err(unwell(status, why))
 }
@@ -474,7 +483,7 @@ fn outcome(status: u16, answer: Answer, permission: &Permission) -> Result<Value
 /// One that can be asked for again, or not.
 fn unwell(status: u16, why: String) -> Failure {
     match status {
-        429 | 500.. => Failure::Unreachable(why),
+        429 | 500.. => Failure::Unwell(why),
         _ => Failure::refused(why),
     }
 }

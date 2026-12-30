@@ -173,8 +173,12 @@ fn judge(head: &[u8], host: &str, state: &str) -> Visit {
         (Some(code), None) if !code.is_empty() => Visit::Answer(Ok(code.clone())),
         (None, Some(error)) => {
             let plain = |c: &char| c.is_ascii_alphanumeric() || *c == '_';
-            let why = error.chars().filter(plain).take(REASON_CHARS).collect();
-            Visit::Answer(Err(Failure::Denied(why)))
+            let why: String = error.chars().filter(plain).take(REASON_CHARS).collect();
+            Visit::Answer(Err(match why.as_str() {
+                "access_denied" => Failure::Denied(why),
+                // It is ymd that Cloudflare does not want.
+                _ => Failure::refused(why),
+            }))
         }
         _ => Visit::Stranger(400),
     }
@@ -249,6 +253,9 @@ mod tests {
         assert_eq!(seen(&old), Visit::Answer(Ok("a+b".into())));
         let no = going("/cloudflare?error=access_denied&error_description=x&state=the-number");
         let why = Failure::Denied("access_denied".into());
+        assert_eq!(seen(&no), Visit::Answer(Err(why)));
+        let no = going("/cloudflare?error=invalid_scope%0A<b>&state=the-number");
+        let why = Failure::refused("invalid_scopeb");
         assert_eq!(seen(&no), Visit::Answer(Err(why)));
     }
 

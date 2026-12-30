@@ -1,7 +1,9 @@
 //! The daily limit of the free plan of Cloudflare, told apart from other failures of the address of
 //! a server. It is pure: whoever talks to the server asks here what an answer means.
 //!
-//! Cloudflare answers for the server then: `429`, with a page or a line that has the error `1027`.
+//! When the visits run out, Cloudflare answers for the server: `429`, with a page or a line that has
+//! the error `1027`. When it is the time of the rooms, the server says it: `429` and nothing else. A
+//! `503` of the server is a failure of Cloudflare, which passes sooner.
 
 use chrono::{DateTime, Days, NaiveTime, Utc};
 use regex::Regex;

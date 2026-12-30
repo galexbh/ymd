@@ -6,6 +6,7 @@
 
 use super::api::Failure;
 use crate::addon::{Gone, Later};
+use tokio::sync::mpsc;
 
 /// Without `Debug`, `Clone` nor `Serialize`, on purpose.
 pub struct Permission {
@@ -43,11 +44,21 @@ impl Permission {
     }
 }
 
+/// The person, while ymd waits for them to give a permission.
+pub struct Person<'a> {
+    /// They do not want to any more.
+    pub gone: Gone,
+    /// Tells them in which page it is.
+    pub show: &'a (dyn Fn(String) + Send + Sync),
+    /// What they give in the window.
+    pub pasted: mpsc::Receiver<Permission>,
+}
+
 /// A way to get a permission from the person, and to give it back.
 pub trait Way: Send + Sync {
-    /// Opens the browser and waits for the person to give it. Nothing if `gone` came before: from
-    /// the moment they give it, it goes on to its end, so that none is left without giving back.
-    fn ask(&self, gone: Gone) -> Later<'_, Result<Option<Permission>, Failure>>;
+    /// Waits for the person to give it. Nothing if they left before: from the moment they give it,
+    /// it goes on to its end, so that none is left without giving back.
+    fn ask<'a>(&'a self, person: Person<'a>) -> Later<'a, Result<Option<Permission>, Failure>>;
 
     /// Whether Cloudflare takes it, if there is a way to know it before using it.
     fn check<'a>(&'a self, permission: &'a Permission) -> Later<'a, Result<(), Failure>>;

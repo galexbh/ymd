@@ -192,9 +192,19 @@ La llave del dueño y la dirección quedan en el llavero del sistema.
 ## El contrato con la ventana
 
 ```rust
-pub enum RoomServerStep { Permission, Account, Address, Upload, Starting, GivingBack }
-pub enum RoomServerState { None, Making { step: RoomServerStep }, Ready { name: String, outdated: bool }, Failed { error: JobError } }
-pub struct RoomServer { pub state: RoomServerState, /* «Conectar»: hay OAuth, o hay que copiar un permiso */ pub signs_in: bool, pub accounts: Vec<RoomAccount>, pub leftover: bool }
+pub enum RoomServerStep { Browser, Token, Account, Choice, Address, Upload, Starting, GivingBack }
+pub enum RoomServerState { None, Making { step: RoomServerStep }, Ready { name: String, outdated: bool }, Failed { step: RoomServerStep, error: JobError } }
+pub struct RoomAccount { pub id: String, pub name: String }
+pub struct RoomServer {
+    pub state: RoomServerState,
+    pub signs_in: bool,               // hay OAuth; si no, solo se puede copiar un permiso
+    pub by_hand: bool,                // el permiso de ahora, o el que quedó, es uno copiado
+    pub accounts: Vec<RoomAccount>,   // para elegir, en Choice
+    pub account: Option<RoomAccount>, // en cuál va, y qué dirección tendrá: en cuanto se
+    pub address: Option<String>,      // saben, y también después de fallar
+    pub page: Option<String>,         // lo que hay que abrir ahora en Cloudflare
+    pub leftover: bool,               // queda un permiso que solo la persona puede borrar
+}
 pub enum RoomPhase { Connecting, Waiting, In, Lost, Out { why: RoomOut } }
 pub enum RoomCopy { Missing, Preparing { progress: Option<f64> }, Checking, Other, Ready }
 pub struct RoomPerson { pub id: u8, pub name: String, pub character: Option<RoomCharacter>, pub away: bool, pub copy: RoomCopy }
@@ -211,21 +221,47 @@ pub struct Room {
 }
 ```
 
-| Comando                                                                     | Qué hace                                                                               |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `room_server`                                                               | `RoomServer`                                                                           |
-| `room_server_make { account? }`, `room_server_remove`, `room_server_cancel` | Monta, quita, cancela                                                                  |
-| `room_open { me }`                                                          | Crea la sala. `me` es nombre y personaje                                               |
-| `room_read { invitation }`                                                  | Dice el servidor de una invitación, o que no vale. No se conecta                       |
-| `room_join { invitation, me }`                                              | Llama a la puerta                                                                      |
-| `room_leave`                                                                | Se va. Si es el anfitrión, la termina                                                  |
-| `room_admit { call }`, `room_refuse { call }`, `room_put_out { id }`        | Anfitrión                                                                              |
-| `room_song { itemId }`, `room_turns { who, difficulty }`                    | Anfitrión                                                                              |
-| `room_get_song`                                                             | Descarga y prepara la copia propia                                                     |
-| `room_sing { music, voice, microphone, delay }`                             | Empieza el turno propio. Es un `karaoke_sing` normal, con su `SingState` y sus eventos |
-| `room_mute { muted }`                                                       | **Que no me oigan**                                                                    |
-| `room`                                                                      | La sala, si hay una                                                                    |
+| Comando                                                              | Qué hace                                                                                                                                  |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `room_server`                                                        | `RoomServer`                                                                                                                              |
+| `room_server_make { account?, byHand? }`                             | Monta o actualiza. Con `account` contesta en `choice`, o elige desde el principio. Con `byHand`, con un permiso copiado aunque haya OAuth |
+| `room_server_paste { text }`                                         | El permiso, pegado a mano, en `token`                                                                                                     |
+| `room_server_remove { byHand? }`                                     | Lo quita                                                                                                                                  |
+| `room_server_cancel`                                                 | Cancela. Si no hay nada en marcha, olvida el fallo                                                                                        |
+| `room_server_forget_permission`                                      | La persona ya borró el permiso que quedaba                                                                                                |
+| `room_open { me }`                                                   | Crea la sala. `me` es nombre y personaje                                                                                                  |
+| `room_read { invitation }`                                           | Dice el servidor de una invitación, o que no vale. No se conecta                                                                          |
+| `room_join { invitation, me }`                                       | Llama a la puerta                                                                                                                         |
+| `room_leave`                                                         | Se va. Si es el anfitrión, la termina                                                                                                     |
+| `room_admit { call }`, `room_refuse { call }`, `room_put_out { id }` | Anfitrión                                                                                                                                 |
+| `room_song { itemId }`, `room_turns { who, difficulty }`             | Anfitrión                                                                                                                                 |
+| `room_get_song`                                                      | Descarga y prepara la copia propia                                                                                                        |
+| `room_sing { music, voice, microphone, delay }`                      | Empieza el turno propio. Es un `karaoke_sing` normal, con su `SingState` y sus eventos                                                    |
+| `room_mute { muted }`                                                | **Que no me oigan**                                                                                                                       |
+| `room`                                                               | La sala, si hay una                                                                                                                       |
 
 Eventos: `room:update` con `Room`, `room:server` con `RoomServer`. Lo que se oye de otra persona llega por `karaoke:sing` y `karaoke:voice`, los mismos de cuando se canta aquí, con `SingState.remote` en `true`: así el escenario no distingue.
 
-Errores nuevos: `room_invitation`, `room_not_found`, `room_unreachable`, `room_limit`, `room_server_missing`, `cloudflare_denied`, `cloudflare_email`, `cloudflare_name_taken`, `cloudflare_failed`.
+Errores nuevos: `room_invitation`, `room_not_found`, `room_unreachable`, `room_limit`, `room_server_missing` y los de Cloudflare.
+
+**Montar el servidor.** Los estados van con `kind` (`none`, `making`, `ready`, `failed`), y los pasos y los errores, como en estas tablas. Las órdenes no devuelven nada: cómo va llega por `room:server`.
+
+| `step`                          | Qué pasa                                                                                                                |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `browser`                       | Espera a que se acepte en el navegador, que ymd ya abrió. `page` lo abre otra vez                                       |
+| `token`                         | Espera a que se copie un permiso. ymd no abre nada: `page` es donde se crea, y la ventana la abre después de explicarlo |
+| `account`                       | Mira para qué cuentas vale                                                                                              |
+| `choice`                        | Espera a que se elija una de `accounts`                                                                                 |
+| `address`, `upload`, `starting` | Reserva la dirección, sube el servidor y espera a que conteste                                                          |
+| `giving_back`                   | Devuelve el permiso. Pasa siempre, también si algo falló o se canceló, y antes de decirlo                               |
+
+| Error                    | Qué pasó                                                        |
+| ------------------------ | --------------------------------------------------------------- |
+| `cloudflare_denied`      | La persona dijo que no, cerró la página o dejó pasar el tiempo  |
+| `cloudflare_permission`  | El permiso no sirve: no alcanza, es de otra cuenta o ya no vale |
+| `cloudflare_email`       | Falta confirmar el correo de la cuenta                          |
+| `cloudflare_name_taken`  | Hay un `ymd-rooms` que ymd no creó                              |
+| `cloudflare_unreachable` | No hay conexión con Cloudflare                                  |
+| `cloudflare_failed`      | Lo demás, con el motivo en `detail`                             |
+
+Si ymd no pudo anular el permiso, o era uno copiado, `leftover` queda en `true` hasta `room_server_forget_permission`, aunque se cancele o se intente otra vez, y `page` es la lista donde se borra. Se olvida al cerrar ymd. Cada intento pide un permiso nuevo.

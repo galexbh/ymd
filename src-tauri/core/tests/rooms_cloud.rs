@@ -17,8 +17,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use ymd_core::model::{
-    CmdResult, CommandError, ErrorCode, RoomAccount, RoomServer, RoomServerState as Shown,
-    RoomServerStep as Step,
+    CmdResult, CommandError, ErrorCode, JobError, RoomAccount, RoomServer,
+    RoomServerState as Shown, RoomServerStep as Step,
 };
 use ymd_core::rooms::cloud::{Client, Cloud, CloudEnv, Pace, Places, ServerStore};
 
@@ -205,15 +205,18 @@ impl Home {
         self.cloud.status().await.unwrap()
     }
 
-    /// The last page ymd opened, once there are `many`.
-    async fn page(&self, many: usize) -> String {
-        until(|| async { self.env.pages.lock().unwrap().get(many - 1).cloned() }).await
+    /// Where the permission is given, once ymd waits for it.
+    async fn page(&self) -> String {
+        until(|| async {
+            let RoomServer { state, page, .. } = self.status().await;
+            page.filter(|_| matches!(state, Shown::Making { .. }))
+        })
+        .await
     }
 
-    /// The person gives the permission in the page that has just been opened.
+    /// The person gives the permission there.
     async fn give(&self) {
-        let before = self.env.pages.lock().unwrap().len();
-        let page = self.page(before.max(1)).await;
+        let page = self.page().await;
         if self.signs_in {
             let (status, _) = go(&self.cloudflare.agree(&page));
             assert_eq!(status, 200);
@@ -228,8 +231,7 @@ impl Home {
 
     /// Asks for the server, gives the permission and waits for the end.
     async fn make(&self) -> RoomServer {
-        self.env.pages.lock().unwrap().clear();
-        self.cloud.make(None).await.unwrap();
+        self.cloud.make(None, false).await.unwrap();
         self.give().await;
         self.ended().await
     }
@@ -295,7 +297,7 @@ fn ready() -> Shown {
 
 fn failure(server: &RoomServer) -> ErrorCode {
     match &server.state {
-        Shown::Failed { error } => error.code,
+        Shown::Failed { error, .. } => error.code,
         other => panic!("it did not fail: {other:?}"),
     }
 }
@@ -337,10 +339,14 @@ async fn the_server_deploys_itself() {
         assert_eq!(home.status().await.signs_in, home.signs_in);
         let server = home.make().await;
         assert_eq!(server.state, ready());
+        let first = match home.signs_in {
+            true => Step::Browser,
+            false => Step::Token,
+        };
         assert_eq!(
             home.steps(),
             [
-                Step::Permission,
+                first,
                 Step::Account,
                 Step::Address,
                 Step::Upload,
@@ -419,8 +425,6 @@ async fn the_permission_is_given_back() {
     assert!(!server.leftover);
     let used = "cfoat_signed-in-0";
     assert_eq!(home.cloudflare.revoked(), [used]);
-    assert_eq!(home.env.pages.lock().unwrap().len(), 1);
-
     // Also when something fails, and when Cloudflare has to be told twice.
     let upload = of("PUT", ONE, "scripts/ymd-rooms");
     let wrong = Reply::Error(400, 10021, "Uncaught SyntaxError");
@@ -428,32 +432,55 @@ async fn the_permission_is_given_back() {
     home.cloudflare.next(REVOKE, Reply::Raw(503, ""));
     let server = home.make().await;
     assert_eq!(failure(&server), ErrorCode::CloudflareFailed);
-    assert!(!server.leftover);
+    assert_eq!((server.leftover, server.page), (false, None));
     assert_eq!(home.cloudflare.revoked().len(), 2);
+    // It is not told that it failed until then.
+    let told: Vec<Shown> = {
+        let told = home.env.told.lock().unwrap();
+        told.iter().map(|told| told.state.clone()).collect()
+    };
+    let failed = |state: &Shown| matches!(state, Shown::Failed { .. });
+    let before = told.iter().position(failed).unwrap() - 1;
+    let step = Step::GivingBack;
+    assert_eq!(told[before], Shown::Making { step });
 
-    // When there is no way, it says so and opens the page to take it away.
+    // When there is no way, it says so, and where the person takes it away.
     home.cloudflare.always(REVOKE, Some(Reply::Raw(503, "")));
     let server = home.make().await;
     assert_eq!(server.state, ready());
-    assert!(server.leftover);
-    let page = home.page(2).await;
+    assert_eq!((server.leftover, server.by_hand), (true, false));
     let its = "https://dash.cloudflare.com/?to=/profile/access-management/authorization";
-    assert_eq!(page, its);
-    // Until the person says that they know.
+    assert_eq!(server.page.as_deref(), Some(its));
+    // Until the person says that they did, whatever else they do.
+    home.cloudflare.always(REVOKE, None);
     home.cloud.cancel();
+    assert!(home.status().await.leftover);
+    let server = home.make().await;
+    assert_eq!((server.state, server.leftover), (ready(), true));
+    assert_eq!(server.page.as_deref(), Some(its));
+    home.cloud.forget_permission();
     let server = home.status().await;
     assert_eq!((server.state, server.leftover), (ready(), false));
+    assert_eq!(server.page, None);
 
     // One made by hand can only be deleted by the person, whatever happened.
     let home = Home::by_hand();
     let server = home.make().await;
     assert_eq!((server.state, server.leftover), (ready(), true));
-    assert_eq!(home.page(2).await, KEYS_PAGE);
+    assert_eq!(server.page.as_deref(), Some(KEYS_PAGE));
+    home.cloud.forget_permission();
     home.cloudflare.next(&upload, wrong);
     let server = home.make().await;
     assert_eq!(failure(&server), ErrorCode::CloudflareFailed);
-    assert!(server.leftover);
-    assert_eq!(home.page(2).await, KEYS_PAGE);
+    assert_eq!((server.leftover, server.by_hand), (true, true));
+    assert_eq!(server.page.as_deref(), Some(KEYS_PAGE));
+    home.cloud.forget_permission();
+    // What failed is another thing.
+    let server = home.status().await;
+    assert_eq!(failure(&server), ErrorCode::CloudflareFailed);
+    assert!(!server.leftover);
+    // ymd does not open that page: the window does, once it has said why.
+    assert_eq!(home.env.pages.lock().unwrap().len(), 0);
 
     // It is nowhere: not in the keychain, nor in what the window gets.
     let kept = home.env.store.json().unwrap().to_string();
@@ -469,7 +496,7 @@ async fn the_permission_is_given_back() {
 async fn it_is_given_back_when_ymd_closes() {
     let home = Home::signs_in();
     home.cloudflare.next(ACCOUNTS, Reply::Hold);
-    home.cloud.make(None).await.unwrap();
+    home.cloud.make(None, false).await.unwrap();
     home.give().await;
     home.asked(ACCOUNTS, 1).await;
     home.cloud.shutdown().await;
@@ -482,10 +509,10 @@ async fn no_log_has_what_is_secret() {
     let home = Home::by_hand();
     home.cloudflare.account(TWO, "Beto Demo", Some("beto"));
     home.cloudflare.next(ACCOUNTS, Reply::Error(500, 1, "Beto"));
-    home.cloud.make(None).await.unwrap();
+    home.cloud.make(None, false).await.unwrap();
     home.give().await;
     until(|| async { (!home.status().await.accounts.is_empty()).then_some(()) }).await;
-    home.cloud.make(Some(TWO.into())).await.unwrap();
+    home.cloud.make(Some(TWO.into()), false).await.unwrap();
     home.ended().await;
     let upload = of("PUT", TWO, "scripts/ymd-rooms");
     let why = Reply::Error(400, 10021, "it is in ymd-rooms.beto.workers.dev");
@@ -515,8 +542,8 @@ async fn no_log_has_what_is_secret() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_foreign_answer_is_refused() {
     let home = Home::signs_in();
-    home.cloud.make(None).await.unwrap();
-    let page = home.page(1).await;
+    home.cloud.make(None, false).await.unwrap();
+    let page = home.page().await;
     let good = home.cloudflare.agree(&page);
     let address = url::Url::parse(&good).unwrap();
     // Nobody outside this computer can bring one.
@@ -554,7 +581,7 @@ async fn a_foreign_answer_is_refused() {
     // None of them was of use, nor ended the wait.
     assert_eq!(home.cloudflare.asked_for(TOKEN).len(), 0);
     let waiting = Shown::Making {
-        step: Step::Permission,
+        step: Step::Browser,
     };
     assert_eq!(home.status().await.state, waiting);
 
@@ -581,8 +608,8 @@ async fn an_answer_has_five_minutes() {
         ..pace()
     };
     let home = Home::with(true, short);
-    home.cloud.make(None).await.unwrap();
-    let late = home.cloudflare.agree(&home.page(1).await);
+    home.cloud.make(None, false).await.unwrap();
+    let late = home.cloudflare.agree(&home.page().await);
     let server = home.ended().await;
     assert_eq!(failure(&server), ErrorCode::CloudflareDenied);
     let late = url::Url::parse(&late).unwrap();
@@ -595,8 +622,8 @@ async fn an_answer_has_five_minutes() {
 async fn the_person_can_say_no() {
     let home = Home::signs_in();
     home.env.english.store(true, Ordering::SeqCst);
-    home.cloud.make(None).await.unwrap();
-    let yes = url::Url::parse(&home.cloudflare.agree(&home.page(1).await)).unwrap();
+    home.cloud.make(None, false).await.unwrap();
+    let yes = url::Url::parse(&home.cloudflare.agree(&home.page().await)).unwrap();
     let mut no = yes.clone();
     let state = yes.query_pairs().find(|(name, _)| name == "state").unwrap();
     no.set_query(Some(&format!("error=access_denied&state={}", state.1)));
@@ -612,7 +639,7 @@ async fn the_person_can_say_no() {
     home.cloudflare
         .next(TOKEN, Reply::Raw(400, r#"{"error":"invalid_grant"}"#));
     let server = home.make().await;
-    assert_eq!(failure(&server), ErrorCode::CloudflareDenied);
+    assert_eq!(failure(&server), ErrorCode::CloudflareFailed);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -626,16 +653,15 @@ async fn the_server_can_be_removed() {
     assert_eq!(home.make().await.state, ready());
     home.cloudflare.forget_asked();
     home.env.told.lock().unwrap().clear();
-    home.env.pages.lock().unwrap().clear();
 
     // It asks for permission again.
-    home.cloud.remove().await.unwrap();
+    home.cloud.remove(false).await.unwrap();
     home.give().await;
     let server = home.ended().await;
     assert_eq!((server.state, server.leftover), (Shown::None, false));
     assert_eq!(
         home.steps(),
-        [Step::Permission, Step::Account, Step::GivingBack]
+        [Step::Browser, Step::Account, Step::GivingBack]
     );
     let delete = of("DELETE", ONE, "scripts/ymd-rooms");
     let scripts = of("GET", ONE, "scripts");
@@ -648,15 +674,14 @@ async fn the_server_can_be_removed() {
     assert_eq!(home.env.store.json(), None);
     let missing = Some(ErrorCode::RoomServerMissing);
     assert_eq!(code(home.cloud.server().await), missing);
-    assert_eq!(code(home.cloud.remove().await), missing);
+    assert_eq!(code(home.cloud.remove(false).await), missing);
 
     // The person deleted it in Cloudflare, before or just now: ymd forgets it.
     let gone = Reply::Error(404, 10007, "This Worker does not exist on your account.");
     for (what, reply, deletes) in [(&scripts, Reply::Raw(200, EMPTY), 1), (&delete, gone, 2)] {
         home.make().await;
         home.cloudflare.next(what, reply);
-        home.env.pages.lock().unwrap().clear();
-        home.cloud.remove().await.unwrap();
+        home.cloud.remove(false).await.unwrap();
         home.give().await;
         assert_eq!(home.ended().await.state, Shown::None);
         assert_eq!(home.cloudflare.asked_for(&delete).len(), deletes);
@@ -677,8 +702,7 @@ async fn a_removal_that_fails_keeps_the_server() {
     let delete = of("DELETE", ONE, "scripts/ymd-rooms");
     let failed = Reply::Error(400, 10064, "still in use");
     home.cloudflare.next(&delete, failed);
-    home.env.pages.lock().unwrap().clear();
-    home.cloud.remove().await.unwrap();
+    home.cloud.remove(false).await.unwrap();
     home.give().await;
     let server = home.ended().await;
     assert_eq!(failure(&server), ErrorCode::CloudflareFailed);
@@ -742,7 +766,7 @@ async fn a_half_made_server_is_mended() {
     home.cloudflare
         .always(HELLO, Some(Reply::Raw(530, "error code: 1016")));
     let server = home.make().await;
-    let Shown::Failed { error } = server.state else {
+    let Shown::Failed { error, .. } = server.state else {
         panic!("{:?}", server.state);
     };
     assert_eq!(error.code, ErrorCode::CloudflareFailed);
@@ -795,7 +819,7 @@ async fn nothing_connects_by_itself() {
         assert_eq!(home.status().await.state, Shown::None);
         let missing = Some(ErrorCode::RoomServerMissing);
         assert_eq!(code(home.cloud.server().await), missing);
-        assert_eq!(code(home.cloud.remove().await), missing);
+        assert_eq!(code(home.cloud.remove(false).await), missing);
         home.cloud.cancel();
         home.cloud.shutdown().await;
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -821,8 +845,8 @@ async fn nothing_connects_by_itself() {
 async fn a_permission_is_taken_from_the_clipboard() {
     let home = Home::by_hand();
     home.copy("https://www.youtube.com/watch?v=jNQXAC9IVRw");
-    home.cloud.make(None).await.unwrap();
-    let page = home.page(1).await;
+    home.cloud.make(None, false).await.unwrap();
+    let page = home.page().await;
     assert!(page.starts_with(&format!("{KEYS_PAGE}?permissionGroupKeys=")));
     until(|| async { (home.env.looks.load(Ordering::SeqCst) > 3).then_some(()) }).await;
     // Anything else that is copied stays there, and nobody is told of it.
@@ -842,7 +866,7 @@ async fn a_permission_is_taken_from_the_clipboard() {
     for reply in [unknown, Reply::Raw(200, old)] {
         home.cloudflare.next(VERIFY, reply);
         let server = home.make().await;
-        assert_eq!(failure(&server), ErrorCode::CloudflareDenied);
+        assert_eq!(failure(&server), ErrorCode::CloudflarePermission);
     }
 
     // And nobody waits for ever.
@@ -851,10 +875,62 @@ async fn a_permission_is_taken_from_the_clipboard() {
         ..pace()
     };
     let home = Home::with(false, short);
-    home.cloud.make(None).await.unwrap();
+    home.cloud.make(None, false).await.unwrap();
     let server = home.ended().await;
     assert_eq!(failure(&server), ErrorCode::CloudflareDenied);
     assert!(!server.leftover);
+}
+
+/// Not every computer lets a program read the clipboard.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_can_be_pasted() {
+    let home = Home::by_hand();
+    let early = home.cloud.paste(MADE);
+    assert_eq!(code(early), Some(ErrorCode::Unknown), "nobody waits for it");
+    home.cloud.make(None, false).await.unwrap();
+    home.page().await;
+    let other = home.cloud.paste("hunter2");
+    assert_eq!(code(other), Some(ErrorCode::CloudflarePermission));
+    home.cloud.paste(&format!("{MADE}\n")).unwrap();
+    let server = home.ended().await;
+    assert_eq!((server.state, server.leftover), (ready(), true));
+    let used = home.cloudflare.asked_for(VERIFY)[0].permission.clone();
+    assert_eq!(used.as_deref(), Some(MADE));
+}
+
+/// For who does not want to sign in from ymd, or cannot.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_permission_can_be_made_by_hand_although_there_is_a_button() {
+    let home = Home::signs_in();
+    home.cloud.make(None, true).await.unwrap();
+    let page = home.page().await;
+    assert!(page.starts_with(KEYS_PAGE), "{page}");
+    let server = home.status().await;
+    let step = Step::Token;
+    assert_eq!(server.state, Shown::Making { step });
+    assert_eq!((server.signs_in, server.by_hand), (true, true));
+    home.copy(MADE);
+    let server = home.ended().await;
+    assert_eq!((server.state, server.by_hand), (ready(), true));
+    assert_eq!(home.cloudflare.asked_for(TOKEN).len(), 0);
+    assert_eq!(home.cloudflare.revoked().len(), 0);
+
+    // The other way does not take what is copied.
+    home.copy(MADE);
+    let looks = home.env.looks.load(Ordering::SeqCst);
+    home.cloud.make(None, false).await.unwrap();
+    home.page().await;
+    let step = Step::Browser;
+    assert_eq!(home.status().await.state, Shown::Making { step });
+    assert!(home.cloud.paste(MADE).is_err());
+    home.give().await;
+    assert_eq!(home.ended().await.state, ready());
+    assert_eq!(home.env.looks.load(Ordering::SeqCst), looks);
+
+    home.cloud.remove(true).await.unwrap();
+    assert!(home.page().await.starts_with(KEYS_PAGE));
+    home.cloud.paste(MADE).unwrap();
+    assert_eq!(home.ended().await.state, Shown::None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -880,8 +956,7 @@ async fn another_server_with_its_name_is_not_touched() {
     let theirs = r#"{"success":true,"result":[{"id":"ymd-rooms","tags":null}]}"#;
     home.cloudflare
         .next(&scripts_reply(), Reply::Raw(200, theirs));
-    home.env.pages.lock().unwrap().clear();
-    home.cloud.remove().await.unwrap();
+    home.cloud.remove(false).await.unwrap();
     home.give().await;
     let server = home.ended().await;
     assert_eq!(failure(&server), ErrorCode::CloudflareNameTaken);
@@ -892,28 +967,24 @@ async fn another_server_with_its_name_is_not_touched() {
 async fn with_several_accounts_the_person_chooses() {
     let home = Home::signs_in();
     home.cloudflare.account(TWO, "Beto", Some("beto"));
-    home.cloud.make(None).await.unwrap();
+    home.cloud.make(None, false).await.unwrap();
     home.give().await;
     let asks = until(|| async {
         let status = home.status().await;
         (!status.accounts.is_empty()).then_some(status)
     })
     .await;
-    assert_eq!(
-        asks.state,
-        Shown::Making {
-            step: Step::Account
-        }
-    );
+    assert_eq!(asks.state, Shown::Making { step: Step::Choice });
     let account = |id: &str, name: &str| RoomAccount {
         id: id.into(),
         name: name.into(),
     };
     assert_eq!(asks.accounts, [account(ONE, "Ana"), account(TWO, "Beto")]);
+    assert_eq!(asks.account, None);
     // Asking again changes nothing, and it has to be one of them.
-    home.cloud.make(None).await.unwrap();
-    assert!(home.cloud.make(Some("3".into())).await.is_err());
-    home.cloud.make(Some(TWO.into())).await.unwrap();
+    home.cloud.make(None, false).await.unwrap();
+    assert!(home.cloud.make(Some("3".into()), false).await.is_err());
+    home.cloud.make(Some(TWO.into()), false).await.unwrap();
     let server = home.ended().await;
     let name = "ymd-rooms.beto.workers.dev".into();
     let there = Shown::Ready {
@@ -923,13 +994,11 @@ async fn with_several_accounts_the_person_chooses() {
     assert_eq!(server.state, there);
     assert_eq!(server.accounts, []);
     assert_eq!(home.cloudflare.has(ONE).scripts.len(), 0);
-    assert_eq!(home.env.pages.lock().unwrap().len(), 1);
 
     // The next time it goes where it was, without asking.
     assert_eq!(home.make().await.state, there);
     // Unless it is told another one from the beginning.
-    home.env.pages.lock().unwrap().clear();
-    home.cloud.make(Some(ONE.into())).await.unwrap();
+    home.cloud.make(Some(ONE.into()), false).await.unwrap();
     home.give().await;
     assert_eq!(home.ended().await.state, ready());
 }
@@ -943,7 +1012,7 @@ async fn an_account_without_a_name_gets_one() {
     home.cloudflare.names_taken(1);
     let name = of("PUT", ONE, "subdomain");
     let page = {
-        home.cloud.make(None).await.unwrap();
+        home.cloud.make(None, false).await.unwrap();
         home.give().await;
         home.asked(&name, 2).await;
         home.cloudflare.has(ONE).subdomain.unwrap()
@@ -1000,30 +1069,62 @@ async fn what_cloudflare_refuses_is_told_apart() {
     let email = Reply::Error(403, 10034, "You need to verify your email address");
     let small = Reply::Error(403, 10000, "Authentication error");
     let other = Reply::Error(403, 9109, "Unauthorized to access requested resource");
-    for (what, reply, code) in [
-        (upload.as_str(), email.clone(), ErrorCode::CloudflareEmail),
-        (&subdomain, email, ErrorCode::CloudflareEmail),
-        (ACCOUNTS, small.clone(), ErrorCode::CloudflareDenied),
-        (
-            ACCOUNTS,
-            Reply::Raw(200, EMPTY),
-            ErrorCode::CloudflareDenied,
-        ),
-        (&subdomain, small.clone(), ErrorCode::CloudflareDenied),
-        (&scripts_reply(), other, ErrorCode::CloudflareDenied),
-        (&upload, small, ErrorCode::CloudflareDenied),
-        (&on, Reply::Raw(400, "<html>"), ErrorCode::CloudflareFailed),
-        (ACCOUNTS, Reply::Raw(200, "[]"), ErrorCode::CloudflareFailed),
+    let html = Reply::Raw(400, "<html>");
+    let none = Reply::Raw(200, EMPTY);
+    use ErrorCode::{
+        CloudflareEmail as Email, CloudflareFailed as Failed, CloudflarePermission as Unfit,
+    };
+    for (what, reply, code, at) in [
+        (upload.as_str(), email.clone(), Email, Step::Upload),
+        (&subdomain, email, Email, Step::Address),
+        (ACCOUNTS, small.clone(), Unfit, Step::Account),
+        (ACCOUNTS, none, Unfit, Step::Account),
+        (&subdomain, small.clone(), Unfit, Step::Address),
+        (&scripts_reply(), other, Unfit, Step::Upload),
+        (&upload, small, Unfit, Step::Upload),
+        (&on, html, Failed, Step::Starting),
+        (ACCOUNTS, Reply::Raw(200, "[]"), Failed, Step::Account),
     ] {
         let home = Home::signs_in();
         home.cloudflare.next(what, reply.clone());
         let server = home.make().await;
         assert_eq!(failure(&server), code, "{what} {reply:?}");
+        // What went well until then is still told.
+        let Shown::Failed { step, .. } = server.state else {
+            unreachable!();
+        };
+        assert_eq!(step, at, "{what}");
+        let account = server.account.map(|account| account.name);
+        let known = at != Step::Account;
+        assert_eq!(account, known.then(|| "Ana".into()), "{what}");
+        let known = known && at != Step::Address;
+        assert_eq!(server.address, known.then(|| HOST.into()), "{what}");
         assert_eq!(home.cloudflare.revoked().len(), 1, "{what}");
         assert_eq!(home.env.store.json(), None, "{what}");
-        // The next time it goes well.
-        assert_eq!(home.make().await.state, ready(), "{what}");
+        // The next time it goes well, and there is nothing else to tell.
+        let server = home.make().await;
+        assert_eq!(server.state, ready(), "{what}");
+        assert_eq!((server.account, server.address), (None, None));
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_way_to_cloudflare_it_says_so() {
+    let home = Home::signs_in();
+    home.cloudflare.always(ACCOUNTS, Some(Reply::Silence));
+    let server = home.make().await;
+    assert_eq!(failure(&server), ErrorCode::CloudflareUnreachable);
+    assert_eq!(home.cloudflare.asked_for(ACCOUNTS).len(), 3);
+    // The number of the account is in the addresses, and no address is told.
+    home.cloudflare.always(ACCOUNTS, None);
+    let name = of("GET", ONE, "subdomain");
+    home.cloudflare.always(&name, Some(Reply::Silence));
+    let Shown::Failed { error, .. } = home.make().await.state else {
+        panic!("it did not fail");
+    };
+    assert_eq!(error.code, ErrorCode::CloudflareUnreachable);
+    assert!(!error.detail.contains(ONE), "{error:?}");
+    assert!(!error.detail.contains("127.0.0.1"), "{error:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1058,6 +1159,10 @@ async fn a_server_that_ran_out_of_its_day_is_there() {
     let limit = Reply::Raw(429, "error code: 1027");
     home.cloudflare.always(HELLO, Some(limit));
     assert_eq!(home.make().await.state, ready());
+    // What the server itself answers has no page.
+    let home = Home::signs_in();
+    home.cloudflare.always(HELLO, Some(Reply::Raw(429, "")));
+    assert_eq!(home.make().await.state, ready());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1076,7 +1181,7 @@ async fn it_can_be_canceled_in_every_step() {
     for (what, step) in steps {
         let home = Home::signs_in();
         home.cloudflare.next(&what, Reply::Hold);
-        home.cloud.make(None).await.unwrap();
+        home.cloud.make(None, false).await.unwrap();
         home.give().await;
         home.asked(&what, 1).await;
         assert_eq!(home.status().await.state, Shown::Making { step }, "{what}");
@@ -1092,8 +1197,8 @@ async fn it_can_be_canceled_in_every_step() {
 
     // Before there is a permission, there is nothing to give back.
     for home in [Home::signs_in(), Home::by_hand()] {
-        home.cloud.make(None).await.unwrap();
-        let page = home.page(1).await;
+        home.cloud.make(None, false).await.unwrap();
+        let page = home.page().await;
         home.cloud.cancel();
         let server = home.ended().await;
         assert_eq!((server.state, server.leftover), (Shown::None, false));
@@ -1112,7 +1217,7 @@ async fn it_can_be_canceled_in_every_step() {
     // While the person thinks which account it is.
     let home = Home::by_hand();
     home.cloudflare.account(TWO, "Beto", Some("beto"));
-    home.cloud.make(None).await.unwrap();
+    home.cloud.make(None, false).await.unwrap();
     home.give().await;
     until(|| async { (!home.status().await.accounts.is_empty()).then_some(()) }).await;
     home.cloud.cancel();
@@ -1122,13 +1227,32 @@ async fn it_can_be_canceled_in_every_step() {
 
     // While the code is changed for a permission: there is one, and it is given back.
     let home = Home::signs_in();
-    home.cloud.make(None).await.unwrap();
-    let good = home.cloudflare.agree(&home.page(1).await);
+    home.cloud.make(None, false).await.unwrap();
+    let good = home.cloudflare.agree(&home.page().await);
     go(&good);
     home.cloud.cancel();
     assert_eq!(home.ended().await.state, Shown::None);
     let given = home.cloudflare.asked_for(TOKEN).len();
     assert_eq!(home.cloudflare.revoked().len(), given);
+}
+
+/// The one that was stopped may still be giving its permission back.
+#[tokio::test(flavor = "multi_thread")]
+async fn after_a_cancel_another_can_begin_at_once() {
+    let home = Home::signs_in();
+    home.cloudflare.next(ACCOUNTS, Reply::Hold);
+    home.cloud.make(None, false).await.unwrap();
+    home.give().await;
+    home.asked(ACCOUNTS, 1).await;
+    home.cloud.cancel();
+    home.cloud.make(None, false).await.unwrap();
+    assert_eq!(home.cloudflare.revoked().len(), 1);
+    home.give().await;
+    assert_eq!(home.ended().await.state, ready());
+    assert_eq!(home.cloudflare.revoked().len(), 2);
+    // Nothing is left as if it were still going.
+    home.cloud.shutdown().await;
+    assert_eq!(home.status().await.state, ready());
 }
 
 /// What was done in Cloudflare cannot be stopped any more: the window and the keychain say the same.
@@ -1145,13 +1269,12 @@ async fn what_is_done_already_is_not_canceled() {
         home.ended().await.state
     };
     home.env.store.slow.store(true, Ordering::SeqCst);
-    home.cloud.make(None).await.unwrap();
+    home.cloud.make(None, false).await.unwrap();
     assert_eq!(cancel_while_it_is_kept().await, ready());
     assert!(home.env.store.json().is_some());
 
     home.env.store.slow.store(true, Ordering::SeqCst);
-    home.env.pages.lock().unwrap().clear();
-    home.cloud.remove().await.unwrap();
+    home.cloud.remove(false).await.unwrap();
     assert_eq!(cancel_while_it_is_kept().await, Shown::None);
     assert_eq!(home.env.store.json(), None);
     assert_eq!(home.cloudflare.revoked().len(), 2);
@@ -1159,15 +1282,14 @@ async fn what_is_done_already_is_not_canceled() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn without_a_browser_it_says_so() {
-    for home in [Home::signs_in(), Home::by_hand()] {
-        home.env.no_browser.store(true, Ordering::SeqCst);
-        home.cloud.make(None).await.unwrap();
-        let server = home.ended().await;
-        assert_eq!(failure(&server), ErrorCode::CloudflareFailed);
-        // The page has the number of the request.
-        let told = serde_json::to_string(&server).unwrap();
-        assert!(!told.contains("http"), "{told}");
-    }
+    let home = Home::signs_in();
+    home.env.no_browser.store(true, Ordering::SeqCst);
+    home.cloud.make(None, false).await.unwrap();
+    let server = home.ended().await;
+    assert_eq!(failure(&server), ErrorCode::CloudflareFailed);
+    // The page has the number of the request.
+    let told = serde_json::to_string(&server).unwrap();
+    assert!(!told.contains("http"), "{told}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1191,28 +1313,50 @@ async fn without_a_keychain_it_lasts_until_ymd_closes() {
 /// What the window reads.
 #[test]
 fn the_window_understands_it() {
+    let account = RoomAccount {
+        id: ONE.into(),
+        name: "Ana".into(),
+    };
     let server = RoomServer {
-        state: Shown::Making {
-            step: Step::GivingBack,
-        },
+        state: Shown::Making { step: Step::Choice },
         signs_in: true,
-        accounts: vec![RoomAccount {
-            id: ONE.into(),
-            name: "Ana".into(),
-        }],
+        by_hand: false,
+        accounts: vec![account.clone()],
+        account: Some(account),
+        address: Some(HOST.into()),
+        page: Some(KEYS_PAGE.into()),
         leftover: false,
     };
     assert_eq!(
         serde_json::to_value(&server).unwrap(),
         json!({
-            "state": { "kind": "making", "step": "giving_back" },
+            "state": { "kind": "making", "step": "choice" },
             "signsIn": true,
+            "byHand": false,
             "accounts": [{ "id": ONE, "name": "Ana" }],
+            "account": { "id": ONE, "name": "Ana" },
+            "address": HOST,
+            "page": KEYS_PAGE,
             "leftover": false,
         })
     );
     assert_eq!(
         serde_json::to_value(ready()).unwrap(),
         json!({ "kind": "ready", "name": HOST, "outdated": false })
+    );
+    let failed = Shown::Failed {
+        step: Step::GivingBack,
+        error: JobError {
+            code: ErrorCode::CloudflareNameTaken,
+            detail: "why".into(),
+        },
+    };
+    assert_eq!(
+        serde_json::to_value(failed).unwrap(),
+        json!({
+            "kind": "failed",
+            "step": "giving_back",
+            "error": { "code": "cloudflare_name_taken", "detail": "why" },
+        })
     );
 }

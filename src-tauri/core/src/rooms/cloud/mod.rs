@@ -4,8 +4,9 @@
 //! - It asks for nothing by itself. It connects to Cloudflare from when the person asks for one of
 //!   the three things until it is done, and the clipboard is only looked at while it waits for a
 //!   permission that is made by hand ([`by_hand`]).
-//! - The permission ([`permission`]) is used once and given back, also when something fails or the
-//!   person cancels. What is left for the person to delete is told, and its page opened.
+//! - The permission ([`permission`]) is used once and given back before anything is told, also when
+//!   something fails or the person cancels. What is left for the person to delete is told until they
+//!   say that they did.
 //! - Of the account it only touches a server called `ymd-rooms` with the mark of ymd ([`api`]).
 //! - Where the server is, its key and which one it is are in the keychain ([`kept`]), once it has
 //!   answered. That is how ymd knows, without connecting, that it brings a newer one.
@@ -29,11 +30,11 @@ use crate::model::{
 };
 use api::{Api, Failure, Found};
 use by_hand::ByHand;
-use permission::{Permission, Way};
+use permission::{Permission, Person, Way};
 use sign_in::SignIn;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 /// Which server this ymd brings: what `rooms/server.js` answers in `/v1`. A change there that
@@ -129,18 +130,45 @@ struct State {
     known: bool,
     server: Option<Arc<HostServer>>,
     work: Option<Work>,
-    failed: Option<JobError>,
-    leftover: bool,
+    /// What is known of where the server goes, in what is being done or in what failed.
+    place: Place,
+    failed: Option<(RoomServerStep, JobError)>,
+    leftover: Option<Leftover>,
+}
+
+#[derive(Default)]
+struct Place {
+    account: Option<RoomAccount>,
+    address: Option<String>,
+}
+
+/// A permission that ymd could not give back.
+#[derive(Clone, Copy)]
+struct Leftover {
+    by_hand: bool,
+    page: &'static str,
 }
 
 /// What is being done, from when it is asked for until the permission is given back.
 struct Work {
+    by_hand: bool,
     step: RoomServerStep,
+    /// Where the permission is given.
+    page: Option<String>,
+    /// Who waits for it.
+    paste: Option<mpsc::Sender<Permission>>,
     accounts: Vec<RoomAccount>,
     /// Who waits for one of them.
-    choice: Option<oneshot::Sender<String>>,
+    choice: Option<oneshot::Sender<RoomAccount>>,
     /// Dropped to stop it.
     alive: Option<watch::Sender<()>>,
+}
+
+impl State {
+    /// What is being done, unless it was stopped.
+    fn going(&mut self) -> Option<&mut Work> {
+        self.work.as_mut().filter(|work| work.alive.is_some())
+    }
 }
 
 enum Task {
@@ -169,19 +197,30 @@ pub struct Cloud {
     busy: watch::Sender<bool>,
 }
 
-/// Cloudflare, and how to get a permission from there.
+/// Cloudflare, and the ways to get a permission from there.
 struct Reach {
     api: Arc<Api>,
-    way: Box<dyn Way>,
+    by_hand: ByHand,
+    /// If ymd is registered.
+    sign_in: Option<SignIn>,
+}
+
+impl Reach {
+    fn way(&self, by_hand: bool) -> &dyn Way {
+        match &self.sign_in {
+            Some(sign_in) if !by_hand => sign_in,
+            _ => &self.by_hand,
+        }
+    }
 }
 
 /// What is wrong, for the window.
 fn error(failure: Failure) -> CommandError {
     let (code, why) = match failure {
-        Failure::Unreachable(why) | Failure::Refused { why, .. } => {
-            (ErrorCode::CloudflareFailed, why)
-        }
+        Failure::Unreachable(why) => (ErrorCode::CloudflareUnreachable, why),
+        Failure::Unwell(why) | Failure::Refused { why, .. } => (ErrorCode::CloudflareFailed, why),
         Failure::Denied(why) => (ErrorCode::CloudflareDenied, why),
+        Failure::Unfit(why) => (ErrorCode::CloudflarePermission, why),
         Failure::Email => {
             let why = "the email of the account was not confirmed";
             (ErrorCode::CloudflareEmail, why.into())
@@ -245,10 +284,12 @@ impl Cloud {
 
     fn show(&self, state: &State) -> RoomServer {
         let work = state.work.as_ref();
+        let left = state.leftover;
         RoomServer {
             state: match (work, &state.failed, &state.server) {
                 (Some(work), ..) => RoomServerState::Making { step: work.step },
-                (None, Some(error), _) => RoomServerState::Failed {
+                (None, Some((step, error)), _) => RoomServerState::Failed {
+                    step: *step,
                     error: error.clone(),
                 },
                 (None, None, Some(server)) => RoomServerState::Ready {
@@ -258,8 +299,18 @@ impl Cloud {
                 (None, None, None) => RoomServerState::None,
             },
             signs_in: self.client.is_some(),
+            by_hand: match work {
+                Some(work) => work.by_hand,
+                None => left.is_some_and(|left| left.by_hand),
+            },
             accounts: work.map(|work| work.accounts.clone()).unwrap_or_default(),
-            leftover: state.leftover,
+            account: state.place.account.clone(),
+            address: state.place.address.clone(),
+            page: match work {
+                Some(work) => work.page.clone(),
+                None => left.map(|left| left.page.to_owned()),
+            },
+            leftover: left.is_some(),
         }
     }
 
@@ -299,33 +350,51 @@ impl Cloud {
     }
 
     /// Puts the server in the account of the person, or brings the one there is up to date. If it
-    /// is waiting to know in which account, `account` is the answer. How it goes is announced.
-    pub async fn make(self: &Arc<Self>, account: Option<String>) -> CmdResult<()> {
+    /// is waiting to know in which account, `account` is the answer. `by_hand` is for who does not
+    /// want to give the permission with a button. How it goes is announced.
+    pub async fn make(self: &Arc<Self>, account: Option<String>, by_hand: bool) -> CmdResult<()> {
         self.look().await?;
-        if let Some(work) = self.state().work.as_mut() {
-            let Some(account) = account else {
+        if let Some(work) = self.state().going() {
+            let Some(id) = account else {
                 return Ok(());
             };
-            if !work.accounts.iter().any(|a| a.id == account) {
-                return Err(CommandError::unknown("it is not one of the accounts"));
-            }
+            let account = work.accounts.iter().find(|account| account.id == id);
+            let account = account.cloned().ok_or_else(|| {
+                CommandError::unknown("it is not one of the accounts to choose from")
+            })?;
             if let Some(choice) = work.choice.take() {
                 // Whoever waited for it may have just been stopped.
                 let _ = choice.send(account);
             }
             return Ok(());
         }
-        self.begin(Task::Make { account })
+        self.begin(Task::Make { account }, by_hand).await
+    }
+
+    /// Uses a permission that the person made and pasted, if it is waiting for one.
+    pub fn paste(&self, text: &str) -> CmdResult<()> {
+        let unlike = || Failure::Unfit("it does not look like a permission".into());
+        let permission = by_hand::parse(text).ok_or_else(|| error(unlike()))?;
+        let mut state = self.state();
+        let paste = state.going().and_then(|work| work.paste.take());
+        let given = paste.is_some_and(|paste| paste.try_send(permission).is_ok());
+        let nobody = || CommandError::unknown("nobody is waiting for a permission");
+        given.then_some(()).ok_or_else(nobody)
     }
 
     /// Takes the server out of the account it is in, and forgets it.
-    pub async fn remove(self: &Arc<Self>) -> CmdResult<()> {
+    pub async fn remove(self: &Arc<Self>, by_hand: bool) -> CmdResult<()> {
         let server = self.server().await?;
-        self.begin(Task::Remove(server))
+        self.begin(Task::Remove(server), by_hand).await
+    }
+
+    /// The person deleted the permission that was left.
+    pub fn forget_permission(&self) {
+        self.change(|state| state.leftover = None);
     }
 
     /// Stops what is being done; the permission is given back all the same. With nothing to stop,
-    /// forgets what went wrong and what was left to delete.
+    /// forgets what went wrong.
     pub fn cancel(&self) {
         let mut state = self.state();
         if let Some(work) = state.work.as_mut() {
@@ -335,7 +404,7 @@ impl Cloud {
         drop(state);
         self.change(|state| {
             state.failed = None;
-            state.leftover = false;
+            state.place = Place::default();
         });
     }
 
@@ -344,23 +413,40 @@ impl Cloud {
         if let Some(work) = self.state().work.as_mut() {
             work.alive = None;
         }
-        let mut busy = self.busy.subscribe();
         // It is as good if it takes longer: ymd closes.
-        let _ = tokio::time::timeout(SHUTDOWN_LIMIT, busy.wait_for(|busy| !busy)).await;
+        let _ = tokio::time::timeout(SHUTDOWN_LIMIT, self.ended()).await;
     }
 
-    /// One thing at a time: with something under way, this is left out.
-    fn begin(self: &Arc<Self>, task: Task) -> CmdResult<()> {
+    async fn ended(&self) {
+        // It cannot fail: who changes it is here.
+        let _ = self.busy.subscribe().wait_for(|busy| !busy).await;
+    }
+
+    /// One thing at a time: with something under way, this is left out. It waits for what was
+    /// stopped, which may still have to give its permission back.
+    async fn begin(self: &Arc<Self>, task: Task, by_hand: bool) -> CmdResult<()> {
         self.reach()?;
+        let stopped = |work: &Work| work.alive.is_none();
+        let stopping = self.state().work.as_ref().is_some_and(stopped);
+        if stopping {
+            self.ended().await;
+        }
+        let by_hand = by_hand || self.client.is_none();
         let (alive, gone) = watch::channel(());
         let mut state = self.state();
         if state.work.is_some() {
             return Ok(());
         }
         state.failed = None;
-        state.leftover = false;
+        state.place = Place::default();
         state.work = Some(Work {
-            step: RoomServerStep::Permission,
+            by_hand,
+            step: match by_hand {
+                true => RoomServerStep::Token,
+                false => RoomServerStep::Browser,
+            },
+            page: None,
+            paste: None,
             accounts: Vec::new(),
             choice: None,
             alive: Some(alive),
@@ -377,22 +463,23 @@ impl Cloud {
         let reach = self.reach.get_or_init(|| {
             let api = Arc::new(Api::new(self.places.clone(), self.pace)?);
             let (env, pace) = (Arc::clone(&self.env), self.pace);
-            let shared = Arc::clone(&api);
-            let way: Box<dyn Way> = match self.client.clone() {
-                Some(client) => Box::new(SignIn {
-                    client,
-                    dash: self.places.dash.clone(),
-                    env,
-                    api: shared,
-                    pace,
-                }),
-                None => Box::new(ByHand {
-                    env,
-                    api: shared,
-                    pace,
-                }),
+            let sign_in = self.client.clone().map(|client| SignIn {
+                client,
+                dash: self.places.dash.clone(),
+                env: Arc::clone(&env),
+                api: Arc::clone(&api),
+                pace,
+            });
+            let by_hand = ByHand {
+                env,
+                api: Arc::clone(&api),
+                pace,
             };
-            Ok(Reach { api, way })
+            Ok(Reach {
+                api,
+                by_hand,
+                sign_in,
+            })
         });
         let failed = |why: &String| CommandError::new(ErrorCode::CloudflareFailed, why);
         reach.as_ref().map_err(failed)
@@ -402,43 +489,78 @@ impl Cloud {
         self.change(|state| {
             if let Some(work) = state.work.as_mut() {
                 work.step = step;
+                work.page = None;
+                work.paste = None;
                 work.accounts.clear();
                 work.choice = None;
             }
         });
     }
 
+    /// Something did not go well in the step it is in. It is told once the permission is given back.
+    fn failed(&self, failure: Failure) {
+        log::warn!("rooms: the server: {}", failure.kind());
+        let CommandError { code, detail } = error(failure);
+        let mut state = self.state();
+        let step = state.work.as_ref().map(|work| work.step);
+        state.failed = step.map(|step| (step, JobError { code, detail }));
+    }
+
     async fn run(&self, task: Task, gone: Gone) {
-        let (result, leftover) = match self.reach() {
-            Ok(reach) => self.with_permission(reach, task, gone).await,
-            Err(e) => (Err(e), false),
+        let by_hand = self.state().work.as_ref().is_some_and(|work| work.by_hand);
+        let leftover = match self.reach() {
+            Ok(reach) => self.with_permission(reach, by_hand, task, gone).await,
+            // Nothing begins without it.
+            Err(_) => None,
         };
         self.change(|state| {
             state.work = None;
-            state.leftover = leftover;
-            if let Err(CommandError { code, detail }) = result {
-                state.failed = Some(JobError { code, detail });
+            if state.failed.is_none() {
+                state.place = Place::default();
             }
+            // One of another time may be there still.
+            state.leftover = leftover.or(state.leftover);
+            // Not after: something else may have begun.
+            self.busy.send_replace(false);
         });
-        self.busy.send_replace(false);
     }
 
-    /// Does it from beginning to end. Also says whether the person has a permission to delete.
+    /// Does it from beginning to end. Returns the permission that is left, if any.
     async fn with_permission(
         &self,
         reach: &Reach,
+        by_hand: bool,
         task: Task,
         gone: Gone,
-    ) -> (CmdResult<()>, bool) {
-        let permission = match reach.way.ask(gone.clone()).await {
-            Ok(Some(permission)) => permission,
-            Ok(None) => return (Ok(()), false),
-            Err(failure) => return (Err(told(failure)), false),
+    ) -> Option<Leftover> {
+        let way = reach.way(by_hand);
+        let (paste, pasted) = mpsc::channel(1);
+        if let Some(work) = self.state().work.as_mut() {
+            work.paste = by_hand.then_some(paste);
+        }
+        let show = |page: String| {
+            self.change(|state| {
+                if let Some(work) = state.work.as_mut() {
+                    work.page = Some(page);
+                }
+            });
+        };
+        let person = Person {
+            gone: gone.clone(),
+            show: &show,
+            pasted,
+        };
+        let permission = match way.ask(person).await {
+            Ok(permission) => permission?,
+            Err(failure) => {
+                self.failed(failure);
+                return None;
+            }
         };
         let done = tokio::select! {
             biased;
             () = gone.wait() => Ok(None),
-            done = self.work(reach, &permission, task) => done.map(Some),
+            done = self.work(&reach.api, way, &permission, task) => done.map(Some),
         };
         // What is done already cannot be stopped: ymd has to know what there is.
         let done = match done {
@@ -450,33 +572,33 @@ impl Cloud {
             Ok(None) => Ok(()),
             Err(failure) => Err(failure),
         };
-        self.step(RoomServerStep::GivingBack);
-        let useless = reach.way.give_back(permission).await;
-        if !useless {
-            if let Err(e) = open(&self.env, reach.way.page().to_owned()).await {
-                log::warn!("rooms: the page to delete it did not open: {}", e.kind());
-            }
+        if let Err(failure) = done {
+            self.failed(failure);
         }
-        (done.map_err(told), !useless)
+        self.step(RoomServerStep::GivingBack);
+        let useless = way.give_back(permission).await;
+        let page = way.page();
+        (!useless).then_some(Leftover { by_hand, page })
     }
 
     async fn work(
         &self,
-        reach: &Reach,
+        api: &Api,
+        way: &dyn Way,
         permission: &Permission,
         task: Task,
     ) -> Result<Done, Failure> {
-        reach.way.check(permission).await?;
+        way.check(permission).await?;
         self.step(RoomServerStep::Account);
         match task {
             Task::Make { account } => {
-                let server = self.put(&reach.api, permission, account).await?;
+                let server = self.put(api, permission, account).await?;
                 Ok(Done::There(server))
             }
             Task::Remove(server) => {
                 // One that the person took out in Cloudflare is not there.
-                if reach.api.find(permission, &server.account).await? != Found::Nothing {
-                    reach.api.delete(permission, &server.account).await?;
+                if api.find(permission, &server.account).await? != Found::Nothing {
+                    api.delete(permission, &server.account).await?;
                 }
                 Ok(Done::Gone)
             }
@@ -493,6 +615,8 @@ impl Cloud {
         let accounts = api.accounts(permission).await?;
         let last = old.as_ref().map(|server| server.account.as_str());
         let account = self.choose(accounts, chosen, last).await?;
+        self.state().place.account = Some(account.clone());
+        let account = account.id;
 
         self.step(RoomServerStep::Address);
         let (host, new) = address(api, permission, &account).await?;
@@ -503,6 +627,7 @@ impl Cloud {
             Duration::ZERO
         };
         let known = Instant::now() + settle;
+        self.state().place.address = Some(host.clone());
 
         self.step(RoomServerStep::Upload);
         // The one there was goes on with its key: whichever of the two servers is left in the
@@ -523,7 +648,7 @@ impl Cloud {
             }
         };
         let answered = tokio::time::timeout(self.pace.start, answers).await;
-        answered.map_err(|_| Failure::Unreachable("the server does not answer yet".into()))?;
+        answered.map_err(|_| Failure::Unwell("the server does not answer yet".into()))?;
 
         Ok(HostServer {
             host,
@@ -540,24 +665,25 @@ impl Cloud {
         accounts: Vec<RoomAccount>,
         chosen: Option<String>,
         last: Option<&str>,
-    ) -> Result<String, Failure> {
-        let has = |id: &str| accounts.iter().any(|account| account.id == id);
+    ) -> Result<RoomAccount, Failure> {
+        let one = |id: &str| accounts.iter().find(|account| account.id == id).cloned();
         if let Some(chosen) = chosen {
-            let other = || Failure::Denied("the permission is for another account".into());
-            return has(&chosen).then_some(chosen).ok_or_else(other);
+            let other = || Failure::Unfit("the permission is for another account".into());
+            return one(&chosen).ok_or_else(other);
         }
-        if let Some(last) = last.filter(|last| has(last)) {
-            return Ok(last.to_owned());
+        if let Some(last) = last.and_then(one) {
+            return Ok(last);
         }
         if let [only] = accounts.as_slice() {
-            return Ok(only.id.clone());
+            return Ok(only.clone());
         }
         if accounts.is_empty() {
-            return Err(Failure::Denied("the permission is for no account".into()));
+            return Err(Failure::Unfit("the permission is for no account".into()));
         }
         let (choice, chosen) = oneshot::channel();
         self.change(|state| {
             if let Some(work) = state.work.as_mut() {
+                work.step = RoomServerStep::Choice;
                 work.accounts = accounts;
                 work.choice = Some(choice);
             }
@@ -579,7 +705,7 @@ impl Cloud {
         loop {
             let found = api.find(permission, account).await?;
             match api.upload(permission, account, key.secret(), found).await {
-                Err(Failure::Unreachable(_)) if tried < UPLOADS_MAX => {
+                Err(failure) if failure.passes() && tried < UPLOADS_MAX => {
                     tokio::time::sleep(self.pace.poll * tried).await;
                     tried += 1;
                 }
@@ -615,12 +741,6 @@ impl Cloud {
 
 fn no_server() -> CommandError {
     CommandError::new(ErrorCode::RoomServerMissing, "there is no server")
-}
-
-/// What went wrong, for the window, once the log knows that something did.
-fn told(failure: Failure) -> CommandError {
-    log::warn!("rooms: the server: {}", failure.kind());
-    error(failure)
 }
 
 /// The address the server has in an account, which gets a name if it had none. Also says whether
