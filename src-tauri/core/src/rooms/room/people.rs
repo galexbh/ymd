@@ -154,6 +154,9 @@ impl State {
         let copy = self.copy_of(id);
         self.room.people.push(person(id, &card, copy));
         let mut to_do = vec![Do::Tell(ALL, self.people())];
+        if self.gives_back(id, &card) {
+            to_do.extend(self.tells_table());
+        }
         to_do.extend(self.catch_up(id));
         to_do
     }

@@ -85,7 +85,7 @@ impl State {
     }
 
     /// The same, with its place in the table.
-    fn current_place(&self) -> Option<(usize, &RoomTurn)> {
+    pub(super) fn current_place(&self) -> Option<(usize, &RoomTurn)> {
         let mut turns = self.room.turns.iter().enumerate();
         let first = turns.find(|(_, turn)| !is_over(turn));
         first.filter(|_| self.room.playing)
@@ -114,7 +114,7 @@ impl State {
         }
     }
 
-    fn turn(&self, turn: u32) -> Option<&RoomTurn> {
+    pub(super) fn turn(&self, turn: u32) -> Option<&RoomTurn> {
         self.room.turns.iter().find(|other| other.turn == turn)
     }
 
@@ -241,6 +241,7 @@ impl State {
             });
         }
         self.changes_turns(|turns| *turns = set);
+        self.owed.clear();
     }
 
     /// The host begins with what was planned, or again with the same people.

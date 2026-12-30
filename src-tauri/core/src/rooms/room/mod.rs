@@ -9,6 +9,7 @@
 //!   one, so what is still on its way from the one before is of no turn.
 //! - Nothing here is written in a log.
 
+mod owed;
 mod people;
 mod song;
 mod turns;
@@ -84,6 +85,8 @@ pub struct State {
     go: Option<Go>,
     /// How the turn that is sung began, here or somewhere else.
     begun: Option<Begun>,
+    /// For the host, the turns that each one still had when the server lost the room.
+    owed: Vec<Vec<u32>>,
     /// What was done in the last turn from here, until the table of the host has it.
     done: Option<(u32, Points)>,
     /// What everybody was told of the own copy.
@@ -145,6 +148,7 @@ impl State {
             singer: None,
             go: None,
             begun: None,
+            owed: Vec::new(),
             done: None,
             copy: None,
         }
@@ -266,10 +270,12 @@ impl State {
     }
 
     /// The server lost the room, and this is another one with the same name: nobody is who they were.
-    /// The host keeps the song and what was sung, and tells it to whoever comes in again.
+    /// The host keeps the song and what was sung, and tells it to whoever comes in again. Who still had to
+    /// sing can do it if they are back in time.
     fn starts_over(&mut self) {
         let others = self.room.people.iter().map(|person| person.id);
         let others: Vec<_> = others.filter(|id| *id != HOST).collect();
+        self.owes(&others);
         for id in others {
             self.forget(id);
         }
