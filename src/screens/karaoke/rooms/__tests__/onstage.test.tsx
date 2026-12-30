@@ -156,6 +156,29 @@ describe("the own turn", () => {
     expect(orders(room)).toEqual(["play", "pause", "play"]);
   });
 
+  it("goes on where it was, with its points, also after a pause that closes the song", async () => {
+    const room = await myTurn();
+    press("Empezar");
+    await wait(OPENS + 12_000);
+    const before = points();
+    expect(before).toBeGreaterThan(0);
+    key("Escape");
+    await wait(35_000);
+    expect(room.be.snapshot().karaoke.sing).toMatchObject({ phase: "ended", why: "silence" });
+    // For them, and for the others, it is only a pause.
+    expect(phase()).toBe("paused");
+    expect(sheet()).toHaveAccessibleName("En pausa");
+    expect(sheet()).toHaveTextContent("Los demás te esperan.");
+    expect(turns(room)[0].state).toBe("singing");
+    const { turn } = turns(room)[0];
+    press("Seguir");
+    await wait(OPENS);
+    expect(phase()).toBe("playing");
+    expect(turns(room)[0].turn).toBe(turn);
+    expect(points()).toBeGreaterThanOrEqual(before);
+    expect(room.be.snapshot().karaoke.sing!.ms).toBeGreaterThan(11_000);
+  });
+
   it("stops when the window is hidden, and the microphone with it", async () => {
     vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
     const hide = (on: boolean) => {

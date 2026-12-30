@@ -181,6 +181,16 @@ describe("the room of who opened it", () => {
       expect(region).not.toHaveAttribute("data-high");
     });
 
+    it("says it once also for two things at the same time", async () => {
+      await readyRoom();
+      vi.spyOn(api, "roomMute").mockRejectedValue(UNKNOWN);
+      const mute = screen.getByRole("switch", { name: /^Que no me oigan/ });
+      fireEvent.click(mute);
+      fireEvent.click(mute);
+      await wait();
+      expect(told()).toBe(1);
+    });
+
     it("still says what is known, until something else is asked for", async () => {
       await readyRoom();
       vi.spyOn(api, "roomStart").mockRejectedValueOnce({ code: "room_unreachable", detail: "" });

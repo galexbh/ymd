@@ -907,6 +907,7 @@ export class MockRooms {
     const state = await this.host.karaoke.openShared(
       song!.itemId!,
       { name: mine.name, difficulty, microphone, delay },
+      this.mine === number,
       (how) => this.sang(number, how),
     );
     this.mine = number;
