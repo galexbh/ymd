@@ -1,0 +1,84 @@
+// What is seen of a room in its theater of paper, and where each thing goes. The line of who is going
+// to sing begins next to the stage, at the left, and the door is at the other end.
+import type { Performer } from "../../../store/characters";
+import { clamp } from "../stage/motion";
+
+export interface Standing {
+  /** `RoomPerson.id` */
+  id: number;
+  who: Performer;
+  /** their lamp: they are ready to sing */
+  lit: boolean;
+  /** they are in the light, and not in the shade: nothing of theirs is missing */
+  bright: boolean;
+  /** they lost the connection: only their shape is left */
+  away: boolean;
+}
+
+export interface Scene {
+  view: "inside" | "outside";
+  /** in the order in which they are in the line */
+  people: Standing[];
+  /** who is at the door */
+  caller: Performer | null;
+  door: "open" | "shut";
+  /** the curtain of the stage */
+  curtain: "open" | "shut";
+  /** lamps that are lit with nobody under them: how something goes, from 0 to `LAMPS` */
+  lamps: number | null;
+  /** the street: whether there is light at the door, and who is in front of it */
+  outside: { lamp: boolean; who: Performer | null };
+}
+
+/** Nobody is there, and nothing happens. */
+export const QUIET: Scene = {
+  view: "inside",
+  people: [],
+  caller: null,
+  door: "shut",
+  curtain: "shut",
+  lamps: null,
+  outside: { lamp: false, who: null },
+};
+
+/** The ones that hang when there are no people under them. */
+export const LAMPS = 6;
+
+export interface Plan {
+  w: number;
+  h: number;
+  /** the width of the way out to the stage, and of the wall with the door */
+  opening: number;
+  door: number;
+  /** places in the line, and the width of each one */
+  slots: number;
+  column: number;
+}
+
+/** The places that are marked on the floor, if there is room. */
+const PLACES = 8;
+
+/** `ticket`: there is something to press under the door. */
+export function planOf(w: number, h: number, people: number, ticket: boolean): Plan {
+  const crowd = people > 5;
+  const opening = clamp(w * (crowd ? 0.11 : 0.16), 76, crowd ? 190 : 270);
+  const door = ticket ? clamp(w * 0.2, 190, 272) : clamp(w * (crowd ? 0.07 : 0.12), 48, 190);
+  const rest = w - opening - door;
+  const roomy = Math.floor(rest / clamp(w / 7, 128, 200));
+  const slots = Math.max(people, Math.min(PLACES, roomy), 1);
+  return { w, h, opening, door, slots, column: rest / slots };
+}
+
+/** The middle of a place of the line. */
+export const middleOf = ({ opening, column }: Plan, place: number) =>
+  opening + column * (place + 0.5);
+
+/** The same text for what is drawn the same. */
+export function lookOf({ people, caller, ...rest }: Scene, plan: Plan): string {
+  const { lamp, who } = rest.outside;
+  return JSON.stringify([
+    ...people.map((one) => [one.id, one.who.id, one.lit, one.bright, one.away]),
+    [caller?.id, rest.view, rest.door, rest.curtain, rest.lamps, lamp, who?.id],
+    Object.values(plan),
+  ]);
+}
