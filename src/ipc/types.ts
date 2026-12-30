@@ -370,6 +370,20 @@ export type ErrorCode =
   | "telegram_unreachable"
   /** something of Telegram failed for a reason without a code of its own */
   | "telegram_failed"
+  /** the person did not give the permission of Cloudflare: they said no, closed the page or let the
+   * time pass */
+  | "cloudflare_denied"
+  /** the permission does not do: it is not enough, it is for another account or it is not good any
+   * more */
+  | "cloudflare_permission"
+  /** there is no way to Cloudflare from here */
+  | "cloudflare_unreachable"
+  /** the address of the Cloudflare account was not confirmed yet */
+  | "cloudflare_email"
+  /** the account has something else with the name of the server */
+  | "cloudflare_name_taken"
+  /** something of Cloudflare failed for a reason without a code of its own */
+  | "cloudflare_failed"
   | "unknown";
 
 export interface JobError {
@@ -885,6 +899,66 @@ export type SingOrder =
   | { do: "stop" };
 
 // ───────────── Rooms ─────────────
+/** Where the server of the rooms is on its way to the Cloudflare account of the person. To take it
+ * away, it goes from `account` to `giving_back`. */
+export type RoomServerStep =
+  /** waiting for the person to agree in the browser, which ymd opened. `RoomServer.page` opens it
+   * again */
+  | "browser"
+  /** waiting for the person to create a permission in `RoomServer.page`, which ymd did not open, and
+   * to copy it. `roomServerPaste` gives it too */
+  | "token"
+  /** looking at which accounts the permission is for */
+  | "account"
+  /** waiting for one of `RoomServer.accounts`: `roomServerMake` with it goes on */
+  | "choice"
+  /** the name that every server of the account ends in */
+  | "address"
+  | "upload"
+  /** it is there, and does not answer yet */
+  | "starting"
+  /** without it ymd can do nothing else in the account. Whatever happened, this comes before it is
+   * told */
+  | "giving_back";
+
+export type RoomServerState =
+  | { kind: "none" }
+  /** it is being put there, or taken away */
+  | { kind: "making"; step: RoomServerStep }
+  /** `name` is `ymd-rooms.<account>.workers.dev`; `outdated`: this ymd brings a newer one */
+  | { kind: "ready"; name: string; outdated: boolean }
+  /** the last try, and the step that did not go well. The server there was, if any, is still there:
+   * `roomServerCancel` forgets the failure and shows it */
+  | { kind: "failed"; step: RoomServerStep; error: JobError };
+
+/** An account of Cloudflare the server can go in. */
+export interface RoomAccount {
+  id: string;
+  name: string;
+}
+
+/** The server of the rooms of the person. Payload of `EVT_ROOM_SERVER`. */
+export interface RoomServer {
+  state: RoomServerState;
+  /** the permission can be given with a button of Cloudflare. If not, the only way is to create it
+   * there and copy it */
+  signsIn: boolean;
+  /** the permission of now, or the one that was left, is one that the person copied */
+  byHand: boolean;
+  /** the ones to choose from, in `choice` */
+  accounts: RoomAccount[];
+  /** the one it goes in, once it is known. Also after a failure */
+  account: RoomAccount | null;
+  /** the name the server will have, once it is known. Also after a failure */
+  address: string | null;
+  /** what there is to open now in Cloudflare: where the permission is given or, with `leftover`,
+   * where it is deleted */
+  page: string | null;
+  /** a permission is still good and only the person can delete it. Until they say that they did, with
+   * `roomServerForgetPermission` */
+  leftover: boolean;
+}
+
 /** A character of ymd or of its gallery, by its name there. */
 export interface RoomCharacter {
   id: string;
@@ -1201,6 +1275,7 @@ export const EVT_KARAOKE_SING = "karaoke://sing";
 export const EVT_KARAOKE_VOICE = "karaoke://voice";
 export const EVT_KARAOKE_CHECK = "karaoke://check";
 export const EVT_ROOM_UPDATE = "room://update";
+export const EVT_ROOM_SERVER = "room://server";
 export const EVT_TELEGRAM_STATUS = "telegram://status";
 export const EVT_TELEGRAM_SEND = "telegram://send";
 export const EVT_DEPS_PROGRESS = "deps://progress";

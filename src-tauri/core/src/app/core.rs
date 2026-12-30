@@ -19,7 +19,8 @@ use crate::model::{
     SoundCheck, TelegramSend, TelegramStatus, TranscriptJob,
 };
 use crate::paths::AppPaths;
-use crate::rooms::cloud::{CloudEnv, ServerStore, SystemStore};
+use crate::rooms::cloud::{Cloud, CloudEnv, ServerStore, SystemStore};
+use crate::rooms::Rooms;
 use crate::separate::{SeparateEnv, Separations};
 use crate::telegram::key::{KeyStore, SystemKeys};
 use crate::telegram::{Later, Telegram, TelegramEnv};
@@ -29,7 +30,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 
 /// Everything but the job queue, the add-ons and Telegram, which run on top of it (see the `JobEnv`,
-/// `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `TelegramEnv` and `CloudEnv` impls).
+/// `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `TelegramEnv`, `CloudEnv` and `RoomsEnv` impls).
 pub struct Core {
     pub shell: Arc<dyn Shell>,
     pub deps: tokio::sync::RwLock<Arc<DepsManager>>,
@@ -44,13 +45,15 @@ pub struct Core {
     works: OnceLock<Works>,
 }
 
-/// The queue, and what works on files of the catalog.
-struct Works {
-    jobs: Weak<JobManager>,
-    transcripts: Weak<Transcripts>,
-    separations: Weak<Separations>,
-    karaoke: Weak<Karaoke>,
-    telegram: Weak<Telegram>,
+/// The queue, what works on files of the catalog, and the rooms.
+pub(super) struct Works {
+    pub jobs: Weak<JobManager>,
+    pub transcripts: Weak<Transcripts>,
+    pub separations: Weak<Separations>,
+    pub karaoke: Weak<Karaoke>,
+    pub telegram: Weak<Telegram>,
+    pub cloud: Weak<Cloud>,
+    pub rooms: Weak<Rooms>,
 }
 
 /// What says which accounts yt-dlp may use.
@@ -104,23 +107,9 @@ impl Core {
         }
     }
 
-    /// Who works on top of it: the files of the catalog are theirs too, and the chat of Telegram
-    /// uses the queue.
-    pub(super) fn serves(
-        &self,
-        jobs: &Arc<JobManager>,
-        transcripts: &Arc<Transcripts>,
-        separations: &Arc<Separations>,
-        karaoke: &Arc<Karaoke>,
-        telegram: &Arc<Telegram>,
-    ) {
-        let works = Works {
-            jobs: Arc::downgrade(jobs),
-            transcripts: Arc::downgrade(transcripts),
-            separations: Arc::downgrade(separations),
-            karaoke: Arc::downgrade(karaoke),
-            telegram: Arc::downgrade(telegram),
-        };
+    /// Who works on top of it: the files of the catalog are theirs too, and the chat of Telegram and
+    /// the rooms use the queue.
+    pub(super) fn serves(&self, works: Works) {
         if self.works.set(works).is_err() {
             log::error!("the works of a core are set only once");
         }
@@ -221,15 +210,18 @@ impl Core {
         self.accounts().args(req)
     }
     /// One of the works, while there is one.
-    fn work<T>(&self, which: impl FnOnce(&Works) -> &Weak<T>) -> CmdResult<Arc<T>> {
+    pub(super) fn work<T>(&self, which: impl FnOnce(&Works) -> &Weak<T>) -> CmdResult<Arc<T>> {
         let work = self.works.get().and_then(|works| which(works).upgrade());
         work.ok_or_else(|| CommandError::unknown("ymd is closing"))
     }
-    fn queue(&self) -> CmdResult<Arc<JobManager>> {
+    pub(super) fn queue(&self) -> CmdResult<Arc<JobManager>> {
         self.work(|works| &works.jobs)
     }
     fn telegram(&self) -> Option<Arc<Telegram>> {
         self.works.get()?.telegram.upgrade()
+    }
+    fn rooms(&self) -> Option<Arc<Rooms>> {
+        self.works.get()?.rooms.upgrade()
     }
 }
 
@@ -254,6 +246,9 @@ impl JobEnv for Core {
         self.shell.emit(Event::Job(job));
         if let Some(telegram) = self.telegram() {
             telegram.heard(job);
+        }
+        if let Some(rooms) = self.rooms() {
+            rooms.job(job);
         }
     }
     fn schedule_changed(&self, start_at: Option<&str>) {
@@ -389,9 +384,15 @@ impl KaraokeEnv for Core {
     }
     fn prep(&self, prep: &KaraokePrep) {
         self.shell.emit(Event::KaraokePrep(prep));
+        if let Some(rooms) = self.rooms() {
+            rooms.prep(prep);
+        }
     }
     fn songs_changed(&self) {
         self.shell.emit(Event::KaraokeSongs);
+        if let Some(rooms) = self.rooms() {
+            rooms.songs_changed();
+        }
     }
     fn sing(&self, state: &SingState) {
         self.shell.emit(Event::KaraokeSing(state));

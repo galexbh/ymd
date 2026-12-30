@@ -1,11 +1,11 @@
 //! ymd without its window: what the commands ask for, and the rules they follow.
 //!
 //! - [`Core`] is what everything shares: folders, settings, tools, catalog and accounts. It is
-//!   the real side of the `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `TelegramEnv` and
-//!   `CloudEnv` ports.
-//! - [`App`] has the queue, the add-ons, Telegram and the rooms on top of it. Its methods are the use cases,
-//!   by subject: [`accounts`], [`catalog`], [`diagnostics`], [`queue`], [`settings`], [`start`]
-//!   and [`tools`].
+//!   the real side of the `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `TelegramEnv`,
+//!   `CloudEnv` and `RoomsEnv` ports.
+//! - [`App`] has the queue, the add-ons, Telegram and the rooms on top of it. Its methods are the
+//!   use cases, by subject: [`accounts`], [`catalog`], [`diagnostics`], [`queue`], [`settings`],
+//!   [`start`] and [`tools`].
 //! - What only a window can do goes through [`Shell`]. The commands of the app receive,
 //!   call a method of these and answer: a rule there could not be tested without a window.
 
@@ -14,6 +14,7 @@ pub mod catalog;
 pub mod core;
 pub mod diagnostics;
 pub mod queue;
+pub mod rooms;
 pub mod settings;
 pub mod shell;
 pub mod start;
@@ -23,10 +24,12 @@ pub use self::core::Core;
 pub use shell::{Event, Shell};
 pub use start::Folders;
 
+use self::core::Works;
 use crate::jobs::JobManager;
 use crate::karaoke::Karaoke;
 use crate::model::{CmdResult, CommandError};
 use crate::rooms::cloud::Cloud;
+use crate::rooms::Rooms;
 use crate::separate::Separations;
 use crate::telegram::Telegram;
 use crate::transcribe::Transcripts;
@@ -41,6 +44,7 @@ pub struct App {
     pub telegram: Arc<Telegram>,
     /// The server of the rooms of the person.
     pub cloud: Arc<Cloud>,
+    pub rooms: Arc<Rooms>,
 }
 
 impl App {
@@ -62,7 +66,16 @@ impl App {
         let telegram = telegram(core.clone());
         let cloud = Cloud::new(core.clone());
         let jobs = JobManager::new(core.clone());
-        core.serves(&jobs, &transcripts, &separations, &karaoke, &telegram);
+        let rooms = Rooms::new(core.clone(), Arc::clone(&karaoke));
+        core.serves(Works {
+            jobs: Arc::downgrade(&jobs),
+            transcripts: Arc::downgrade(&transcripts),
+            separations: Arc::downgrade(&separations),
+            karaoke: Arc::downgrade(&karaoke),
+            telegram: Arc::downgrade(&telegram),
+            cloud: Arc::downgrade(&cloud),
+            rooms: Arc::downgrade(&rooms),
+        });
         Arc::new(Self {
             jobs,
             transcripts,
@@ -70,6 +83,7 @@ impl App {
             karaoke,
             telegram,
             cloud,
+            rooms,
             core,
         })
     }
@@ -79,6 +93,7 @@ impl App {
         tokio::join!(
             // The first one: what it says of the downloads must not be that they stopped.
             self.telegram.shutdown(),
+            self.rooms.shutdown(),
             self.jobs.shutdown(),
             self.transcripts.shutdown(),
             self.separations.shutdown(),

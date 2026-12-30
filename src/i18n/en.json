@@ -249,6 +249,30 @@
       "title": "Something failed with Telegram",
       "action": "Retry. If it fails again, copy the technical detail if you need to report it."
     },
+    "cloudflare_denied": {
+      "title": "Cloudflare didn’t get your permission",
+      "action": "Connect again and click Authorize on the page that opens."
+    },
+    "cloudflare_permission": {
+      "title": "The Cloudflare permission isn’t enough",
+      "action": "Create another one with the permissions ymd lists, for the same account."
+    },
+    "cloudflare_unreachable": {
+      "title": "Couldn’t reach Cloudflare",
+      "action": "Check your connection and retry."
+    },
+    "cloudflare_email": {
+      "title": "Your Cloudflare account’s email isn’t confirmed",
+      "action": "Open the message Cloudflare sent you, confirm it and retry."
+    },
+    "cloudflare_name_taken": {
+      "title": "Your account already has another ymd-rooms that ymd didn’t create",
+      "action": "Delete it or rename it in Cloudflare, and retry."
+    },
+    "cloudflare_failed": {
+      "title": "Something failed with Cloudflare",
+      "action": "Retry. If it fails again, copy the technical detail if you need to report it."
+    },
     "unknown": {
       "title": "The download failed for an unexpected reason",
       "action": "Retry. If it fails again, update yt-dlp in Dependencies and copy the technical detail if you need to report it."

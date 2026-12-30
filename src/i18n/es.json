@@ -249,6 +249,30 @@
       "title": "Algo falló con Telegram",
       "action": "Reintenta. Si vuelve a fallar, copia el detalle técnico si necesitas reportarlo."
     },
+    "cloudflare_denied": {
+      "title": "Cloudflare no te dio permiso",
+      "action": "Vuelve a conectar y pulsa Autorizar en la página que se abre."
+    },
+    "cloudflare_permission": {
+      "title": "El permiso de Cloudflare no alcanza",
+      "action": "Crea otro con los permisos que ymd te indica, para la misma cuenta."
+    },
+    "cloudflare_unreachable": {
+      "title": "No se pudo conectar con Cloudflare",
+      "action": "Revisa tu conexión y reintenta."
+    },
+    "cloudflare_email": {
+      "title": "Falta confirmar el correo de tu cuenta de Cloudflare",
+      "action": "Abre el mensaje que te mandó Cloudflare, confírmalo y reintenta."
+    },
+    "cloudflare_name_taken": {
+      "title": "Tu cuenta ya tiene otro ymd-rooms que ymd no creó",
+      "action": "Bórralo o cámbiale el nombre en Cloudflare, y reintenta."
+    },
+    "cloudflare_failed": {
+      "title": "Algo falló con Cloudflare",
+      "action": "Reintenta. Si vuelve a fallar, copia el detalle técnico si necesitas reportarlo."
+    },
     "unknown": {
       "title": "La descarga falló por un motivo inesperado",
       "action": "Reintenta. Si vuelve a fallar, actualiza yt-dlp en Dependencias y copia el detalle técnico si necesitas reportarlo."

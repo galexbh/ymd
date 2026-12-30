@@ -13,6 +13,7 @@ import {
   EVT_KARAOKE_VOICE,
   EVT_OPEN_URL,
   EVT_QUEUE_SCHEDULE,
+  EVT_ROOM_SERVER,
   EVT_ROOM_UPDATE,
   EVT_SEPARATION_UPDATE,
   EVT_TELEGRAM_SEND,
@@ -25,6 +26,7 @@ import {
   type KaraokePrep,
   type QueueSchedule,
   type Room,
+  type RoomServer,
   type SeparationJob,
   type SingState,
   type SingVoice,
@@ -58,6 +60,8 @@ export const events = {
     listen<SoundCheck>(EVT_KARAOKE_CHECK, (e) => cb(e.payload)),
   onRoomUpdate: (cb: (room: Room) => void): Promise<UnlistenFn> =>
     listen<Room>(EVT_ROOM_UPDATE, (e) => cb(e.payload)),
+  onRoomServer: (cb: (server: RoomServer) => void): Promise<UnlistenFn> =>
+    listen<RoomServer>(EVT_ROOM_SERVER, (e) => cb(e.payload)),
   onTelegramStatus: (cb: (status: TelegramStatus) => void): Promise<UnlistenFn> =>
     listen<TelegramStatus>(EVT_TELEGRAM_STATUS, (e) => cb(e.payload)),
   onTelegramSend: (cb: (send: TelegramSend) => void): Promise<UnlistenFn> =>

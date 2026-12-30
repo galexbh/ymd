@@ -73,6 +73,12 @@ const ERROR_CODES = {
   telegram_api: true,
   telegram_unreachable: true,
   telegram_failed: true,
+  cloudflare_denied: true,
+  cloudflare_permission: true,
+  cloudflare_unreachable: true,
+  cloudflare_email: true,
+  cloudflare_name_taken: true,
+  cloudflare_failed: true,
   unknown: true,
 } satisfies Record<ErrorCode, true>;
 
