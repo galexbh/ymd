@@ -7,12 +7,14 @@
 //! - The server can lose the room and start it again. Then a guest has no place in it, and knocks
 //!   again; and who has each number is somebody else, so what was counted of them is forgotten.
 //! - What goes out is sealed here, and what comes in is opened here: nobody else has the keys.
+//! - A server that says more than what a room can is left for good, as one that does not work.
 //! - What makes no sense is as if it had not come. No log gets any of it.
 
 use super::accept::accept;
 use super::beat::{self, Go};
 use super::cloud::limit;
 use super::invite::{encode, Door};
+use super::pace::{Pace, Paced};
 use super::queue::{Out, Queue};
 use super::say::{Card, Order, Said};
 use super::seal::{Opener, RoomKey, Sealer};
@@ -31,6 +33,7 @@ use reqwest::header::{
 use reqwest::redirect::Policy;
 use reqwest::{StatusCode, Upgraded};
 use std::future::Future;
+use std::io::ErrorKind;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,13 +41,19 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{interval_at, sleep, timeout, Instant, MissedTickBehavior};
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::WebSocketStream;
 
 /// What came and nobody took yet. With more, it is not read.
 const NEWS: usize = 256;
 /// The largest answer that is read when it is not a connection.
 const ANSWER_MAX: usize = 4096;
+
+/// What a server can say in a second, and at once after a while without a word. Seven people that say
+/// all that it lets them are 140 each second, and a network that stops for ten seconds gives them
+/// together. In bytes it is as if each message were the largest.
+const HEARD_EVERY_SECOND: f64 = 200.0;
+const HEARD_AT_ONCE: f64 = 2000.0;
 
 /// How long everything can take.
 #[derive(Debug, Clone, Copy)]
@@ -111,11 +120,16 @@ pub enum Refused {
     Key,
     /// All that is free in a day is gone, until then.
     Limit(DateTime<Utc>),
+    /// There are eight people already, or too many call.
+    Full,
+    /// The server says more than what a room can.
+    TooMuch,
     Unreachable(&'static str),
 }
 
 impl Refused {
     pub fn error(self) -> CommandError {
+        let unreachable = |why| CommandError::new(ErrorCode::RoomUnreachable, why);
         match self {
             Self::NotFound => CommandError::new(ErrorCode::RoomNotFound, "there is no such room"),
             Self::Key => {
@@ -123,12 +137,14 @@ impl Refused {
                 CommandError::new(ErrorCode::RoomServerMissing, why)
             }
             Self::Limit(until) => CommandError::new(ErrorCode::RoomLimit, until.to_rfc3339()),
-            Self::Unreachable(why) => CommandError::new(ErrorCode::RoomUnreachable, why),
+            Self::Full => unreachable("there is no place in the room"),
+            Self::TooMuch => unreachable("the server says too much"),
+            Self::Unreachable(why) => unreachable(why),
         }
     }
 }
 
-type Socket = WebSocketStream<Upgraded>;
+type Socket = WebSocketStream<Paced<Upgraded>>;
 
 pub struct Link {
     leaving: watch::Sender<bool>,
@@ -210,8 +226,15 @@ struct Line {
     patience: Patience,
 }
 
-/// Somebody left, or nobody listens.
-struct Left;
+/// How a connection ended.
+enum Ended {
+    /// It was lost, and it can come back.
+    Lost,
+    /// The server says more than what a room can, or makes ymd say it.
+    TooMuch,
+    /// Somebody left, or nobody listens.
+    Left,
+}
 
 /// Until whoever is here leaves.
 async fn left(leaves: &mut watch::Receiver<bool>) {
@@ -231,17 +254,18 @@ impl Line {
                 socket = timeout(self.patience.connect, self.connect()) => match socket {
                     Ok(Ok(socket)) => {
                         let since = Instant::now();
-                        let talked = self.talk(socket).await;
+                        let ended = self.talk(socket).await;
                         self.queue.down();
-                        if talked.is_err() {
-                            return;
-                        }
                         // One that goes right away is still the same trouble.
                         if since.elapsed() >= self.patience.silence {
                             (lost, wait) = (None, self.patience.wait);
                         }
                         lost.get_or_insert_with(Instant::now);
-                        Refused::Unreachable("the connection does not last")
+                        match ended {
+                            Ended::Lost => Refused::Unreachable("the connection does not last"),
+                            Ended::TooMuch => Refused::TooMuch,
+                            Ended::Left => return,
+                        }
                     }
                     Ok(Err(refused)) => refused,
                     Err(_) => Refused::Unreachable("the server takes too long to answer"),
@@ -252,7 +276,7 @@ impl Line {
             let looks = match refused {
                 Refused::Unreachable(_) => true,
                 Refused::NotFound => guest,
-                Refused::Key | Refused::Limit(_) => false,
+                Refused::Key | Refused::Limit(_) | Refused::Full | Refused::TooMuch => false,
             };
             let time = lost.is_some_and(|lost| lost.elapsed() + wait < self.patience.lost);
             if !looks || !time {
@@ -308,18 +332,25 @@ impl Line {
             .max_write_buffer_size(16 * MESSAGE_MAX)
             .max_message_size(Some(MESSAGE_MAX))
             .max_frame_size(Some(MESSAGE_MAX));
+        // Counted before anything looks at it: a piece of a message costs the server nothing.
+        let largest = MESSAGE_MAX as f64;
+        let pace = Pace::new(HEARD_EVERY_SECOND * largest, HEARD_AT_ONCE * largest);
+        let socket = Paced::new(socket, pace);
         Ok(WebSocketStream::from_raw_socket(socket, Role::Client, Some(limits)).await)
     }
 
     /// Talks until the connection is lost, or somebody leaves.
-    async fn talk(&mut self, socket: Socket) -> Result<(), Left> {
+    async fn talk(&mut self, socket: Socket) -> Ended {
         let (mut sink, stream) = socket.split();
         self.queue.up(Instant::now());
-        self.news.send(News::Up).await.map_err(|_| Left)?;
+        if self.news.send(News::Up).await.is_err() {
+            return Ended::Left;
+        }
         if let (Entry::Guest(_, card), None) = (&self.entry, &self.seat) {
-            let card = serde_json::to_vec(card).map_err(|_| Left)?;
-            let card = encode(&self.key.seal_card(&card).map_err(|_| Left)?);
-            self.queue.push(Out::Ask(ToServer::Knock { card }));
+            let Some(card) = self.sealed_card(card) else {
+                return Ended::Left;
+            };
+            self.queue.ask(ToServer::Knock { card });
         }
         let says = Says {
             sealer: &mut self.sealer,
@@ -335,18 +366,24 @@ impl Line {
         };
         let ended = tokio::select! {
             biased;
-            () = left(&mut self.leaves) => Err(Left),
-            () = says.all(&mut sink, self.patience.heartbeat) => Ok(()),
-            heard = hears.all(stream, self.patience.silence) => heard,
+            () = left(&mut self.leaves) => Ended::Left,
+            ended = says.all(&mut sink, self.patience.heartbeat) => ended,
+            ended = hears.all(stream, self.patience.silence) => ended,
         };
         match ended {
-            Ok(()) => self.news.send(News::Lost).await.map_err(|_| Left),
-            Err(Left) => {
+            Ended::Lost if self.news.send(News::Lost).await.is_err() => Ended::Left,
+            Ended::Lost | Ended::TooMuch => ended,
+            Ended::Left => {
                 // If there is no time for it, the server sees that there is nobody.
                 let _ = timeout(self.patience.goodbye, goodbye(&mut sink)).await;
-                Err(Left)
+                ended
             }
         }
+    }
+
+    fn sealed_card(&self, card: &Card) -> Option<String> {
+        let card = serde_json::to_vec(card).ok()?;
+        Some(encode(&self.key.seal_card(&card).ok()?))
     }
 }
 
@@ -367,6 +404,7 @@ async fn refused(mut answer: reqwest::Response) -> Refused {
     match status {
         StatusCode::NOT_FOUND => Refused::NotFound,
         StatusCode::FORBIDDEN => Refused::Key,
+        StatusCode::CONFLICT => Refused::Full,
         _ => Refused::Unreachable("the server answers something else"),
     }
 }
@@ -388,19 +426,22 @@ struct Says<'a> {
 impl Says<'_> {
     /// Sends what there is until it cannot. The heartbeat goes even while there is a lot to say: its
     /// answer can be all that somebody who sings gets.
-    async fn all(mut self, sink: &mut Sink, heartbeat: Duration) {
+    async fn all(mut self, sink: &mut Sink, heartbeat: Duration) -> Ended {
         let mut beats = interval_at(Instant::now() + heartbeat, heartbeat);
         beats.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             let next = tokio::select! {
                 biased;
-                _ = beats.tick() => Out::Ask(ToServer::Here),
+                _ = beats.tick() => Some(Out::Ask(ToServer::Here)),
                 next = self.queue.wait() => next,
+            };
+            let Some(next) = next else {
+                return Ended::TooMuch;
             };
             // What cannot be written is as if nobody had said it.
             if let Some(message) = self.message(&next) {
                 if sink.send(message).await.is_err() {
-                    return;
+                    return Ended::Lost;
                 }
             }
         }
@@ -427,20 +468,32 @@ struct Hears<'a> {
 }
 
 impl Hears<'_> {
-    /// Hears what there is until there is no more.
-    async fn all(mut self, mut stream: SplitStream<Socket>, silence: Duration) -> Result<(), Left> {
-        while let Ok(Some(Ok(message))) = timeout(silence, stream.next()).await {
+    /// Hears what there is until there is no more, or there is too much.
+    async fn all(mut self, mut stream: SplitStream<Socket>, silence: Duration) -> Ended {
+        let mut pace = Pace::new(HEARD_EVERY_SECOND, HEARD_AT_ONCE);
+        loop {
+            let message = match timeout(silence, stream.next()).await {
+                Ok(Some(Ok(message))) => message,
+                Ok(Some(Err(Error::Io(e)))) if e.kind() == ErrorKind::QuotaExceeded => {
+                    return Ended::TooMuch;
+                }
+                Ok(Some(Err(_)) | None) | Err(_) => return Ended::Lost,
+            };
+            if !pace.take(1.0, Instant::now()) {
+                return Ended::TooMuch;
+            }
             let news = match message {
                 Message::Text(text) => self.server(&text),
                 Message::Binary(bytes) => self.sealed(&bytes),
-                Message::Close(_) => return Ok(()),
+                Message::Close(_) => return Ended::Lost,
                 Message::Ping(_) | Message::Pong(_) | Message::Frame(_) => None,
             };
             if let Some(news) = news {
-                self.news.send(news).await.map_err(|_| Left)?;
+                if self.news.send(news).await.is_err() {
+                    return Ended::Left;
+                }
             }
         }
-        Ok(())
     }
 
     fn server(&mut self, text: &str) -> Option<News> {

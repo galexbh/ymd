@@ -5,6 +5,8 @@
 //!   window is told at the end of each one, if the room is another one.
 //! - Its place is held meanwhile, and that of the stage of Karaoke is taken inside of it. So what
 //!   comes out of the stage never asks for this one: it goes to the queue, or waits in a channel.
+//! - The window is told at once of what the person does, and of what the others say, some times in a
+//!   second: they can say a lot more than what anybody sees.
 //! - It is over once: who left, the time or the server. Then nothing of it is left working.
 
 mod song;
@@ -12,25 +14,29 @@ mod turn;
 
 pub use song::Work;
 
+use super::calm::Calm;
 use super::copies::Own;
 use super::invite::Invitation;
 use super::link::{Link, News, Refused};
-use super::queue::{Out, Queue};
+use super::parts::Parts;
+use super::queue::Queue;
 use super::room::{Do, State};
-use super::wire::{Channel, FromServer};
+use super::wire::FromServer;
 use super::RoomsEnv;
 use crate::karaoke::Karaoke;
 use crate::model::{CmdResult, CommandError, JobId, Room, RoomOut, RoomPhase};
-use serde::Serialize;
 use song::Getting;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot, watch, Notify};
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::time::{sleep, sleep_until, Instant};
 use turn::Finished;
 
 /// What the server has to end a room whose time is over, before ymd does.
 const GRACE: Duration = Duration::from_secs(15);
+/// How often the window is told of what the others say.
+const SHOWS_EVERY: Duration = Duration::from_millis(50);
 
 pub struct Live {
     env: Arc<dyn RoomsEnv>,
@@ -39,7 +45,9 @@ pub struct Live {
     /// Whether the others hear who sings here.
     voice: watch::Sender<bool>,
     /// The own copy of the song has to be looked at.
-    look: Notify,
+    look: Calm<()>,
+    /// All the parts of the song came.
+    unpack: Calm<(u32, Parts, u64)>,
     /// How what was sung here for others ended.
     finished: mpsc::UnboundedSender<Finished>,
     over: watch::Sender<bool>,
@@ -53,6 +61,9 @@ struct Inner {
     link: Option<Link>,
     /// The window knows that there is a room.
     told: bool,
+    /// The room is another one than that of the window, and when it was told of it.
+    changed: bool,
+    shown: Instant,
     /// The copy that is played here, and of which song of the room it is.
     own: Option<(u32, Own)>,
     /// The entry that the host chose.
@@ -74,11 +85,6 @@ fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-fn bytes(said: &impl Serialize) -> Vec<u8> {
-    // Texts and numbers: there is always a way to write them.
-    serde_json::to_vec(said).unwrap_or_default()
-}
-
 impl Live {
     pub fn new(
         env: Arc<dyn RoomsEnv>,
@@ -94,6 +100,8 @@ impl Live {
             invitation,
             link: Some(link),
             told: false,
+            changed: false,
+            shown: Instant::now(),
             own: None,
             chosen: None,
             heard: None,
@@ -104,7 +112,8 @@ impl Live {
             karaoke,
             queue,
             voice: watch::Sender::new(true),
-            look: Notify::new(),
+            look: Calm::default(),
+            unpack: Calm::default(),
             finished,
             over: watch::Sender::new(false),
             inner: Mutex::new(inner),
@@ -140,16 +149,51 @@ impl Live {
         what: impl FnOnce(&mut Inner) -> CmdResult<(T, Vec<Do>)>,
     ) -> CmdResult<T> {
         let mut inner = self.lock();
+        let gives = self.changes(&mut inner, what)?;
+        self.shows(&mut inner);
+        Ok(gives)
+    }
+
+    fn changes<T>(
+        self: &Arc<Self>,
+        inner: &mut Inner,
+        what: impl FnOnce(&mut Inner) -> CmdResult<(T, Vec<Do>)>,
+    ) -> CmdResult<T> {
         let before = inner.state.room().clone();
-        let (gives, to_do) = what(&mut inner)?;
+        let (gives, to_do) = what(inner)?;
         for one in to_do {
-            self.does(&mut inner, one);
+            self.does(inner, one);
         }
         inner.forgets_song();
-        if inner.told && *inner.state.room() != before {
+        inner.changed |= *inner.state.room() != before;
+        Ok(gives)
+    }
+
+    /// Tells the window how the room is, if it does not know.
+    fn shows(&self, inner: &mut Inner) {
+        if inner.told && inner.changed {
+            (inner.changed, inner.shown) = (false, Instant::now());
             self.env.changed(inner.state.room());
         }
-        Ok(gives)
+    }
+
+    /// When the window has to be told of what the others said, if it was not yet.
+    fn shows_at(&self) -> Option<Instant> {
+        let inner = self.lock();
+        let waits = inner.told && inner.changed;
+        waits.then(|| inner.shown + SHOWS_EVERY)
+    }
+
+    /// The same as [`Live::change`], for what the others say. The window is told now if it was not
+    /// told right before, and if not [`Live::run`] does it later.
+    fn hears_that(self: &Arc<Self>, what: impl FnOnce(&mut Inner) -> Vec<Do>) {
+        let mut inner = self.lock();
+        let phase = inner.state.room().phase;
+        // Nothing here fails.
+        let _ = self.changes(&mut inner, |inner| Ok(((), what(inner))));
+        if inner.state.room().phase != phase || inner.shown.elapsed() >= SHOWS_EVERY {
+            self.shows(&mut inner);
+        }
     }
 
     /// The same for what the person asks of the room.
@@ -170,23 +214,14 @@ impl Live {
         // Before being in there is nobody to hear it, and everything is told once they are.
         let is_in = inner.state.room().phase == RoomPhase::In;
         match one {
-            Do::Ask(asked) => self.queue.push(Out::Ask(asked)),
-            Do::Say(to, said) if is_in => {
-                let said = Out::Say(Channel::Said, to, bytes(&said));
-                self.queue.push(said);
-            }
-            Do::SayLast(to, said) if is_in => {
-                let said = Out::Say(Channel::Said, to, bytes(&said));
-                self.queue.push_after_voice(said);
-            }
-            Do::Tell(to, order) if is_in => {
-                let order = Out::Say(Channel::Orders, to, bytes(&order));
-                self.queue.push(order);
-            }
+            Do::Ask(asked) => self.queue.ask(asked),
+            Do::Say(to, said) if is_in => self.queue.say(to, &said),
+            Do::SayLast(to, said) if is_in => self.queue.say_after_voice(to, &said),
+            Do::Tell(to, order) if is_in => self.queue.tell(to, &order),
             Do::Hand(to, song, texts) if is_in => self.queue.hand(to, song, texts),
             Do::Say(..) | Do::SayLast(..) | Do::Tell(..) | Do::Hand(..) => {}
-            Do::Unpack(song, parts, ms) => self.unpacks(song, parts, ms),
-            Do::Look => self.look.notify_one(),
+            Do::Unpack(song, parts, ms) => self.unpack.put((song, parts, ms)),
+            Do::Look => self.look.put(()),
             Do::Hear(go, beat) => self.hears(inner, go, beat),
             Do::Over(go) => self.hears_end(inner, go),
             Do::Hush => {
@@ -254,12 +289,14 @@ impl Live {
         let mut ended = std::pin::pin!(self.ended());
         loop {
             let left = self.time_left();
+            let shows = self.shows_at();
             tokio::select! {
                 biased;
                 () = &mut ended => break,
                 Some(done) = finished.recv() => self.finishes(done),
                 heard = news.recv() => match heard {
-                    Some(News::Gone(refused)) if entered.is_some() => {
+                    // Somebody who gets no further than the door is told so in the room.
+                    Some(News::Gone(refused)) if entered.is_some() && refused != Refused::Full => {
                         self.happens(|state| state.out(RoomOut::Lost, None));
                         if let Some(entered) = entered.take() {
                             // Nobody waits any more if they left meanwhile.
@@ -267,7 +304,7 @@ impl Live {
                         }
                     }
                     Some(heard) => {
-                        let server = matches!(heard, News::Server(_));
+                        let server = matches!(heard, News::Server(_) | News::Gone(_));
                         self.hears_of(heard);
                         if let Some(entered) = entered.take_if(|_| server) {
                             self.lock().told = true;
@@ -277,8 +314,9 @@ impl Live {
                     }
                     None => self.happens(|state| state.out(RoomOut::Lost, None)),
                 },
-                () = tokio::time::sleep(left) => {
-                    self.happens(|state| state.out(RoomOut::Over, None));
+                () = sleep(left) => self.happens(|state| state.out(RoomOut::Over, None)),
+                () = sleep_until(shows.unwrap_or_else(Instant::now)), if shows.is_some() => {
+                    self.shows(&mut self.lock());
                 }
             }
         }
@@ -303,46 +341,53 @@ impl Live {
         match news {
             News::Up => {}
             News::Server(said) => self.server(said),
-            News::Knock(call, card) => self.happens(|state| state.knock(call, card)),
-            News::Said(from, said) => self.happens(|state| state.said(from, said)),
-            News::Ordered(from, order) => self.happens(|state| state.ordered(from, order)),
-            News::Beat(from, go, beat) => self.happens(|state| state.beat(from, go, beat)),
+            News::Knock(call, card) => self.hears_that(|inner| inner.state.knock(call, card)),
+            News::Said(from, said) => self.hears_that(|inner| inner.state.said(from, said)),
+            News::Ordered(from, order) => {
+                self.hears_that(|inner| inner.state.ordered(from, order));
+            }
+            News::Beat(from, go, beat) => {
+                self.hears_that(|inner| inner.state.beat(from, go, beat));
+            }
             News::Lost => self.happens(State::lost),
             News::Gone(refused) => self.happens(|state| match refused {
                 Refused::Limit(until) => state.out(RoomOut::Limit, Some(until.timestamp_millis())),
                 // It is over, or its door is another one.
                 Refused::NotFound => state.out(RoomOut::Over, None),
-                Refused::Key | Refused::Unreachable(_) => state.out(RoomOut::Lost, None),
+                Refused::Full => state.out(RoomOut::Full, None),
+                Refused::Key | Refused::TooMuch | Refused::Unreachable(_) => {
+                    state.out(RoomOut::Lost, None)
+                }
             }),
         }
     }
 
     fn server(self: &Arc<Self>, said: FromServer) {
-        // Nothing here fails.
-        let _ = self.change(|inner| {
+        self.hears_that(|inner| {
             let door = inner.invitation.as_ref().map(|invitation| &invitation.door);
-            Ok(((), inner.state.server(said, door, now())))
+            inner.state.server(said, door, now())
         });
     }
 
     /// Looks at the own copy each time that it could be another one.
     pub async fn keep_looking(self: Arc<Self>) {
-        let mut ended = std::pin::pin!(self.ended());
-        loop {
-            tokio::select! {
-                () = &mut ended => return,
-                () = self.look.notified() => {}
-            }
-            tokio::select! {
-                () = &mut ended => return,
-                () = self.looks() => {}
-            }
+        tokio::select! {
+            () = self.ended() => {}
+            () = self.look.each(|()| self.looks()) => {}
+        }
+    }
+
+    /// Reads each song that comes, once all of it is here.
+    pub async fn keep_unpacking(self: Arc<Self>) {
+        tokio::select! {
+            () = self.ended() => {}
+            () = self.unpack.each(|(song, parts, ms)| self.unpacks(song, parts, ms)) => {}
         }
     }
 
     /// The songs of this computer are others.
     pub fn songs_changed(&self) {
-        self.look.notify_one();
+        self.look.put(());
     }
 }
 

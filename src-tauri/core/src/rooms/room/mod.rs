@@ -66,8 +66,6 @@ pub struct State {
     seat: Option<Seat>,
     calls: Vec<Call>,
     told: BTreeMap<u8, Told>,
-    /// Whoever is here has another name, or character, than when they came in.
-    renamed: bool,
     /// What they said of only listening, if they did.
     listens: Option<bool>,
     /// Those without a connection, known or not, and until when their place waits.
@@ -125,7 +123,6 @@ impl State {
             seat: None,
             calls: Vec::new(),
             told: BTreeMap::new(),
-            renamed: false,
             listens: None,
             away: Vec::new(),
             song: None,
@@ -329,9 +326,8 @@ impl State {
             }
             to_do.push(Do::Tell(to, self.table()));
         } else if to == HOST || to == ALL {
-            if self.renamed {
-                to_do.push(Do::Say(HOST, Said::Card(self.mine.clone())));
-            }
+            // Sealed with their number: who has it is not only what the server says.
+            to_do.push(Do::Say(HOST, Said::Card(self.mine.clone())));
             if let Some((turn, points)) = self.done {
                 to_do.push(Do::Say(HOST, Said::Sung { turn, points }));
             }
@@ -355,10 +351,7 @@ impl State {
     /// What anybody says. It comes from who the server says that it does.
     pub fn said(&mut self, from: u8, said: Said) -> Vec<Do> {
         match said {
-            Said::Card(card) if self.is_host() => {
-                self.names(from, &trust::card(&card));
-                vec![Do::Tell(ALL, self.people())]
-            }
+            Said::Card(card) if self.is_host() => self.meets_again(from, &trust::card(&card)),
             Said::Listens { listens } => self.listens(from, listens),
             Said::Copy {
                 song,

@@ -225,8 +225,12 @@ fn somebody_can_change_their_name() {
         let people = &state.room().people;
         assert_eq!((&*people[0].name, &*people[1].name), ("Eva", "Beto"));
         assert_eq!(people[1].character, character);
+        let turns = &state.room().turns;
+        assert_eq!((&*turns[0].name, &*turns[1].name), ("Beto", "Eva"));
     }
-    assert_eq!(party.all[0].room().turns[0].name, "Beto");
+    // To say the same again says nothing to the others.
+    assert!(party.all[0].said(1, Said::Card(new)).is_empty());
+    assert!(party.all[0].said(9, Said::Card(card("Nobody"))).is_empty());
     // Also if the host was not there to hear of it.
     party.cut(0);
     let to_do = party.all[2].rename(&card("Dani"));
@@ -480,6 +484,23 @@ fn who_the_host_does_not_know_is_put_out() {
     let guest = &mut party.all[1];
     let to_do = guest.server(comes(1, &[0, 1, 7], &[]), None, 0);
     assert_eq!(puts_out(&to_do, &door), [0; 0]);
+}
+
+/// S4: which number each one has is what they say with it, and not only what the server told the host.
+#[test]
+fn a_name_is_of_who_has_the_number() {
+    let mut party = Party::of(3);
+    // The server gives to each one the number of the other.
+    for (who, number) in [(1, 2), (2, 1)] {
+        let to_do = party.all[who].server(comes(number, &[0, 1, 2], &[]), None, 0);
+        for one in to_do {
+            if let Do::Say(HOST, said @ Said::Card(_)) = one {
+                party.all[0].said(number, said);
+            }
+        }
+    }
+    let people = &party.all[0].room().people;
+    assert_eq!((&*people[1].name, &*people[2].name), ("Guest 2", "Guest 1"));
 }
 
 /// F4, with a guest that is no ymd: neither orders of a guest nor what they say of others count.

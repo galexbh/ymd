@@ -55,13 +55,17 @@ fn other_version() -> CommandError {
 }
 
 impl Live {
-    /// Every part of the song came: they are read where it may block.
-    pub(super) fn unpacks(self: &Arc<Self>, song: u32, parts: Parts, ms: u64) {
-        let me = Arc::clone(self);
-        tokio::task::spawn_blocking(move || {
-            let sheet = parts.whole().and_then(|text| Sheet::read(&text, ms));
-            me.happens(|state| state.unpacked(song, sheet));
-        });
+    /// Every part of the song came: they are read where it may block, unless there is another one
+    /// already.
+    pub(super) async fn unpacks(self: &Arc<Self>, song: u32, parts: Parts, ms: u64) {
+        let now = self.lock().state.song().map(|(number, ..)| number);
+        if now != Some(song) {
+            return;
+        }
+        let read = move || parts.whole().and_then(|text| Sheet::read(&text, ms));
+        // Without an answer, it is as if it made no sense.
+        let sheet = tokio::task::spawn_blocking(read).await.ok().flatten();
+        self.happens(|state| state.unpacked(song, sheet));
     }
 
     /// How the own copy of a song is, for everybody.
@@ -208,7 +212,7 @@ impl Live {
                 Ok(((), inner.state.copy(number, copy, getting.item, error)))
             });
             if is_here {
-                me.look.notify_one();
+                me.look.put(());
             }
         });
         Ok(())

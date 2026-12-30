@@ -10,17 +10,21 @@
 //! - What comes from a room is of somebody else: it is only used after looking at it ([`trust`]).
 //! - What the room is and who can change it is in [`room`], without clocks nor connections. The
 //!   connection is [`link`], and what is waiting to go out, [`queue`]. [`live`] puts all together.
+//! - Nobody of a room, nor its server, can make this ymd work more than what a room takes: there is a
+//!   limit for what comes ([`pace`]), for what waits to go out and for the work of each song ([`calm`]).
 //! - The logs only get how a room ended.
 
 pub mod accept;
 pub mod address;
 pub mod beat;
+pub mod calm;
 pub mod cloud;
 pub mod copies;
 pub mod invite;
 pub mod link;
 pub mod live;
 pub mod match_up;
+pub mod pace;
 pub mod parts;
 pub mod queue;
 pub mod room;
@@ -219,6 +223,7 @@ impl Rooms {
         }
         tokio::spawn(Arc::clone(&live).run(works));
         tokio::spawn(Arc::clone(&live).keep_looking());
+        tokio::spawn(Arc::clone(&live).keep_unpacking());
         let entered = enters.await;
         let entered = entered.unwrap_or_else(|_| Err(wrong("they left before coming in")));
         if entered.is_err() {

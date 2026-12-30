@@ -157,7 +157,6 @@ impl State {
     /// Whoever is here has another name or another character.
     pub fn rename(&mut self, card: &Card) -> Vec<Do> {
         self.mine = trust::card(card);
-        self.renamed = true;
         let me = self.room.me;
         if self.person(me).is_none() {
             // Everybody is told once they are in.
@@ -169,6 +168,18 @@ impl State {
             return vec![Do::Tell(ALL, self.people())];
         }
         vec![Do::Say(HOST, Said::Card(card))]
+    }
+
+    /// Somebody says who they are to the host. If it is what they were, there is nothing to tell.
+    pub(super) fn meets_again(&mut self, id: u8, card: &Card) -> Vec<Do> {
+        let same = |person: &mut RoomPerson| {
+            person.name == card.name && person.character == card.character
+        };
+        if self.person(id).is_none_or(same) {
+            return Vec::new();
+        }
+        self.names(id, card);
+        vec![Do::Tell(ALL, self.people())]
     }
 
     pub(super) fn names(&mut self, id: u8, card: &Card) {
@@ -238,6 +249,12 @@ impl State {
                 listens,
                 copy,
             });
+        }
+        for turn in &mut self.room.turns {
+            // Whoever left keeps the name that they had.
+            if let Some(person) = met.iter().find(|person| person.id == turn.who) {
+                turn.name.clone_from(&person.name);
+            }
         }
         self.room.people = met;
     }
