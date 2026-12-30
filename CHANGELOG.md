@@ -4,6 +4,13 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Karaoke**: ahora es un juego. Conecta un micrófono y canta por puntos, hasta 10 000 por canción. Las notas vienen como barras, tu voz es un trazo encima y cada línea dice cómo te fue: **Perfecto**, **Bien**, **Casi** o **Se fue**. La octava no cuenta, así que cualquier voz puede con cualquier canción.
+- **Karaoke**: pueden cantar de una a cuatro personas por turnos, con un solo micrófono, y al final salen los **Resultados**. La mejor marca se guarda por canción y dificultad.
+- **Karaoke**: antes de cantar eliges quiénes cantan, la dificultad (**Fácil**, **Normal** o **Difícil**) y el micrófono, con su nivel en vivo. **Probar retraso** mide cuánto tarda en llegar tu voz. Sin micrófono se canta como hasta ahora.
+- **Karaoke**: tu voz no se graba ni sale de tu equipo. El micrófono solo está abierto antes de cantar y mientras suena la canción, y se cierra al pausar, al salir y al esconder la ventana.
+
 ### Correcciones
 
 - **Ajustes → Avanzado → ymd**: si la versión nueva no tiene instalador para tu sistema, como pasa a veces en Mac, **Buscar actualización** lo dice. Antes salía un error.

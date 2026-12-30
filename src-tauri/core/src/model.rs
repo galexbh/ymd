@@ -624,6 +624,14 @@ pub enum ErrorCode {
     SongTooLong,
     /// What was prepared of a song is gone or damaged: it has to be prepared again.
     SongDamaged,
+    /// There is no microphone, it could not be opened, or it was unplugged.
+    MicrophoneFailed,
+    /// The system does not let ymd use the microphone.
+    MicrophoneBlocked,
+    /// There is nowhere to play the tones that measure the delay.
+    SpeakersFailed,
+    /// The microphone did not hear those tones, as happens with headphones.
+    DelayUnheard,
     /// Telegram does not accept the key of the bot, or it is no longer in the keychain.
     TelegramKey,
     /// Another program gets the messages of the bot.
@@ -1007,6 +1015,29 @@ pub struct KaraokeSong {
     pub reviewed: bool,
     /// Its file is not on disk. It can be sung, but not prepared again.
     pub missing: bool,
+    /// The best mark of each difficulty that has one, from the easiest.
+    pub best: Vec<SongMark>,
+}
+
+/// How far from the melody a note can be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SingDifficulty {
+    Easy,
+    Normal,
+    Hard,
+}
+
+/// The most points that somebody had in a song. It is of its lyrics and its notes: with others, it
+/// starts again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SongMark {
+    pub difficulty: SingDifficulty,
+    /// Up to 10 000.
+    pub points: u32,
+    /// Who did it.
+    pub name: String,
 }
 
 /// What there is to choose from before preparing a song.
@@ -1138,6 +1169,154 @@ pub struct LyricLineEdit {
     pub start: Option<u64>,
 }
 
+/// A note of the melody, to be drawn. It is not what the points are counted with.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KaraokeNote {
+    pub start: u64,
+    pub end: u64,
+    /// In semitones: 69 is the A of 440 Hz. `None` if it only asks for a voice, as in rap.
+    pub pitch: Option<f64>,
+}
+
+/// A microphone, or somewhere to sound. Its name can have that of a person: no log gets it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundDevice {
+    pub id: String,
+    pub name: String,
+    /// The one that the system uses.
+    pub default: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundDevices {
+    pub microphones: Vec<SoundDevice>,
+    pub outputs: Vec<SoundDevice>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SoundCheckKind {
+    /// How loud somebody is heard, until it is told to stop.
+    Level,
+    /// How late a voice comes: it plays some tones and looks for them in the microphone.
+    Delay,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundCheckRequest {
+    pub kind: SoundCheckKind,
+    /// [`SoundDevice::id`]. `None` for the one that the system uses.
+    pub microphone: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SoundCheckPhase {
+    Opening,
+    /// The microphone is open.
+    Running,
+    Ended,
+    Error,
+}
+
+/// A microphone that is being tried before singing. It takes the same orders as a song.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundCheck {
+    pub run_id: JobId,
+    pub kind: SoundCheckKind,
+    pub phase: SoundCheckPhase,
+    /// How loud it is now, from 0 to 1.
+    pub level: f64,
+    /// Whether somebody was heard loud enough, or for long enough, to have points.
+    pub heard: bool,
+    /// How much of the measurement is done, from 0 to 1.
+    pub progress: f64,
+    /// What was measured, in milliseconds, once it is over.
+    pub delay: Option<i32>,
+    pub error: Option<JobError>,
+}
+
+/// Who sings, for the points.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SingTurn {
+    /// For the mark of the song.
+    pub name: String,
+    pub difficulty: SingDifficulty,
+    /// [`SoundDevice::id`]. `None` for the one that the system uses.
+    pub microphone: Option<String>,
+    /// How much later than the program believes a voice comes, in milliseconds.
+    pub delay: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SingRequest {
+    /// `HistoryItem::id`.
+    pub item_id: i64,
+    /// From 0 to 1.
+    pub music: f64,
+    pub voice: f64,
+    /// `None` to sing without a microphone, and without points.
+    pub turn: Option<SingTurn>,
+    /// The run of this song that was closed after a long pause, to go on from its place and with its
+    /// points. If it can't be, it starts again.
+    pub after: Option<JobId>,
+}
+
+/// How a line went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SingVerdict {
+    Perfect,
+    Good,
+    Almost,
+    Missed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LineVerdict {
+    /// Its place in `KaraokeLyrics::lines`.
+    pub line: u32,
+    pub verdict: SingVerdict,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SingScore {
+    /// Up to 10 000.
+    pub points: u32,
+    /// How much of what there is to sing in the whole song was sung well, from 0 to 100.
+    pub hits: u32,
+    /// The last line that is over. Each one is told, one by one.
+    pub last: Option<LineVerdict>,
+    /// The line that went best, if one went well.
+    pub best: Option<u32>,
+    /// The song is over, and nobody had so many points in this difficulty.
+    pub record: bool,
+}
+
+/// A moment of who sings, some thirty times a second. It is all that is known of a voice.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SingVoice {
+    pub run_id: JobId,
+    /// The place of the song that was being heard.
+    pub ms: u64,
+    /// In semitones, as in [`KaraokeNote`]. `None` if there is no clear note.
+    pub note: Option<f64>,
+    /// From 0 to 1.
+    pub level: f64,
+    /// Whether it is loud enough to be the voice of who sings: only then it counts.
+    pub heard: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SingPhase {
@@ -1156,6 +1335,10 @@ pub enum SingPause {
     Asked,
     /// Where it sounds was unplugged, or could not be opened.
     Output,
+    /// The same with the microphone.
+    Microphone,
+    /// The system does not let ymd use the microphone.
+    Permission,
     /// Nobody said that the song was still in view.
     Silence,
 }
@@ -1172,17 +1355,30 @@ pub struct SingState {
     /// When that was heard, in milliseconds since 1970: the window goes on from there by itself.
     pub at: i64,
     pub why: Option<SingPause>,
+    /// Whether the microphone is open.
+    pub microphone: bool,
+    /// `None` when it is sung without points.
+    pub score: Option<SingScore>,
     pub error: Option<JobError>,
 }
 
-/// What can be asked of the song that is being sung.
+/// What can be asked of the song that is being sung, or of a microphone that is being tried: that
+/// one only knows `Alive` and `Stop`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum SingOrder {
-    Play,
+    Play {
+        /// Without it there are no more points, and those that there were are of no use.
+        microphone: bool,
+    },
     Pause,
+    /// The points start again.
     Seek {
         ms: u64,
+    },
+    /// [`SingTurn::delay`], for the voice that comes from now on.
+    Delay {
+        ms: i32,
     },
     /// Both from 0 to 1.
     Volume {
@@ -1447,6 +1643,10 @@ pub const EVT_KARAOKE_PREP: &str = "karaoke://prep";
 pub const EVT_KARAOKE_SONGS: &str = "karaoke://songs";
 /// Payload: `SingState`.
 pub const EVT_KARAOKE_SING: &str = "karaoke://sing";
+/// Payload: `SingVoice`.
+pub const EVT_KARAOKE_VOICE: &str = "karaoke://voice";
+/// Payload: `SoundCheck`.
+pub const EVT_KARAOKE_CHECK: &str = "karaoke://check";
 /// Payload: `TelegramStatus`.
 pub const EVT_TELEGRAM_STATUS: &str = "telegram://status";
 /// Payload: `TelegramSend`.

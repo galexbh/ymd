@@ -6,18 +6,27 @@
 //!   what somebody pastes or from what a program hears ([`lyrics`]), and get their times from the
 //!   song ([`timing`]). Changing them doesn't listen to it again.
 //! - What sounds and what it is like is in a folder ([`library`]); the words, in the catalog.
-//! - It is sung with a program of ymd's own ([`sing`]).
+//! - It is sung with a program of ymd's own ([`sing`]), that listens to who sings and plays the song.
+//!   What it says of a voice, its note and how loud it is, is compared with the original one
+//!   ([`melody`], [`score`]). A microphone can be tried before ([`check`]), and only one is ever open
+//!   ([`stage`]).
 //! - Nothing asks a site for anything until somebody wants the options of a song, looks for its
 //!   lyrics or prepares it.
-//! - The logs only get how something ended and its error code: no titles, no paths and not a word of
-//!   the lyrics.
+//! - The logs only get how something ended and its error code: no titles, no paths, not a word of
+//!   the lyrics, and nothing of a voice nor of who sings.
 
+pub mod check;
+pub mod devices;
 pub mod engine;
 pub mod library;
 pub mod lrclib;
 pub mod lyrics;
+pub mod melody;
 pub mod prepare;
+pub mod score;
 pub mod sing;
+pub mod stage;
+mod talk;
 pub mod timing;
 
 use crate::addon::program::{Failure, Limits};
@@ -30,11 +39,13 @@ use crate::deps::Tools;
 use crate::history::songs::{Lyrics, Song};
 use crate::history::{History, Recording};
 use crate::model::{
-    CmdResult, CommandError, ErrorCode, JobId, KaraokeFound, KaraokeLyrics, KaraokeOptions,
-    KaraokePrep, KaraokeSong, LyricLineEdit, LyricsMarks, LyricsSource, Settings, SingOrder,
-    SingState,
+    CmdResult, CommandError, ErrorCode, JobId, KaraokeFound, KaraokeLyrics, KaraokeNote,
+    KaraokeOptions, KaraokePrep, KaraokeSong, LyricLineEdit, LyricsMarks, LyricsSource, Settings,
+    SingOrder, SingRequest, SingState, SingTurn, SingVoice, SoundCheck, SoundCheckRequest,
+    SoundDevices,
 };
-use sing::Stage;
+use score::Score;
+use stage::{Feat, Opened, Singer, Stage, Told};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -43,6 +54,8 @@ use tokio::sync::{watch, Semaphore};
 
 /// The longest a song can be, in milliseconds. The program takes no more.
 pub const LONGEST: u64 = 20 * 60 * 1000;
+/// The longest name that who sings can have.
+const NAME_CHARS: usize = 40;
 
 /// Everything Karaoke needs from the outside world; faked in tests.
 pub trait KaraokeEnv: Send + Sync + 'static {
@@ -65,6 +78,16 @@ pub trait KaraokeEnv: Send + Sync + 'static {
     /// There are other songs, or one has other lyrics.
     fn songs_changed(&self);
     fn sing(&self, state: &SingState);
+    /// What the microphone hears of who sings, some thirty times a second.
+    fn voice(&self, voice: &SingVoice);
+    /// How a microphone that is being tried goes.
+    fn check(&self, check: &SoundCheck);
+    /// More arguments for the program when it plays or listens, for the tests that run the real one:
+    /// a file in the place of the microphone, and an output that does not sound.
+    #[cfg(feature = "test-support")]
+    fn pretend(&self) -> Vec<std::ffi::OsString> {
+        Vec::new()
+    }
 }
 
 /// How long the programs may go without saying what is expected.
@@ -90,8 +113,11 @@ pub struct Karaoke {
     /// Held by the run at work, of this list or of another add-on.
     turn: Arc<Semaphore>,
     stage: Stage,
-    /// Held while the program of a song is open: the next one waits for it to close.
+    /// Held while the program of a song, or of a microphone that is being tried, is open: the next
+    /// one waits for it to close.
     playing: Semaphore,
+    /// Held while the program looks for devices.
+    looking: Semaphore,
     /// The folder and the entry of each song, the last time that somebody looked.
     known: Mutex<Option<HashMap<JobId, i64>>>,
     /// That ymd is closing, for what has no run to be stopped with.
@@ -134,8 +160,13 @@ impl Karaoke {
             env,
             preps: Runs::new(move |prep| preps.prep(prep)),
             turn,
-            stage: Stage::new(move |state| songs.sing(state)),
+            stage: Stage::new(move |told| match told {
+                Told::Song(state) => songs.sing(state),
+                Told::Voice(voice) => songs.voice(voice),
+                Told::Check(check) => songs.check(check),
+            }),
             playing: Semaphore::new(1),
+            looking: Semaphore::new(1),
             known: Mutex::default(),
             closing: watch::Sender::new(false),
             patience,
@@ -288,39 +319,129 @@ impl Karaoke {
         .await
     }
 
-    /// Opens a song, in pause, and closes the one there was.
-    pub async fn sing(
-        self: &Arc<Self>,
-        item_id: i64,
-        music: f64,
-        voice: f64,
-    ) -> CmdResult<SingState> {
-        let exe = match self.env.karaoke().await {
-            Program::Ready(exe) => exe,
+    /// The program that plays and listens.
+    async fn program(&self) -> CmdResult<PathBuf> {
+        match self.env.karaoke().await {
+            Program::Ready(exe) => Ok(exe),
             Program::Missing => {
                 let why = "it is not installed";
-                return Err(CommandError::new(ErrorCode::KaraokeMissing, why));
+                Err(CommandError::new(ErrorCode::KaraokeMissing, why))
             }
-            Program::Unavailable => return Err(unavailable()),
+            Program::Unavailable => Err(unavailable()),
+        }
+    }
+
+    /// The notes of a song, to be drawn.
+    pub async fn notes(self: &Arc<Self>, item_id: i64) -> CmdResult<Vec<KaraokeNote>> {
+        let me = Arc::clone(self);
+        blocking(move || {
+            let song = me.env.history().song(item_id)?.ok_or_else(not_prepared)?;
+            let melody = library::melody(&library::folder(&me.env.songs_dir(), &song.folder))?;
+            Ok(melody.drawn(&song.lyrics.lines, song.lyrics.marks))
+        })
+        .await
+    }
+
+    /// What microphones and speakers there are. It opens none.
+    pub async fn devices(&self) -> CmdResult<SoundDevices> {
+        let exe = self.program().await?;
+        let _looking = self.looking.acquire().await;
+        let limit = self.patience.sing.quiet;
+        let found = devices::find(&exe, limit, self.closed());
+        found.await.map_err(|failure| match failure {
+            Failure::Stopped(Stop::Canceled) => closing(),
+            failure => stage::reason(failure),
+        })
+    }
+
+    /// Tries a microphone, and closes what there was: a song, or another microphone. While nobody
+    /// can see the window it opens none, and says that it is over.
+    pub async fn check(self: &Arc<Self>, request: SoundCheckRequest) -> CmdResult<SoundCheck> {
+        let SoundCheckRequest { kind, microphone } = request;
+        is_device(microphone.as_deref())?;
+        let exe = self.program().await?;
+        let opened = self.stage.open_trial(kind, microphone.clone());
+        let Opened {
+            state,
+            gone,
+            orders,
+        } = match opened.ok_or_else(closing)? {
+            Ok(opened) => opened,
+            Err(over) => return Ok(over),
+        };
+        let request = check::Request {
+            exe,
+            kind,
+            microphone,
+            limits: self.patience.sing,
+            #[cfg(feature = "test-support")]
+            pretend: self.env.pretend(),
+        };
+        let (me, run_id) = (Arc::clone(self), state.run_id);
+        tokio::spawn(async move {
+            let _turn = tokio::select! {
+                biased;
+                () = gone.clone().wait() => return,
+                turn = me.playing.acquire() => turn,
+            };
+            // In a task of its own, so that a panic ends it like any other failure.
+            let its = Arc::clone(&me);
+            let trial = tokio::spawn(async move {
+                let tell = |news| its.stage.tell_trial(&run_id, news);
+                let ended = check::run(&request, orders, tell, gone).await;
+                its.stage.finish_trial(&run_id, ended);
+            });
+            if let Err(e) = trial.await {
+                let failed = Err(Failure::Failed(e.to_string()));
+                me.stage.finish_trial(&run_id, failed);
+            }
+        });
+        Ok(state)
+    }
+
+    /// Opens a song, in pause, and closes what there was.
+    pub async fn sing(self: &Arc<Self>, request: SingRequest) -> CmdResult<SingState> {
+        let SingRequest {
+            item_id,
+            music,
+            voice,
+            turn,
+            after,
+        } = request;
+        is_device(turn.as_ref().and_then(|turn| turn.microphone.as_deref()))?;
+        let exe = self.program().await?;
+        let (microphone, delay) = match &turn {
+            Some(turn) => (turn.microphone.clone(), turn.delay),
+            None => (None, 0),
         };
         let me = Arc::clone(self);
-        let (folder, song, total) = blocking(move || {
+        let (folder, song, total, singer) = blocking(move || {
             let song = me.env.history().song(item_id)?.ok_or_else(not_prepared)?;
             let place = library::folder(&me.env.songs_dir(), &song.folder);
             let total = library::length(&place)?;
-            Ok((song.folder, place, total))
+            let singer = turn.map(|turn| me.singer(turn, &song.lyrics, &place));
+            Ok((song.folder, place, total, singer.transpose()?))
         })
         .await?;
+        let opened = self.stage.open(item_id, folder, singer, after);
+        let Opened {
+            state,
+            gone,
+            orders,
+        } = opened.ok_or_else(closing)?;
         let request = sing::Request {
             exe,
             song,
             total,
+            from: state.ms,
             music,
             voice,
+            microphone,
+            delay,
             limits: self.patience.sing,
+            #[cfg(feature = "test-support")]
+            pretend: self.env.pretend(),
         };
-        let opened = self.stage.open(item_id, folder);
-        let (state, gone, orders) = opened.ok_or_else(closing)?;
         let (me, run_id) = (Arc::clone(self), state.run_id);
         tokio::spawn(async move {
             let turn = tokio::select! {
@@ -331,11 +452,13 @@ impl Karaoke {
             // In a task of its own, so that a panic ends the song like any other failure.
             let its = Arc::clone(&me);
             let song = tokio::spawn(async move {
-                its.stage.perform(&run_id, &request, orders, gone).await;
+                let tell = |news| its.stage.tell(&run_id, news);
+                let ended = sing::run(&request, orders, tell, gone).await;
+                its.ended(&run_id, total, ended).await;
             });
             if let Err(e) = song.await {
-                me.stage
-                    .finish(&run_id, total, Err(Failure::Failed(e.to_string())));
+                let failed = Err(Failure::Failed(e.to_string()));
+                me.stage.finish(&run_id, total, failed, false);
             }
             // What it had open can be of a song that is no longer there.
             me.clean_up().await;
@@ -344,14 +467,63 @@ impl Karaoke {
         Ok(state)
     }
 
-    /// Gives an order to the song that is being sung, and says whether it gets it: not when it is
-    /// over, nor to go on while nobody can see the window.
+    /// Who sings a song with points. May block (disk).
+    fn singer(&self, turn: SingTurn, lyrics: &Lyrics, folder: &Path) -> CmdResult<Singer> {
+        let melody = library::melody(folder)?;
+        let asked = melody.asked(&lyrics.lines, lyrics.marks);
+        let usual = self.stage.usual(&turn.microphone);
+        let score = Score::new(&asked, melody.moments, turn.difficulty, usual);
+        let name = name_of(&turn.name);
+        let delay = turn.delay.clamp(*talk::DELAYS.start(), *talk::DELAYS.end());
+        Ok(Singer::new(name, turn.difficulty, score, delay))
+    }
+
+    /// A song is over: its mark is kept, if nobody did as much, and the window is told.
+    async fn ended(
+        self: &Arc<Self>,
+        run_id: &JobId,
+        total: u64,
+        ended: Result<sing::End, Failure>,
+    ) {
+        let feat = match ended {
+            Ok(sing::End::Over) => self.stage.over(run_id, total),
+            _ => None,
+        };
+        let record = match feat {
+            Some(feat) => self.keep_mark(feat).await,
+            None => false,
+        };
+        self.stage.finish(run_id, total, ended, record);
+        if record {
+            self.env.songs_changed();
+        }
+    }
+
+    /// Whether it is the best mark that there was.
+    async fn keep_mark(self: &Arc<Self>, feat: Feat) -> bool {
+        let me = Arc::clone(self);
+        let kept = blocking(move || {
+            let Feat {
+                item_id,
+                folder,
+                mark,
+            } = feat;
+            Ok(me.env.history().save_mark(item_id, &folder, mark)?)
+        });
+        kept.await.unwrap_or_else(|e| {
+            log::warn!("karaoke: cannot keep a mark: {}", e.detail);
+            false
+        })
+    }
+
+    /// Gives an order to the song that is being sung, or to the microphone that is being tried, and
+    /// says whether it gets it: not when it is over, nor to go on while nobody can see the window.
     pub fn order(&self, run_id: &JobId, order: SingOrder) -> CmdResult<bool> {
         self.stage.order(run_id, order)
     }
 
     /// Whether somebody can see the window. If not, the song pauses and does not go on, whatever the
-    /// window says.
+    /// window says, and no microphone is open.
     pub fn in_view(&self, seen: bool) {
         self.stage.in_view(seen);
     }
@@ -366,7 +538,8 @@ impl Karaoke {
     pub fn needs_karaoke(&self) -> bool {
         // It takes a moment to close.
         self.playing.available_permits() == 0
-            || self.stage.now().is_some()
+            || self.looking.available_permits() == 0
+            || self.stage.is_busy()
             || self.preps.any(|prep| prepare::needs_karaoke(prep.stage))
     }
 
@@ -399,7 +572,7 @@ impl Karaoke {
                 return false;
             }
         };
-        self.stage.close(|folder, _| !songs.contains_key(folder));
+        self.stage.close(|folder| !songs.contains_key(folder));
         self.sweep();
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         let changed = known.as_ref() != Some(&songs);
@@ -432,11 +605,33 @@ impl Karaoke {
         self.closing.send_replace(true);
         self.stage.shut();
         self.preps.take_out(|_| true);
-        let idle = async { tokio::join!(self.turn.acquire(), self.playing.acquire()) };
+        let idle = async {
+            tokio::join!(
+                self.turn.acquire(),
+                self.playing.acquire(),
+                self.looking.acquire()
+            )
+        };
         if tokio::time::timeout(SHUTDOWN_LIMIT, idle).await.is_err() {
             log::warn!("karaoke: closing without waiting any longer");
         }
     }
+}
+
+/// The program takes any text as a device, so what cannot be one stops here.
+fn is_device(id: Option<&str>) -> CmdResult<()> {
+    if id.is_none_or(talk::is_device) {
+        return Ok(());
+    }
+    let why = "that is not a microphone";
+    Err(CommandError::new(ErrorCode::MicrophoneFailed, why))
+}
+
+/// The name of who sings, as it can be shown: a short line.
+fn name_of(name: &str) -> String {
+    let words = lyrics::clean(name);
+    let name: String = words.chars().take(NAME_CHARS).collect();
+    name.trim_end().to_owned()
 }
 
 fn unavailable() -> CommandError {

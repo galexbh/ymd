@@ -1,20 +1,20 @@
 # Karaoke
 
-Suena una canción del Catálogo sin su voz y la letra se marca al ritmo. Todo pasa en el equipo. Lo hace **Karaoke**, un programa opcional que vive en su propio repo, [`ymd-karaoke`](https://github.com/Sakuori/ymd-karaoke), y su `PROTOCOL.md` describe cómo se habla con él.
+Suena una canción del Catálogo sin su voz, la letra se marca al ritmo y el micrófono compara la voz de quien canta con la original. Todo pasa en el equipo. Lo hace **Karaoke**, un programa opcional que vive en su propio repo, [`ymd-karaoke`](https://github.com/Sakuori/ymd-karaoke), y su `PROTOCOL.md` describe cómo se habla con él.
 
 Llega en tres partes:
 
 | Parte | Qué trae                                                                   | Estado     |
 | ----- | -------------------------------------------------------------------------- | ---------- |
 | 1     | Preparar la canción, revisar la letra y cantar, sin micrófono y sin puntos | Este texto |
-| 2     | Micrófono, puntos, turnos y marcas                                         | Pendiente  |
+| 2     | Micrófono, puntos, turnos y marcas                                         | Este texto |
 | 3     | El escenario, con personajes, racha y estrellas                            | Pendiente  |
 
 La parte 1 salió en la 0.20.0, para Windows y Linux. La descarga del programa va en un solo sitio, `package()` de `deps/karaoke.rs`.
 
 ## Comportamiento
 
-Conserva los números de la spec completa. Los que faltan son de las partes 2 y 3.
+Conserva los números de la spec completa. Los que faltan son de la parte 3.
 
 | #   | Requisito                                                                                                                                                                                                                                                                                                                                                                        | Prueba                                                                                                                                  |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -22,7 +22,15 @@ Conserva los números de la spec completa. Los que faltan son de las partes 2 y 
 | F2  | La letra pegada o corregida se pone a tiempo sola, sin oír otra vez la canción. Las líneas que nadie tocó conservan sus tiempos, y la que recibe un comienzo empieza ahí                                                                                                                                                                                                         | `corrected_lyrics_keep_the_time`, `a_line_with_a_time_of_its_own_keeps_it`                                                              |
 | F16 | **Buscar la letra** pregunta a [LRCLIB](https://lrclib.net) con el título y el artista, que se pueden corregir antes. Enseña hasta 5, con sus dos primeras líneas y cuánto dura cada una frente al archivo. Van primero las que llevan el título y el artista buscados, porque LRCLIB mira también el nombre del disco. Si la primera dura lo mismo, la propone; si no, no elige | `lyrics_are_looked_for_with_the_words_that_somebody_wrote`, `prepare.test.tsx`                                                          |
 | F17 | La letra que se eligió se pone a tiempo como las demás, y cuenta como escrita por una persona: se canta sin revisarla                                                                                                                                                                                                                                                            | `the_lyrics_that_somebody_chose_get_the_times_of_the_song`                                                                              |
+| F3  | 10 000 puntos: 9000 por las notas y 1000 por las frases completas. La octava no cuenta                                                                                                                                                                                                                                                                                           | `score/tests.rs`                                                                                                                        |
+| F4  | **Fácil**, **Normal** y **Difícil** cambian cuánto se puede desafinar. Los puntos bajan poco a poco, no de golpe                                                                                                                                                                                                                                                                 | `the_points_fall_little_by_little`, `a_harder_song_asks_for_more`                                                                       |
+| F5  | Una palabra sin una nota clara, como en el rap, solo pide que se oiga la voz en al menos la mitad de ella, y vale un tercio de lo que valdría con nota                                                                                                                                                                                                                           | `a_spoken_word_only_asks_for_time`, `a_spoken_word_is_worth_a_third`                                                                    |
+| F6  | Al terminar cada frase dice cómo fue: **Perfecto**, **Bien**, **Casi** o **Se fue**                                                                                                                                                                                                                                                                                              | `each_line_says_how_it_went`, `turns.test.tsx`                                                                                          |
+| F7  | De 1 a 4 personas cantan la misma canción por turnos, con un micrófono. Los nombres se recuerdan. Un turno se puede saltar. La mejor marca queda por canción y dificultad, si se cantó entera, y empieza de cero si cambia la letra o se prepara de nuevo                                                                                                                        | `turns.test.tsx`, `before.test.tsx`, `the_best_mark_stays_with_its_song`, `other_lyrics_start_the_marks_again`                          |
+| F8  | Espacio pausa y Esc sale. Al volver de una pausa hay cuenta atrás. Tras una pausa larga, la canción sigue donde iba y con sus puntos                                                                                                                                                                                                                                             | `sing.test.tsx`, `turns.test.tsx`                                                                                                       |
 | F9  | Sin micrófono se canta: letra y música, sin puntos                                                                                                                                                                                                                                                                                                                               | `the_window_gives_the_orders_and_only_it_says_that_it_is_there`                                                                         |
+| F10 | El retraso se guarda por micrófono y salida de sonido. **Probar retraso** lo mide con unos tonos; con audífonos el micrófono no los oye, y se ajusta de oído con las flechas                                                                                                                                                                                                     | `singing.test.ts` («belongs to the devices»), `before.test.tsx`                                                                         |
+| F18 | Si el micrófono falla o el sistema no lo permite, la canción se pausa y se elige: intentarlo otra vez, con los puntos que ya había, o seguir sin él y sin puntos. Si ya había 6 s de notas que cantar y no oyó a nadie, lo dice                                                                                                                                                  | `turns.test.tsx`, `the_microphone_closes_with_the_song`, `a_long_pause_keeps_the_points`                                                |
 | F11 | **Quitar de Karaoke** borra lo preparado, no la canción. Sacarla del Catálogo también. Descargarla otra vez no la quita                                                                                                                                                                                                                                                          | `what_leaves_the_catalog_leaves_karaoke`, `a_song_is_of_its_entry_and_leaves_with_it`, `a_song_stays_when_its_file_is_downloaded_again` |
 | F12 | Una canción preparada se canta aunque su archivo ya no esté. Si se prepara de nuevo y falla, queda la que había                                                                                                                                                                                                                                                                  | `a_song_is_prepared_once_and_does_not_need_its_file_any_more`, `a_song_that_is_prepared_again_takes_the_place_of_the_other_one`         |
 | F13 | Una línea en la que no se está seguro de cada palabra se marca entera. Si es así en casi toda la canción, se marca por líneas                                                                                                                                                                                                                                                    | `a_line_is_sure_when_most_of_it_was_heard`, `a_song_that_nobody_could_hear_is_marked_by_lines`                                          |
@@ -96,7 +104,8 @@ Tarda medio segundo en una canción de 4 minutos. La más larga que se acepta, d
 ## Contrato IPC
 
 ```
-KaraokeSong           itemId, title, thumbnail, ms, source, marks, reviewed, missing
+KaraokeSong           itemId, title, thumbnail, ms, source, marks, reviewed, missing, best: SongMark[]
+SongMark              difficulty, points, name
 KaraokeOptions        written, draft, prepared
 KaraokePrepRequest    itemId, lyrics: { kind: "written" } | { kind: "found", id } | { kind: "pasted", text } | { kind: "draft" }
 KaraokeFound          id, title, artist, ms, longer, likely, preview: string[]
@@ -104,10 +113,19 @@ KaraokePrep           runId, itemId, title, stage, progress, eta, missing, error
 KaraokeLyrics         itemId, source, marks: "words" | "lines", reviewed, lines: LyricLine[]
 LyricLine             start, end, words: { text, start, end }[], sure
 LyricLineEdit         text, start
-SingState             runId, itemId, phase, ms, at, why, error
-SingOrder             do: "play" | "pause" | "seek" (ms) | "volume" (music, voice) | "alive" | "stop"
+KaraokeNote           start, end, pitch: number | null
+SoundDevices          microphones, outputs: { id, name, default }[]
+SoundCheckRequest     kind: "level" | "delay", microphone
+SoundCheck            runId, kind, phase, level, progress, delay, error
+SingRequest           itemId, music, voice, turn: SingTurn | null, after: runId | null
+SingTurn              name, difficulty: "easy" | "normal" | "hard", microphone, delay
+SingState             runId, itemId, phase, ms, at, why, microphone, score: SingScore | null, error
+SingScore             points, hits, last: { line, verdict } | null, best, record
+SingVoice             runId, ms, note, level
+SingOrder             do: "play" (microphone) | "pause" | "seek" (ms) | "volume" (music, voice) | "delay" (ms) | "alive" | "stop"
 DepId                 + "karaoke"
 ErrorCode             + "karaoke_missing" | "karaoke_failed" | "no_lyrics" | "lyrics_too_long" | "song_too_long" | "song_damaged"
+                      | "microphone_failed" | "microphone_blocked" | "speakers_failed" | "delay_unheard"
 
 karaoke_songs()                       → KaraokeSong[]
 karaoke_options(itemId)               → KaraokeOptions
@@ -120,16 +138,24 @@ karaoke_lyrics(itemId)                → KaraokeLyrics
 karaoke_save_lyrics(itemId, lines)    → KaraokeLyrics
 karaoke_paste_lyrics(itemId, text)    → KaraokeLyrics
 karaoke_remove(itemId)
-karaoke_sing(itemId, music, voice)    → SingState
+karaoke_notes(itemId)                 → KaraokeNote[]
+karaoke_devices()                     → SoundDevices
+karaoke_check(request)                → SoundCheck
+karaoke_sing(request)                 → SingState
 karaoke_order(runId, order)           → boolean
 karaoke://prep                        KaraokePrep
 karaoke://songs                       (sin datos: hay que volver a pedir la lista)
 karaoke://sing                        SingState
+karaoke://voice                       SingVoice
+karaoke://check                       SoundCheck
 ```
 
 - La interfaz manda el id de la entrada, nunca una ruta. La carpeta de una canción se busca en Rust.
 - `karaoke_options` y `karaoke_prepare` son las únicas que preguntan al sitio. A LRCLIB solo le preguntan `karaoke_find` y preparar una letra suya, que se pide por su número: ymd no guarda lo que se buscó.
 - `karaoke_order` dice si la canción recibe la orden. No la recibe si ya terminó, ni para seguir sonando mientras nadie ve la ventana.
+- `karaoke_check` prueba un micrófono antes de cantar. Ocupa el mismo sitio que la canción, así que nunca hay dos micrófonos abiertos. Recibe `alive` y `stop` con `karaoke_order`.
+- `after` es la canción que se cerró sola en una pausa larga: la nueva sigue donde iba, con sus puntos. `seek` los empieza de cero.
+- `last` da cada frase una vez, en orden. `best` y `last.line` son posiciones en `KaraokeLyrics.lines`.
 - `at` es la hora en que sonaba `ms`: entre dos avisos, la ventana avanza sola.
 - El Transcriptor hace el borrador sin preguntar al sitio, así que la ventana lo ofrece antes de que `karaoke_options` responda.
 
@@ -138,35 +164,66 @@ karaoke://sing                        SingState
 - Una canción a la vez. Abrir otra cierra la anterior, y su programa termina antes de que empiece el nuevo.
 - **`alive` lo dice solo la ventana**, mientras se ve la pantalla de cantar. ymd lo reenvía y nunca lo dice por su cuenta. Sin él, el programa se pausa a los 2 s y se cierra a los 30.
 - **Con la ventana escondida o minimizada no suena nada.** La página puede no enterarse, así que lo dice la ventana de Tauri: el núcleo manda `pause` y no deja pasar ni `play` ni `alive` hasta que se vuelva a ver. Además se mira en cada orden, por si un sistema no avisa.
-- **La letra se puede adelantar o atrasar** hasta 1 s, de 50 en 50 ms. El programa cuenta el retraso que dice la salida de sonido, pero algunos audífonos Bluetooth y mejoradores de sonido no lo dicen entero. Solo mueve lo que se dibuja, y lo recuerda la ventana. En la parte 2 pasa a guardarse por micrófono y salida de sonido.
+- **La letra se puede adelantar o atrasar** hasta 1 s, de 50 en 50 ms. El programa cuenta el retraso que dice la salida de sonido, pero algunos audífonos Bluetooth y mejoradores de sonido no lo dicen entero. Lo recuerda la ventana, por salida de sonido. Mueve lo que se dibuja y, si nadie midió el retraso con ese micrófono, también corrige la voz.
+- **El micrófono se abre con `play`** y se cierra con cada pausa. Si falla a mitad de la canción, se pausa: nadie pierde puntos por un cable.
 - La línea siguiente sube 200 ms antes de cantarse, sin quitar la actual hasta la mitad de su última palabra.
 - Cerrar la ventana, salir de ymd o que ymd se corte termina el programa: ya nadie le puede dar órdenes.
 
+## Puntos
+
+Los cuenta `core/src/karaoke/score.rs`, con la melodía que `ymd-karaoke` sacó de la voz original. Es una cuenta pura, que se prueba sin nadie cantando. La ventana no cuenta nada: sus colores son una ayuda para los ojos.
+
+- **Qué se pide:** cada palabra de la letra. Donde no se sabe cuándo se canta cada una, las notas que hay dentro de la línea.
+- **Lo que se perdona:** hasta 1,25 semitonos en **Fácil**, 1 en **Normal** y 0,5 en **Difícil** cuentan como acierto. A 2,25, 2 y 1,25 ya no cuentan. Entre medias baja poco a poco.
+- **Qué es una voz:** lo que suena cerca del volumen habitual de quien canta. Lo mucho más bajo es la sala, o la música que se cuela de los parlantes. Una voz baja cuenta si ya se la oyó 2 s en **Antes de cantar**, donde no suena música: durante la canción no se distinguiría de los parlantes. El núcleo dice en cada voz y en la prueba si cuenta (`heard`), y la ventana solo pinta eso.
+- **Una frase es completa** con el 70 % de lo que pide.
+
+Los puntos tienen que ser justos. Con sonido en vez de micrófono:
+
+| Entrada                                 | Se acepta    | Con la letra por palabras | Con la letra por líneas |
+| --------------------------------------- | ------------ | ------------------------- | ----------------------- |
+| La voz original                         | 9500 o más   | 10 000 en las tres        | 10 000 en las tres      |
+| La voz original, una octava abajo       | 9500 o más   | 10 000 en las tres        | 10 000 en las tres      |
+| La voz original, 3 semitonos arriba     | 2500 o menos | 0                         | 0                       |
+| La voz de otra canción                  | 3000 o menos | 2358, 1935 y 1475         | 2200, 1863 y 1313       |
+| La música que se cuela de los parlantes | 500 o menos  | 0                         | 0                       |
+| Silencio                                | 0            | 0                         | 0                       |
+
+Las tres cifras son de **Fácil**, **Normal** y **Difícil**. Lo comprueba `the_points_are_fair`, con lo que el programa oyó de verdad en cada caso.
+
+Las marcas son para divertirse: poner una grabación delante del micrófono también da puntos, y ymd no intenta impedirlo.
+
 ## Errores
 
-| Código                                                        | Cuándo                                                                                             |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `karaoke_missing`, `separator_missing`, `transcriber_missing` | Falta algo por instalar. `missing` dice cuánto pesa todo junto                                     |
-| `network`, `rate_limited`                                     | LRCLIB no responde, o pide esperar                                                                 |
-| `no_lyrics`                                                   | No hay subtítulos escritos, LRCLIB ya no tiene esa letra, o no hay ni una palabra                  |
-| `lyrics_too_long`                                             | Más de 20 000 caracteres o 5000 palabras                                                           |
-| `song_too_long`                                               | Dura más de 20 minutos                                                                             |
-| `song_damaged`                                                | Lo preparado falta, está dañado o es de otra versión: hay que preparar la canción de nuevo         |
-| `karaoke_failed`                                              | El programa falló, tardó demasiado o dijo algo que no encaja. También si no lo hay para el sistema |
+| Código                                                        | Cuándo                                                                                                                                       |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `karaoke_missing`, `separator_missing`, `transcriber_missing` | Falta algo por instalar. `missing` dice cuánto pesa todo junto                                                                               |
+| `network`, `rate_limited`                                     | LRCLIB no responde, o pide esperar                                                                                                           |
+| `no_lyrics`                                                   | No hay subtítulos escritos, LRCLIB ya no tiene esa letra, o no hay ni una palabra                                                            |
+| `lyrics_too_long`                                             | Más de 20 000 caracteres o 5000 palabras                                                                                                     |
+| `song_too_long`                                               | Dura más de 20 minutos                                                                                                                       |
+| `song_damaged`                                                | Lo preparado falta, está dañado o es de otra versión: hay que preparar la canción de nuevo                                                   |
+| `microphone_failed`, `microphone_blocked`                     | El micrófono no está o lo tiene otro programa, o el sistema no da permiso. Al cantar no son un error: la canción se pausa y lo dice en `why` |
+| `speakers_failed`                                             | No hay salida de sonido para los tonos de **Probar retraso**                                                                                 |
+| `delay_unheard`                                               | El micrófono no oyó los tonos                                                                                                                |
+| `karaoke_failed`                                              | El programa falló, tardó demasiado o dijo algo que no encaja. También si no lo hay para el sistema                                           |
 
 ## Seguridad y rendimiento
 
-| #   | Requisito                                                                                                                                                                                            | Prueba                                                                                                                                           |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| S1  | Con la ventana escondida la canción se pausa, diga lo que diga la página. En la parte 2, eso cierra también el micrófono                                                                             | `a_hidden_window_does_not_keep_the_song_going`, `one_that_cannot_be_told_to_pause_is_closed`, `a_window_that_says_nothing_is_not_in_view`        |
-| S3  | El programa no usa la red                                                                                                                                                                            | CI de `ymd-karaoke`                                                                                                                              |
-| S4  | El programa solo se instala si coincide con la suma que lleva ymd, y no se ejecuta uno que ymd no instaló                                                                                            | `a_karaoke_program_ymd_did_not_install_is_not_run`                                                                                               |
-| S5  | Una letra es solo texto, con límite venga de donde venga, y sin caracteres invisibles. No llega a ningún programa ni a ningún registro                                                               | `pasted_lyrics_are_only_text`, `what_cannot_be_seen_is_taken_out`                                                                                |
-| S6  | Lo que dice o deja el programa se trata como ajeno: tiene límite de tamaño y de tiempo. Si se cuelga, se cierra                                                                                      | `a_program_that_misbehaves_ends_the_song`, `a_program_that_misbehaves_does_not_prepare_a_song`, `what_is_not_a_song_says_why_without_quoting_it` |
-| S8  | LRCLIB solo recibe lo que se escribe en el campo, al pulsar **Buscar**, y el número de la letra elegida. Como cualquier sitio, ve la dirección de red. Ni el título ni la letra llegan a un registro | `lyrics_are_looked_for_with_the_words_that_somebody_wrote`, `an_lrclib_that_misbehaves_only_says_so`                                             |
-| S9  | Lo que contesta LRCLIB se trata como ajeno: 4 MB y 20 s como mucho, sin seguir redirecciones, y es solo texto con los límites de S5. Si está ocupado, no se insiste                                  | `an_lrclib_that_misbehaves_only_says_so`, `what_has_no_times_or_makes_no_sense_is_not_timed_lyrics`, `a_song_is_canceled_while_its_lyrics_come`  |
-| S7  | Sin `unsafe`, `unwrap` ni `expect` propios. Cada programa recibe una lista de argumentos                                                                                                             | Clippy                                                                                                                                           |
-| P1  | Preparar una canción de 4 minutos en 2 minutos o menos                                                                                                                                               | Pendiente de medir con el programa real                                                                                                          |
-| P5  | Sin cantar ni preparar nada no hay ningún proceso abierto                                                                                                                                            | `a_song_that_is_over_does_not_hold_the_program`, `canceling_stops_the_program_that_is_at_work`                                                   |
-| P6  | 12 MB en disco por canción                                                                                                                                                                           | Pendiente de medir con el programa real                                                                                                          |
-| P9  | Poner la letra a tiempo se puede parar en cualquier momento, y no pasa de 60 MB de memoria, además de los 40 MB del sonido mientras se escucha                                                       | `it_stops_when_it_is_no_longer_wanted`                                                                                                           |
+| #   | Requisito                                                                                                                                                                                                                                                                                          | Prueba                                                                                                                                           |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| S1  | El micrófono solo se abre en **Antes de cantar** y mientras suena la canción. Se cierra al pausar, terminar o salir. Con la ventana escondida la canción se pausa y la prueba del micrófono se cierra, diga lo que diga la página. Si ymd se corta, el programa lo nota en 2 s y lo cierra él solo | `a_hidden_window_does_not_keep_the_song_going`, `one_that_cannot_be_told_to_pause_is_closed`, `a_window_that_says_nothing_is_not_in_view`        |
+| S2  | La voz no se guarda ni sale del programa: a ymd le llegan solo la nota y el volumen, y no van a ningún registro. Tampoco los nombres de quien canta ni los de sus micrófonos                                                                                                                       | `only_numbers_come_out`                                                                                                                          |
+| S3  | El programa no usa la red                                                                                                                                                                                                                                                                          | CI de `ymd-karaoke`                                                                                                                              |
+| S4  | El programa solo se instala si coincide con la suma que lleva ymd, y no se ejecuta uno que ymd no instaló                                                                                                                                                                                          | `a_karaoke_program_ymd_did_not_install_is_not_run`                                                                                               |
+| S5  | Una letra es solo texto, con límite venga de donde venga, y sin caracteres invisibles. No llega a ningún programa ni a ningún registro                                                                                                                                                             | `pasted_lyrics_are_only_text`, `what_cannot_be_seen_is_taken_out`                                                                                |
+| S6  | Lo que dice o deja el programa se trata como ajeno: tiene límite de tamaño y de tiempo. Si se cuelga, se cierra                                                                                                                                                                                    | `a_program_that_misbehaves_ends_the_song`, `a_program_that_misbehaves_does_not_prepare_a_song`, `what_is_not_a_song_says_why_without_quoting_it` |
+| S8  | LRCLIB solo recibe lo que se escribe en el campo, al pulsar **Buscar**, y el número de la letra elegida. Como cualquier sitio, ve la dirección de red. Ni el título ni la letra llegan a un registro                                                                                               | `lyrics_are_looked_for_with_the_words_that_somebody_wrote`, `an_lrclib_that_misbehaves_only_says_so`                                             |
+| S9  | Lo que contesta LRCLIB se trata como ajeno: 4 MB y 20 s como mucho, sin seguir redirecciones, y es solo texto con los límites de S5. Si está ocupado, no se insiste                                                                                                                                | `an_lrclib_that_misbehaves_only_says_so`, `what_has_no_times_or_makes_no_sense_is_not_timed_lyrics`, `a_song_is_canceled_while_its_lyrics_come`  |
+| S7  | Sin `unsafe`, `unwrap` ni `expect` propios. Cada programa recibe una lista de argumentos                                                                                                                                                                                                           | Clippy                                                                                                                                           |
+| P1  | Preparar una canción de 4 minutos en 2 minutos o menos                                                                                                                                                                                                                                             | Pendiente de medir con el programa real                                                                                                          |
+| P2  | Mientras se canta, 5 % del procesador y 150 MB más, sumando ymd y el programa                                                                                                                                                                                                                      | @@P2                                                                                                                                             |
+| P4  | 100 ms del micrófono al trazo                                                                                                                                                                                                                                                                      | @@P4                                                                                                                                             |
+| P5  | Sin cantar ni preparar nada no hay ningún proceso abierto                                                                                                                                                                                                                                          | `a_song_that_is_over_does_not_hold_the_program`, `canceling_stops_the_program_that_is_at_work`                                                   |
+| P6  | 12 MB en disco por canción                                                                                                                                                                                                                                                                         | Pendiente de medir con el programa real                                                                                                          |
+| P9  | Poner la letra a tiempo se puede parar en cualquier momento, y no pasa de 60 MB de memoria, además de los 40 MB del sonido mientras se escucha                                                                                                                                                     | `it_stops_when_it_is_no_longer_wanted`                                                                                                           |

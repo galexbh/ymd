@@ -333,6 +333,14 @@ export type ErrorCode =
   | "lyrics_too_long"
   /** what was prepared can't be read: the song has to be prepared again */
   | "song_damaged"
+  /** there is no microphone, it could not be opened, or it was unplugged */
+  | "microphone_failed"
+  /** the system does not let ymd use the microphone */
+  | "microphone_blocked"
+  /** there is nowhere to play the tones that measure the delay */
+  | "speakers_failed"
+  /** the microphone did not hear those tones, as happens with headphones */
+  | "delay_unheard"
   | "song_too_long"
   /** Telegram does not accept the key of the bot, or it is no longer in the keychain */
   | "telegram_key"
@@ -596,6 +604,20 @@ export interface KaraokeSong {
   reviewed: boolean;
   /** its file left the disk: it can be sung, and not prepared again */
   missing: boolean;
+  /** the best mark of each difficulty that has one, from the easiest */
+  best: SongMark[];
+}
+
+/** How far from the melody a note can be. */
+export type SingDifficulty = "easy" | "normal" | "hard";
+
+/** The most points that somebody had in a song, with these lyrics and these notes. */
+export interface SongMark {
+  difficulty: SingDifficulty;
+  /** up to 10 000 */
+  points: number;
+  /** who did it */
+  name: string;
 }
 
 /** What there is to choose from before preparing a song. */
@@ -694,6 +716,109 @@ export interface LyricLineEdit {
   start: number | null;
 }
 
+/** A note of the melody, to be drawn. It is not what the points are counted with. */
+export interface KaraokeNote {
+  start: number;
+  end: number;
+  /** in semitones: 69 is the A of 440 Hz; null if it only asks for a voice, as in rap */
+  pitch: number | null;
+}
+
+/** A microphone, or somewhere to sound. Its name can have that of a person: no log gets it. */
+export interface SoundDevice {
+  id: string;
+  name: string;
+  /** the one that the system uses */
+  default: boolean;
+}
+
+export interface SoundDevices {
+  microphones: SoundDevice[];
+  outputs: SoundDevice[];
+}
+
+export type SoundCheckKind =
+  /** how loud somebody is heard, until it is told to stop */
+  | "level"
+  /** how late a voice comes: it plays some tones and looks for them in the microphone */
+  | "delay";
+
+export interface SoundCheckRequest {
+  kind: SoundCheckKind;
+  /** `SoundDevice.id`; null for the one that the system uses */
+  microphone: string | null;
+}
+
+/** A microphone that is being tried before singing; `running` is with it open. It takes `alive` and
+ * `stop`, like a song, and without them it closes in two seconds. Payload of `EVT_KARAOKE_CHECK`. */
+export interface SoundCheck {
+  runId: string;
+  kind: SoundCheckKind;
+  phase: "opening" | "running" | "ended" | "error";
+  /** how loud it is now, from 0 to 1 */
+  level: number;
+  /** somebody was heard loud enough, or for long enough, to have points */
+  heard: boolean;
+  /** how much of the measurement is done, from 0 to 1 */
+  progress: number;
+  /** what was measured, in milliseconds, once it is over */
+  delay: number | null;
+  error: JobError | null;
+}
+
+/** Who sings, for the points. */
+export interface SingTurn {
+  /** for the mark of the song */
+  name: string;
+  difficulty: SingDifficulty;
+  /** `SoundDevice.id`; null for the one that the system uses */
+  microphone: string | null;
+  /** how much later than the program believes a voice comes, in milliseconds */
+  delay: number;
+}
+
+export interface SingRequest {
+  itemId: number;
+  /** both from 0 to 1 */
+  music: number;
+  voice: number;
+  /** null: without a microphone, and without points */
+  turn: SingTurn | null;
+  /** The run of this song that was closed after a long pause, to go on from its place and with its
+   * points. If it can't be, it starts again. */
+  after: string | null;
+}
+
+/** How a line went. */
+export type SingVerdict = "perfect" | "good" | "almost" | "missed";
+
+export interface SingScore {
+  /** up to 10 000 */
+  points: number;
+  /** how much of what there is to sing in the whole song was sung well, from 0 to 100 */
+  hits: number;
+  /** the last line that is over, by its place in the lyrics; each one is told, one by one */
+  last: { line: number; verdict: SingVerdict } | null;
+  /** the line that went best, if one went well */
+  best: number | null;
+  /** the song is over, and nobody had so many points in this difficulty */
+  record: boolean;
+}
+
+/** A moment of who sings, some thirty times a second: all that is known of a voice. Payload of
+ * `EVT_KARAOKE_VOICE`. */
+export interface SingVoice {
+  runId: string;
+  /** the place of the song that was being heard */
+  ms: number;
+  /** in semitones, as in `KaraokeNote`; null if there is no clear note */
+  note: number | null;
+  /** from 0 to 1 */
+  level: number;
+  /** loud enough to be the voice of who sings: only then it counts */
+  heard: boolean;
+}
+
 export type SingPhase = "loading" | "paused" | "playing" | "ended" | "error";
 
 /** How the song that is being sung goes. Payload of `EVT_KARAOKE_SING`. */
@@ -706,16 +831,25 @@ export interface SingState {
    * itself */
   ms: number;
   at: number;
-  /** why it stopped: it was asked, there is no way to the speakers, or nobody was there. With
-   * `ended`, `silence` says that it was closed after a long pause, and null that the song is over. */
-  why: "asked" | "output" | "silence" | null;
+  /** why it stopped: it was asked, there is no way to the speakers or to the microphone, the system
+   * does not let ymd use that one, or nobody was there. With `ended`, `silence` says that it was
+   * closed after a long pause, and null that the song is over. */
+  why: "asked" | "output" | "microphone" | "permission" | "silence" | null;
+  /** whether the microphone is open */
+  microphone: boolean;
+  /** null when it is sung without points */
+  score: SingScore | null;
   error: JobError | null;
 }
 
 export type SingOrder =
-  | { do: "play" }
+  /** without the microphone there are no more points, and those that there were are of no use */
+  | { do: "play"; microphone: boolean }
   | { do: "pause" }
+  /** the points start again */
   | { do: "seek"; ms: number }
+  /** `SingTurn.delay`, for the voice that comes from now on */
+  | { do: "delay"; ms: number }
   /** both from 0 to 1 */
   | { do: "volume"; music: number; voice: number }
   /** the screen is still in view: without an order for two seconds, the song stops */
@@ -882,6 +1016,8 @@ export const EVT_KARAOKE_PREP = "karaoke://prep";
 /** No payload: the songs changed, and are read again. */
 export const EVT_KARAOKE_SONGS = "karaoke://songs";
 export const EVT_KARAOKE_SING = "karaoke://sing";
+export const EVT_KARAOKE_VOICE = "karaoke://voice";
+export const EVT_KARAOKE_CHECK = "karaoke://check";
 export const EVT_TELEGRAM_STATUS = "telegram://status";
 export const EVT_TELEGRAM_SEND = "telegram://send";
 export const EVT_DEPS_PROGRESS = "deps://progress";

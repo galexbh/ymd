@@ -48,6 +48,9 @@ globalThis.IntersectionObserver ??= IntersectionObserverStub;
 
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 
+// There is no canvas to draw on, and jsdom complains each time that one is asked for.
+HTMLCanvasElement.prototype.getContext = () => null;
+
 // Tauri's mocks call crypto.getRandomValues for callback ids.
 if (!window.crypto?.getRandomValues) {
   Object.defineProperty(window, "crypto", { value: globalThis.crypto, configurable: true });

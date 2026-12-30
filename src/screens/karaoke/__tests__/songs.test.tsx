@@ -75,8 +75,10 @@ describe("a song", () => {
     await user.click(screen.getByRole("button", { name: /^Dos Manos.*Falta revisar la letra/ }));
     expect(screen.getByRole("heading", { name: "Revisar la letra" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Volver a Karaoke" }));
-    await user.click(screen.getByRole("button", { name: /^Taller Kirie.*1:02/ }));
-    expect(screen.getByTestId("sing")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: /^Taller Kirie.*1:02.*mejor marca 8.169/ }),
+    );
+    expect(screen.getByRole("heading", { name: "Antes de cantar" })).toHaveFocus();
   });
 
   it("can be sung before looking at its lyrics", async () => {
@@ -90,7 +92,7 @@ describe("a song", () => {
       "Quitar de Karaoke",
     ]);
     await app.user.click(items[1]);
-    expect(screen.getByTestId("sing")).toBeInTheDocument();
+    expect(screen.getByTestId("before-singing")).toBeInTheDocument();
   });
 
   it("leaves Karaoke and stays in the Catálogo", async () => {

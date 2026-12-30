@@ -1,9 +1,11 @@
 // The Karaoke part of the fake backend: preparing songs, their lyrics, and the program that plays
 // them. `MockBackend` gives it the clock, the catalog and the turn, and passes the commands on.
 import {
+  EVT_KARAOKE_CHECK,
   EVT_KARAOKE_PREP,
   EVT_KARAOKE_SING,
   EVT_KARAOKE_SONGS,
+  EVT_KARAOKE_VOICE,
   LYRICS_MAX,
   type CommandError,
   type DepId,
@@ -21,7 +23,15 @@ import {
   type LyricLineEdit,
   type LyricsSource,
   type SingOrder,
+  type SingRequest,
+  type SingScore,
   type SingState,
+  type SingTurn,
+  type SingVerdict,
+  type SingVoice,
+  type SoundCheck,
+  type SoundCheckRequest,
+  type SoundDevices,
 } from "../types";
 import type { MockClock, TimerId } from "./clock";
 import {
@@ -30,7 +40,10 @@ import {
   PAPER_NIGHT,
   SONG_MS,
   SONG_SEED,
+  SOUND_DEVICES,
+  SUNG,
   lyricLine,
+  notesFor,
   type SongSeed,
 } from "./fixtures";
 
@@ -66,6 +79,14 @@ const POSITION_MS = 100;
 /** Without orders: what it goes on for, and what it stays open for. */
 const SILENCE_MS = 2000;
 const CLOSE_MS = 30_000;
+/** Between two moments of a voice, and what it takes to open a microphone. */
+const VOICE_MS = 33;
+const LISTEN_MS = 200;
+/** The tones that measure the delay, and what each one takes. */
+const TONES = 8;
+const TONE_MS = 750;
+/** How much of a line is sung well, by how it goes. */
+const SHARES: Record<SingVerdict, number> = { perfect: 0.97, good: 0.8, almost: 0.5, missed: 0.05 };
 
 const commandError = (code: ErrorCode, detail: string): CommandError => ({ code, detail });
 const copy = <T>(v: T): T => structuredClone(v);
@@ -75,6 +96,22 @@ interface Prepared {
   lines: LyricLine[];
 }
 
+/** Who is in front of the microphone. */
+interface Person {
+  /** how they sing each line, over and over */
+  sings: SingVerdict[];
+  /** what the microphone gets */
+  heard: "voice" | "nothing";
+}
+
+/** Somebody's turn: its points begin again when the song does. */
+interface Turn extends SingTurn {
+  /** false once it goes on without a microphone */
+  counts: boolean;
+  /** lines that are over */
+  over: number;
+}
+
 export class MockKaraoke {
   /** newest first */
   private songs: Prepared[] = [];
@@ -82,6 +119,17 @@ export class MockKaraoke {
   /** the lyrics each run was asked for with */
   private readonly asked = new Map<string, KaraokePrepRequest["lyrics"]>();
   private sing: SingState | null = null;
+  private turn: Turn | null = null;
+  /** The run that was closed in a long pause, to go on with it. */
+  private left: { sing: SingState; turn: Turn | null } | null = null;
+  private check: SoundCheck | null = null;
+  private checking: TimerId | null = null;
+  private devices: SoundDevices = SOUND_DEVICES;
+  private person: Person = { sings: SUNG, heard: "voice" };
+  /** what the microphone fails with */
+  private broken: "microphone" | "permission" | null = null;
+  /** what the tones say; null when they are not heard */
+  private late: number | null = 137;
   private lastOrder = 0;
   private ticking: TimerId | null = null;
   private refuses: ErrorCode | null = null;
@@ -115,10 +163,28 @@ export class MockKaraoke {
     this.noFind = code;
   }
 
-  /** The song stops by itself: the speakers were unplugged, or the program broke. */
-  interrupt(why: "output" | "error"): void {
+  setPerson(person: Partial<Person>): void {
+    this.person = { ...this.person, ...person };
+  }
+
+  setDevices(devices: Partial<SoundDevices>): void {
+    this.devices = { ...this.devices, ...devices };
+  }
+
+  /** What every microphone fails with from now on; null = they work. */
+  setMicrophoneFails(why: "microphone" | "permission" | null): void {
+    this.broken = why;
+  }
+
+  /** What the tones say from now on; null = the microphone does not hear them. */
+  setDelay(ms: number | null): void {
+    this.late = ms;
+  }
+
+  /** The song stops by itself: something was unplugged, or the program broke. */
+  interrupt(why: "output" | "microphone" | "error"): void {
     if (!this.sing) throw new Error("nobody is singing");
-    if (why === "output") this.setSing({ phase: "paused", why });
+    if (why !== "error") this.setSing({ phase: "paused", why, microphone: false });
     else {
       const error = { code: "karaoke_failed" as const, detail: "it ended with code 3" };
       this.setSing({ phase: "error", error });
@@ -126,7 +192,7 @@ export class MockKaraoke {
   }
 
   snapshot() {
-    return copy({ songs: this.list(), preps: this.runs, sing: this.sing });
+    return copy({ songs: this.list(), preps: this.runs, sing: this.sing, check: this.check });
   }
 
   // ───────────── the turn ─────────────
@@ -140,7 +206,12 @@ export class MockKaraoke {
     return this.runs.some((r) => r.stage !== "error");
   }
 
+  /** Whether its program is open: with a song, or trying a microphone. */
   get singing(): boolean {
+    return this.isPlaying || this.check !== null;
+  }
+
+  private get isPlaying(): boolean {
     return !!this.sing && this.sing.phase !== "ended" && this.sing.phase !== "error";
   }
 
@@ -180,8 +251,14 @@ export class MockKaraoke {
       case "karaoke_remove":
         this.remove((p) => p.song.itemId === a.itemId);
         return null;
+      case "karaoke_notes":
+        return notesFor(this.find(Number(a.itemId)).lines);
+      case "karaoke_devices":
+        return copy(this.devices);
+      case "karaoke_check":
+        return this.tryOut(a.request as SoundCheckRequest);
       case "karaoke_sing":
-        return this.open(Number(a.itemId));
+        return this.open(a.request as SingRequest);
       case "karaoke_order":
         return this.order(String(a.runId), a.order as SingOrder);
       default:
@@ -337,7 +414,8 @@ export class MockKaraoke {
     const { itemId, title, thumbnail } = { ...item, itemId: item.id };
     const marks = seed.marks ?? "words";
     const reviewed = seed.reviewed ?? false;
-    const song = { itemId, title, thumbnail, ms: SONG_MS, source, marks, reviewed };
+    const best = copy(seed.best ?? []);
+    const song = { itemId, title, thumbnail, ms: SONG_MS, source, marks, reviewed, best };
     return { song, lines } satisfies Prepared;
   }
 
@@ -383,6 +461,7 @@ export class MockKaraoke {
       return { ...line, sure: true };
     });
     prepared.song.reviewed = true;
+    prepared.song.best = [];
     this.host.emit(EVT_KARAOKE_SONGS, null);
     return this.lyrics(prepared);
   }
@@ -392,25 +471,31 @@ export class MockKaraoke {
     checkText(text);
     await new Promise<void>((resolve) => this.host.clock.setTimeout(resolve, TIMING_MS));
     prepared.lines = timed(text);
-    Object.assign(prepared.song, { source: "pasted", reviewed: false });
+    Object.assign(prepared.song, { source: "pasted", reviewed: false, best: [] });
     this.host.emit(EVT_KARAOKE_SONGS, null);
     return this.lyrics(prepared);
   }
 
   // ───────────── singing ─────────────
 
-  private async open(itemId: number): Promise<SingState> {
+  private async open({ itemId, turn, after }: SingRequest): Promise<SingState> {
     if (this.refuses) throw commandError(this.refuses, "it could not be opened");
     this.find(itemId);
     this.stopTicking();
+    this.endCheck();
     const run = `sing-${this.nextRun++}`;
+    const left = after && this.left?.sing.runId === after ? this.left : null;
+    this.left = null;
+    this.turn = left ? left.turn : turn && { ...turn, counts: true, over: 0 };
     this.sing = {
       runId: run,
       itemId,
       phase: "loading",
-      ms: 0,
+      ms: left?.sing.ms ?? 0,
       at: Date.now(),
       why: null,
+      microphone: false,
+      score: left ? left.sing.score : this.turn && NOTHING,
       error: null,
     };
     this.lastOrder = this.host.clock.now();
@@ -424,19 +509,39 @@ export class MockKaraoke {
   }
 
   private order(runId: string, order: SingOrder): boolean {
+    if (this.check?.runId === runId) {
+      this.lastOrder = this.host.clock.now();
+      if (order.do === "stop") this.endCheck();
+      return order.do === "stop" || order.do === "alive";
+    }
     const sing = this.sing;
     // It was closed meanwhile: there is nobody to tell.
-    if (!sing || sing.runId !== runId || !this.singing) return false;
+    if (!sing || sing.runId !== runId || !this.isPlaying) return false;
     this.lastOrder = this.host.clock.now();
+    const { turn } = this;
     switch (order.do) {
-      case "play":
-        this.setSing({ phase: "playing", why: null });
+      case "play": {
+        const microphone = !!turn && order.microphone;
+        if (microphone && this.broken) {
+          this.setSing({ phase: "paused", why: this.broken });
+          break;
+        }
+        if (turn && !microphone) turn.counts = false;
+        const score = turn?.counts ? sing.score : null;
+        this.setSing({ phase: "playing", why: null, microphone, score });
         break;
+      }
       case "pause":
-        this.setSing({ phase: "paused", why: "asked" });
+        // The program has nothing to say of a second one.
+        if (sing.phase !== "playing") break;
+        this.setSing({ phase: "paused", why: "asked", microphone: false });
         break;
       case "seek":
-        this.setSing({ ms: order.ms });
+        if (turn) turn.over = 0;
+        this.setSing({ ms: order.ms, score: turn?.counts ? NOTHING : null });
+        break;
+      case "delay":
+        if (turn) turn.delay = order.ms;
         break;
       case "stop":
         this.stopTicking();
@@ -448,17 +553,152 @@ export class MockKaraoke {
 
   private tick(): void {
     this.ticking = this.host.clock.setTimeout(() => {
-      if (!this.sing || !this.singing) return;
+      if (!this.sing || !this.isPlaying) return;
       const quiet = (this.host.clock.now() - this.lastOrder) / this.host.speed;
-      if (quiet >= CLOSE_MS) return this.setSing({ phase: "ended", why: "silence" });
+      if (quiet >= CLOSE_MS) {
+        this.left = { sing: this.sing, turn: this.turn };
+        return this.setSing({ phase: "ended", why: "silence" });
+      }
       if (this.sing.phase === "playing") {
         const ms = Math.min(SONG_MS, this.sing.ms + POSITION_MS);
-        if (ms === SONG_MS) return this.setSing({ phase: "ended", ms, why: null });
-        if (quiet > SILENCE_MS) this.setSing({ phase: "paused", ms, why: "silence" });
-        else this.setSing({ ms });
+        this.speak(ms);
+        const score = this.count(ms);
+        if (ms === SONG_MS) {
+          this.setSing({ phase: "ended", ms, why: null, microphone: false, score });
+          if (score?.record) this.host.emit(EVT_KARAOKE_SONGS, null);
+          return;
+        }
+        if (quiet > SILENCE_MS) {
+          this.setSing({ phase: "paused", ms, why: "silence", microphone: false, score });
+        } else this.setSing({ ms, score });
       }
       this.tick();
     }, POSITION_MS);
+  }
+
+  /** What the microphone hears until `ms`: who sings follows the notes, more or less. */
+  private speak(ms: number): void {
+    const { runId, itemId, microphone } = this.sing!;
+    if (!microphone) return;
+    const { lines } = this.find(itemId);
+    const notes = notesFor(lines);
+    for (let at = ms - POSITION_MS + VOICE_MS; at <= ms; at += VOICE_MS) {
+      const line = lines.findIndex((one) => one.start <= at && at < one.end);
+      const pitch = notes.find((one) => one.start <= at && at < one.end)?.pitch;
+      const voice: SingVoice = { runId, ms: at, note: null, level: 0, heard: false };
+      if (line >= 0 && this.person.heard === "voice") {
+        const share = SHARES[this.verdictOf(line)];
+        // Far from the note for as long as it takes to have that verdict.
+        const right = (at - lines[line].start) / (lines[line].end - lines[line].start) < share;
+        const sways = 0.35 * Math.sin(at / 90);
+        voice.level = 0.62 + 0.08 * Math.sin(at / 210);
+        voice.heard = true;
+        voice.note = pitch == null ? null : pitch - 12 + sways + (right ? 0 : 3);
+      }
+      this.host.emit(EVT_KARAOKE_VOICE, voice);
+    }
+  }
+
+  private verdictOf(line: number): SingVerdict {
+    const { sings, heard } = this.person;
+    return heard === "nothing" ? "missed" : sings[line % sings.length];
+  }
+
+  /** The points until `ms`; at the end, whether they are a record. */
+  private count(ms: number): SingScore | null {
+    const { sing, turn } = this;
+    if (!sing || !turn?.counts) return null;
+    const { lines, song } = this.find(sing.itemId);
+    const shares = lines.map((line, i) => {
+      const went = Math.min(1, Math.max(0, (ms - line.start) / (line.end - line.start)));
+      return this.person.heard === "nothing" ? 0 : went * SHARES[this.verdictOf(i)];
+    });
+    const sung = shares.reduce((sum, share) => sum + share, 0) / lines.length;
+    const whole = shares.filter((share) => share >= 0.7).length / lines.length;
+    const over = lines.filter((line) => line.end + 200 < ms).length;
+    // One at a time, as ymd tells them.
+    turn.over = Math.min(turn.over + 1, over);
+    const last = turn.over - 1;
+    const points = Math.round(9000 * sung + 1000 * whole);
+    const best = shares.indexOf(Math.max(...shares));
+    const mark = song.best.find((one) => one.difficulty === turn.difficulty);
+    const record = ms === SONG_MS && points > (mark?.points ?? 0);
+    if (record) {
+      const { difficulty, name } = turn;
+      const others = song.best.filter((one) => one !== mark);
+      song.best = [...others, { difficulty, name, points }].sort(
+        (a, b) => LEVELS.indexOf(a.difficulty) - LEVELS.indexOf(b.difficulty),
+      );
+    }
+    return {
+      points,
+      hits: Math.round(100 * sung),
+      last: last < 0 ? null : { line: last, verdict: this.verdictOf(last) },
+      best: shares[best] >= 0.7 ? best : null,
+      record,
+    };
+  }
+
+  // ───────────── trying a microphone ─────────────
+
+  private tryOut({ kind }: SoundCheckRequest): SoundCheck {
+    this.endCheck();
+    if (this.isPlaying) this.setSing({ phase: "ended", why: null, microphone: false });
+    this.stopTicking();
+    this.sing = null;
+    const runId = `check-${this.nextRun++}`;
+    this.lastOrder = this.host.clock.now();
+    const first: SoundCheck = {
+      runId,
+      kind,
+      phase: "opening",
+      level: 0,
+      heard: false,
+      progress: 0,
+      delay: null,
+      error: null,
+    };
+    this.check = first;
+    this.checking = this.host.clock.setTimeout(() => this.listen(0), LISTEN_MS);
+    return copy(first);
+  }
+
+  private listen(n: number): void {
+    const { check } = this;
+    if (!check) return;
+    if (this.broken) {
+      const code = this.broken === "permission" ? "microphone_blocked" : "microphone_failed";
+      return this.endCheck({ phase: "error", error: { code, detail: "it does not open" } });
+    }
+    const quiet = (this.host.clock.now() - this.lastOrder) / this.host.speed;
+    if (quiet > SILENCE_MS) return this.endCheck({ phase: "ended" });
+    if (check.kind === "delay" && n === TONES) {
+      if (this.late !== null) {
+        return this.endCheck({ phase: "ended", progress: 1, delay: this.late });
+      }
+      const error = { code: "delay_unheard" as const, detail: "it did not hear the tones" };
+      return this.endCheck({ phase: "error", error });
+    }
+    const speaks = this.person.heard === "voice" && n % 40 > 8;
+    const level = check.kind === "level" && speaks ? 0.5 + 0.18 * Math.sin(n / 3) : 0;
+    const heard = check.heard || level > 0;
+    this.tellCheck({ phase: "running", level, heard, progress: n / TONES });
+    const wait = check.kind === "level" ? POSITION_MS : TONE_MS;
+    this.checking = this.host.clock.setTimeout(() => this.listen(n + 1), wait);
+  }
+
+  private tellCheck(change: Partial<SoundCheck>): void {
+    this.check = { ...this.check!, ...change };
+    if (this.check.kind === "level") this.check.progress = 0;
+    this.host.emit(EVT_KARAOKE_CHECK, copy(this.check));
+  }
+
+  private endCheck(how: Partial<SoundCheck> = { phase: "ended" }): void {
+    if (!this.check) return;
+    if (this.checking !== null) this.host.clock.clearTimeout(this.checking);
+    this.checking = null;
+    this.tellCheck({ level: 0, ...how });
+    this.check = null;
   }
 
   private stopTicking(): void {
@@ -471,6 +711,9 @@ export class MockKaraoke {
     this.host.emit(EVT_KARAOKE_SING, copy(this.sing));
   }
 }
+
+const LEVELS = ["easy", "normal", "hard"];
+const NOTHING: SingScore = { points: 0, hits: 0, last: null, best: null, record: false };
 
 const textOf = (line: LyricLine) => line.words.map((w) => w.text).join(" ");
 

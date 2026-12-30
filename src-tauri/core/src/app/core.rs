@@ -15,8 +15,8 @@ use crate::jobs::{JobEnv, JobManager};
 use crate::karaoke::{Karaoke, KaraokeEnv};
 use crate::model::{
     CmdResult, CommandError, EnqueueRequest, Job, JobId, KaraokePrep, PendingJob, Preset,
-    ProbeResult, QueueSchedule, SeparationJob, Settings, SingState, TelegramSend, TelegramStatus,
-    TranscriptJob,
+    ProbeResult, QueueSchedule, SeparationJob, Settings, SingState, SingVoice, SoundCheck,
+    TelegramSend, TelegramStatus, TranscriptJob,
 };
 use crate::paths::AppPaths;
 use crate::separate::{SeparateEnv, Separations};
@@ -394,6 +394,12 @@ impl KaraokeEnv for Core {
     }
     fn sing(&self, state: &SingState) {
         self.shell.emit(Event::KaraokeSing(state));
+    }
+    fn voice(&self, voice: &SingVoice) {
+        self.shell.emit(Event::KaraokeVoice(voice));
+    }
+    fn check(&self, check: &SoundCheck) {
+        self.shell.emit(Event::KaraokeCheck(check));
     }
 }
 

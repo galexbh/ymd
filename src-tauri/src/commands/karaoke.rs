@@ -2,8 +2,9 @@ use super::State;
 use crate::shell::in_view;
 use tauri::WebviewWindow;
 use ymd_core::model::{
-    CmdResult, DepsReport, JobId, KaraokeFound, KaraokeLyrics, KaraokeOptions, KaraokePrep,
-    KaraokePrepRequest, KaraokeSong, LyricLineEdit, SingOrder, SingState,
+    CmdResult, DepsReport, JobId, KaraokeFound, KaraokeLyrics, KaraokeNote, KaraokeOptions,
+    KaraokePrep, KaraokePrepRequest, KaraokeSong, LyricLineEdit, SingOrder, SingRequest, SingState,
+    SoundCheck, SoundCheckRequest, SoundDevices,
 };
 
 /// The songs that can be sung, from the last one that was prepared.
@@ -87,18 +88,47 @@ pub async fn karaoke_remove(state: State<'_>, item_id: i64) -> CmdResult<()> {
     state.karaoke.remove(item_id).await
 }
 
-/// Opens a song, in pause. The one that was open is closed.
+/// The notes of a song, to be drawn.
 #[tauri::command]
-pub async fn karaoke_sing(
-    state: State<'_>,
-    item_id: i64,
-    music: f64,
-    voice: f64,
-) -> CmdResult<SingState> {
-    state.karaoke.sing(item_id, music, voice).await
+pub async fn karaoke_notes(state: State<'_>, item_id: i64) -> CmdResult<Vec<KaraokeNote>> {
+    state.karaoke.notes(item_id).await
 }
 
-/// Gives an order to the song that is being sung. It is not `async`, so that they come one after
+/// What microphones and speakers there are. It opens none.
+#[tauri::command]
+pub async fn karaoke_devices(state: State<'_>) -> CmdResult<SoundDevices> {
+    state.karaoke.devices().await
+}
+
+/// Tries a microphone. What was open is closed: a song, or another microphone.
+#[tauri::command]
+pub async fn karaoke_check(
+    window: WebviewWindow,
+    state: State<'_>,
+    request: SoundCheckRequest,
+) -> CmdResult<SoundCheck> {
+    look(&window, &state);
+    state.karaoke.check(request).await
+}
+
+/// Opens a song, in pause. What was open is closed.
+#[tauri::command]
+pub async fn karaoke_sing(
+    window: WebviewWindow,
+    state: State<'_>,
+    request: SingRequest,
+) -> CmdResult<SingState> {
+    look(&window, &state);
+    state.karaoke.sing(request).await
+}
+
+/// Tells Karaoke whether somebody sees the window. Some systems give no event when it changes.
+fn look(window: &WebviewWindow, state: &State<'_>) {
+    let seen = in_view(window.is_visible(), window.is_minimized());
+    state.karaoke.in_view(seen);
+}
+
+/// Gives an order to the song that is being sung, or to the microphone that is being tried. It is not `async`, so that they come one after
 /// another and in the thread of the window, which can say there whether somebody sees it.
 #[tauri::command]
 pub fn karaoke_order(
@@ -107,7 +137,6 @@ pub fn karaoke_order(
     run_id: JobId,
     order: SingOrder,
 ) -> CmdResult<bool> {
-    let seen = in_view(window.is_visible(), window.is_minimized());
-    state.karaoke.in_view(seen);
+    look(&window, &state);
     state.karaoke.order(&run_id, order)
 }

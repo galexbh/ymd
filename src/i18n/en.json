@@ -224,6 +224,22 @@
     "unknown": {
       "title": "The download failed for an unexpected reason",
       "action": "Retry. If it fails again, update yt-dlp in Dependencies and copy the technical detail if you need to report it."
+    },
+    "microphone_failed": {
+      "title": "The microphone can't be used",
+      "action": "Check that it is connected and that no other program is using it, or choose another one."
+    },
+    "microphone_blocked": {
+      "title": "Your system doesn't allow the microphone",
+      "action": "Give ymd permission in the privacy settings. On Windows they are in Privacy & security, Microphone: let desktop apps access it."
+    },
+    "speakers_failed": {
+      "title": "There is no sound output",
+      "action": "Connect your speakers and try again."
+    },
+    "delay_unheard": {
+      "title": "The microphone didn't hear the tones",
+      "action": "Move it closer to the speakers and turn up the volume. With headphones it can't hear them: if the lyrics don't match the music, move them with the arrows while you sing."
     }
   },
   "appearance": {
@@ -828,12 +844,84 @@
       "paused": "Paused",
       "why": {
         "output": "There is no sound output. Connect your speakers or headphones and continue.",
-        "silence": "It stopped because ymd was out of view."
+        "silence": "It stopped because ymd was out of view.",
+        "microphone": "The microphone can't be used. Connect it again, or go on without points.",
+        "permission": "Your system doesn't let ymd use the microphone. Give it permission in the privacy settings, or go on without points."
       },
       "again": "Start over",
       "over": "The song is over",
       "once": "Once more",
-      "other": "Another song"
+      "other": "Another song",
+      "points": "{{points}} points",
+      "after": "next, {{name}}",
+      "deaf": "I can't hear you. Check the microphone.",
+      "level": "Microphone",
+      "verdict": {
+        "perfect": "Perfect",
+        "good": "Good",
+        "almost": "Almost",
+        "missed": "Missed"
+      },
+      "retry": "Try again",
+      "without": "Go on without it"
+    },
+    "bestMark": "best score {{points}}",
+    "before": {
+      "title": "Before singing",
+      "who": "Who is singing",
+      "name": "Name of the singer in turn {{n}}",
+      "someone": "Singer {{n}}",
+      "invite": "Add someone",
+      "inviteNamed": "Add {{name}}",
+      "dismiss": "Remove {{name}}",
+      "difficulty": "Difficulty",
+      "easy": "Easy",
+      "normal": "Normal",
+      "hard": "Hard",
+      "easyHint": "Forgives most of what is out of tune.",
+      "normalHint": "Forgives being a little out of tune.",
+      "hardHint": "Every note has to be almost exact.",
+      "microphone": "Microphone",
+      "system": "The system one",
+      "systemNamed": "The system one: {{name}}",
+      "none": "No microphone, no points",
+      "level": "How loud it hears you",
+      "opening": "Opening the microphone",
+      "say": "Sing a little: the bar moves when it hears you.",
+      "heard": "It hears you well.",
+      "closed": "The microphone was closed.",
+      "absent": "There is no microphone connected. You can sing without points.",
+      "retry": "Try again",
+      "voice": "Original voice",
+      "start": "Start",
+      "headphones": "Headphones make the points fairer: the microphone only hears you.",
+      "marks": "Best scores",
+      "noMarks": "Nobody has sung it for points yet."
+    },
+    "delay": {
+      "title": "Test the delay",
+      "about": "Your speakers play eight tones and the microphone looks for them. That tells ymd how late your voice arrives. It takes about 6 seconds.",
+      "headphones": "It doesn't work with headphones, because the microphone can't hear them.",
+      "start": "Play the tones",
+      "working": "Looking for the tones",
+      "done": "The delay is {{ms}} ms. ymd will allow for it with this microphone and these speakers.",
+      "again": "Test again",
+      "close": "Done"
+    },
+    "turn": {
+      "title": "{{name}} is next",
+      "did": "{{name}} got {{points}} points, with {{hits}}% of the notes.",
+      "start": "Start",
+      "skip": "Skip turn"
+    },
+    "results": {
+      "title": "Results",
+      "wins": "{{name}} wins by {{points}} points",
+      "tie": "It's a tie",
+      "hits": "{{hits}}% of the notes.",
+      "best": "Best line: “{{line}}”",
+      "record": "New best score",
+      "mark": "The best score in {{difficulty}} is {{points}}, by {{name}}."
     },
     "confirm": {
       "title": "Remove from Karaoke?",

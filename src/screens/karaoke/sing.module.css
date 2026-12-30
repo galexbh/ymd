@@ -14,9 +14,10 @@
 .head {
   position: relative;
   display: flex;
-  align-items: baseline;
-  gap: var(--space-4);
-  padding: var(--space-4) calc(var(--space-6) + var(--window-controls, 0px)) var(--space-4)
+  align-items: center;
+  gap: var(--space-5);
+  min-height: 3.25rem;
+  padding: var(--space-2) calc(var(--space-6) + var(--window-controls, 0px)) var(--space-2)
     var(--space-6);
   user-select: none;
   -webkit-user-select: none;
@@ -25,6 +26,48 @@
 /* the native close, minimize and zoom buttons */
 [data-os="macos"] .head {
   padding-inline-start: 5.5rem;
+}
+.who {
+  display: grid;
+  min-width: 0;
+  max-width: 16rem;
+  line-height: 1.3;
+}
+.who b,
+.who span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.who span {
+  color: var(--sing-muted);
+  font-size: var(--text-sm);
+}
+.points {
+  flex: none;
+  min-width: 4.4ch;
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.what {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  min-width: 0;
+}
+/* with points, the song goes to the other side */
+.points + .what {
+  flex-direction: column;
+  align-items: end;
+  gap: 0;
+  margin-inline-start: auto;
+  line-height: 1.3;
+}
+.points + .what .title {
+  max-width: 100%;
 }
 .title {
   overflow: hidden;
@@ -52,6 +95,79 @@
   background: var(--sing-progress);
   transform: scaleX(var(--done, 0));
   transform-origin: left;
+}
+
+/* ───────── the notes and the voice ───────── */
+/* What is said over the song covers both. */
+.stage {
+  --rows: minmax(0, 1fr);
+  position: relative;
+  display: grid;
+  grid-template-rows: var(--rows);
+  min-height: 0;
+}
+.stage[data-scored] {
+  --rows: minmax(0, 1.2fr) minmax(0, 1fr);
+}
+.board {
+  position: relative;
+  min-height: 0;
+  background: var(--sing-board);
+}
+.notes {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* How the line went, as a paper tag by the place where it was sung. */
+.verdict,
+.deaf {
+  position: absolute;
+  inset: auto auto var(--space-4) var(--space-6);
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--sing-off);
+  color: var(--sing-tag);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 700;
+}
+.verdict {
+  animation: verdict 1800ms var(--ease-out) forwards;
+}
+.verdict[data-verdict="perfect"] {
+  background: var(--sing-focus);
+}
+.verdict[data-verdict="good"] {
+  background: var(--sing-right);
+}
+.verdict[data-verdict="missed"] {
+  background: var(--sing-muted);
+}
+@keyframes verdict {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+  12%,
+  80% {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+  }
+}
+/* it stays until the next one: without an animation nothing would take it away, nor show it */
+@media (prefers-reduced-motion: reduce) {
+  .verdict {
+    animation: none;
+  }
+}
+.deaf {
+  background: var(--sing-ink);
+  font-family: inherit;
+  font-size: var(--text-md);
 }
 
 /* ───────── lyrics ───────── */
@@ -150,6 +266,13 @@
 .scrim[data-above] .sheet {
   margin-bottom: 4rem;
 }
+/* With the notes above, it goes over them. */
+.stage[data-scored] .scrim[data-above] {
+  grid-template-rows: var(--rows);
+}
+.stage[data-scored] .scrim[data-above] .sheet {
+  margin-bottom: 0;
+}
 @keyframes appear {
   from {
     opacity: 0;
@@ -168,6 +291,49 @@
   text-align: center;
   text-wrap: pretty;
   --focus: var(--accent);
+}
+/* what each one did */
+.wins {
+  font-size: var(--text-lg);
+}
+.results {
+  display: grid;
+  width: min(28rem, 100%);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: start;
+}
+.results li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px var(--space-4);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--sing-line);
+}
+.singer {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.total {
+  justify-self: end;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.how {
+  color: var(--sing-next);
+  font-size: var(--text-sm);
+}
+.record {
+  justify-self: end;
+  color: var(--sing-sung);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
 }
 /* the notice is the sheet */
 .failed {
@@ -225,6 +391,27 @@
   font: inherit;
   font-size: var(--text-sm);
   font-weight: var(--weight-regular);
+}
+.mic {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--sing-muted);
+}
+.level {
+  width: 4.5rem;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--sing-track);
+}
+.level::after {
+  content: "";
+  display: block;
+  height: 100%;
+  background: var(--sing-focus);
+  transform: scaleX(var(--level, 0));
+  transform-origin: left;
 }
 .mix,
 .volumes {
@@ -318,12 +505,17 @@
   }
   /* they are drawn with backgrounds, that are taken away */
   .done,
+  .level,
   .volume input {
     forced-color-adjust: none;
     --sing-progress: Highlight;
     --sing-focus: Highlight;
     --sing-track: GrayText;
     --sing-ink: CanvasText;
+  }
+  /* the notes and the voice are told apart by their colours */
+  .board {
+    forced-color-adjust: none;
   }
   .key,
   .move,

@@ -224,6 +224,22 @@
     "unknown": {
       "title": "La descarga falló por un motivo inesperado",
       "action": "Reintenta. Si vuelve a fallar, actualiza yt-dlp en Dependencias y copia el detalle técnico si necesitas reportarlo."
+    },
+    "microphone_failed": {
+      "title": "No se puede usar el micrófono",
+      "action": "Revisa que esté conectado y que otro programa no lo esté usando, o elige otro."
+    },
+    "microphone_blocked": {
+      "title": "El sistema no deja usar el micrófono",
+      "action": "Dale permiso a ymd en los ajustes de privacidad. En Windows están en Privacidad y seguridad, Micrófono: permite el acceso a las aplicaciones de escritorio."
+    },
+    "speakers_failed": {
+      "title": "No hay salida de sonido",
+      "action": "Conecta tus parlantes y vuelve a intentarlo."
+    },
+    "delay_unheard": {
+      "title": "El micrófono no oyó los tonos",
+      "action": "Acércalo a los parlantes y sube el volumen. Con audífonos no los puede oír: si la letra no va con la música, muévela con las flechas mientras cantas."
     }
   },
   "appearance": {
@@ -828,12 +844,84 @@
       "paused": "En pausa",
       "why": {
         "output": "No hay salida de sonido. Conecta tus parlantes o audífonos y sigue.",
-        "silence": "Se detuvo porque ymd dejó de estar a la vista."
+        "silence": "Se detuvo porque ymd dejó de estar a la vista.",
+        "microphone": "No se puede usar el micrófono. Conéctalo otra vez, o sigue sin puntos.",
+        "permission": "El sistema no deja que ymd use el micrófono. Dale permiso en los ajustes de privacidad, o sigue sin puntos."
       },
       "again": "Empezar de nuevo",
       "over": "Se acabó la canción",
       "once": "Otra vez",
-      "other": "Otra canción"
+      "other": "Otra canción",
+      "points": "{{points}} puntos",
+      "after": "después, {{name}}",
+      "deaf": "No te oigo. Revisa el micrófono.",
+      "level": "Micrófono",
+      "verdict": {
+        "perfect": "Perfecto",
+        "good": "Bien",
+        "almost": "Casi",
+        "missed": "Se fue"
+      },
+      "retry": "Intentar otra vez",
+      "without": "Seguir sin micrófono"
+    },
+    "bestMark": "mejor marca {{points}}",
+    "before": {
+      "title": "Antes de cantar",
+      "who": "Quiénes cantan",
+      "name": "Nombre de quien canta en el turno {{n}}",
+      "someone": "Cantante {{n}}",
+      "invite": "Agregar a alguien",
+      "inviteNamed": "Agregar a {{name}}",
+      "dismiss": "Quitar a {{name}}",
+      "difficulty": "Dificultad",
+      "easy": "Fácil",
+      "normal": "Normal",
+      "hard": "Difícil",
+      "easyHint": "Perdona casi toda la desafinación.",
+      "normalHint": "Perdona desafinar un poco.",
+      "hardHint": "Cada nota tiene que sonar casi exacta.",
+      "microphone": "Micrófono",
+      "system": "El del sistema",
+      "systemNamed": "El del sistema: {{name}}",
+      "none": "Sin micrófono, sin puntos",
+      "level": "Qué tan fuerte te oye",
+      "opening": "Abriendo el micrófono",
+      "say": "Canta un poco: la barra se mueve cuando te oye.",
+      "heard": "Te oye bien.",
+      "closed": "El micrófono se cerró.",
+      "absent": "No hay ningún micrófono conectado. Puedes cantar sin puntos.",
+      "retry": "Intentar otra vez",
+      "voice": "Voz original",
+      "start": "Empezar",
+      "headphones": "Con audífonos los puntos son más justos: el micrófono solo te oye a ti.",
+      "marks": "Mejores marcas",
+      "noMarks": "Todavía nadie la ha cantado con puntos."
+    },
+    "delay": {
+      "title": "Probar retraso",
+      "about": "Suenan ocho tonos por tus parlantes y el micrófono los busca. Así ymd sabe cuánto tarda en llegar tu voz. Dura unos 6 segundos.",
+      "headphones": "Con audífonos no sirve, porque el micrófono no los oye.",
+      "start": "Hacer sonar los tonos",
+      "working": "Buscando los tonos",
+      "done": "El retraso es de {{ms}} ms. ymd lo tendrá en cuenta con este micrófono y estos parlantes.",
+      "again": "Probar otra vez",
+      "close": "Listo"
+    },
+    "turn": {
+      "title": "Le toca a {{name}}",
+      "did": "{{name}} hizo {{points}} puntos, con el {{hits}} % de las notas.",
+      "start": "Empezar",
+      "skip": "Saltar turno"
+    },
+    "results": {
+      "title": "Resultados",
+      "wins": "Gana {{name}}, por {{points}} puntos",
+      "tie": "Hay empate",
+      "hits": "{{hits}} % de las notas.",
+      "best": "Mejor frase: «{{line}}»",
+      "record": "Marca nueva",
+      "mark": "La mejor marca en {{difficulty}} es {{points}}, de {{name}}."
     },
     "confirm": {
       "title": "¿Quitar de Karaoke?",

@@ -1,13 +1,16 @@
 //! Stand-in for `ymd-karaoke`, and part of `fake-ytdlp` (see `fake_ytdlp.rs`). It neither plays
 //! anything nor opens a microphone.
 //!
-//! What it does is in a file next to the program with the name of what was asked, `prepare` or
-//! `sing`, or in [`PREPARES`] and [`SINGS`] without one. Its lines are those of the transcriber, and:
-//! - `song <ms>` leaves in `--out` a song that lasts that: the two tracks and `song.json`. That of the
-//!   voice is a copy of the file `voice` next to the program, for the transcriber to do what it says;
+//! What it does is in a file next to the program with the name of what was asked (`prepare`, `sing`,
+//! `listen`, `delay` or `devices`), or in the script it has here without one. Its lines are those of
+//! the transcriber, and:
+//! - `song <ms>` leaves in `--out` a song that lasts that: the two tracks and `song.json`, with a voice
+//!   that sings the notes of [`NOTES`]. That of the voice is a copy of the file `voice` next to the
+//!   program, for the transcriber to do what it says;
 //! - `until <order>` waits for that order, and `orders` answers all of them as the real program does.
 //!   Both add each one to the file `orders` next to the program, and end it when nobody can give any
-//!   more.
+//!   more;
+//! - `voice <from> <to> <note> <level>` hears that note from one place of the song to the other.
 
 use crate::{append, arg_value, note_pid, say, sleep_forever};
 use serde_json::{json, Value};
@@ -23,12 +26,31 @@ song 100000
 const SINGS: &str = r#"{"type":"ready","protocol":1,"ms":100000}
 orders"#;
 
+const LISTENS: &str = r#"{"type":"ready","protocol":1}
+{"type":"voice","note":57.12,"level":0.61}
+orders"#;
+
+const MEASURES: &str = r#"{"type":"ready","protocol":1,"total":8}
+{"type":"progress","done":4,"total":8}
+{"type":"progress","done":8,"total":8}
+{"type":"delay","ms":120}
+{"type":"done","ended":true}"#;
+
+const FINDS: &str = r#"{"type":"devices","protocol":1,"microphones":[{"id":"usb","name":"Micrófono (USB)","default":true}],"outputs":[{"id":"hdmi","name":"Tele","default":false}]}
+{"type":"done"}"#;
+
+/// The notes of the voice of every song: from, to, and which one.
+const NOTES: [(u64, u64, f64); 2] = [(10_000, 11_900, 57.1), (13_000, 15_000, 60.0)];
+
 pub fn karaoke(me: Option<&Path>, argv: &[String]) -> i32 {
     let me = me.expect("its path");
     let does = argv.first().expect("what to do").as_str();
     let usual = match does {
         "prepare" => PREPARES,
         "sing" => SINGS,
+        "listen" => LISTENS,
+        "delay" => MEASURES,
+        "devices" => FINDS,
         other => panic!("{other} is not for ymd to ask yet"),
     };
     let script = std::fs::read_to_string(me.with_file_name(does)).unwrap_or(usual.into());
@@ -52,6 +74,7 @@ pub fn karaoke(me: Option<&Path>, argv: &[String]) -> i32 {
                 answer(&orders);
                 return 0;
             }
+            ("voice", what) => sing(what),
             _ => say(line),
         }
     }
@@ -66,12 +89,35 @@ fn leave_song(me: &Path, argv: &[String], ms: u64) {
     let voice = std::fs::read(me.with_file_name("voice"));
     std::fs::write(out.join("voice.opus"), voice.unwrap_or(b"100 s".into())).expect("the voice");
     std::fs::write(out.join("instrumental.opus"), "100 s").expect("the music");
+    let note = |at: u64| {
+        NOTES
+            .iter()
+            .find(|(from, to, _)| (*from..*to).contains(&at))
+    };
+    let moments = || (0..ms.min(1_000_000) / 10).map(|moment| note(moment * 10));
+    let pitch: Vec<_> = moments().map(|note| note.map(|note| note.2)).collect();
+    let sure: Vec<_> = moments()
+        .map(|n| if n.is_some() { 93 } else { 0 })
+        .collect();
+    let notes = NOTES.iter().filter(|(_, to, _)| *to <= ms);
     // More than ymd reads of it.
     let sheet = json!({
-        "version": 1, "ms": ms, "notes": [[1000, 1300, 57.1]], "bpm": null, "beats": null,
-        "melody": { "pitch": [null, 57.1], "sure": [0, 93] }, "loudness": [0, 0.31],
+        "version": 1, "ms": ms, "notes": notes.collect::<Vec<_>>(), "bpm": null, "beats": null,
+        "melody": { "pitch": pitch, "sure": sure }, "loudness": [0, 0.31],
     });
     std::fs::write(out.join("song.json"), sheet.to_string()).expect("the song");
+}
+
+/// Somebody sings, some thirty times a second.
+fn sing(what: &str) {
+    let what: Vec<f64> = what
+        .split(' ')
+        .map(|n| n.parse().expect("a number"))
+        .collect();
+    let (from, to) = (what[0] as u64, what[1] as u64);
+    for ms in (from..to).step_by(33) {
+        say(&json!({ "type": "voice", "ms": ms, "note": what[2], "level": what[3] }).to_string());
+    }
 }
 
 /// The next order, once it is noted.
@@ -86,20 +132,20 @@ fn order(orders: &str) -> Option<Value> {
 }
 
 fn answer(orders: &str) {
-    let (mut playing, mut ms) = (false, 0);
+    let (mut playing, mut microphone, mut ms) = (false, false, 0);
     while let Some(order) = order(orders) {
         match order["do"].as_str().expect("what to do") {
             // It already plays.
             "play" if playing => continue,
-            "play" => playing = true,
+            "play" => (playing, microphone) = (true, order["microphone"] == true),
             "pause" if !playing => continue,
             "pause" => playing = false,
             "seek" => ms = order["ms"].as_u64().expect("where to"),
-            "volume" | "alive" => continue,
+            "volume" | "alive" | "delay" => continue,
             other => panic!("{other} is not an order"),
         }
         let line = if playing {
-            json!({ "type": "playing", "ms": ms, "microphone": order["microphone"] })
+            json!({ "type": "playing", "ms": ms, "microphone": microphone })
         } else {
             json!({ "type": "paused", "ms": ms, "why": "asked" })
         };

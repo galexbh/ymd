@@ -5,10 +5,13 @@
 
 use super::{Drives, History};
 use crate::diagnostics::wire_name;
-use crate::model::{JobId, KaraokeSong, LyricLine, LyricsMarks, LyricsSource};
+use crate::model::{
+    JobId, KaraokeSong, LyricLine, LyricsMarks, LyricsSource, SingDifficulty, SongMark,
+};
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde::de::DeserializeOwned;
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 /// The words of a song and when they are sung.
@@ -33,37 +36,73 @@ fn named<T: DeserializeOwned>(name: String) -> anyhow::Result<T> {
     Ok(serde_json::from_value(serde_json::Value::String(name))?)
 }
 
+/// The best mark of a song in each difficulty.
+type Best = BTreeMap<SingDifficulty, Mark>;
+
+#[derive(Serialize, Deserialize)]
+struct Mark {
+    points: u32,
+    name: String,
+}
+
+/// Those that were saved. A mark is not worth losing a song, so what makes no sense is none.
+fn marks(best: &str) -> Best {
+    serde_json::from_str(best).unwrap_or_else(|e| {
+        log::warn!(
+            "history: the marks of a song cannot be read: {:?}",
+            e.classify()
+        );
+        Best::new()
+    })
+}
+
+/// Whether they are the same words at the same times. Looking at a line makes it sure, and it is
+/// still what was sung.
+fn same_lines(a: &[LyricLine], b: &[LyricLine]) -> bool {
+    let same =
+        |a: &LyricLine, b: &LyricLine| (a.start, a.end) == (b.start, b.end) && a.words == b.words;
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+}
+
 impl History {
     /// Every song, from the last one that was prepared.
     pub fn songs(&self) -> anyhow::Result<Vec<KaraokeSong>> {
         let rows = {
             let conn = self.conn();
             let mut stmt = conn.prepare(
-                "SELECT item_id, title, thumbnail, filepath, ms, source, marks, reviewed
+                "SELECT item_id, title, thumbnail, filepath, ms, source, marks, reviewed, best
                  FROM songs JOIN downloads ON id = item_id
                  ORDER BY prepared_at DESC, item_id DESC",
             )?;
             let rows = stmt.query_map([], |r| {
                 let song = (r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(4)?);
                 let lyrics: (String, String, bool) = (r.get(5)?, r.get(6)?, r.get(7)?);
-                Ok((song, r.get::<_, String>(3)?, lyrics))
+                let texts: (String, String) = (r.get(3)?, r.get(8)?);
+                Ok((song, texts, lyrics))
             })?;
             rows.collect::<Result<Vec<_>, _>>()?
         };
         let mut drives = Drives::default();
         rows.into_iter()
-            .map(|(song, file, (source, marks, reviewed))| {
+            .map(|(song, (file, best), (source, marked, reviewed))| {
                 let (item_id, title, thumbnail, ms) = song;
                 let file = Path::new(&file);
+                let best = marks(&best).into_iter();
+                let best = best.map(|(difficulty, Mark { points, name })| SongMark {
+                    difficulty,
+                    points,
+                    name,
+                });
                 Ok(KaraokeSong {
                     item_id,
                     title,
                     thumbnail,
                     ms: u64::try_from(ms)?,
                     source: named(source)?,
-                    marks: named(marks)?,
+                    marks: named(marked)?,
                     reviewed,
                     missing: !drives.connected(file) || !file.is_file(),
+                    best: best.collect(),
                 })
             })
             .collect()
@@ -127,15 +166,35 @@ impl History {
     }
 
     /// Changes the lyrics of the song that is in `folder`. `false` when it is no longer that one:
-    /// it was prepared again, or removed.
+    /// it was prepared again, or removed. With other lines, its marks start again.
     pub fn save_lyrics(
         &self,
         item_id: i64,
         folder: &JobId,
         lyrics: &Lyrics,
     ) -> anyhow::Result<bool> {
-        let saved = self.conn().execute(
-            "UPDATE songs SET source = ?3, marks = ?4, reviewed = ?5, lines = ?6
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let place = params![item_id, folder.to_string()];
+        let before = tx
+            .query_row(
+                "SELECT lines, best FROM songs WHERE item_id = ?1 AND folder = ?2",
+                place,
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        let Some((lines, best)) = before else {
+            return Ok(false);
+        };
+        let same = serde_json::from_str::<Vec<LyricLine>>(&lines);
+        let same = same.is_ok_and(|lines| same_lines(&lines, &lyrics.lines));
+        let best = if same {
+            best
+        } else {
+            serde_json::to_string(&Best::new())?
+        };
+        tx.execute(
+            "UPDATE songs SET source = ?3, marks = ?4, reviewed = ?5, lines = ?6, best = ?7
              WHERE item_id = ?1 AND folder = ?2",
             params![
                 item_id,
@@ -144,9 +203,44 @@ impl History {
                 wire_name(&lyrics.marks),
                 lyrics.reviewed,
                 serde_json::to_string(&lyrics.lines)?,
+                best,
             ],
         )?;
-        Ok(saved > 0)
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Keeps a mark of the song that is in `folder`, if it is better than the one there was. `false`
+    /// when it is not, or the song is another one by now.
+    pub fn save_mark(&self, item_id: i64, folder: &JobId, mark: SongMark) -> anyhow::Result<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let best = tx
+            .query_row(
+                "SELECT best FROM songs WHERE item_id = ?1 AND folder = ?2",
+                params![item_id, folder.to_string()],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?;
+        let Some(mut best) = best.map(|best| marks(&best)) else {
+            return Ok(false);
+        };
+        let SongMark {
+            difficulty,
+            points,
+            name,
+        } = mark;
+        let before = best.get(&difficulty).map_or(0, |mark| mark.points);
+        if points <= before {
+            return Ok(false);
+        }
+        best.insert(difficulty, Mark { points, name });
+        tx.execute(
+            "UPDATE songs SET best = ?2 WHERE item_id = ?1",
+            params![item_id, serde_json::to_string(&best)?],
+        )?;
+        tx.commit()?;
+        Ok(true)
     }
 
     pub fn remove_song(&self, item_id: i64) -> anyhow::Result<()> {

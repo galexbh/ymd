@@ -28,13 +28,16 @@ import {
 } from "../../ui";
 import { ScreenHeader } from "../shared/ScreenHeader";
 import screen from "../shared/screen.module.css";
+import { BeforeScreen } from "./BeforeScreen";
 import { LyricsScreen } from "./LyricsScreen";
+import { formatPoints } from "./points";
 import { PrepareDialog } from "./PrepareDialog";
 import { PrepNotice } from "./PrepNotice";
 import { SingScreen } from "./SingScreen";
 import s from "./karaoke.module.css";
 
-/** Karaoke: the songs, and over them the lyrics of one or the song itself. */
+/** Karaoke: the songs, and over them the lyrics of one, what is chosen before singing it, or the song
+ * itself. */
 export function KaraokeScreen() {
   const { t } = useTranslation();
   const known = useDeps((st) => st.report !== null);
@@ -65,6 +68,7 @@ export function KaraokeScreen() {
     );
   }
   if (song && view.kind === "sing") return <SingScreen key={song.itemId} song={song} />;
+  if (song && view.kind === "before") return <BeforeScreen key={song.itemId} song={song} />;
   if (song && view.kind === "lyrics") return <LyricsScreen key={song.itemId} song={song} />;
   return <Songs songs={songs} />;
 }
@@ -193,6 +197,7 @@ function Song({ song, onRemove }: { song: KaraokeSong; onRemove: () => void }) {
   const { openSong } = useNav.getState();
   const { itemId, title } = song;
   const pending = toReview(song);
+  const best = Math.max(0, ...song.best.map((mark) => mark.points));
   const review = {
     label: t("karaoke.review"),
     icon: NotebookPen,
@@ -201,14 +206,14 @@ function Song({ song, onRemove }: { song: KaraokeSong; onRemove: () => void }) {
   const sing = {
     label: t("karaoke.sing"),
     icon: MicVocal,
-    onSelect: () => openSong("sing", itemId),
+    onSelect: () => openSong("before", itemId),
   };
   return (
     <li className={s.song} data-testid={`karaoke-song-${itemId}`}>
       <button
         type="button"
         className={s.open}
-        onClick={() => openSong(pending ? "lyrics" : "sing", itemId)}
+        onClick={() => openSong(pending ? "lyrics" : "before", itemId)}
       >
         <Item thumbnail={song.thumbnail} title={title}>
           {pending ? (
@@ -216,6 +221,7 @@ function Song({ song, onRemove }: { song: KaraokeSong; onRemove: () => void }) {
           ) : (
             <span className={cx(s.fact, "figure")}>
               {formatDuration(Math.round(song.ms / 1000))}
+              {best > 0 && ` · ${t("karaoke.bestMark", { points: formatPoints(best) })}`}
             </span>
           )}
         </Item>

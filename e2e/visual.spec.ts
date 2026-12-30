@@ -126,6 +126,16 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     await page.getByRole("button", { name: "Volver a Karaoke" }).click();
     await page.getByRole("button", { name: /^Taller Kirie/ }).click();
+    await page.getByRole("textbox", { name: /turno 1$/ }).fill("Ana");
+    await page.getByRole("button", { name: "Agregar a alguien" }).click();
+    await page.getByRole("textbox", { name: /turno 2$/ }).fill("Luis");
+    await page.clock.runFor(2500);
+    await expect(page.getByText("Te oye bien.")).toBeVisible();
+    await shot("antes");
+
+    // From here on time only goes when it is told to: a song never stands still.
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+    await page.getByRole("button", { name: "Empezar" }).click();
     await expect(page.getByText("Abriendo la canción")).toBeVisible();
     // It opens, «3, 2, 1», and seven seconds of the song.
     await page.clock.runFor(300);
@@ -137,7 +147,18 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.clock.runFor(100);
     await expect(page.getByRole("button", { name: "Seguir" })).toBeFocused();
     await shot("pausa");
+    await page.getByRole("button", { name: "Seguir" }).click();
+    await page.clock.runFor(1900);
+    await page.clock.runFor(56_000);
+    await shot("turno");
+    await page.getByRole("button", { name: "Empezar" }).click();
+    await expect(page.getByText("Abriendo la canción")).toBeVisible();
+    await page.clock.runFor(300);
+    await page.clock.runFor(1800);
+    await page.clock.runFor(63_000);
+    await shot("resultados");
     await page.keyboard.press("Escape");
+    await page.clock.resume();
 
     await page.getByTestId("nav-catalog").click();
     await page.getByRole("button", { name: /^Más acciones de Martes de Lluvia/ }).click();

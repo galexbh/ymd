@@ -207,6 +207,13 @@
   --sing-next: #6b5a86;
   --sing-sung: #b8323a;
   --sing-sheet: #fdf9f0;
+  --sing-line: #d1c9d0;
+  --sing-board: #231745;
+  --sing-grid: #372b5a;
+  --sing-right: #ff9db5;
+  --sing-missed: #6f629b;
+  --sing-off: #a48fe6;
+  --sing-tag: #2a1840;
 }
 
 /* Dark: slate */
@@ -280,6 +287,13 @@
   --sing-next: #b9aade;
   --sing-sung: #ffa3b8;
   --sing-sheet: #3a2a66;
+  --sing-line: #60508a;
+  --sing-board: #231745;
+  --sing-grid: #372b5a;
+  --sing-right: #ff9db5;
+  --sing-missed: #6f629b;
+  --sing-off: #a48fe6;
+  --sing-tag: #2a1840;
 }
 
 /* Opaque: the system asks for less transparency or forces its own colours. Same layout, solid

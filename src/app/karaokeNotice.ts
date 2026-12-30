@@ -31,7 +31,7 @@ async function announceSong({ itemId, title: body }: KaraokePrep) {
   // It was removed meanwhile.
   if (!song) return;
   const review = toReview(song);
-  const kind = review ? "lyrics" : "sing";
+  const kind = review ? "lyrics" : "before";
   tellRun(
     {
       tone: review ? "info" : "success",

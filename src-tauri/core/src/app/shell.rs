@@ -3,10 +3,11 @@
 
 use crate::model::{
     DepProgress, DepsReport, Job, JobId, KaraokePrep, QueueSchedule, SeparationJob, SingState,
-    TelegramSend, TelegramStatus, TranscriptJob, EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS,
-    EVT_HIDDEN_TO_TRAY, EVT_JOB_REMOVED, EVT_JOB_UPDATE, EVT_KARAOKE_PREP, EVT_KARAOKE_SING,
-    EVT_KARAOKE_SONGS, EVT_OPEN_URL, EVT_QUEUE_SCHEDULE, EVT_SEPARATION_UPDATE, EVT_TELEGRAM_SEND,
-    EVT_TELEGRAM_STATUS, EVT_TRANSCRIPT_UPDATE,
+    SingVoice, SoundCheck, TelegramSend, TelegramStatus, TranscriptJob, EVT_DEPS_CHANGED,
+    EVT_DEPS_PROGRESS, EVT_HIDDEN_TO_TRAY, EVT_JOB_REMOVED, EVT_JOB_UPDATE, EVT_KARAOKE_CHECK,
+    EVT_KARAOKE_PREP, EVT_KARAOKE_SING, EVT_KARAOKE_SONGS, EVT_KARAOKE_VOICE, EVT_OPEN_URL,
+    EVT_QUEUE_SCHEDULE, EVT_SEPARATION_UPDATE, EVT_TELEGRAM_SEND, EVT_TELEGRAM_STATUS,
+    EVT_TRANSCRIPT_UPDATE,
 };
 use serde::Serialize;
 
@@ -34,6 +35,8 @@ pub enum Event<'a> {
     KaraokePrep(&'a KaraokePrep),
     KaraokeSongs,
     KaraokeSing(&'a SingState),
+    KaraokeVoice(&'a SingVoice),
+    KaraokeCheck(&'a SoundCheck),
     TelegramStatus(&'a TelegramStatus),
     TelegramSend(&'a TelegramSend),
     DepProgress(&'a DepProgress),
@@ -53,6 +56,8 @@ impl Event<'_> {
             Self::KaraokePrep(_) => EVT_KARAOKE_PREP,
             Self::KaraokeSongs => EVT_KARAOKE_SONGS,
             Self::KaraokeSing(_) => EVT_KARAOKE_SING,
+            Self::KaraokeVoice(_) => EVT_KARAOKE_VOICE,
+            Self::KaraokeCheck(_) => EVT_KARAOKE_CHECK,
             Self::TelegramStatus(_) => EVT_TELEGRAM_STATUS,
             Self::TelegramSend(_) => EVT_TELEGRAM_SEND,
             Self::DepProgress(_) => EVT_DEPS_PROGRESS,

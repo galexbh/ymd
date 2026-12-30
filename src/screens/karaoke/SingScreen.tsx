@@ -1,49 +1,92 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
-import { ChevronLeft, ChevronRight, DoorOpen, Pause, Play } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { ChevronLeft, ChevronRight, DoorOpen, Mic, Pause, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "../../i18n";
 import { api, toCommandError } from "../../ipc/commands";
-import type { CommandError, KaraokeSong, LyricLine, LyricsMarks } from "../../ipc/types";
-import { LAG_MAX, LAG_STEP, useKaraoke } from "../../store/karaoke";
+import type {
+  CommandError,
+  KaraokeNote,
+  KaraokeSong,
+  LyricLine,
+  LyricsMarks,
+  SingTurn,
+} from "../../ipc/types";
+import { useKaraoke } from "../../store/karaoke";
 import { useNav } from "../../store/nav";
+import { LAG_MAX, LAG_STEP, delayOf, lagOf, turnOf, useSinging } from "../../store/singing";
 import { Button, ErrorNotice, Icon, formatDuration, type NoticeAction } from "../../ui";
 import { useErrorFixes } from "../shared/errorFixes";
 import { comesIn, lineAt, sung } from "./lines";
+import { NotesBoard } from "./NotesBoard";
+import { formatPoints } from "./points";
+import { Sheet } from "./Sheet";
 import { phaseOf, type Singer } from "./singer";
+import { NextTurn, Results } from "./Turns";
+import type { Take } from "./ranking";
 import { usePlace, useSinger } from "./useSinger";
 import s from "./sing.module.css";
 
 const leave = () => useNav.getState().navigate("karaoke");
 const time = (ms: number) => formatDuration(Math.floor(ms / 1000));
 
-/** A song with its lyrics, in the whole window. */
+interface Sheets {
+  lines: LyricLine[];
+  marks: LyricsMarks;
+  notes: KaraokeNote[];
+}
+
+/** A song with its lyrics, in the whole window. With a microphone each one sings it whole, in turns,
+ * and at the end it says what they did. */
 export function SingScreen({ song }: { song: KaraokeSong }) {
   const { t } = useTranslation();
   const { itemId, title, ms: length } = song;
-  const [singer, view] = useSinger(itemId, useKaraoke.getState().volume);
-  const [lyrics, setLyrics] = useState<{ lines: LyricLine[]; marks: LyricsMarks } | null>(null);
+  // Who sings was chosen before getting here, and stays as it is until the end.
+  const [cast] = useState(() =>
+    useSinging
+      .getState()
+      .cast.map((name, i) => name.trim() || t("karaoke.before.someone", { n: i + 1 })),
+  );
+  const turnAt = (at: number) => turnOf(useSinging.getState(), cast[at]);
+  /** whose turn it is; null when it is sung without a microphone */
+  const [turn, setTurn] = useState(() => turnAt(0));
+  const [singer, view] = useSinger(itemId, useKaraoke.getState().volume, turn);
+  /** what those who are done did; the one who sings now comes after them */
+  const [takes, setTakes] = useState<Take[]>([]);
+  /** those who, after this one, don't want to sing */
+  const [skipped, setSkipped] = useState(0);
+  const [sheets, setSheets] = useState<Sheets | null>(null);
   const [unread, setUnread] = useState<CommandError | null>(null);
   const screen = useRef<HTMLElement>(null);
-  const lag = useKaraoke((st) => st.lag);
+  const reason = useId();
+  const lag = useSinging(lagOf);
+  const delay = useSinging(delayOf);
   useEffect(() => singer.setLag(lag), [singer, lag]);
+  useEffect(() => singer.setDelay(delay), [singer, delay]);
   const error = unread ?? view.error;
-  const phase = unread ? "failed" : lyrics || view.error ? phaseOf(view) : "opening";
-  const why = view.state?.why;
+  const phase = unread ? "failed" : sheets || view.error ? phaseOf(view) : "opening";
+  const { why } = view;
+  const score = view.state?.score ?? null;
+  // It can go on without the microphone that failed.
+  const scored = view.state && !score ? null : turn;
+  const next: string | undefined = turn ? cast[takes.length + skipped + 1] : undefined;
+  const done: Take[] = [...takes, score, ...Array<null>(skipped).fill(null)];
 
+  const withNotes = turn !== null;
   const open = useCallback(
     () =>
-      Promise.all([singer.open(3), api.karaokeLyrics(itemId).then(setLyrics)]).then(
-        ([ready]) => ready && singer.countIn(),
+      Promise.all([
+        singer.open(3),
+        api.karaokeLyrics(itemId),
+        withNotes ? api.karaokeNotes(itemId) : [],
+      ]).then(
+        ([ready, { lines, marks }, notes]) => {
+          setSheets({ lines, marks, notes });
+          // Unless somebody left, or asked it to wait, before the lyrics were here.
+          if (ready && singer.view.count !== null) singer.countIn();
+        },
         (e: unknown) => setUnread(toCommandError(e)),
       ),
-    [singer, itemId],
+    [singer, itemId, withNotes],
   );
   useEffect(() => void open(), [open]);
   const retry = () => {
@@ -55,6 +98,15 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
     if (view.state?.phase === "ended") return void open();
     singer.seek(0);
     singer.countIn();
+  };
+  /** The one who comes after those sings, from the beginning. */
+  const pass = (before: Take[]) => {
+    const one = turnAt(before.length);
+    singer.setTurn(one);
+    setTurn(one);
+    setTakes(before);
+    setSkipped(0);
+    void open();
   };
 
   // What was pressed goes away when the song stops or goes on: the keys still have to work.
@@ -81,6 +133,7 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [phase, singer]);
 
+  const noMicrophone = why === "microphone" || why === "permission";
   return (
     <section
       ref={screen}
@@ -90,42 +143,83 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
       data-testid="sing"
       data-phase={phase}
     >
-      <Head title={title} length={length} singer={singer} />
-      <div className={s.band}>
-        {lyrics && phase !== "opening" && phase !== "failed" && phase !== "over" && (
-          <Lyrics {...lyrics} singer={singer} count={view.count || null} />
+      <Head
+        title={title}
+        length={length}
+        singer={singer}
+        turn={scored}
+        points={score?.points ?? 0}
+        next={next}
+      />
+      <div className={s.stage} data-scored={!!scored || undefined}>
+        {scored && (
+          <NotesBoard
+            notes={sheets?.notes ?? NO_NOTES}
+            difficulty={scored.difficulty}
+            singer={singer}
+            last={phase === "over" ? null : (score?.last ?? null)}
+          />
         )}
-        {phase === "opening" && (
-          <p className={s.opening} role="status">
-            {t("karaoke.screen.opening")}
-          </p>
-        )}
+        <div className={s.band}>
+          {sheets && phase !== "opening" && phase !== "failed" && phase !== "over" && (
+            <Lyrics {...sheets} singer={singer} count={view.count || null} />
+          )}
+          {phase === "opening" && (
+            <p className={s.opening} role="status">
+              {t("karaoke.screen.opening")}
+            </p>
+          )}
+        </div>
         {phase === "paused" && (
-          <Sheet above title={t("karaoke.screen.paused")}>
-            {(why === "output" || why === "silence") && <p>{t(`karaoke.screen.why.${why}`)}</p>}
+          <Sheet above title={t("karaoke.screen.paused")} about={reason}>
+            {why && why !== "asked" && <p id={reason}>{t(`karaoke.screen.why.${why}`)}</p>}
             <div className={s.answers}>
               <Button
                 data-autofocus
                 variant="primary"
-                leadingIcon={Play}
+                leadingIcon={noMicrophone ? Mic : Play}
                 onClick={() => singer.countIn()}
               >
-                {t("karaoke.screen.resume")}
+                {noMicrophone ? t("karaoke.screen.retry") : t("karaoke.screen.resume")}
               </Button>
-              <Button onClick={again}>{t("karaoke.screen.again")}</Button>
+              {noMicrophone ? (
+                <Button onClick={() => singer.mute()}>{t("karaoke.screen.without")}</Button>
+              ) : (
+                <Button onClick={again}>{t("karaoke.screen.again")}</Button>
+              )}
             </div>
           </Sheet>
         )}
-        {phase === "over" && (
-          <Sheet title={t("karaoke.screen.over")}>
-            <div className={s.answers}>
-              <Button data-autofocus variant="primary" onClick={leave}>
-                {t("karaoke.screen.other")}
-              </Button>
-              <Button onClick={again}>{t("karaoke.screen.once")}</Button>
-            </div>
-          </Sheet>
-        )}
+        {phase === "over" &&
+          (next !== undefined ? (
+            <NextTurn
+              // The focus goes to its first answer again.
+              key={done.length}
+              name={next}
+              before={{ name: cast[takes.length], take: score }}
+              onStart={() => pass(done)}
+              onSkip={() => setSkipped((n) => n + 1)}
+            />
+          ) : done.some((take) => take) && turn ? (
+            <Results
+              cast={cast}
+              takes={done}
+              lines={sheets?.lines ?? []}
+              difficulty={turn.difficulty}
+              mark={song.best.find((one) => one.difficulty === turn.difficulty)}
+              onAgain={() => pass([])}
+              onLeave={leave}
+            />
+          ) : (
+            <Sheet title={t("karaoke.screen.over")}>
+              <div className={s.answers}>
+                <Button data-autofocus variant="primary" onClick={leave}>
+                  {t("karaoke.screen.other")}
+                </Button>
+                <Button onClick={() => pass([])}>{t("karaoke.screen.once")}</Button>
+              </div>
+            </Sheet>
+          ))}
         {error && <Failed error={error} onRetry={retry} />}
       </div>
       <footer className={s.foot}>
@@ -147,6 +241,7 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
             <kbd aria-hidden="true">{t("karaoke.screen.space")}</kbd>
           </button>
         )}
+        {scored && <Microphone singer={singer} />}
         <div className={s.mix}>
           <Sync lag={lag} />
           <Volumes singer={singer} />
@@ -156,7 +251,24 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
   );
 }
 
-function Head({ title, length, singer }: { title: string; length: number; singer: Singer }) {
+const NO_NOTES: KaraokeNote[] = [];
+
+function Head({
+  title,
+  length,
+  singer,
+  turn,
+  points,
+  next,
+}: {
+  title: string;
+  length: number;
+  singer: Singer;
+  /** who sings with points */
+  turn: SingTurn | null;
+  points: number;
+  next: string | undefined;
+}) {
   const { t } = useTranslation();
   const second = usePlace(singer, (ms) => Math.floor(Math.min(ms, length) / 1000));
   const line = useRef<HTMLDivElement>(null);
@@ -168,12 +280,50 @@ function Head({ title, length, singer }: { title: string; length: number; singer
   }, [singer, length]);
   return (
     <header className={s.head} data-tauri-drag-region="deep">
-      <h1 className={s.title}>{title}</h1>
-      <p className={s.time}>
-        {t("karaoke.screen.time", { at: time(second * 1000), total: time(length) })}
-      </p>
+      {turn && (
+        <>
+          <p className={s.who}>
+            <b>{turn.name}</b>
+            <span>
+              {t(`karaoke.before.${turn.difficulty}`)}
+              {next !== undefined && ` · ${t("karaoke.screen.after", { name: next })}`}
+            </span>
+          </p>
+          <p className={s.points} data-testid="sing-points">
+            <span aria-hidden="true">{formatPoints(points)}</span>
+            <span className="visually-hidden">
+              {t("karaoke.screen.points", { points: formatPoints(points) })}
+            </span>
+          </p>
+        </>
+      )}
+      <div className={s.what}>
+        <h1 className={s.title}>{title}</h1>
+        <p className={s.time}>
+          {t("karaoke.screen.time", { at: time(second * 1000), total: time(length) })}
+        </p>
+      </div>
       <div ref={line} className={s.done} aria-hidden="true" />
     </header>
+  );
+}
+
+/** How loud the microphone hears whoever sings. */
+function Microphone({ singer }: { singer: Singer }) {
+  const { t } = useTranslation();
+  const level = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const draw = () => {
+      level.current?.style.setProperty("--level", singer.loudness().toFixed(3));
+    };
+    draw();
+    return singer.onFrame(draw);
+  }, [singer]);
+  return (
+    <div className={s.mic} title={t("karaoke.screen.level")} aria-hidden="true">
+      <Icon icon={Mic} size={16} />
+      <div ref={level} className={s.level} />
+    </div>
   );
 }
 
@@ -217,7 +367,7 @@ function Lyrics({
       <div className={s.lines} aria-hidden="true">
         <div className={s.now}>
           {count ? (
-            <p key={count} className={s.count}>
+            <p key={`count-${count}`} className={s.count}>
               {count}
             </p>
           ) : (
@@ -248,31 +398,6 @@ function Lyrics({
         ))}
       </div>
     </>
-  );
-}
-
-/** Over the lyrics, when the song is not going on. */
-function Sheet({
-  title,
-  above,
-  children,
-}: {
-  title: string;
-  /** the line under it is still of use */
-  above?: boolean;
-  children: ReactNode;
-}) {
-  const sheet = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    sheet.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-  }, []);
-  return (
-    <div className={s.scrim} data-above={above}>
-      <div ref={sheet} className={s.sheet} role="group" aria-label={title}>
-        <h2>{title}</h2>
-        {children}
-      </div>
-    </div>
   );
 }
 
@@ -313,7 +438,7 @@ function Sync({ lag }: { lag: number }) {
       disabled={Math.abs(lag + by) > LAG_MAX}
       // The space bar still has to stop the song after using it.
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => useKaraoke.getState().setLag(lag + by)}
+      onClick={() => useSinging.getState().setLag(lag + by)}
     >
       <Icon icon={icon} size={16} />
     </button>

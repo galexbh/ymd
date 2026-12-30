@@ -239,7 +239,9 @@ describe("Add-ons", () => {
   it("Karaoke can't be removed while somebody sings", async () => {
     const { be, tick } = await renderApp({ route: "addons", karaoke: "songs" });
     const { itemId } = be.snapshot().karaoke.songs[1];
-    await act(() => api.karaokeSing(itemId, 1, 0).then(() => {}));
+    await act(() =>
+      api.karaokeSing({ itemId, music: 1, voice: 0, turn: null, after: null }).then(() => {}),
+    );
     await tick(400);
     await expect(api.depsRemove("karaoke")).rejects.toMatchObject({ code: "unknown" });
   });

@@ -1125,6 +1125,76 @@ fn migrates_a_v6_database_and_keeps_its_entries() {
     assert!(h.save_song(item.id, &song()).unwrap());
 }
 
+/// The songs of ymd 0.21 and earlier have no marks.
+#[test]
+fn migrates_a_v7_database_and_keeps_its_songs() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.sqlite3");
+    let h = History::open(&path).unwrap();
+    let audio = job(1, Some("Una"), Some("/m/a.mp3"), MediaKind::Audio);
+    record(&h, &audio, &preset()).unwrap();
+    let id = h.query(&q(None, None, 1, 0)).unwrap().items[0].id;
+    let song = song();
+    assert!(h.save_song(id, &song).unwrap());
+    drop(h);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let back = "ALTER TABLE songs DROP COLUMN best; PRAGMA user_version = 7;";
+    conn.execute_batch(back).unwrap();
+    drop(conn);
+
+    let h = History::open(&path).unwrap();
+    assert_eq!(h.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(h.song(id).unwrap().unwrap(), song);
+    assert_eq!(h.songs().unwrap()[0].best, []);
+    let mark = SongMark {
+        difficulty: SingDifficulty::Easy,
+        points: 1,
+        name: "Ana".into(),
+    };
+    assert!(h.save_mark(id, &song.folder, mark.clone()).unwrap());
+    assert_eq!(h.songs().unwrap()[0].best, [mark]);
+}
+
+/// A song is not lost for its marks: those that cannot be read are none, and the next one stays.
+#[test]
+fn a_mark_that_makes_no_sense_is_no_mark() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.sqlite3");
+    let h = History::open(&path).unwrap();
+    let audio = job(1, Some("Una"), Some("/m/a.mp3"), MediaKind::Audio);
+    record(&h, &audio, &preset()).unwrap();
+    let id = h.query(&q(None, None, 1, 0)).unwrap().items[0].id;
+    let song = song();
+    assert!(h.save_song(id, &song).unwrap());
+    let mark = |difficulty, points| SongMark {
+        difficulty,
+        points,
+        name: "Ana".into(),
+    };
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    for best in [
+        "",
+        "7",
+        r#"{"easy":7}"#,
+        r#"{"nobody":{"points":1,"name":"a"}}"#,
+    ] {
+        conn.execute("UPDATE songs SET best = ?1", [best]).unwrap();
+        assert_eq!(h.songs().unwrap()[0].best, [], "{best}");
+        let hard = mark(SingDifficulty::Hard, 100);
+        assert!(h.save_mark(id, &song.folder, hard.clone()).unwrap());
+        assert_eq!(h.songs().unwrap()[0].best, [hard]);
+    }
+    // From the easiest one, and never a worse one.
+    let easy = mark(SingDifficulty::Easy, 50);
+    assert!(h.save_mark(id, &song.folder, easy.clone()).unwrap());
+    let worse = mark(SingDifficulty::Hard, 100);
+    assert!(!h.save_mark(id, &song.folder, worse.clone()).unwrap());
+    assert_eq!(h.songs().unwrap()[0].best, [easy, worse]);
+    assert!(!h
+        .save_mark(id + 1, &song.folder, mark(SingDifficulty::Easy, 90))
+        .unwrap());
+}
+
 #[test]
 fn a_damaged_catalog_is_set_aside_and_a_new_one_begins() {
     let dir = tempfile::tempdir().unwrap();

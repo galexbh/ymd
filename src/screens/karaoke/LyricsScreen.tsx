@@ -160,7 +160,7 @@ function Review({
     };
   }, [itemId, original, byStart, singer]);
 
-  const sing = () => useNav.getState().openSong("sing", itemId);
+  const sing = () => useNav.getState().openSong("before", itemId);
   /** It can take a while: whoever went somewhere else is not brought back. */
   const isHere = () => {
     const { route, karaoke } = useNav.getState();

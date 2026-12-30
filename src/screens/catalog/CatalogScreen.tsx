@@ -625,7 +625,7 @@ function CatalogRow({ item }: { item: HistoryItem }) {
     void rx.runProbe(item.url);
   };
   const sing = () => {
-    if (song) useNav.getState().openSong(toReview(song) ? "lyrics" : "sing", item.id);
+    if (song) useNav.getState().openSong(toReview(song) ? "lyrics" : "before", item.id);
     else setAsking("karaoke");
   };
   const { title } = item;

@@ -56,7 +56,7 @@ describe("Cantar, in the menu of a song", () => {
   it("opens a song that is ready, even without its file", async () => {
     const app = await catalog();
     await choose(app, "Lado B - Cinta azul", "Cantar");
-    expect(await screen.findByTestId("sing")).toBeInTheDocument();
+    expect(await screen.findByTestId("before-singing")).toBeInTheDocument();
     expect(calls(app.be, "karaoke_options")).toHaveLength(0);
   });
 
@@ -310,7 +310,8 @@ describe("the preparation", () => {
     const songs = within(screen.getByTestId("karaoke-songs")).getAllByRole("listitem");
     expect(songs[0]).toHaveTextContent(TITLE);
     await app.user.click(screen.getByRole("button", { name: "Cantar" }));
-    expect(screen.getByTestId("sing")).toHaveAccessibleName(`Cantar ${TITLE}`);
+    expect(screen.getByRole("region", { name: TITLE })).toBeInTheDocument();
+    expect(screen.getByTestId("before-singing")).toBeInTheDocument();
   });
 
   it("asks to look at lyrics that nobody wrote for the song", async () => {

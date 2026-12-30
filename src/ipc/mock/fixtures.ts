@@ -9,6 +9,7 @@ import type {
   FormatInfo,
   HistoryItem,
   KaraokeFound,
+  KaraokeNote,
   LyricLine,
   LyricsMarks,
   LyricsSource,
@@ -17,6 +18,9 @@ import type {
   Preset,
   ProbeResult,
   Settings,
+  SingVerdict,
+  SongMark,
+  SoundDevices,
 } from "../types";
 
 // ───────────── Deterministic helpers ─────────────
@@ -825,6 +829,32 @@ export const PAPER_NIGHT: LyricLine[] = [
 });
 export const SONG_MS = 62_000;
 
+/** A tune for any lyrics: a note for each word, and one that is only spoken. */
+const TUNE = [60, 62, 64, 67, 69, 67, 64, 62, 65, 64, 60, 57];
+export function notesFor(lines: LyricLine[]): KaraokeNote[] {
+  return lines.flatMap(({ words }, i) =>
+    words.map(({ start, end }, j) => ({
+      start,
+      end,
+      pitch: i === 1 && j === 0 ? null : TUNE[(i * 5 + j) % TUNE.length],
+    })),
+  );
+}
+
+/** How each line is sung by who sings well: far from being perfect. */
+export const SUNG: SingVerdict[] = ["good", "perfect", "perfect", "almost", "perfect", "good"];
+
+export const SOUND_DEVICES: SoundDevices = {
+  microphones: [
+    { id: "mic:headset", name: "Micrófono (Audífonos con cable)", default: true },
+    { id: "mic:laptop", name: "Micrófono integrado", default: false },
+  ],
+  outputs: [
+    { id: "out:headset", name: "Audífonos con cable", default: true },
+    { id: "out:laptop", name: "Parlantes", default: false },
+  ],
+};
+
 /** What LRCLIB has for any song. */
 export const FOUND: KaraokeFound[] = [
   ["Paraguas", "Martes de Lluvia", 0],
@@ -849,13 +879,22 @@ export interface SongSeed {
   reviewed?: boolean;
   /** its file left the disk */
   gone?: boolean;
+  best?: SongMark[];
 }
 
 /** Songs that do not exist, for `karaoke: "songs"`; newest first. */
 export const SONG_SEED: SongSeed[] = [
   { title: "Martes de Lluvia - Paraguas", kind: "audio", source: null },
   { title: "Dos Manos - Grulla (video oficial)", kind: "video", source: "draft" },
-  { title: "Taller Kirie - Noche de papel", kind: "audio", source: "written" },
+  {
+    title: "Taller Kirie - Noche de papel",
+    kind: "audio",
+    source: "written",
+    best: [
+      { difficulty: "easy", points: 6420, name: "Luis" },
+      { difficulty: "normal", points: 8169, name: "Ana" },
+    ],
+  },
   { title: "Los de Abril - Cometa roja", kind: "audio", source: "pasted", reviewed: true },
   { title: "Gato en Casa - Ventana al sur", kind: "audio", source: "written", reviewed: true },
   { title: "Lado B - Cinta azul", kind: "audio", source: "written", marks: "lines", gone: true },

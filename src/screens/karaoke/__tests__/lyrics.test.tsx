@@ -49,7 +49,11 @@ describe("Revisar la letra", () => {
     // It was heard: whoever listens decides.
     expect(row(7)).not.toHaveTextContent("Se oye poco claro");
     expect(screen.queryByText(/por revisar/)).toBeNull();
-    expect(calls(be, "karaoke_sing")[0].args).toMatchObject({ music: 0.3, voice: 1 });
+    expect(calls(be, "karaoke_sing")[0].args!.request).toMatchObject({
+      music: 0.3,
+      voice: 1,
+      turn: null,
+    });
     await tick(400);
     expect(orders().map((order) => order.do)).toEqual(["seek", "play"]);
     await user.click(screen.getByRole("button", { name: "Detener la línea 7" }));
@@ -101,7 +105,10 @@ describe("Revisar la letra", () => {
     await tick(100);
     await user.click(screen.getByRole("button", { name: "Escuchar la línea 2" }));
     await tick(1000);
-    expect(orders()).toEqual([{ do: "seek", ms: start - 150 }, { do: "play" }]);
+    expect(orders()).toEqual([
+      { do: "seek", ms: start - 150 },
+      { do: "play", microphone: false },
+    ]);
     expect(screen.getByRole("button", { name: "Detener la línea 2" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Escuchar la línea 7" })).toBeInTheDocument();
   });
@@ -175,7 +182,7 @@ describe("Revisar la letra", () => {
       start: before[1].start,
     });
     await tick(900);
-    expect(await screen.findByTestId("sing")).toBeInTheDocument();
+    expect(await screen.findByTestId("before-singing")).toBeInTheDocument();
     expect(be.snapshot().karaoke.songs.find((s) => s.title === DRAFT)!.reviewed).toBe(true);
   });
 
@@ -202,7 +209,7 @@ describe("Revisar la letra", () => {
     const { be, user } = await review("Gato en Casa - Ventana al sur");
     expect(screen.queryByText(/por revisar/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Cantar" }));
-    expect(await screen.findByTestId("sing")).toBeInTheDocument();
+    expect(await screen.findByTestId("before-singing")).toBeInTheDocument();
     expect(calls(be, "karaoke_save_lyrics")).toHaveLength(0);
   });
 

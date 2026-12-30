@@ -17,6 +17,7 @@ import type {
   JobId,
   KaraokeFound,
   KaraokeLyrics,
+  KaraokeNote,
   KaraokeOptions,
   KaraokePrep,
   KaraokePrepRequest,
@@ -32,7 +33,11 @@ import type {
   SeparationOptions,
   Settings,
   SingOrder,
+  SingRequest,
   SingState,
+  SoundCheck,
+  SoundCheckRequest,
+  SoundDevices,
   TelegramSend,
   TelegramStatus,
   SiteCredential,
@@ -155,10 +160,16 @@ export const api = {
     invoke<KaraokeLyrics>("karaoke_paste_lyrics", { itemId, text }),
   /** deletes what was prepared, never the song */
   karaokeRemove: (itemId: number) => invoke<void>("karaoke_remove", { itemId }),
-  /** opens a song, in pause, and closes the one that was open; both volumes go from 0 to 1 */
-  karaokeSing: (itemId: number, music: number, voice: number) =>
-    invoke<SingState>("karaoke_sing", { itemId, music, voice }),
-  /** Whether the song gets it: not when it is over, nor to go on while nobody sees the window. */
+  /** the notes of a song, to be drawn */
+  karaokeNotes: (itemId: number) => invoke<KaraokeNote[]>("karaoke_notes", { itemId }),
+  /** what microphones and speakers there are; it opens none */
+  karaokeDevices: () => invoke<SoundDevices>("karaoke_devices"),
+  /** Tries a microphone. It closes what was open: the song, or another one that was being tried. */
+  karaokeCheck: (request: SoundCheckRequest) => invoke<SoundCheck>("karaoke_check", { request }),
+  /** opens a song, in pause, and closes what was open */
+  karaokeSing: (request: SingRequest) => invoke<SingState>("karaoke_sing", { request }),
+  /** Whether the song gets it, or the microphone that is being tried: not when it is over, nor to
+   * go on while nobody sees the window. */
   karaokeOrder: (runId: string, order: SingOrder) =>
     invoke<boolean>("karaoke_order", { runId, order }),
 

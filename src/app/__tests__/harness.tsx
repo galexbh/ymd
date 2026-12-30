@@ -14,6 +14,7 @@ import { resetPendingStore } from "../../store/pending";
 import { resetClipboardStore } from "../../store/clipboard";
 import { resetReceiveStore } from "../../store/receive";
 import { resetSeparationsStore } from "../../store/separations";
+import { resetSingingStore } from "../../store/singing";
 import { resetTelegramStore } from "../../store/telegram";
 import { resetSettingsStore } from "../../store/settings";
 import { resetTranscriptsStore } from "../../store/transcripts";
@@ -29,6 +30,7 @@ export function resetStores() {
   resetTranscriptsStore();
   resetSeparationsStore();
   resetKaraokeStore();
+  resetSingingStore();
   resetTelegramStore();
   resetPendingStore();
   resetNav();

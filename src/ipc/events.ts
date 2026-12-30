@@ -6,9 +6,11 @@ import {
   EVT_HIDDEN_TO_TRAY,
   EVT_JOB_REMOVED,
   EVT_JOB_UPDATE,
+  EVT_KARAOKE_CHECK,
   EVT_KARAOKE_PREP,
   EVT_KARAOKE_SING,
   EVT_KARAOKE_SONGS,
+  EVT_KARAOKE_VOICE,
   EVT_OPEN_URL,
   EVT_QUEUE_SCHEDULE,
   EVT_SEPARATION_UPDATE,
@@ -23,6 +25,8 @@ import {
   type QueueSchedule,
   type SeparationJob,
   type SingState,
+  type SingVoice,
+  type SoundCheck,
   type TelegramSend,
   type TelegramStatus,
   type TranscriptJob,
@@ -45,6 +49,11 @@ export const events = {
   onKaraokeSongs: (cb: () => void): Promise<UnlistenFn> => listen(EVT_KARAOKE_SONGS, () => cb()),
   onKaraokeSing: (cb: (state: SingState) => void): Promise<UnlistenFn> =>
     listen<SingState>(EVT_KARAOKE_SING, (e) => cb(e.payload)),
+  /** What the microphone hears while somebody sings with points. */
+  onKaraokeVoice: (cb: (voice: SingVoice) => void): Promise<UnlistenFn> =>
+    listen<SingVoice>(EVT_KARAOKE_VOICE, (e) => cb(e.payload)),
+  onKaraokeCheck: (cb: (check: SoundCheck) => void): Promise<UnlistenFn> =>
+    listen<SoundCheck>(EVT_KARAOKE_CHECK, (e) => cb(e.payload)),
   onTelegramStatus: (cb: (status: TelegramStatus) => void): Promise<UnlistenFn> =>
     listen<TelegramStatus>(EVT_TELEGRAM_STATUS, (e) => cb(e.payload)),
   onTelegramSend: (cb: (send: TelegramSend) => void): Promise<UnlistenFn> =>

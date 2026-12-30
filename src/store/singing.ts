@@ -1,0 +1,192 @@
+// What is chosen before singing: who sings, how hard, with which microphone, and how late the sound
+// of each device arrives. It is remembered in this window; names and voices go nowhere else.
+import { create } from "zustand";
+import { api } from "../ipc/commands";
+import type { SingDifficulty, SingTurn, SoundDevice, SoundDevices } from "../ipc/types";
+
+export const SINGERS_MAX = 4;
+export const NAME_MAX = 40;
+/** Milliseconds that the lyrics move each time, and the most they can. */
+export const LAG_STEP = 50;
+export const LAG_MAX = 1000;
+/** The program takes no less, and no more than `LAG_MAX`. */
+const DELAY_MIN = -500;
+/** Names, and devices, that are remembered. */
+const KNOWN_MAX = 12;
+const DEVICES_MAX = 24;
+const KEY = "ymd.karaokeSinging";
+/** One lag for everything: it was so until there was a microphone. */
+const OLD_LAG_KEY = "ymd.karaokeLag";
+/** The devices whose name is not known. */
+const ANY = "";
+
+const DIFFICULTIES: SingDifficulty[] = ["easy", "normal", "hard"];
+
+interface Choices {
+  /** from one to four, in the order in which they sing; an empty name is one nobody wrote */
+  cast: string[];
+  /** names that sang before, the last one first */
+  known: string[];
+  difficulty: SingDifficulty;
+  /** false: without a microphone, and without points */
+  scored: boolean;
+  /** `SoundDevice.id`; null for the one that the system uses */
+  microphone: string | null;
+  /** How much later than ymd believes the sound arrives, set by ear, by where it sounds: some
+   * headphones don't say it. */
+  lags: Record<string, number>;
+  /** what was measured with a microphone and somewhere to sound, together */
+  delays: Record<string, number>;
+}
+
+interface SingingState extends Choices {
+  /** null until they are read */
+  devices: SoundDevices | null;
+  loadDevices: () => Promise<void>;
+  setName: (at: number, name: string) => void;
+  /** one more, if there is room */
+  invite: (name?: string) => void;
+  dismiss: (at: number) => void;
+  /** they are going to sing: their names are remembered */
+  remember: () => void;
+  choose: (choice: Partial<Pick<Choices, "difficulty" | "scored" | "microphone">>) => void;
+  setLag: (lag: number) => void;
+  setDelay: (delay: number) => void;
+}
+
+const DEFAULTS: Choices = {
+  cast: [""],
+  known: [],
+  difficulty: "normal",
+  scored: true,
+  microphone: null,
+  lags: {},
+  delays: {},
+};
+
+const isText = (value: unknown): value is string =>
+  typeof value === "string" && value.length <= NAME_MAX;
+
+function numbers(value: unknown): Record<string, number> {
+  if (typeof value !== "object" || value === null) return {};
+  const all = Object.entries(value).filter(
+    ([, ms]) => typeof ms === "number" && Math.abs(ms) <= LAG_MAX,
+  );
+  return Object.fromEntries(all.slice(-DEVICES_MAX));
+}
+
+/** What was kept, as far as it makes sense. */
+function stored(): Choices {
+  try {
+    const text = localStorage.getItem(KEY);
+    if (text === null) {
+      const lag = Number(localStorage.getItem(OLD_LAG_KEY));
+      return lag && Math.abs(lag) <= LAG_MAX ? { ...DEFAULTS, lags: { [ANY]: lag } } : DEFAULTS;
+    }
+    const kept = JSON.parse(text) as Partial<Record<keyof Choices, unknown>>;
+    const names = (list: unknown, max: number) =>
+      Array.isArray(list) ? list.filter(isText).slice(0, max) : [];
+    const cast = names(kept.cast, SINGERS_MAX);
+    return {
+      cast: cast.length > 0 ? cast : DEFAULTS.cast,
+      known: names(kept.known, KNOWN_MAX),
+      difficulty:
+        DIFFICULTIES.find((difficulty) => difficulty === kept.difficulty) ?? DEFAULTS.difficulty,
+      scored: kept.scored !== false,
+      microphone: typeof kept.microphone === "string" ? kept.microphone : null,
+      lags: numbers(kept.lags),
+      delays: numbers(kept.delays),
+    };
+  } catch {
+    return DEFAULTS;
+  }
+}
+
+function keep({ cast, known, difficulty, scored, microphone, lags, delays }: Choices) {
+  try {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ cast, known, difficulty, scored, microphone, lags, delays }),
+    );
+  } catch {
+    // It lasts as long as the window.
+  }
+}
+
+const systems = (list: SoundDevice[] | undefined) => list?.find((device) => device.default)?.id;
+
+/** Where it sounds: ymd always uses the output of the system. */
+const outputOf = ({ devices }: Pick<SingingState, "devices">) => systems(devices?.outputs) ?? ANY;
+
+/** The microphone that is going to be used. One that was unplugged gives way to the one of the
+ * system. */
+export function microphoneOf({
+  devices,
+  microphone,
+}: Pick<SingingState, "devices" | "microphone">) {
+  const there = !devices || devices.microphones.some((device) => device.id === microphone);
+  return there ? microphone : null;
+}
+
+const pairOf = (st: SingingState) =>
+  `${microphoneOf(st) ?? systems(st.devices?.microphones) ?? ANY}|${outputOf(st)}`;
+
+/** How much later than ymd believes the sound arrives where it sounds now. */
+export const lagOf = (st: SingingState) => st.lags[outputOf(st)] ?? st.lags[ANY] ?? 0;
+
+/** How late a voice comes: what was measured or, if it can't be, as late as the sound. */
+export const delayOf = (st: SingingState) =>
+  Math.max(DELAY_MIN, st.delays[pairOf(st)] ?? lagOf(st));
+
+/** Whether there is no microphone at all. Until ymd knows, there may be one. */
+export const isDeaf = ({ devices }: Pick<SingingState, "devices">) =>
+  devices?.microphones.length === 0;
+
+/** What the program needs to know of who sings; null without a microphone. */
+export function turnOf(st: SingingState, name: string): SingTurn | null {
+  if (!st.scored || isDeaf(st)) return null;
+  const { difficulty } = st;
+  return { name, difficulty, microphone: microphoneOf(st), delay: delayOf(st) };
+}
+
+export const useSinging = create<SingingState>((set, get) => {
+  const change = (choices: Partial<Choices>) => {
+    set(choices);
+    keep(get());
+  };
+  return {
+    ...stored(),
+    devices: null,
+
+    loadDevices: async () => set({ devices: await api.karaokeDevices() }),
+
+    setName: (at, name) =>
+      change({ cast: get().cast.map((one, i) => (i === at ? name.slice(0, NAME_MAX) : one)) }),
+
+    invite: (name = "") => {
+      const { cast } = get();
+      if (cast.length < SINGERS_MAX) change({ cast: [...cast, name] });
+    },
+
+    dismiss: (at) => {
+      const cast = get().cast.filter((_, i) => i !== at);
+      if (cast.length > 0) change({ cast });
+    },
+
+    remember: () => {
+      const cast = get().cast.map((name) => name.trim());
+      const names = [...cast.filter(Boolean), ...get().known];
+      change({ cast, known: [...new Set(names)].slice(0, KNOWN_MAX) });
+    },
+
+    choose: change,
+
+    setLag: (lag) => change({ lags: numbers({ ...get().lags, [outputOf(get())]: lag }) }),
+
+    setDelay: (delay) => change({ delays: numbers({ ...get().delays, [pairOf(get())]: delay }) }),
+  };
+});
+
+export function resetSingingStore() {
+  useSinging.setState({ ...stored(), devices: null });
+}

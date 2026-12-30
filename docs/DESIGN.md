@@ -229,8 +229,10 @@ The one screen that is not the app's world: the side panel goes away and the son
 
 - It has tokens of its own, `--sing-*`. The bar above and the one below are night in both themes, as in a theater; the band between them, where the lyrics go, is paper in the light one and violet in the dark one.
 - The line being sung is the largest text of ymd, and the next one is below, smaller and muted. What has been sung changes colour from left to right, word by word. Where the times of the words are not certain, the whole line does.
+- With a microphone, half of the screen is for the notes: bars on a night of its own, in both themes, that come from the right. The voice is a line over them, gold while it is right and lilac while it is not, and what was sung right fills its bar with pink. They never cover the lyrics.
+- How each line went is a paper tag over the notes, with its word: gold, pink, lilac or grey. The points are the one large figure of the bar above.
 - That colour and the bar above follow the song between two notices of the program: here time is what is shown, and it can be known. It is the exception to progress that is never estimated.
-- With reduced motion, words change whole and nothing slides.
+- With reduced motion, words change whole and nothing slides, but the notes still come: they are the song. The tag of a line stays until the next one.
 
 ## Browser extension
 

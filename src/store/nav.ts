@@ -27,8 +27,9 @@ export const SETTINGS_SECTIONS = [
 ] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
-/** Where in Karaoke: the songs, the lyrics of one, or singing it. */
-export type KaraokeView = { kind: "songs" } | { kind: "lyrics" | "sing"; itemId: number };
+type SongView = "lyrics" | "before" | "sing";
+/** Where in Karaoke: the songs, the lyrics of one, what is chosen before singing it, or singing. */
+export type KaraokeView = { kind: "songs" } | { kind: SongView; itemId: number };
 const SONGS: KaraokeView = { kind: "songs" };
 
 interface NavState {
@@ -38,7 +39,7 @@ interface NavState {
   /** bumps on every navigation so screens can move focus to their heading */
   seq: number;
   navigate: (route: Route, section?: SettingsSection) => void;
-  openSong: (kind: "lyrics" | "sing", itemId: number) => void;
+  openSong: (kind: SongView, itemId: number) => void;
 }
 
 export function parseHash(hash: string): { route: Route; section: SettingsSection } {
