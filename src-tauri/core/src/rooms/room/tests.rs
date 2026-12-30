@@ -1,241 +1,17 @@
+mod party;
+
 use super::*;
 use crate::model::{CmdResult, ErrorCode, RoomCharacter, RoomCopy, RoomTurnState, SingVerdict};
 use crate::rooms::say::{Turn, TurnState};
 use crate::rooms::sheet::tests::sheet;
+use party::{card, comes, Party, MS};
 use pretty_assertions::assert_eq;
 
-const MS: u64 = 60_000;
 const GOOD: Points = Points {
     points: 8420,
     hits: 84,
     best: Some(2),
 };
-
-fn card(name: &str) -> Card {
-    Card {
-        name: name.into(),
-        character: None,
-        ymd: String::new(),
-    }
-}
-
-/// What the server says when somebody comes in.
-fn comes(you: u8, people: &[u8], away: &[u8]) -> FromServer {
-    let said = format!(
-        r#"{{"t":"in","you":{you},"seat":"abc","left":60,"people":{people:?},"away":{away:?}}}"#
-    );
-    FromServer::read(&said).unwrap()
-}
-
-fn chosen() -> Chosen {
-    Chosen {
-        extractor: "Youtube".into(),
-        id: "SkVqJ1SGeL0".into(),
-        title: "Una canción".into(),
-        ms: MS,
-        parts: 1,
-    }
-}
-
-/// Everybody in a room and what goes between them, without a server: it takes what one says to the
-/// others.
-struct Party {
-    door: Door,
-    all: Vec<State>,
-    /// Who the server lets sing.
-    singer: Option<u8>,
-    /// Who lost the connection.
-    cut: Option<u8>,
-    /// Those that heard something, with the turn, or that had to be quiet.
-    heard: Vec<(u8, Option<u32>)>,
-    /// Those that were told that a turn is over.
-    over: Vec<(u8, u32)>,
-}
-
-impl Party {
-    fn of(many: u8) -> Self {
-        let host = State::new("s".into(), Some("i".into()), &card("Ana"));
-        let door = Door::fresh().unwrap();
-        let mut party = Self {
-            door,
-            all: vec![host],
-            singer: None,
-            cut: None,
-            heard: Vec::new(),
-            over: Vec::new(),
-        };
-        party.server(0, comes(0, &[0], &[]));
-        for id in 1..many {
-            let name = format!("Guest {id}");
-            party.all.push(State::new("s".into(), None, &card(&name)));
-            let call = u32::from(id) + 10;
-            let to_do = party.all[0].knock(call, Some(card(&name)));
-            party.does(0, to_do);
-            let to_do = party.all[0].answer(call, true).unwrap();
-            assert!(matches!(
-                to_do[..],
-                [Do::Ask(ToServer::Admit { call: said })] if said == call
-            ));
-            let people: Vec<_> = (0..=id).collect();
-            party.server(id, comes(id, &people, &[]));
-            for other in 0..id {
-                party.server(other, FromServer::Joined { id, call });
-            }
-        }
-        party
-    }
-
-    fn server(&mut self, who: u8, said: FromServer) {
-        let door = (who == HOST).then(|| self.door.clone());
-        let to_do = self.all[usize::from(who)].server(said, door.as_ref(), 0);
-        self.does(who, to_do);
-    }
-
-    fn cut(&mut self, who: u8) {
-        self.cut = Some(who);
-        let to_do = self.all[usize::from(who)].lost();
-        self.does(who, to_do);
-    }
-
-    fn comes_back(&mut self, who: u8) {
-        self.cut = None;
-        let people: Vec<_> = (0..self.all.len()).map(|id| id as u8).collect();
-        let said = comes(who, &people, &[]);
-        let door = (who == HOST).then(|| self.door.clone());
-        let to_do = self.all[usize::from(who)].server(said, door.as_ref(), 0);
-        let others = people.into_iter().filter(|id| *id != who);
-        let told = others.map(|id| {
-            let back = FromServer::Back { id: who };
-            let door = (id == HOST).then_some(&self.door);
-            (id, self.all[usize::from(id)].server(back, door, 0))
-        });
-        let mut told: Vec<_> = told.chain([(who, to_do)]).collect();
-        // What the host says was on its way before what anybody answers to it.
-        told.sort_by_key(|(id, _)| *id);
-        for (id, to_do) in told {
-            self.does(id, to_do);
-        }
-    }
-
-    fn does(&mut self, who: u8, to_do: Vec<Do>) {
-        for one in to_do {
-            let cut = self.cut;
-            let others = |to: u8| {
-                let all = 0..u8::try_from(self.all.len()).unwrap();
-                let others = all.filter(move |id| *id != who && (to == ALL || to == *id));
-                let here = others.filter(move |id| cut != Some(who) && cut != Some(*id));
-                here.collect::<Vec<_>>()
-            };
-            match one {
-                Do::Ask(ToServer::Singer { id }) => self.singer = id,
-                Do::Say(to, said) | Do::SayLast(to, said) => {
-                    for id in others(to) {
-                        let to_do = self.all[usize::from(id)].said(who, said.clone());
-                        self.does(id, to_do);
-                    }
-                }
-                Do::Tell(to, order) => {
-                    for id in others(to) {
-                        let to_do = self.all[usize::from(id)].ordered(who, order.clone());
-                        self.does(id, to_do);
-                    }
-                }
-                Do::Hand(to, song, texts) => {
-                    for id in others(to) {
-                        for (part, data) in (0..).zip(&*texts) {
-                            let data = data.clone();
-                            let part = Order::Part { song, part, data };
-                            let to_do = self.all[usize::from(id)].ordered(who, part);
-                            self.does(id, to_do);
-                        }
-                    }
-                }
-                Do::Unpack(number, parts, ms) => {
-                    let sheet = Sheet::read(&parts.whole().unwrap(), ms);
-                    let to_do = self.all[usize::from(who)].unpacked(number, sheet);
-                    self.does(who, to_do);
-                }
-                Do::Look => {
-                    let state = &mut self.all[usize::from(who)];
-                    let number = state.song().unwrap().0;
-                    let to_do = state.copy(number, RoomCopy::Ready, Some(7), None);
-                    self.does(who, to_do);
-                }
-                Do::Hear(go, _) => self.heard.push((who, Some(go.turn))),
-                Do::Hush => self.heard.push((who, None)),
-                Do::Over(go) => self.over.push((who, go.turn)),
-                Do::Ask(_) | Do::Close => {}
-            }
-        }
-    }
-
-    fn choose(&mut self) {
-        let sheet = sheet(MS);
-        let parts = crate::rooms::parts::cut(&sheet.write().unwrap()).unwrap();
-        let mut chosen = chosen();
-        chosen.parts = u16::try_from(parts.len()).unwrap();
-        let song = (chosen, Arc::new(sheet), parts.into());
-        let to_do = self.all[0].choose(Some(song)).unwrap();
-        self.does(0, to_do);
-        let number = self.all[0].song().unwrap().0;
-        let to_do = self.all[0].copy(number, RoomCopy::Ready, Some(7), None);
-        self.does(0, to_do);
-        self.heard.clear();
-    }
-
-    /// The host orders something.
-    fn orders(&mut self, order: impl FnOnce(&mut State) -> CmdResult<Vec<Do>>) {
-        let to_do = order(&mut self.all[0]).unwrap();
-        self.does(0, to_do);
-    }
-
-    /// Plans who sings, and begins.
-    fn play(&mut self, who: &[u8]) {
-        self.orders(|host| host.plan(who, SingDifficulty::Normal));
-        self.orders(State::start);
-    }
-
-    fn begin(&mut self, who: u8) -> Go {
-        let (go, to_do) = self.all[usize::from(who)].begin().unwrap();
-        self.does(who, to_do);
-        go
-    }
-
-    /// Somebody sings some of it. The server only lets it through if it is their turn.
-    fn sings(&mut self, who: u8, go: Go) {
-        let beat = Beat {
-            ms: 1000,
-            points: 10,
-            ..Beat::default()
-        };
-        if self.singer != Some(who) {
-            return;
-        }
-        for id in (0..u8::try_from(self.all.len()).unwrap()).filter(|id| *id != who) {
-            let to_do = self.all[usize::from(id)].beat(who, go, beat.clone());
-            self.does(id, to_do);
-        }
-    }
-
-    fn ends(&mut self, who: u8, go: Go, how: Ended) {
-        let to_do = self.all[usize::from(who)].ends(go, how);
-        self.does(who, to_do);
-    }
-
-    /// The state of each turn, which has to be the same for everybody.
-    fn table(&self) -> Vec<(u8, RoomTurnState, Option<u32>)> {
-        let of = |state: &State| -> Vec<_> {
-            let turns = state.room().turns.iter();
-            let points = |turn: &crate::model::RoomTurn| turn.score.as_ref().map(|s| s.points);
-            turns.map(|t| (t.who, t.state, points(t))).collect()
-        };
-        let table = of(&self.all[0]);
-        for state in &self.all {
-            assert_eq!(of(state), table);
-        }
-        table
-    }
-}
 
 use RoomTurnState::{Done, Left, Next, Singing};
 
@@ -266,6 +42,32 @@ fn everybody_sees_the_same_room() {
         [(1, Next, None), (0, Next, None), (2, Next, None)]
     );
     assert_eq!(party.all[1].room().ends_at, 60_000);
+}
+
+/// Whoever comes in when the others already sing gets the song, the turns and how everybody is.
+#[test]
+fn whoever_comes_in_late_sees_the_same() {
+    let mut party = Party::of(3);
+    party.choose();
+    let to_do = party.all[2].listen(true);
+    party.does(2, to_do);
+    party.play(&[1, 0]);
+    let go = party.begin(1);
+    party.sings(1, go);
+    party.joins();
+    let all = [(0, false), (1, false), (2, true), (3, false)];
+    for state in &party.all {
+        let people = state.room().people.iter();
+        let people: Vec<_> = people.map(|p| (p.id, p.listens, p.copy)).collect();
+        assert_eq!(
+            people,
+            all.map(|(id, listens)| (id, listens, RoomCopy::Ready))
+        );
+    }
+    assert_eq!(party.table(), [(1, Singing, None), (0, Next, None)]);
+    party.heard.clear();
+    party.sings(1, go);
+    assert_eq!(party.heard.last(), Some(&(3, Some(go.turn))));
 }
 
 #[test]
