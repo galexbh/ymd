@@ -28,7 +28,7 @@ use super::{archive, jsruntime, nodejs, verify, Tools};
 use crate::model::{
     DepId, DepPhase, DepProgress, DepState, DepStatus, DepsReport, JsRuntimeInfo, UpdateChannel,
 };
-use crate::paths::{exe_name, AppPaths};
+use crate::paths::{exe_name, without_home, AppPaths};
 use anyhow::{anyhow, bail, Context};
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -436,7 +436,7 @@ fn emit(
         phase,
         received,
         total,
-        message,
+        message: message.map(|text| without_home(&text)),
     });
 }
 
@@ -937,7 +937,7 @@ impl DepsManager {
             manual_hint: spec.manual_hint.map(str::to_string),
             size,
             languages,
-            error,
+            error: error.map(|text| without_home(&text)),
         }
     }
 

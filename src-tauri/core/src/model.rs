@@ -4,6 +4,7 @@
 //! snake_case enum tags so the TypeScript mirror stays mechanical. Changing a
 //! type here requires changing `src/ipc/types.ts` in the same commit.
 
+use crate::paths::without_home;
 use serde::{Deserialize, Serialize};
 
 // ───────────────────────────── Dependencies ─────────────────────────────
@@ -1795,7 +1796,8 @@ pub struct ExtensionStatus {
 
 // ───────────────────────────── Errors ─────────────────────────────
 
-/// Error returned by every command: a stable code the UI translates, plus raw detail.
+/// Error returned by every command: a stable code the UI translates, plus raw detail. People copy
+/// the detail to report it, so it doesn't say whose computer it is.
 #[derive(Debug, Clone, Serialize, Deserialize, thiserror::Error)]
 #[serde(rename_all = "camelCase")]
 #[error("{code:?}: {detail}")]
@@ -1808,7 +1810,7 @@ impl CommandError {
     pub fn new(code: ErrorCode, detail: impl Into<String>) -> Self {
         Self {
             code,
-            detail: detail.into(),
+            detail: without_home(&detail.into()),
         }
     }
     pub fn unknown(detail: impl std::fmt::Display) -> Self {
@@ -1857,3 +1859,19 @@ pub const EVT_DEPS_CHANGED: &str = "deps://changed";
 pub const EVT_OPEN_URL: &str = "app://open-url";
 /// The window's X hid ymd to the tray for the first time (show the notice once); no payload.
 pub const EVT_HIDDEN_TO_TRAY: &str = "app://hidden-to-tray";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn the_detail_of_an_error_does_not_say_whose_it_is() {
+        let io = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let why = format!("create ~/ymd/a: {io}");
+        let e = anyhow::Error::new(io).context("create /home/ana/ymd/a");
+        assert_eq!(CommandError::from(e).detail, why);
+        let e = CommandError::new(ErrorCode::DiskFull, r"C:\Users\ana\ymd\a");
+        assert_eq!(e.detail, r"~\ymd\a");
+    }
+}

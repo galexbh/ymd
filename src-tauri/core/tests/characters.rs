@@ -22,7 +22,7 @@ use ymd_core::model::{
     CharacterFault as Fault, CharacterPiece as Piece, CharacterTrial, CmdResult, ErrorCode,
     GalleryCharacter, GalleryState as State, KaraokeCharacter,
 };
-use ymd_core::paths::exe_name;
+use ymd_core::paths::{exe_name, without_home};
 
 #[path = "support/running.rs"]
 mod running;
@@ -411,6 +411,25 @@ async fn a_cut_download_keeps_the_old_one() {
             ["gallery.json", "xolo-1.json", "xolo-1.png"]
         );
     }
+}
+
+/// S9: it is what people copy to report it. Where the tests run is in a home folder on Windows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_detail_of_a_download_does_not_say_whose_it_is() {
+    let server = MockServer::start_async().await;
+    let _list = serve(&server, "/gallery.json", FIRST);
+    let _sheets = sheets(&server);
+    let dir = tempfile::tempdir().unwrap();
+    let h = visitor(&dir, &server.base_url());
+    // It can not be written there.
+    let coming = h.root.join("characters").join("xolo-1.png.new");
+    std::fs::create_dir_all(coming.join("in the way")).unwrap();
+    let failed = h.characters.get("xolo-1").await.unwrap_err();
+    assert_eq!(failed.code, ErrorCode::Unknown);
+    let place = coming.to_string_lossy();
+    let shown = format!("create {}: ", without_home(&place));
+    assert!(failed.detail.starts_with(&shown), "{}", failed.detail);
+    assert!(!cfg!(windows) || !shown.contains(&*place), "{shown}");
 }
 
 /// How long it says that something is, and what it sends of it. Nothing if it does not have it.

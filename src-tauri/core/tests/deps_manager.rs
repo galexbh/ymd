@@ -17,8 +17,8 @@ use ymd_core::deps::nodejs;
 use ymd_core::deps::separator::Separator;
 use ymd_core::deps::transcriber::Transcriber;
 use ymd_core::deps::translator::{self, Translator};
-use ymd_core::model::{DepId, DepPhase, DepProgress, DepState, UpdateChannel};
-use ymd_core::paths::{exe_name, AppPaths};
+use ymd_core::model::{CommandError, DepId, DepPhase, DepProgress, DepState, UpdateChannel};
+use ymd_core::paths::{exe_name, without_home, AppPaths};
 
 const CHANNEL: UpdateChannel = UpdateChannel::Stable;
 /// Path of the fake nodejs.org `dist/` on the mock server.
@@ -557,6 +557,21 @@ async fn checksum_mismatch_keeps_installed_binary() {
     let last = events.last();
     assert_eq!(last.phase, DepPhase::Error);
     assert!(last.message.unwrap().contains("checksum mismatch"));
+}
+
+/// It is what people copy to report it. Where the tests run is in a home folder on Windows.
+#[tokio::test]
+async fn the_error_of_an_install_does_not_say_whose_it_is() {
+    let e = env();
+    std::fs::write(&e.bin, "not a folder").unwrap();
+    let events = Events::default();
+    let failed = e.mgr.install(DepId::Ytdlp, events.callback()).await;
+    let place = e.bin.to_string_lossy();
+    let shown = format!("create {}: ", without_home(&place));
+    let detail = CommandError::from(failed.unwrap_err()).detail;
+    assert!(detail.starts_with(&shown), "{detail}");
+    assert_eq!(events.last().message.unwrap(), detail);
+    assert!(!cfg!(windows) || !shown.contains(&*place), "{shown}");
 }
 
 #[tokio::test]

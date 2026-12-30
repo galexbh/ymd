@@ -485,6 +485,9 @@ fn classify_patterns() {
     );
     assert_eq!(classify("a\nERROR: first\nlater\n").detail, "ERROR: first");
     assert_eq!(classify("a\nb\n").detail, "b");
+    let denied = r"ERROR: [Errno 13] Permission denied: 'C:\\Users\\ana\\AppData\\Local\\Cookies'";
+    let shown = r"ERROR: [Errno 13] Permission denied: '~\\AppData\\Local\\Cookies'";
+    assert_eq!(classify(denied).detail, shown);
 }
 
 #[test]
