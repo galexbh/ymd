@@ -200,9 +200,11 @@ impl State {
         if let Some(person) = self.person(id) {
             (person.name, person.character) = (card.name.clone(), card.character.clone());
         }
-        for turn in self.room.turns.iter_mut().filter(|turn| turn.who == id) {
-            turn.name.clone_from(&card.name);
-        }
+        self.changes_turns(|turns| {
+            for turn in turns.iter_mut().filter(|turn| turn.who == id) {
+                turn.name.clone_from(&card.name);
+            }
+        });
     }
 
     /// Whether whoever is here only wants to listen.
@@ -264,12 +266,14 @@ impl State {
                 copy,
             });
         }
-        for turn in &mut self.room.turns {
-            // Whoever left keeps the name that they had.
-            if let Some(person) = met.iter().find(|person| person.id == turn.who) {
-                turn.name.clone_from(&person.name);
+        self.changes_turns(|turns| {
+            for turn in turns {
+                // Whoever left keeps the name that they had.
+                if let Some(person) = met.iter().find(|person| person.id == turn.who) {
+                    turn.name.clone_from(&person.name);
+                }
             }
-        }
+        });
         self.room.people = met;
     }
 }

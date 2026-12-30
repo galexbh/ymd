@@ -1,7 +1,7 @@
 //! Singing by turns: who sings, who hears them and what goes from one to the others.
 
 use super::server::Server;
-use super::ymd::{notes, together, Told, Ymd};
+use super::ymd::{chooses, done, notes, plays, together, Told, Ymd};
 use pretty_assertions::assert_eq;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -57,36 +57,6 @@ fn turns(room: &Room) -> Vec<(u8, Turn)> {
 }
 
 /// Everybody has the song and the turns are those.
-async fn plays(all: &[&Ymd], who: &[u8]) {
-    all[0].rooms.turns(who, NORMAL).unwrap();
-    all[0].rooms.start().unwrap();
-    for ymd in all {
-        ymd.until("it begins", |room| {
-            room.playing && room.turns.len() == who.len()
-        })
-        .await;
-    }
-}
-
-async fn chooses(all: &[&Ymd], item: i64) {
-    all[0].rooms.song(Some(item)).await.unwrap();
-    for ymd in all {
-        ymd.is_ready(all.len()).await;
-    }
-}
-
-async fn done(all: &[&Ymd], place: usize, state: Turn) -> u32 {
-    let mut points = Vec::new();
-    for ymd in all {
-        let is = |room: &Room| room.turns[place].state == state;
-        let room = ymd.until("the turn is over", is).await;
-        let score = room.turns[place].score.as_ref();
-        points.push(score.map_or(0, |score| score.points));
-    }
-    assert!(points.iter().all(|p| *p == points[0]), "{points:?}");
-    points[0]
-}
-
 /// The whole of it: two sing by turns, with copies that do not begin at the same time, and everybody
 /// hears them and sees the same.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

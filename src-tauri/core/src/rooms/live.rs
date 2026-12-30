@@ -409,7 +409,7 @@ impl Live {
 impl Inner {
     /// Of a song that is no longer that of the room, nothing is of use.
     fn forgets_song(&mut self) {
-        let now = self.state.song().map(|(number, ..)| number);
+        let now = self.state.last_song();
         self.own.take_if(|(number, _)| Some(*number) != now);
         self.getting.take_if(|getting| Some(getting.number) != now);
     }

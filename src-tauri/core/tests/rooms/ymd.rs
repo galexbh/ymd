@@ -20,8 +20,8 @@ use ymd_core::history::History;
 use ymd_core::karaoke::{self, Karaoke, KaraokeEnv};
 use ymd_core::model::{
     CmdResult, HistoryQuery, Job, JobId, JobStage, KaraokePrep, LyricLine, LyricWord, LyricsMarks,
-    LyricsSource, Room, RoomCopy, RoomMe, RoomPhase, RoomSingRequest, Settings, SingOrder,
-    SingPhase, SingState, SingVoice, SoundCheck,
+    LyricsSource, Room, RoomCopy, RoomMe, RoomPhase, RoomSingRequest, RoomTurnState, Settings,
+    SingDifficulty, SingOrder, SingPhase, SingState, SingVoice, SoundCheck,
 };
 use ymd_core::paths::exe_name;
 use ymd_core::rooms::invite::ServerName;
@@ -618,4 +618,37 @@ pub async fn together(all: &[&Ymd]) {
         ymd.until("everybody", |room| room.people.len() == all.len())
             .await;
     }
+}
+
+/// They begin, with these turns.
+pub async fn plays(all: &[&Ymd], who: &[u8]) {
+    all[0].rooms.turns(who, SingDifficulty::Normal).unwrap();
+    all[0].rooms.start().unwrap();
+    for ymd in all {
+        ymd.until("it begins", |room| {
+            room.playing && room.turns.len() == who.len()
+        })
+        .await;
+    }
+}
+
+/// The host chooses a song that everybody has.
+pub async fn chooses(all: &[&Ymd], item: i64) {
+    all[0].rooms.song(Some(item)).await.unwrap();
+    for ymd in all {
+        ymd.is_ready(all.len()).await;
+    }
+}
+
+/// The points of a turn that ended like that, which are the same for everybody.
+pub async fn done(all: &[&Ymd], place: usize, state: RoomTurnState) -> u32 {
+    let mut points = Vec::new();
+    for ymd in all {
+        let is = |room: &Room| room.turns[place].state == state;
+        let room = ymd.until("the turn is over", is).await;
+        let score = room.turns[place].score.as_ref();
+        points.push(score.map_or(0, |score| score.points));
+    }
+    assert!(points.iter().all(|p| *p == points[0]), "{points:?}");
+    points[0]
 }

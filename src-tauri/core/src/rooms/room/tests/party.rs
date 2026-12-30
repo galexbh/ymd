@@ -21,6 +21,13 @@ pub fn comes(you: u8, people: &[u8], away: &[u8]) -> FromServer {
     FromServer::read(&said).unwrap()
 }
 
+/// The same after the server lost the room, and made another one.
+pub fn again(you: u8, people: &[u8]) -> FromServer {
+    let said =
+        format!(r#"{{"t":"in","you":{you},"seat":"def","left":60,"people":{people:?},"away":[]}}"#);
+    FromServer::read(&said).unwrap()
+}
+
 pub fn chosen() -> Chosen {
     Chosen {
         extractor: "Youtube".into(),
@@ -166,6 +173,16 @@ impl Party {
                 Do::Over(go) => self.over.push((who, go.turn)),
                 Do::Ask(_) | Do::Close => {}
             }
+        }
+        self.is_counted();
+    }
+
+    /// Nobody plays a table where every turn is over.
+    fn is_counted(&self) {
+        for state in &self.all {
+            let room = state.room();
+            let left = room.turns.iter().any(|turn| !turns::is_over(turn));
+            assert!(left || !room.playing, "nobody is left to sing");
         }
     }
 

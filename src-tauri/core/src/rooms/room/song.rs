@@ -78,15 +78,19 @@ impl State {
             error: None,
         });
         self.song = song;
-        self.room.turns.clear();
-        self.room.playing = false;
+        self.before = None;
+        self.changes_turns(Vec::clear);
+        self.shows_copies();
+        (self.go, self.done, self.copy, self.again) = (None, None, None, None);
+        self.begun = None;
+        vec![Do::Hush]
+    }
+
+    fn shows_copies(&mut self) {
         let ids: Vec<_> = self.room.people.iter().map(|person| person.id).collect();
         for id in ids {
             self.shows_copy(id);
         }
-        (self.go, self.done, self.copy, self.again) = (None, None, None, None);
-        self.begun = None;
-        vec![Do::Hush]
     }
 
     fn shows_copy(&mut self, id: u8) {
@@ -109,7 +113,14 @@ impl State {
             .as_ref()
             .is_some_and(|song| song.number == number && Some(&song.chosen) == chosen.as_ref());
         if same {
-            return Vec::new();
+            // They were at the door again meanwhile.
+            let before = self.before.take();
+            let Some(before) = before.filter(|_| self.room.song.is_none()) else {
+                return Vec::new();
+            };
+            self.room.song = Some(before);
+            self.shows_copies();
+            return vec![Do::Look];
         }
         let song = chosen.and_then(|chosen| {
             let parts = Parts::new(chosen.parts)?;
