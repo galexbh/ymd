@@ -148,7 +148,18 @@ async fn the_real_server_and_the_real_program() {
     }
     since("the three hear Beto");
     tokio::time::sleep(Duration::from_secs(15)).await;
-    ways[2].cut(Duration::from_secs(4)).await;
+    // Dani comes back while Caro is not there, and sees the same time as the others for her.
+    let meanwhile = async {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        ways[3].cut(Duration::from_millis(100)).await;
+        dani.until("lost", |room| room.phase == RoomPhase::Lost)
+            .await;
+        dani.is_in().await;
+        let [ana, dani] = [ana, dani].map(|ymd| ymd.room().people[2].away_until.unwrap());
+        println!("Caro is waited for {} ms more for Dani", dani - ana);
+        assert!((dani - ana).abs() < 2000);
+    };
+    tokio::join!(ways[2].cut(Duration::from_secs(6)), meanwhile);
     let moments = seen(caro);
     caro.is_in().await;
     since("Caro is back");
