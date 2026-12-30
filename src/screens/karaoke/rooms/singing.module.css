@@ -46,7 +46,7 @@
 .sync output {
   grid-column: 1 / -1;
 }
-/* In two lines, for the arrows not to move. */
+/* Under the arrows, that stay where they are whatever it says. */
 .singing .sync output {
   grid-row: 3;
   min-width: 0;
