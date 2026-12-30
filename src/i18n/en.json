@@ -894,7 +894,7 @@
       "easy": "Easy",
       "normal": "Normal",
       "hard": "Hard",
-      "easyHint": "Forgives most of what is out of tune.",
+      "easyHint": "Forgives more when you are out of tune.",
       "normalHint": "Forgives being a little out of tune.",
       "hardHint": "Every note has to be almost exact.",
       "microphone": "Microphone",

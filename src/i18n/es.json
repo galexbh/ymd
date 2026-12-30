@@ -894,7 +894,7 @@
       "easy": "Fácil",
       "normal": "Normal",
       "hard": "Difícil",
-      "easyHint": "Perdona casi toda la desafinación.",
+      "easyHint": "Perdona más al desafinar.",
       "normalHint": "Perdona desafinar un poco.",
       "hardHint": "Cada nota tiene que sonar casi exacta.",
       "microphone": "Micrófono",
