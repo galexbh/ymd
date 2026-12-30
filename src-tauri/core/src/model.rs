@@ -1549,6 +1549,8 @@ pub struct SingVoice {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SingPhase {
+    /// It is being opened. With `remote`, until something of who sings is heard here: they can take
+    /// some seconds to begin.
     Loading,
     Paused,
     Playing,
@@ -1570,7 +1572,7 @@ pub enum SingPause {
     Permission,
     /// Nobody said that the song was still in view.
     Silence,
-    /// The voice of who sings, somewhere else, does not arrive.
+    /// The voice of who sings, somewhere else, no longer arrives. It did before.
     Waiting,
 }
 

@@ -282,7 +282,8 @@ export const api = {
   roomGetSong: () => invoke<void>("room_get_song"),
   /** what the song is sung with, once it is here */
   roomSheet: () => invoke<RoomSheet>("room_sheet"),
-  /** opens the song for the own turn, in pause: from there it goes as one of `karaokeSing` */
+  /** Opens the song for the own turn, in pause: from there it goes as one of `karaokeSing`. If it was
+   * closed after a long pause, this opens it where it was, with its points: nobody gives the run. */
   roomSing: (request: RoomSingRequest) => invoke<SingState>("room_sing", { request }),
   /** whether the others only get the points of whoever sings here */
   roomMute: (muted: boolean) => invoke<void>("room_mute", { muted }),

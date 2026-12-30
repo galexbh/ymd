@@ -171,7 +171,8 @@ pub async fn room_sheet(state: State<'_>) -> CmdResult<RoomSheet> {
     state.rooms.sheet().await
 }
 
-/// Opens the song for the turn of whoever is here. From there it goes as one of `karaoke_sing`.
+/// Opens the song for the turn of whoever is here. From there it goes as one of `karaoke_sing`. If it
+/// was closed after a long pause, this opens it where it was.
 #[tauri::command]
 pub async fn room_sing(
     window: WebviewWindow,

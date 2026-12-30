@@ -894,6 +894,7 @@ export class MockRooms {
       song!.itemId!,
       { name: mine.name, difficulty, microphone, delay },
       (how) => this.sang(number, how),
+      this.mine === number,
     );
     this.mine = number;
     this.turn(number, { state: "singing" });
