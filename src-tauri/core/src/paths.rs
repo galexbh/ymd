@@ -6,6 +6,10 @@
 //! - data dir: history db, download archive, auth/cookies.txt, karaoke, characters, tmp, logs.
 //! - config dir: settings.json.
 
+mod home;
+
+pub use home::{hide, home, without_home};
+
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]

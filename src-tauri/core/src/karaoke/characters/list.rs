@@ -3,7 +3,7 @@
 //! It comes in the same file as its signature. Nothing of it is looked at before the signature is
 //! known to be that of the gallery, and even then what it says has its limits.
 
-use super::data;
+use super::{data, text};
 use crate::model::{CharacterData, CmdResult, CommandError, ErrorCode, KaraokeCharacter};
 use minisign_verify::{PublicKey, Signature};
 use serde::Deserialize;
@@ -145,7 +145,7 @@ fn entry(row: Row) -> CmdResult<Entry> {
     if !is_picture(&small) {
         return Err(wrong("a picture"));
     }
-    let (Some(author), Some(license)) = (data::text(&author), data::text(&license)) else {
+    let (Some(author), Some(license)) = (text::line(&author), text::line(&license)) else {
         return Err(wrong("an author or a license"));
     };
     let data = data::checked(data).map_err(wrong)?;
@@ -277,6 +277,21 @@ mod tests {
         // The list alone, as if nobody signed it.
         why(read(text.as_bytes(), key()));
         why(read(b"<html>", key()));
+    }
+
+    /// The old signatures of minisign are of the text itself. The gallery makes none, so one of those
+    /// is of another place.
+    #[test]
+    fn an_old_kind_of_signature_is_refused() {
+        let file = include_str!("../../../tests/fixtures/gallery/legacy.json");
+        let key = include_str!("../../../tests/fixtures/gallery/legacy.pub");
+        let key = key.lines().last().unwrap();
+        // There is nothing else wrong with it.
+        let Signed { list, signature } = serde_json::from_str(file).unwrap();
+        let signature = Signature::decode(&signature).unwrap();
+        let known = PublicKey::from_base64(key).unwrap();
+        known.verify(list.as_bytes(), &signature, true).unwrap();
+        assert!(why(read(file.as_bytes(), key)).contains("not signed"));
     }
 
     /// Even signed, what it says has to make sense.

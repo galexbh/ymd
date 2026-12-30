@@ -613,6 +613,17 @@ async fn cancel_queued_job_never_starts() {
     assert_eq!(stages, [JobStage::Queued, JobStage::Canceled]);
 }
 
+/// It is what people copy to report it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_error_of_a_download_does_not_say_whose_it_is() {
+    let h = harness(1);
+    let job = h.jobs.enqueue(req("fake://error/home_denied", "mp4-1080"));
+    let failed = h.wait_terminal(&job.await.unwrap().id).await.error.unwrap();
+    assert_eq!(failed.code, ErrorCode::PermissionDenied);
+    let shown = r"Permission denied: '~\\Videos\\clip.mp4.part'";
+    assert!(failed.detail.ends_with(shown), "{}", failed.detail);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn errors_are_classified() {
     let h = harness(4);

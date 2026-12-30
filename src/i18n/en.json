@@ -299,7 +299,7 @@
     },
     "gallery_untrusted": {
       "title": "The gallery could not be verified",
-      "action": "Its signature is not the right one, so ymd does not use it. Try again later. The characters you already have are still here."
+      "action": "What came is old or can't be verified, so ymd does not use it. Try again in a few minutes. The characters you already have are still here."
     },
     "character_failed": {
       "title": "Something failed with the character",
@@ -1127,8 +1127,8 @@
           "body": "Check the commas and the quotes, and leave only the data that the template had."
         },
         "text": {
-          "title": "The name or the author is missing, or is too long",
-          "body": "Write them in character.json, with 40 letters at most each."
+          "title": "The name or the author is missing, or is not valid",
+          "body": "Write them in character.json, with 40 letters at most each and nothing that can't be seen."
         },
         "point": {
           "title": "{{Piece}} can’t be joined there",

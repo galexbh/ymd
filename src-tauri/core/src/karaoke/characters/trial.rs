@@ -5,7 +5,7 @@
 //! What somebody painted is never opened here: that program, apart from ymd and for as long as its
 //! limit, says what is wrong with it or leaves a sheet with nothing else of the original file.
 
-use super::{data, shelf};
+use super::{data, shelf, text};
 use crate::addon::program::{self, Failure, Lines, Silence, PROTOCOL};
 use crate::model::{
     CharacterData, CharacterFault, CharacterPiece, CharacterTrial, CommandError, ErrorCode,
@@ -123,17 +123,21 @@ async fn listen(out: ChildStdout, wrong: &mut Option<Wrong>) -> Result<Option<()
     }
 }
 
-/// Runs it, and closes it if after `limit` it has not said how it ended, whatever it does meanwhile.
+/// Runs it, and closes it if when `limit` ends it has not said how it ended, whatever it does meanwhile.
 /// It is gone when this ends: nothing holds its files nor the folder where it worked.
 async fn run(
     mut command: Command,
-    limit: Duration,
+    limit: impl Future<Output = ()>,
     wrong: &mut Option<Wrong>,
     cancel: impl Future<Output = ()>,
 ) -> Result<(), Failure> {
     let heard = |out| async move {
-        let ended = tokio::time::timeout(limit, listen(out, wrong)).await;
-        ended.unwrap_or_else(|_| Err(failed("took too long")))
+        tokio::select! {
+            // If it ends just in time, it ended.
+            biased;
+            ended = listen(out, wrong) => ended,
+            () = limit => Err(failed("took too long")),
+        }
     };
     program::run(NAME, &mut command, heard, cancel).await
 }
@@ -142,7 +146,7 @@ async fn run(
 pub async fn template(
     exe: &Path,
     out: &Path,
-    limit: Duration,
+    limit: impl Future<Output = ()>,
     cancel: impl Future<Output = ()>,
 ) -> Result<(), Failure> {
     let mut command = crate::process::command(exe);
@@ -158,7 +162,7 @@ pub async fn clean(
     exe: &Path,
     folder: &Path,
     out: &Path,
-    limit: Duration,
+    limit: impl Future<Output = ()>,
     cancel: impl Future<Output = ()>,
 ) -> Result<Result<(), Wrong>, Failure> {
     let mut command = crate::process::command(exe);
@@ -197,7 +201,7 @@ pub fn made(out: &Path) -> Result<Result<Drawn, Wrong>, Failure> {
         license,
         data,
     } = made.map_err(|e| odd(&format!("other data, at column {}", e.column())))?;
-    let (Some(author), Some(license)) = (data::text(&author), data::text(&license)) else {
+    let (Some(author), Some(license)) = (text::line(&author), text::line(&license)) else {
         return Err(odd("no author or no license"));
     };
     let data = data::checked(data).map_err(|what| odd(&format!("{what} as it cannot be")))?;

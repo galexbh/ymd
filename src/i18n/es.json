@@ -299,7 +299,7 @@
     },
     "gallery_untrusted": {
       "title": "La galería no se pudo comprobar",
-      "action": "Su firma no es la que debe, así que ymd no la usa. Vuelve a intentarlo más tarde. Los personajes que ya tienes siguen aquí."
+      "action": "Llegó algo viejo o que no se puede comprobar, así que ymd no lo usa. Vuelve a intentarlo en unos minutos. Los personajes que ya tienes siguen aquí."
     },
     "character_failed": {
       "title": "Algo falló con el personaje",
@@ -1127,8 +1127,8 @@
           "body": "Revisa las comas y las comillas, y deja solo los datos que traía la plantilla."
         },
         "text": {
-          "title": "Falta el nombre o el autor, o es muy largo",
-          "body": "Escríbelos en character.json, con 40 letras como mucho cada uno."
+          "title": "Falta el nombre o el autor, o no vale",
+          "body": "Escríbelos en character.json, con 40 letras como mucho cada uno y sin nada que no se vea."
         },
         "point": {
           "title": "{{Piece}} no se puede unir ahí",

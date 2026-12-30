@@ -6,6 +6,7 @@ use super::output::{read_lines, LINES_WAITING};
 use super::{blocking, now, JobEnv, JobManager, Stop, EMIT_INTERVAL, STDERR_TAIL};
 use crate::diagnostics::{elapsed_ms, kind_name, stage_name, wire_name, MSG_JOB, MSG_STAGE};
 use crate::model::{ErrorCode, JobError, JobId, JobStage, MediaKind, Preset};
+use crate::paths::without_home;
 use crate::process;
 use crate::settings;
 use crate::tmp::{self, job_dir, remove_dir_retrying};
@@ -486,7 +487,7 @@ impl JobManager {
                 Outcome::Stopped => job.stage = JobStage::Canceled,
                 Outcome::Failed(mut err) => {
                     job.stage = JobStage::Error;
-                    err.detail = errors::cap_detail(&err.detail);
+                    err.detail = errors::cap_detail(&without_home(&err.detail));
                     job.error = Some(err);
                 }
             }

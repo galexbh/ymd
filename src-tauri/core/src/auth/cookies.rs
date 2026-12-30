@@ -13,7 +13,7 @@ use crate::deps::Tools;
 use crate::model::{
     CmdResult, CommandError, CookieFileInfo, CookieTestResult, ErrorCode, JobError, NetworkSettings,
 };
-use crate::paths::AppPaths;
+use crate::paths::{without_home, AppPaths};
 use crate::process::run;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashSet};
@@ -580,7 +580,7 @@ pub fn parse_netscape(text: &str) -> anyhow::Result<(u32, Vec<String>)> {
 pub fn classify(stderr: &str) -> JobError {
     JobError {
         code: code_of(stderr),
-        detail: detail_line(stderr),
+        detail: without_home(&detail_line(stderr)),
     }
 }
 

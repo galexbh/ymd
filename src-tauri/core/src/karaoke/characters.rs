@@ -17,6 +17,7 @@ pub mod gallery;
 pub mod list;
 mod send;
 pub mod shelf;
+mod text;
 pub mod trial;
 
 use super::{closing, ready};
@@ -62,6 +63,11 @@ pub trait CharacterEnv: Send + Sync + 'static {
     fn open_folder(&self, folder: &Path) -> CmdResult<()>;
     /// Shows a file in the folder it is in.
     fn show_file(&self, file: &Path) -> CmdResult<()>;
+    /// Ends when the program has had its time ([`LIMIT`]), since this begins to be waited for.
+    fn time_is_up(&self) -> Later<'_, ()> {
+        // Made beforehand, it would also count what the system takes to start the program.
+        Box::pin(async { tokio::time::sleep(LIMIT).await })
+    }
 }
 
 /// The character that somebody is drawing, while ymd is open.
@@ -99,7 +105,8 @@ pub struct Characters {
     /// The folder in `tmp/` where the program leaves its work.
     work: Mutex<Option<JobId>>,
     closing: watch::Sender<bool>,
-    limit: Duration,
+    #[cfg(feature = "test-support")]
+    patient: std::sync::atomic::AtomicBool,
 }
 
 fn failed(why: impl Into<String>) -> CommandError {
@@ -135,11 +142,6 @@ fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Characters {
     pub fn new(env: Arc<dyn CharacterEnv>) -> Arc<Self> {
-        Self::with_limit(env, LIMIT)
-    }
-
-    /// For tests: nobody waits ten seconds for a program that hangs.
-    pub fn with_limit(env: Arc<dyn CharacterEnv>, limit: Duration) -> Arc<Self> {
         Arc::new(Self {
             env,
             changing: Semaphore::new(1),
@@ -148,8 +150,25 @@ impl Characters {
             working: Semaphore::new(1),
             work: Mutex::default(),
             closing: watch::Sender::new(false),
-            limit,
+            #[cfg(feature = "test-support")]
+            patient: Default::default(),
         })
+    }
+
+    /// From now on the time of the program is never up, for the tests of something else: a busy
+    /// computer can need longer.
+    #[cfg(feature = "test-support")]
+    pub fn never_hurry(&self) {
+        self.patient
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn time_is_up(&self) -> Later<'_, ()> {
+        #[cfg(feature = "test-support")]
+        if self.patient.load(std::sync::atomic::Ordering::SeqCst) {
+            return Box::pin(std::future::pending());
+        }
+        self.env.time_is_up()
     }
 
     /// Those that can sing besides the ones of ymd: the downloaded ones, by their name, and the one
@@ -312,7 +331,7 @@ impl Characters {
         let english = self.env.english();
         let made = blocking(move || folder::create(&place, english).map_err(|e| not_made(&e)));
         let made = made.await?;
-        let left = trial::template(&exe, &made, self.limit, self.closed()).await;
+        let left = trial::template(&exe, &made, self.time_is_up(), self.closed()).await;
         let folder = made.clone();
         blocking(move || {
             let explained = left
@@ -386,7 +405,7 @@ impl Characters {
             tokio::fs::create_dir_all(&work)
                 .await
                 .map_err(|e| not_made(&e))?;
-            let cleaned = trial::clean(exe, folder, &work, self.limit, self.closed()).await;
+            let cleaned = trial::clean(exe, folder, &work, self.time_is_up(), self.closed()).await;
             if let Err(wrong) = cleaned.map_err(reason)? {
                 return Ok(Err(wrong));
             }
