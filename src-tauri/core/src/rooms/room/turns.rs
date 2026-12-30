@@ -110,8 +110,38 @@ impl State {
         }
     }
 
-    fn turn(&mut self, turn: u32) -> Option<&mut RoomTurn> {
-        self.room.turns.iter_mut().find(|other| other.turn == turn)
+    fn turn(&self, turn: u32) -> Option<&RoomTurn> {
+        self.room.turns.iter().find(|other| other.turn == turn)
+    }
+
+    /// Every change of the turns goes through here, whatever happened: they play until the last one is
+    /// over, and there is no other place where that has to be remembered.
+    pub(super) fn changes_turns<T>(&mut self, change: impl FnOnce(&mut Vec<RoomTurn>) -> T) -> T {
+        let gives = change(&mut self.room.turns);
+        self.room.playing &= self.room.turns.iter().any(|turn| !is_over(turn));
+        gives
+    }
+
+    fn changes(&mut self, turn: u32, how: impl FnOnce(&mut RoomTurn)) {
+        self.changes_turns(|turns| {
+            if let Some(turn) = turns.iter_mut().find(|other| other.turn == turn) {
+                how(turn);
+            }
+        });
+    }
+
+    /// Leaves out those of `which` that somebody still had to sing, and says whether there were any.
+    fn leaves_out(&mut self, which: impl Fn(&RoomTurn) -> bool) -> bool {
+        let playing = self.room.playing;
+        self.changes_turns(|turns| {
+            let mut any = false;
+            let sings = |turn: &&mut RoomTurn| playing && !is_over(turn) && which(turn);
+            for turn in turns.iter_mut().filter(sings) {
+                (turn.state, turn.score) = (RoomTurnState::Left, None);
+                any = true;
+            }
+            any
+        })
     }
 
     /// Nothing of what somebody sings goes on, if they do.
@@ -160,8 +190,6 @@ impl State {
 
     /// Who sings goes before the table: whoever sees their turn in it can already be heard.
     pub(super) fn tells_table(&mut self) -> Vec<Do> {
-        // Until the last turn is over.
-        self.room.playing = self.current().is_some();
         let table = Do::Tell(ALL, self.table());
         if self.current().map(|turn| turn.who) == self.singer {
             return vec![table];
@@ -172,7 +200,7 @@ impl State {
     /// The host says who will sing, and in which order. Whoever only listens is left out.
     pub fn plan(&mut self, who: &[u8], difficulty: SingDifficulty) -> CmdResult<Vec<Do>> {
         self.commands()?;
-        if self.room.playing {
+        if self.current().is_some() {
             return Err(wrong("they are singing"));
         }
         if self.song.is_none() {
@@ -191,14 +219,14 @@ impl State {
 
     /// Everybody in `who` has still to sing.
     fn sets(&mut self, who: &[u8]) {
-        self.room.turns.clear();
+        let mut set = Vec::new();
         for id in who {
             let person = self.person(*id).filter(|person| !person.listens);
             let Some(name) = person.map(|person| person.name.clone()) else {
                 continue;
             };
             self.turns = self.turns.saturating_add(1);
-            self.room.turns.push(RoomTurn {
+            set.push(RoomTurn {
                 turn: self.turns,
                 who: *id,
                 name,
@@ -206,12 +234,13 @@ impl State {
                 score: None,
             });
         }
+        self.changes_turns(|turns| *turns = set);
     }
 
     /// The host begins with what was planned, or again with the same people.
     pub fn start(&mut self) -> CmdResult<Vec<Do>> {
         self.commands()?;
-        if self.room.playing {
+        if self.current().is_some() {
             return Err(wrong("they are singing"));
         }
         let who: Vec<_> = self.room.turns.iter().map(|turn| turn.who).collect();
@@ -228,25 +257,16 @@ impl State {
     /// The host ends it before the last turn. What was sung stays.
     pub fn stop(&mut self) -> CmdResult<Vec<Do>> {
         self.commands()?;
-        let playing = self.room.playing;
-        for turn in self
-            .room
-            .turns
-            .iter_mut()
-            .filter(|t| playing && !is_over(t))
-        {
-            (turn.state, turn.score) = (RoomTurnState::Left, None);
-        }
+        self.leaves_out(|_| true);
         Ok(self.leaves_table())
     }
 
     /// The host leaves out what somebody had to sing, or is singing.
     pub fn skip(&mut self, turn: u32) -> CmdResult<Vec<Do>> {
         self.commands()?;
-        let playing = self.room.playing;
-        let turn = self.turn(turn).filter(|turn| playing && !is_over(turn));
-        let turn = turn.ok_or_else(|| wrong("there is no such turn"))?;
-        (turn.state, turn.score) = (RoomTurnState::Left, None);
+        if !self.leaves_out(|other| other.turn == turn) {
+            return Err(wrong("there is no such turn"));
+        }
         Ok(self.leaves_table())
     }
 
@@ -309,9 +329,9 @@ impl State {
                 score: points.map(score),
             });
         }
-        (self.room.turns, self.room.difficulty) = (taken, difficulty);
-        self.room.playing = playing;
-        if !playing {
+        (self.room.difficulty, self.room.playing) = (difficulty, playing);
+        self.changes_turns(|turns| *turns = taken);
+        if !self.room.playing {
             self.begun = None;
         }
         let done = self.done.map(|(turn, _)| turn);
@@ -337,25 +357,21 @@ impl State {
 
     /// The song came after the table: the best line of somebody is one of it.
     pub(super) fn fits_table(&mut self, lines: usize) {
-        for score in self.room.turns.iter_mut().filter_map(|t| t.score.as_mut()) {
-            let is_line = |line: &u32| usize::try_from(*line).is_ok_and(|line| line < lines);
-            score.best = score.best.filter(is_line);
-        }
+        self.changes_turns(|turns| {
+            for score in turns.iter_mut().filter_map(|turn| turn.score.as_mut()) {
+                let is_line = |line: &u32| usize::try_from(*line).is_ok_and(|line| line < lines);
+                score.best = score.best.filter(is_line);
+            }
+        });
     }
 
     /// Somebody will not sing what they still had to. What they did stays.
     pub(super) fn leaves(&mut self, id: u8) {
-        if !self.room.playing {
+        if self.room.playing {
+            self.leaves_out(|turn| turn.who == id);
+        } else {
             // It was only a plan.
-            self.room
-                .turns
-                .retain(|turn| turn.who != id || is_over(turn));
-            return;
-        }
-        for turn in &mut self.room.turns {
-            if turn.who == id && !is_over(turn) {
-                (turn.state, turn.score) = (RoomTurnState::Left, None);
-            }
+            self.changes_turns(|turns| turns.retain(|turn| turn.who != id || is_over(turn)));
         }
     }
 
@@ -363,15 +379,14 @@ impl State {
     /// that is still on its way counts. Returns whether they had.
     pub(super) fn renew(&mut self, id: u8) -> bool {
         let number = self.turns.saturating_add(1);
-        let playing = self.room.playing;
-        let mut turns = self.room.turns.iter_mut();
-        let turn = turns.find(|turn| playing && !is_over(turn));
-        let singing = |turn: &&mut RoomTurn| turn.who == id && turn.state == RoomTurnState::Singing;
-        let Some(turn) = turn.filter(singing) else {
+        let singing = |turn: &&RoomTurn| turn.who == id && turn.state == RoomTurnState::Singing;
+        let Some(before) = self.current().filter(singing).map(|turn| turn.turn) else {
             return false;
         };
-        self.again = Some((turn.turn, number));
-        (turn.turn, turn.state, turn.score) = (number, RoomTurnState::Next, None);
+        self.changes(before, |turn| {
+            (turn.turn, turn.state, turn.score) = (number, RoomTurnState::Next, None);
+        });
+        self.again = Some((before, number));
         self.turns = number;
         true
     }
@@ -401,15 +416,12 @@ impl State {
 
     /// For the host, a turn is being sung.
     fn starts(&mut self, turn: u32) -> Vec<Do> {
-        let host = self.is_host();
-        let turn = self.turn(turn);
-        match turn.filter(|turn| host && turn.state == RoomTurnState::Next) {
-            Some(turn) => {
-                turn.state = RoomTurnState::Singing;
-                self.tells_table()
-            }
-            None => Vec::new(),
+        let next = |turn: &RoomTurn| turn.state == RoomTurnState::Next;
+        if !self.is_host() || !self.turn(turn).is_some_and(next) {
+            return Vec::new();
         }
+        self.changes(turn, |turn| turn.state = RoomTurnState::Singing);
+        self.tells_table()
     }
 
     /// Whether that is still what is being sung here.
@@ -472,13 +484,11 @@ impl State {
     }
 
     fn closes(&mut self, from: u8, turn: u32, how: impl FnOnce(&mut RoomTurn)) -> Vec<Do> {
-        let playing = self.room.playing;
-        let mut turns = self.room.turns.iter_mut();
-        let current = turns.find(|turn| playing && !is_over(turn));
-        let Some(current) = current.filter(|now| now.turn == turn && now.who == from) else {
+        let theirs = |now: &RoomTurn| now.turn == turn && now.who == from;
+        if !self.current().is_some_and(theirs) {
             return Vec::new();
-        };
-        how(current);
+        }
+        self.changes(turn, how);
         self.leaves_table()
     }
 
@@ -499,15 +509,13 @@ impl State {
         let closed = self.begun.as_ref().is_some_and(|begun| begun.closed);
         let hears = !closed && self.person(me).is_some_and(|p| p.copy == RoomCopy::Ready);
         // Whoever does not hear them sees at least their points, each time that a line is over.
-        if let Some(turn) = self
-            .turn(go.turn)
-            .filter(|_| !hears && !beat.lines.is_empty())
-        {
-            turn.score = Some(score(Points {
+        if !hears && !beat.lines.is_empty() {
+            let points = Points {
                 points: beat.points,
                 hits: beat.hits,
                 best: beat.best,
-            }));
+            };
+            self.changes(go.turn, |turn| turn.score = Some(score(points)));
         }
         if !closed {
             to_do.push(Do::Hear(go, beat));

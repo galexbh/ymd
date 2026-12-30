@@ -40,8 +40,8 @@ fn orders() -> Receiver<Value> {
 }
 
 /// Somebody sings the notes of the song as they are. Each tenth of a second goes `step` milliseconds
-/// further in it.
-pub fn performs(argv: &[String], step: u64, notes: &str) {
+/// further in it. After a pause that lasts `alone`, it closes as if nobody were there.
+pub fn performs(argv: &[String], step: u64, alone: Option<Duration>, notes: &str) {
     let song = song(argv);
     let total = song["ms"].as_u64().expect("how long it is");
     let sung = |at: u64| {
@@ -53,7 +53,7 @@ pub fn performs(argv: &[String], step: u64, notes: &str) {
     let (mut playing, mut microphone, mut ms) = (false, false, 0);
     let orders = orders();
     say(&json!({ "type": "ready", "protocol": 1, "ms": total }).to_string());
-    let mut next = Instant::now();
+    let (mut next, mut paused) = (Instant::now(), None);
     loop {
         let wait = next.saturating_duration_since(Instant::now());
         match orders.recv_timeout(wait) {
@@ -65,7 +65,11 @@ pub fn performs(argv: &[String], step: u64, notes: &str) {
                 match order["do"].as_str().expect("what to do") {
                     "play" => (playing, microphone) = (true, order["microphone"] == true),
                     "pause" => playing = false,
-                    "seek" => ms = order["ms"].as_u64().expect("where to"),
+                    "seek" => {
+                        // In pause, as when it goes on from where another one was.
+                        ms = order["ms"].as_u64().expect("where to");
+                        say(&json!({ "type": "paused", "ms": ms, "why": "asked" }).to_string());
+                    }
                     "share" => {
                         assert!(share.is_some(), "nobody asked it to share");
                         share = order["on"].as_bool();
@@ -81,12 +85,17 @@ pub fn performs(argv: &[String], step: u64, notes: &str) {
                     next = Instant::now() + TICK;
                 } else if was && !playing {
                     say(&json!({ "type": "paused", "ms": ms, "why": "asked" }).to_string());
+                    paused = Some(Instant::now());
                 }
             }
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {
                 next = Instant::now() + TICK;
                 if !playing {
+                    let lasts = paused.map(|paused: Instant| paused.elapsed());
+                    if alone.zip(lasts).is_some_and(|(most, lasts)| lasts >= most) {
+                        return say(r#"{"type":"error","kind":"silence"}"#);
+                    }
                     continue;
                 }
                 for at in (ms..(ms + step).min(total))

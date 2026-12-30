@@ -68,8 +68,10 @@ struct Inner {
     own: Option<(u32, Own)>,
     /// The entry that the host chose.
     chosen: Option<i64>,
+    /// The last thing that was sung here for others.
+    sung: Option<turn::Run>,
     /// What is heard of who sings somewhere else.
-    heard: Option<turn::Heard>,
+    heard: Option<turn::Run>,
     /// When something of somebody else was opened here for the last time.
     opened: Option<Instant>,
     getting: Option<Getting>,
@@ -106,6 +108,7 @@ impl Live {
             shown: Instant::now(),
             own: None,
             chosen: None,
+            sung: None,
             heard: None,
             opened: None,
             getting: None,
@@ -409,7 +412,7 @@ impl Live {
 impl Inner {
     /// Of a song that is no longer that of the room, nothing is of use.
     fn forgets_song(&mut self) {
-        let now = self.state.song().map(|(number, ..)| number);
+        let now = self.state.last_song();
         self.own.take_if(|(number, _)| Some(*number) != now);
         self.getting.take_if(|getting| Some(getting.number) != now);
     }

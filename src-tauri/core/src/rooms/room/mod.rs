@@ -22,7 +22,7 @@ use super::trust;
 use super::wire::{FromServer, Seat, ToServer, Why, ALL, HOST};
 use crate::karaoke::share::Beat;
 use crate::model::{
-    CommandError, JobId, Room, RoomCopy, RoomOut, RoomPerson, RoomPhase, SingDifficulty,
+    CommandError, JobId, Room, RoomCopy, RoomOut, RoomPerson, RoomPhase, RoomSong, SingDifficulty,
 };
 use people::{person, turns_away, Call, Told};
 use song::{copy_of, Song};
@@ -72,6 +72,8 @@ pub struct State {
     /// Those without a connection, known or not, and until when their place waits.
     away: Vec<(u8, i64)>,
     song: Option<Song>,
+    /// What was shown of it before whoever is here had to call at the door again.
+    before: Option<RoomSong>,
     /// The last number of a song and of a turn.
     songs: u32,
     turns: u32,
@@ -89,6 +91,26 @@ pub struct State {
     copy: Option<(u32, say::Copy, Option<f64>)>,
 }
 
+/// A room of which nothing is known.
+fn empty(room_id: JobId, server: String) -> Room {
+    Room {
+        room_id,
+        phase: RoomPhase::Connecting,
+        server,
+        me: HOST,
+        host: false,
+        ends_at: 0,
+        invitation: None,
+        people: Vec::new(),
+        knocks: Vec::new(),
+        song: None,
+        difficulty: SingDifficulty::Normal,
+        turns: Vec::new(),
+        playing: false,
+        muted: false,
+    }
+}
+
 fn wrong(why: &str) -> CommandError {
     CommandError::unknown(why)
 }
@@ -97,27 +119,11 @@ impl State {
     /// `invitation` is only of who opens it: the host.
     pub fn new(server: String, invitation: Option<String>, mine: &Card) -> Self {
         let mine = trust::card(mine);
-        let host = invitation.is_some();
-        let room = Room {
-            room_id: JobId::new_v4(),
-            phase: RoomPhase::Connecting,
-            server,
-            me: HOST,
-            host,
-            ends_at: 0,
-            invitation,
-            people: if host {
-                vec![person(HOST, &mine, RoomCopy::Missing)]
-            } else {
-                Vec::new()
-            },
-            knocks: Vec::new(),
-            song: None,
-            difficulty: SingDifficulty::Normal,
-            turns: Vec::new(),
-            playing: false,
-            muted: false,
-        };
+        let mut room = empty(JobId::new_v4(), server);
+        if invitation.is_some() {
+            room.people.push(person(HOST, &mine, RoomCopy::Missing));
+        }
+        (room.host, room.invitation) = (invitation.is_some(), invitation);
         Self {
             room,
             mine,
@@ -127,6 +133,7 @@ impl State {
             listens: None,
             away: Vec::new(),
             song: None,
+            before: None,
             songs: 0,
             turns: 0,
             singer: None,
@@ -142,10 +149,17 @@ impl State {
         &self.room
     }
 
-    /// The number of the song, which one it is, and what it is sung with, once it is all here.
+    /// The number of the song, which one it is, and what it is sung with, once it is all here. There is
+    /// none at the door.
     pub fn song(&self) -> Option<(u32, &Chosen, Option<&Arc<Sheet>>)> {
-        let song = self.song.as_ref()?;
+        let song = self.song.as_ref().filter(|_| self.room.song.is_some())?;
         Some((song.number, &song.chosen, song.sheet.as_ref()))
+    }
+
+    /// The number of the song that whoever is here has, although they are at the door again: it can still
+    /// be that of the room when they come in.
+    pub fn last_song(&self) -> Option<u32> {
+        self.song.as_ref().map(|song| song.number)
     }
 
     fn is_in(&self) -> bool {
@@ -187,10 +201,9 @@ impl State {
                 self.away = away.into_iter().map(|id| (id, until)).collect();
                 self.comes_in(you, &people, door)
             }
-            FromServer::Wait => {
-                self.room.phase = RoomPhase::Waiting;
-                Vec::new()
-            }
+            // The host calls at no door.
+            FromServer::Wait if self.is_host() => Vec::new(),
+            FromServer::Wait => self.waits(),
             FromServer::Unknock { call } => {
                 self.calls.retain(|other| other.call != call);
                 self.room.knocks.retain(|knock| knock.call != call);
@@ -225,6 +238,25 @@ impl State {
             // Who calls comes through `knock`, once their card is open.
             FromServer::Knock { .. } | FromServer::Here | FromServer::Other => Vec::new(),
         }
+    }
+
+    /// Whoever is here is at the door, also if they were in before: then the server lost the room. They
+    /// know as much of it as anybody who calls.
+    fn waits(&mut self) -> Vec<Do> {
+        let server = std::mem::take(&mut self.room.server);
+        let before = self.room.song.take();
+        self.room = Room {
+            phase: RoomPhase::Waiting,
+            muted: self.room.muted,
+            ..empty(self.room.room_id, server)
+        };
+        // With the same song, what they have of it is still of use.
+        self.before = before.or(self.before.take());
+        self.told.clear();
+        self.away.clear();
+        (self.seat, self.go, self.begun) = (None, None, None);
+        (self.done, self.again) = (None, None);
+        vec![Do::Hush]
     }
 
     /// The server lost the room, and this is another one with the same name: nobody is who they were.
