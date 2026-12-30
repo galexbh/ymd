@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import drape from "../../../assets/stage/drape.webp";
 import props from "../../../assets/stage/props.webp";
 import sky from "../../../assets/stage/sky.webp";
 import type { KaraokeNote, KaraokePulse } from "../../../ipc/types";
-import type { Singer } from "../singer";
-import { castOf } from "./characters";
+import type { Heard } from "../singer";
+import { useCast } from "./characters";
 import type { Box } from "./layout";
 import { Pace, watch } from "./pace";
-import { picture } from "./pictures";
+import { drawingOf, picture } from "./pictures";
 import { Show, type Scene } from "./show";
 import type { Streak } from "./streak";
 import { Painter, type Pictures } from "./painter";
@@ -31,10 +31,11 @@ export function Theater({
   streak,
   cover,
   decor,
+  alone = false,
   onSlow,
   children,
 }: {
-  singer: Singer;
+  singer: Heard;
   notes: KaraokeNote[];
   /** null until it is known, or if it can't be */
   pulse: KaraokePulse | null;
@@ -46,9 +47,11 @@ export function Theater({
   cover: string | null;
   /** false: only the characters */
   decor: boolean;
+  /** a smaller one, for a character that is being tried: it has no notes */
+  alone?: boolean;
   onSlow: () => void;
   /** the notes; they are not there when nobody sings */
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [box, setBox] = useState<Box | null>(null);
@@ -71,18 +74,18 @@ export function Theater({
     if (pulse) show.hear(pulse);
   }, [show, pulse]);
 
-  const characters = useMemo(() => castOf(cast), [cast]);
+  const characters = useCast(cast);
   const [pictures, setPictures] = useState<Omit<Pictures, "cover"> | null>(null);
   useEffect(() => {
     if (!canvas.current?.getContext("2d")) return;
     let gone = false;
     const seats = characters.map(async (one) => ({
       data: one.data,
-      image: await picture(one.picture),
+      image: await drawingOf(one),
     }));
     Promise.all([Promise.all(seats), decor ? loadArt() : null]).then(
       ([seats, art]) => gone || setPictures({ seats, art }),
-      // They come with ymd: without them there are still the notes.
+      // One that can't be read gives way to one of ymd, and that is another cast.
       () => {},
     );
     return () => {
@@ -108,7 +111,7 @@ export function Theater({
     const el = canvas.current;
     const x = el?.getContext("2d");
     if (!el || !x) return;
-    const made = new Painter(el, x, singer, show, notes, pace, () => slow.current());
+    const made = new Painter(el, x, singer, show, notes, pace, () => slow.current(), alone);
     painter.current = made;
     const fit = () => setBox(made.fit().notes);
     fit();
@@ -119,15 +122,15 @@ export function Theater({
       made.close();
       painter.current = null;
     };
-  }, [singer, show, notes, pace]);
+  }, [singer, show, notes, pace, alone]);
   useEffect(() => {
     if (pictures) painter.current?.dress({ ...pictures, cover: poster });
-  }, [pictures, poster, singer, show, notes, pace]);
+  }, [pictures, poster, singer, show, notes, pace, alone]);
 
   return (
     <div className={s.theater} data-testid="stage" data-scene={at} data-decor={decor}>
       <canvas ref={canvas} className={s.canvas} aria-hidden="true" />
-      {scene.at !== "turn" && scene.at !== "results" && (
+      {!alone && scene.at !== "turn" && scene.at !== "results" && (
         <div className={s.notes} style={box ? place(box) : undefined}>
           {children}
         </div>

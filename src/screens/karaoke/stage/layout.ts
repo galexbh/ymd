@@ -45,6 +45,14 @@ const ROOMY = 330;
 
 const spots = (xs: number[], y: number, h: number): Spot[] => xs.map((x) => ({ x, y, h }));
 
+/** A smaller stage, for one character and nothing else. */
+export function aloneIn(w: number, h: number): Layout {
+  const whole = layoutOf(w, h, 0);
+  const tall = Math.min(h * 0.72, w / 2 / REACH.left);
+  const lead = { x: w / 2, y: whole.lead.y, h: tall };
+  return { ...whole, lead, winner: lead, poster: null, posterAtEnd: null };
+}
+
 export function layoutOf(w: number, h: number, waiting: number): Layout {
   const valance = Math.min(46, h * 0.1);
   const floor = Math.min(96, h * 0.22);

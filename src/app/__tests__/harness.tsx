@@ -5,6 +5,7 @@ import App from "../../App";
 import { setupI18n } from "../../i18n";
 import { installMockBackend, type MockBackend, type MockBackendOptions } from "../../ipc/mock";
 import { useToasts } from "../../ui";
+import { resetCharactersStore } from "../../store/characters";
 import { resetDepsStore } from "../../store/deps";
 import { resetHistoryStore } from "../../store/history";
 import { resetJobsStore } from "../../store/jobs";
@@ -31,6 +32,7 @@ export function resetStores() {
   resetSeparationsStore();
   resetKaraokeStore();
   resetSingingStore();
+  resetCharactersStore();
   resetTelegramStore();
   resetPendingStore();
   resetNav();

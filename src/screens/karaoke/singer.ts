@@ -70,6 +70,9 @@ const isPlaying = ({ state, error }: SingerView) => state?.phase === "playing" &
 type Timer = ReturnType<typeof setTimeout>;
 type Follow = (frame?: number) => void;
 
+/** What the stage needs of somebody who sings. */
+export type Heard = Pick<Singer, "view" | "voices" | "onFrame" | "heard" | "loudness">;
+
 /** Two frames closer than this are one. In a screen that shows 120 a second nobody sees the other half
  * of them, and drawing them takes as much again. */
 export const FRAME_MS = 9;

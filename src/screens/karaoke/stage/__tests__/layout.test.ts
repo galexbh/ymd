@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { CHARACTERS } from "../characters";
+import { INCLUDED } from "../../../../store/characters";
 import { REST } from "../gestures";
-import { REACH, layoutOf, type Box, type Spot } from "../layout";
+import { REACH, aloneIn, layoutOf, type Box, type Spot } from "../layout";
 import { assemble } from "../skeleton";
 
 // What is left for the theater in each window: 880×560, 1180×760, 1920×1080, and with large text.
@@ -55,7 +55,21 @@ it("who sings is the one that shrinks when there is little room", () => {
   expect(new Set(heights.map(({ notes }) => notes.w)).size).toBe(1);
 });
 
-it.each(CHARACTERS)("$id fits in the room that the layout gives", ({ data }) => {
+it.each([
+  [364, 336],
+  [406, 512],
+  [560, 224],
+])("whoever is alone in %i×%i is in the middle, whole and big", (w, h) => {
+  const { lead, waiting } = aloneIn(w, h);
+  expect(lead.x).toBe(w / 2);
+  expect(lead.x - REACH.left * lead.h).toBeGreaterThanOrEqual(0);
+  expect(lead.y - lead.h).toBeGreaterThanOrEqual(0);
+  expect(lead.y).toBeLessThanOrEqual(h);
+  expect(lead.h).toBeGreaterThanOrEqual(Math.min(0.7 * h, (0.45 * w) / REACH.left));
+  expect(waiting).toEqual([]);
+});
+
+it.each(INCLUDED)("$id fits in the room that the layout gives", ({ data }) => {
   const placed = assemble(data, REST);
   const reach = placed.map(({ piece, x }) => {
     const { w, scale } = data.pieces[piece];

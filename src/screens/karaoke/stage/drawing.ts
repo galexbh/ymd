@@ -1,5 +1,6 @@
 // The paper of a character on a canvas: its pieces, and the face, that ymd draws.
 import type { Character, Piece, Point } from "./characters";
+import { fitOf } from "./extent";
 import type { Pose } from "./gestures";
 import { clamp } from "./motion";
 import { assemble, type Placed } from "./skeleton";
@@ -30,11 +31,14 @@ export function shrink(image: HTMLImageElement, scale: number): Sheet {
   return { image: small, scale };
 }
 
-/** Pixels of the screen that a pixel of the picture takes in somebody this tall. */
-export const sizeOf = (who: Character, height: number) =>
-  (height / who.tall) * who.pieces.torso.scale;
+/** What a unit of a character measures on the screen, in a place for somebody this tall. */
+const unitOf = (who: Character, height: number) => (height / who.tall) * fitOf(who);
 
-/** A character with its feet at a place, as tall as asked. */
+/** Pixels of the screen that a pixel of the picture takes in that place. */
+export const sizeOf = (who: Character, height: number) =>
+  unitOf(who, height) * who.pieces.torso.scale;
+
+/** A character with its feet at a place, as tall as asked if it is not too big for it. */
 export function drawCharacter(
   x: Canvas,
   sheet: Sheet,
@@ -44,7 +48,7 @@ export function drawCharacter(
   height: number,
   shadow: string,
 ) {
-  const unit = height / who.tall;
+  const unit = unitOf(who, height);
   x.save();
   x.translate(feet.x, feet.y);
   x.scale(unit, unit);

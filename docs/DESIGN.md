@@ -239,12 +239,21 @@ With a microphone, a theater of cut paper takes the upper part, and a character 
 
 - It is only on this screen, and only while somebody sings or has just sung. Nothing moves in a pause, and after the results it rests in some seconds.
 - It is an extra for the eyes. What it says is also in text, it changes no points, and **Sin escenario** takes it away.
-- The notes hang in front of it as a sheet of paper, and the lyrics have a band of their own. When there is little room, the character shrinks; the text never does.
+- The notes hang in front of it as a sheet of paper, and the lyrics have a band of their own. When there is little room, the character shrinks; the text never does. One that takes more room than the two of ymd is drawn smaller.
 - The lamps change their light with the beat, by little and never more than three times a second. Nothing blinks, shakes or covers the screen, except the curtain between two turns.
 - With reduced motion it is a still picture, that changes only with a turn, the lights or the results.
 - If the computer can't keep 40 frames a second, the scenery goes first and then the characters, and a line says so.
 - Everything is paper: flat pieces with a cream edge and a soft shadow, in the violets, corals, pinks and golds of `--sing-*`. No gradients on the pieces, and no sacred symbols as ornament.
 - A character celebrates and cheers. It never makes fun of a line that went away.
+
+#### The window of characters
+Where each one chooses who acts for them. The characters are what one looks at, and the rest is as quiet as any dialog of ymd:
+
+- Each one is whole on a bit of stage: a night, a moon and a floor, flat and from `--sing-*`, the same in both themes. Around it there is only a name and one muted line. The moon is lit for the one that is chosen, that also has the accent border and a check.
+- They are still. One waves and sways while somebody looks at it, for less than five seconds, and never with reduced motion. The only stage here is the one of **Crear el mío**, for the character that is being tried.
+- Choosing is one click and it is done: nothing closes, and there is nothing to accept.
+- The window measures the same in all its views, so **Volver** and **Listo** stay where they were.
+- What others wrote, a name or an author, is text on one line, cut with an ellipsis; the card of the character has all of it.
 
 ## Browser extension
 
@@ -260,7 +269,7 @@ The popup and the welcome page import the app's `base.css` and tokens, so a toke
 - Don't add a second accent, a green "success", or red for anything but failure and irreversible actions.
 - Don't put glass on glass, or on anything that repeats.
 - Don't animate, smooth or estimate progress. A song being sung is the exception.
-- Don't take the motion of the karaoke stage anywhere else.
+- Don't take the motion of the karaoke stage anywhere else than the window of characters.
 - Don't tell states or selection apart by colour alone.
 - Don't use capitals, tracking or a type size above the headline.
 - Don't add webfonts, icons from another set, emoji, or third-party marks such as YouTube's logo.

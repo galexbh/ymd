@@ -113,6 +113,8 @@ describe("Antes de cantar", () => {
     const pick = () => screen.getByRole("button", { name: /^Personaje de Ana/ });
     expect(pick()).toHaveAccessibleName("Personaje de Ana: Kiri");
     await user.click(pick());
+    await user.click(screen.getByRole("radio", { name: "Amate" }));
+    await user.click(screen.getByRole("button", { name: "Listo" }));
     expect(pick()).toHaveAccessibleName("Personaje de Ana: Amate");
     await user.click(screen.getByRole("button", { name: "Agregar a alguien" }));
     // Nobody has written their name yet, and there is somebody to see.

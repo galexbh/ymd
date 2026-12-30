@@ -183,6 +183,41 @@ for (const colorScheme of ["light", "dark"] as const) {
     await shot("buscar");
   });
 
+  test(`personajes — ${colorScheme}`, async ({ page, app }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.clock.install({ time: T0 });
+    await app.open({ scenario: "ready", speed: 1, karaoke: "songs" });
+    await page.clock.runFor(500);
+    const shot = async (name: string, drawings: number) => {
+      await page.mouse.move(0, 0);
+      await expect(page.locator("dialog canvas[data-drawn]")).toHaveCount(drawings);
+      await expect(page).toHaveScreenshot(`personajes-${name}-${colorScheme}.png`);
+    };
+    const press = (name: string) =>
+      page.getByRole("dialog").getByRole("button", { name, exact: true }).click();
+
+    await page.getByTestId("nav-karaoke").click();
+    await page.getByRole("button", { name: /^Taller Kirie/ }).click();
+    await page.getByRole("textbox", { name: /turno 1$/ }).fill("Ana");
+    await page.getByRole("button", { name: /^Personaje de Ana/ }).click();
+    await page.getByRole("radio", { name: "Amate" }).check();
+    await shot("tuyos", 5);
+    await press("Ver más");
+    await page.clock.runFor(800);
+    await expect(page.getByRole("button", { name: "Descargar a Sol" })).toBeVisible();
+    await shot("galeria", 4);
+    await press("Ficha de Sol");
+    await shot("ficha", 1);
+    await press("Volver");
+    await press("Volver");
+    await press("Crear el mío");
+    await mock(page, (be) => be.karaoke.characters.setFault("edge", "armR"));
+    await press("Probar mi carpeta");
+    await page.clock.runFor(600);
+    await expect(page.getByText("Déjale un poco de aire.")).toBeVisible();
+    await shot("crear", 0);
+  });
+
   test(`ajustes — red — ${colorScheme}`, async ({ page, app }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.clock.install({ time: T0 });
