@@ -660,6 +660,59 @@ async fn removing_karaoke_leaves_the_songs() {
     assert!(folder.join("voice.opus").is_file());
 }
 
+/// Somebody draws a character. While the program reads it nothing takes that program nor its work
+/// away, and what has to be opened goes to the window.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_character_is_read_and_sent() {
+    if karaoke::program(Platform::current()).is_none() {
+        return;
+    }
+    let home = Home::new();
+    let bin = home.root.join("bin");
+    let program = bin.join(exe_name("ymd-karaoke"));
+    std::fs::copy(FAKE, &program).unwrap();
+    home.note_karaoke();
+    // The first time that it runs, the system may look at it for longer than ymd waits.
+    std::process::Command::new(&program).output().unwrap();
+    let half = home.root.join("data/characters/xolo-1.png.new");
+    std::fs::create_dir_all(half.parent().unwrap()).unwrap();
+    std::fs::write(&half, "half a sheet").unwrap();
+    let (app, shell) = home.open();
+    // What a crash left.
+    assert!(!half.exists());
+
+    let place = home.root.join("Videos");
+    let folder = app.characters.template(place.clone()).await.unwrap();
+    // The language of the system.
+    assert_eq!(folder, place.join("Mi personaje"));
+    app.characters.try_out(folder.clone()).await.unwrap();
+    app.characters.send().await.unwrap();
+    let opened = std::mem::take(&mut *shell.opened.lock().unwrap());
+    assert_eq!(opened.len(), 3, "{opened:?}");
+    assert_eq!(opened[0], folder.to_string_lossy());
+    assert!(opened[1].starts_with("https://github.com/Sakuori/ymd-skins/issues/new?"));
+    assert_eq!(opened[2], folder.join("sheet.png").to_string_lossy());
+
+    let script = "{\"type\":\"ready\",\"protocol\":1}\nhang";
+    std::fs::write(bin.join("character"), script).unwrap();
+    let characters = Arc::clone(&app.characters);
+    let trial = tokio::spawn(async move { characters.try_out(folder).await });
+    let works = || app.characters.ids().into_iter().next();
+    wait_for("the program", || {
+        works().is_some_and(|id| home.tmp(&id.to_string()).exists())
+    })
+    .await;
+    let work = home.tmp(&works().unwrap().to_string());
+    std::fs::write(&half, "half a sheet").unwrap();
+    app.sweep_temporaries();
+    assert!(work.exists() && !half.exists());
+    let refused = app.remove_tool(DepId::Karaoke).await;
+    let why = refused.expect_err("it is in use").detail;
+    assert!(why.contains("while it is in use"), "{why}");
+    app.shutdown().await;
+    assert!(trial.await.unwrap().is_err() && !work.exists());
+}
+
 /// It says what is to be downloaded, all together, or that there is none for this system.
 #[tokio::test]
 async fn a_song_is_not_prepared_without_the_program() {

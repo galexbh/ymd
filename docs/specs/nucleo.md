@@ -25,7 +25,7 @@ Cada módulo del núcleo usa los de su capa o los de abajo, y nunca en círculo:
 | 2. Configuración | `settings`, `diagnostics`                                |
 | 1. Base          | `model`, `paths`, `process`, `tmp`, `timers`, `open_url` |
 
-El núcleo habla con el exterior por ocho interfaces. Siete son de quien las usa: `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `TelegramEnv`, `SecretStore` y `KeyStore`. La otra es `app::Shell`, la ventana: le da los avisos, el idioma del sistema y el portapapeles mientras se ve.
+El núcleo habla con el exterior por nueve interfaces. Ocho son de quien las usa: `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `CharacterEnv`, `TelegramEnv`, `SecretStore` y `KeyStore`. La otra es `app::Shell`, la ventana: le da los avisos, el idioma del sistema y el portapapeles mientras se ve, y abre las páginas y las carpetas que pide el núcleo.
 
 ## Requisitos
 

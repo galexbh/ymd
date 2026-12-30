@@ -12,6 +12,7 @@ use crate::deps::translator::Translator;
 use crate::deps::Tools;
 use crate::history::History;
 use crate::jobs::{JobEnv, JobManager};
+use crate::karaoke::characters::CharacterEnv;
 use crate::karaoke::{Karaoke, KaraokeEnv};
 use crate::model::{
     CmdResult, CommandError, EnqueueRequest, Job, JobId, KaraokePrep, PendingJob, Preset,
@@ -24,11 +25,11 @@ use crate::telegram::key::{KeyStore, SystemKeys};
 use crate::telegram::{Later, Telegram, TelegramEnv};
 use crate::transcribe::{TranscriptEnv, Transcripts};
 use crate::ytdlp::progress::SavedFile;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 
 /// Everything but the job queue, the add-ons and Telegram, which run on top of it (see the `JobEnv`,
-/// `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv` and `TelegramEnv` impls).
+/// `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `CharacterEnv` and `TelegramEnv` impls).
 pub struct Core {
     pub shell: Arc<dyn Shell>,
     pub deps: tokio::sync::RwLock<Arc<DepsManager>>,
@@ -400,6 +401,31 @@ impl KaraokeEnv for Core {
     }
     fn check(&self, check: &SoundCheck) {
         self.shell.emit(Event::KaraokeCheck(check));
+    }
+}
+
+/// What the characters of Karaoke see of the live app.
+impl CharacterEnv for Core {
+    fn karaoke(&self) -> addon::Later<'_, KaraokeProgram> {
+        Box::pin(Core::karaoke(self))
+    }
+    fn english(&self) -> bool {
+        Core::english(self)
+    }
+    fn tmp_dir(&self) -> PathBuf {
+        self.paths().tmp_dir()
+    }
+    fn characters_dir(&self) -> PathBuf {
+        self.paths().characters_dir()
+    }
+    fn open_page(&self, page: &str) -> CmdResult<()> {
+        self.shell.open_page(page)
+    }
+    fn open_folder(&self, folder: &Path) -> CmdResult<()> {
+        self.shell.open_folder(folder)
+    }
+    fn show_file(&self, file: &Path) -> CmdResult<()> {
+        self.shell.show_file(file)
     }
 }
 
