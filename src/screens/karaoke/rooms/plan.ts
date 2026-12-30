@@ -62,7 +62,9 @@ const PLACES = 8;
 export function planOf(w: number, h: number, people: number, ticket: boolean): Plan {
   const crowd = people > 5;
   const opening = clamp(w * (crowd ? 0.11 : 0.16), 76, crowd ? 190 : 270);
-  const door = ticket ? clamp(w * 0.2, 190, 272) : clamp(w * (crowd ? 0.07 : 0.12), 48, 190);
+  // With nothing to press, as wide as the door is; a crowd leaves less.
+  const alone = crowd ? clamp(w * 0.07, 48, 190) : clamp(Math.max(w * 0.12, h * 0.31), 48, 272);
+  const door = ticket ? clamp(w * 0.2, 190, 272) : alone;
   const rest = w - opening - door;
   const roomy = Math.floor(rest / clamp(w / 7, 128, 200));
   const slots = Math.max(people, Math.min(PLACES, roomy), 1);
