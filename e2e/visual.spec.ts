@@ -1,7 +1,7 @@
 // Visual snapshots of the first viewport (Recibir), Add-ons and Ajustes, in both themes.
 // The page clock is faked so the mock's simulated downloads stop at the same instant every run.
 import type { Page } from "@playwright/test";
-import { expect, test, troubleChat } from "./fixtures";
+import { expect, mock, test, troubleChat } from "./fixtures";
 
 const T0 = new Date("2026-10-08T15:00:00Z");
 
@@ -119,9 +119,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     /** Its last lines and its end. All of the song is a minute of frames, and a computer without a
      * graphics card takes too long to show them. */
     const end = async () => {
-      await page.evaluate(() => {
-        const be = window.__YMD_MOCK__!;
-        const { runId } = be.snapshot().karaoke.sing!;
+      await mock(page, (be) => {
+        const { runId } = be.snapshot().karaoke.sing;
         be.karaoke.handle("karaoke_order", { runId, order: { do: "seek", ms: 50_000 } });
       });
       await page.clock.runFor(14_000);

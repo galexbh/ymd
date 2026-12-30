@@ -35,6 +35,17 @@ export async function openApp(page: Page, opts: OpenOptions = {}): Promise<void>
   await page.waitForFunction(() => Boolean(window.__YMD_MOCK__));
 }
 
+interface Mock {
+  snapshot: () => { karaoke: { sing: { runId: string } } };
+  karaoke: {
+    handle: (command: string, args: object) => unknown;
+    setPerson: (person: { sings: string[] }) => void;
+  };
+}
+/** Does something in the backend of the page. */
+export const mock = async (page: Page, does: (be: Mock) => void) =>
+  page.evaluate(`(${does.toString()})(window.__YMD_MOCK__)`);
+
 /** The name of the focused control if something floats over it; null if it is in sight. */
 export const covered = (page: Page): Promise<string | null> =>
   page.evaluate(() => {

@@ -1,23 +1,12 @@
 // The stage in a real browser: nobody covers what is read, the turns, and with less motion. Time only
 // goes when it is told to, so the stage is never too slow for the computer that runs this.
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, mock, test } from "./fixtures";
 
 const T0 = new Date("2026-07-14T12:00:00");
 const start = (page: Page) => page.getByRole("button", { name: "Empezar", exact: true });
 const scene = (page: Page, at: string) =>
   expect(page.getByTestId("stage")).toHaveAttribute("data-scene", at);
-
-interface Mock {
-  snapshot: () => { karaoke: { sing: { runId: string } } };
-  karaoke: {
-    handle: (command: string, args: object) => unknown;
-    setPerson: (person: { sings: string[] }) => void;
-  };
-}
-/** Does something in the backend of the page. */
-const mock = async (page: Page, does: (be: Mock) => void) =>
-  page.evaluate(`(${does.toString()})(window.__YMD_MOCK__)`);
 
 /** It opens, and «3, 2, 1». */
 async function opens(page: Page) {
