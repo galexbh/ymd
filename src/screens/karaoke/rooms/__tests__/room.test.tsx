@@ -2,6 +2,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../../ipc/commands";
+import { useDeps } from "../../../../store/deps";
 import { useNav } from "../../../../store/nav";
 import { useSinging } from "../../../../store/singing";
 import { button, enterRoom, none, press, readyRoom, wait, withSong } from "./inRoom";
@@ -311,6 +312,89 @@ describe("the room for who came", () => {
     expect(within(desk()).queryByRole("alert")).toBeNull();
   });
 
+  describe("without the Separator", () => {
+    const SAYS = /desde YouTube, junto con el Separador \(\d+.*MiB\)\./;
+    const installing = () =>
+      within(desk()).queryByText("Instalando lo que falta. La canción seguirá sola");
+    async function without() {
+      const room = await enterRoom({ host: false });
+      await act(() => useDeps.getState().remove("separator"));
+      await room.others((rooms) => rooms.hostSong());
+      await wait(500);
+      return room;
+    }
+
+    it("says it before, and one button brings both", async () => {
+      const { asked } = await without();
+      expect(desk()).toHaveTextContent(SAYS);
+      expect(main()).toEqual(["Descargar y preparar"]);
+      press("Descargar y preparar");
+      await wait(100);
+      expect(installing()).toBeVisible();
+      expect(none("Descargar y preparar")).toBe(true);
+      expect(asked("room_get_song")).toEqual([]);
+      // Leaving the room on screen does not leave it half done.
+      act(() => useNav.getState().navigate("receive"));
+      await wait(10_000);
+      expect(asked("deps_install")).toEqual([{ id: "separator" }]);
+      expect(asked("room_get_song")).toHaveLength(1);
+      act(() => useNav.getState().openOnline("room"));
+      await wait(60_000);
+      expect(desk()).toHaveTextContent("Ya la tienes. Falta Sam.");
+    });
+
+    it("can be stopped, and the button is there again", async () => {
+      const { asked } = await without();
+      press("Descargar y preparar");
+      await wait(100);
+      press("Cancelar: La Retreta - Barrilete");
+      await wait(1000);
+      expect(installing()).toBeNull();
+      expect(button("Descargar y preparar")).toHaveFocus();
+      expect(desk()).toHaveTextContent(SAYS);
+      await wait(60_000);
+      expect(asked("room_get_song")).toEqual([]);
+    });
+
+    it("says why it could not be installed, and tries again", async () => {
+      const { be, asked } = await without();
+      be.setDepFails("separator", true);
+      press("Descargar y preparar");
+      await wait(20_000);
+      const alert = within(desk()).getByRole("alert");
+      expect(alert).toHaveTextContent("No se pudo instalar Separador");
+      expect(asked("room_get_song")).toEqual([]);
+      be.setDepFails("separator", false);
+      fireEvent.click(within(alert).getByRole("button", { name: /^Reintentar/ }));
+      await wait(20_000);
+      expect(asked("room_get_song")).toHaveLength(1);
+    });
+
+    it("does not get a song that is no longer the one", async () => {
+      const { others, asked } = await without();
+      press("Descargar y preparar");
+      await wait(100);
+      await others((rooms) => rooms.hostSong("La Retreta - Papalote"));
+      await wait(20_000);
+      expect(installing()).toBeNull();
+      expect(asked("room_get_song")).toEqual([]);
+      expect(desk()).toHaveTextContent("La descarga tu ymd desde YouTube. Tarda unos minutos.");
+    });
+
+    it("leads to Add-ons when ymd knows it only at the end", async () => {
+      const { others } = await enterRoom({ host: false });
+      await others((rooms) => [rooms.hostSong(), rooms.setGetFails("separator_missing")]);
+      await wait(500);
+      press("Descargar y preparar");
+      await wait(6000);
+      const alert = within(desk()).getByRole("alert");
+      expect(alert).toHaveTextContent("Instálalo en Add-ons y vuelve a intentarlo.");
+      fireEvent.click(within(alert).getByRole("button", { name: "Abrir Add-ons" }));
+      await wait();
+      expect(screen.getByRole("heading", { level: 1, name: "Add-ons" })).toBeVisible();
+    });
+  });
+
   it("only prepares one that is in the catalog", async () => {
     const { others } = await enterRoom({ host: false });
     await others((rooms) => rooms.hostSong("Taller Kirie - Noche de papel"));
@@ -417,7 +501,9 @@ describe("the own microphone", () => {
 
   it("is not needed to be heard by nobody", async () => {
     const { asked, be } = await enterRoom();
-    fireEvent.click(screen.getByRole("switch", { name: /^Que no me oigan/ }));
+    const mute = screen.getByRole("switch", { name: /^Que no me oigan/ });
+    expect(mute.closest("label")).toHaveTextContent("Solo mandas tus notas y tus puntos.");
+    fireEvent.click(mute);
     await wait();
     expect(asked("room_mute")).toEqual([{ muted: true }]);
     expect(be.snapshot().rooms.room?.muted).toBe(true);

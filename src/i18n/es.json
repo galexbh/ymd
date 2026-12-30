@@ -159,7 +159,7 @@
     },
     "separator_missing": {
       "title": "Falta el Separador",
-      "action": "Instálalo en Add-ons y vuelve a separar el archivo."
+      "action": "Instálalo en Add-ons y vuelve a intentarlo."
     },
     "separate_failed": {
       "title": "No se pudo separar la voz",
@@ -250,12 +250,12 @@
       "action": "Reintenta. Si vuelve a fallar, copia el detalle técnico si necesitas reportarlo."
     },
     "cloudflare_denied": {
-      "title": "Cloudflare no te dio permiso",
-      "action": "Vuelve a conectar y pulsa Autorizar en la página que se abre."
+      "title": "ymd no recibió el permiso",
+      "action": "Vuelve a intentarlo y dáselo en la página de Cloudflare."
     },
     "cloudflare_permission": {
       "title": "El permiso de Cloudflare no alcanza",
-      "action": "Crea otro con los permisos que ymd te indica, para la misma cuenta."
+      "action": "Vuelve a intentarlo desde ymd. La página de Cloudflare ya viene lista: no cambies nada."
     },
     "cloudflare_unreachable": {
       "title": "No se pudo conectar con Cloudflare",
@@ -1084,8 +1084,10 @@
         "waiting": "{{name}} todavía no elige la canción.",
         "get": "Descargar y preparar",
         "getHint": "La descarga tu ymd desde {{site}}. Tarda unos minutos.",
+        "getWith": "La descarga tu ymd desde {{site}}, junto con el Separador ({{size}}).",
         "prepare": "Preparar",
         "prepareHint": "Ya está en tu Catálogo. Solo falta prepararla.",
+        "prepareWith": "Ya está en tu Catálogo. Para prepararla se descarga el Separador ({{size}}).",
         "byHand": "ymd no puede descargarla aquí. Búscala en {{site}}, descárgala desde Recibir y prepárala en Karaoke.",
         "preparing": "Se está preparando en tu equipo. Puedes seguir usando ymd.",
         "downloading": "Descargando",
@@ -1112,7 +1114,7 @@
         "done": "Listo",
         "again": "Buscar otra vez",
         "mute": "Que no me oigan",
-        "muteHint": "Solo mandas tus puntos."
+        "muteHint": "Solo mandas tus notas y tus puntos."
       },
       "pick": {
         "title": "Elegir la canción",
@@ -1188,7 +1190,7 @@
         },
         "closed": {
           "title": "La sala terminó",
-          "body": "{{name}} la cerró. Para seguir otro día hace falta una invitación nueva."
+          "body": "{{name}} la cerró o perdió la conexión. Para seguir hace falta una invitación nueva."
         },
         "time": {
           "title": "La sala terminó",
@@ -1890,7 +1892,7 @@
     },
     "karaoke": {
       "tagline": "Canta tus canciones con la letra en pantalla.",
-      "about": "Toma una canción del Catálogo, separa la voz de la música y te muestra la letra a tiempo para que cantes encima. La voz original puede quedar bajita, como guía.",
+      "about": "Toma una canción del Catálogo, separa la voz de la música y te muestra la letra a tiempo para que cantes encima. La voz original puede quedar bajita, como guía. También se canta en línea, hasta ocho personas.",
       "how": "Para usarlo, abre el Catálogo y elige Cantar en el menú de una canción. La primera vez se prepara, y tarda unos minutos. Es para uso personal: los derechos de la canción siguen siendo de sus autores.",
       "use": "Abrir Karaoke",
       "features": {
@@ -1899,8 +1901,8 @@
           "body": "La que alguien escribió en el sitio, la que tú pegues o un borrador para corregir."
         },
         "offline": {
-          "title": "Todo en tu equipo",
-          "body": "La canción se prepara y suena en tu PC. La letra se le pide a su sitio y, si la buscas tú, a LRCLIB."
+          "title": "En tu equipo",
+          "body": "La canción se prepara y suena en tu PC. La letra se le pide a su sitio y, si la buscas tú, a LRCLIB. Tu voz solo sale si cantas en línea."
         }
       },
       "needs": "El Separador. Si falta, se descarga con la primera canción."

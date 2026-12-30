@@ -1,14 +1,26 @@
+import { useEffect, useRef, useState } from "react";
 import { CircleCheck, Download, LoaderCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "../../../i18n";
-import { api } from "../../../ipc/commands";
 import type { KaraokePrepStage, Room, RoomSong } from "../../../ipc/types";
+import { useDeps } from "../../../store/deps";
 import { useKaraoke } from "../../../store/karaoke";
 import { useNav } from "../../../store/nav";
-import { Button, ErrorNotice, Icon, ProgressBar, formatDuration, formatPercent } from "../../../ui";
+import { useRoomStage } from "../../../store/roomStage";
+import {
+  Button,
+  ErrorNotice,
+  Icon,
+  ProgressBar,
+  formatBytes,
+  formatDuration,
+  formatPercent,
+} from "../../../ui";
+import { AddonNotice } from "../../catalog/Notices";
 import { useErrorFixes } from "../../shared/errorFixes";
 import { formatPoints } from "../points";
 import { Difficulty, Says, SongRow } from "./desk";
+import { getSong, separatorSize } from "./getSong";
 import { useSeconds } from "./left";
 import { hostOf, isReady, personOf } from "./people";
 import { nowIn } from "./table";
@@ -25,6 +37,20 @@ export function GuestDesk({ room, ask }: { room: Room; ask: (order: Promise<void
   const host = hostOf(room);
   const seconds = useSeconds(host?.awayUntil ?? null);
   const name = host?.name ?? "";
+  const bytes = useDeps((st) => separatorSize(st.report));
+  const failed = useDeps((st) => !!st.errors.separator);
+  const installing = useRoomStage((st) => st.installing);
+  /** it was asked for here: an install that failed before is of no use to know */
+  const [tried, setTried] = useState(false);
+  const getter = useRef<HTMLButtonElement>(null);
+  const toGetter = () => getter.current?.focus();
+  /** What was pressed to stop goes away, and what it brings back is not there yet. */
+  const stopped = useRef(false);
+  useEffect(() => {
+    if (installing || !stopped.current) return;
+    stopped.current = false;
+    getter.current?.focus();
+  }, [installing]);
   const mine = personOf(room, room.me);
   if (!mine) return null;
   const { kind } = mine.copy;
@@ -39,7 +65,10 @@ export function GuestDesk({ room, ask }: { room: Room; ask: (order: Promise<void
       </>
     );
   }
-  const get = () => ask(api.roomGetSong());
+  const get = () => {
+    setTried(true);
+    ask(getSong());
+  };
   const known = song.itemId !== null;
   const gets = kind === "missing" && (known || song.gettable);
   const turn = room.playing ? room.turns[nowIn(room.turns)] : undefined;
@@ -63,11 +92,13 @@ export function GuestDesk({ room, ask }: { room: Room; ask: (order: Promise<void
       return t("karaoke.room.guest.hostAway", { name, time: formatDuration(seconds ?? 0) });
     }
     switch (kind) {
-      case "missing":
-        if (known) return t("karaoke.room.guest.prepareHint");
-        return t(`karaoke.room.guest.${song.gettable ? "getHint" : "byHand"}`, {
-          site: siteName(song.site),
-        });
+      case "missing": {
+        const [site, size] = [siteName(song.site), formatBytes(bytes ?? 0, currentLocale())];
+        if (known)
+          return t(`karaoke.room.guest.${bytes ? "prepareWith" : "prepareHint"}`, { size });
+        if (!song.gettable) return t("karaoke.room.guest.byHand", { site });
+        return t(`karaoke.room.guest.${bytes ? "getWith" : "getHint"}`, { site, size });
+      }
       case "preparing":
       case "checking":
         return t(`karaoke.room.guest.${kind}`);
@@ -90,8 +121,8 @@ export function GuestDesk({ room, ask }: { room: Room; ask: (order: Promise<void
         fact={t("karaoke.room.desk.chosenBy", { time: clock(song.ms), name })}
       >
         <Difficulty value={difficulty} />
-        {gets && (
-          <Button variant="primary" leadingIcon={Download} onClick={get}>
+        {gets && !installing && (
+          <Button ref={getter} variant="primary" leadingIcon={Download} onClick={get}>
             {t(`karaoke.room.guest.${known ? "prepare" : "get"}`)}
           </Button>
         )}
@@ -108,7 +139,24 @@ export function GuestDesk({ room, ask }: { room: Room; ask: (order: Promise<void
           </p>
         )}
       </SongRow>
-      {song.error && kind === "missing" ? (
+      {gets && bytes && (installing || (tried && failed)) ? (
+        <AddonNotice
+          id="separator"
+          about={song.title}
+          title={t("error.separator_missing.title")}
+          working={installing ? t("karaoke.install.working") : null}
+          ready={null}
+          onInstall={get}
+          onGiveUp={() => {
+            stopped.current = true;
+            ask(useDeps.getState().cancel("separator"));
+          }}
+          onDismiss={() => setTried(false)}
+          backToRow={toGetter}
+        >
+          {null}
+        </AddonNotice>
+      ) : song.error && kind === "missing" ? (
         <ErrorNotice
           code={song.error.code}
           detail={song.error.detail || undefined}

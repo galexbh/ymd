@@ -159,7 +159,7 @@
     },
     "separator_missing": {
       "title": "The Separator is missing",
-      "action": "Install it in Add-ons and separate the file again."
+      "action": "Install it in Add-ons and try again."
     },
     "separate_failed": {
       "title": "Couldn’t separate the voice",
@@ -215,7 +215,7 @@
     },
     "room_server_missing": {
       "title": "You don’t have a server for your rooms yet",
-      "action": "Click Connect with Cloudflare and ymd sets it up in your account."
+      "action": "Click Connect to Cloudflare and ymd sets it up in your account."
     },
     "room_other_version": {
       "title": "Your copy is another version of the song",
@@ -250,12 +250,12 @@
       "action": "Retry. If it fails again, copy the technical detail if you need to report it."
     },
     "cloudflare_denied": {
-      "title": "Cloudflare didn’t get your permission",
-      "action": "Connect again and click Authorize on the page that opens."
+      "title": "ymd didn’t get the permission",
+      "action": "Try again and give it on the Cloudflare page."
     },
     "cloudflare_permission": {
       "title": "The Cloudflare permission isn’t enough",
-      "action": "Create another one with the permissions ymd lists, for the same account."
+      "action": "Try again from ymd. The Cloudflare page comes ready: don’t change anything."
     },
     "cloudflare_unreachable": {
       "title": "Couldn’t reach Cloudflare",
@@ -1084,8 +1084,10 @@
         "waiting": "{{name}} has not chosen the song yet.",
         "get": "Download and prepare",
         "getHint": "Your ymd downloads it from {{site}}. It takes a few minutes.",
+        "getWith": "Your ymd downloads it from {{site}}, along with the Separator ({{size}}).",
         "prepare": "Prepare",
         "prepareHint": "It is already in your Catalog. It only has to be prepared.",
+        "prepareWith": "It is already in your Catalog. Preparing it downloads the Separator ({{size}}).",
         "byHand": "ymd cannot download it here. Look for it on {{site}}, download it from Receive and prepare it in Karaoke.",
         "preparing": "It is being prepared on your computer. You can keep using ymd.",
         "downloading": "Downloading",
@@ -1112,7 +1114,7 @@
         "done": "Done",
         "again": "Look again",
         "mute": "Don't let them hear me",
-        "muteHint": "You only send your points."
+        "muteHint": "You only send your notes and your points."
       },
       "pick": {
         "title": "Choose the song",
@@ -1188,7 +1190,7 @@
         },
         "closed": {
           "title": "The room is over",
-          "body": "{{name}} closed it. To go on another day you need a new invitation."
+          "body": "{{name}} closed it or lost the connection. To go on you need a new invitation."
         },
         "time": {
           "title": "The room is over",
@@ -1890,7 +1892,7 @@
     },
     "karaoke": {
       "tagline": "Sing your songs with the lyrics on screen.",
-      "about": "Takes a song from the Catalog, separates the voice from the music and shows you the lyrics in time, so you can sing over it. The original voice can stay low, as a guide.",
+      "about": "Takes a song from the Catalog, separates the voice from the music and shows you the lyrics in time, so you can sing over it. The original voice can stay low, as a guide. You can also sing online, up to eight people.",
       "how": "To use it, open the Catalog and choose Sing in the menu of a song. The first time it gets the song ready, which takes a few minutes. It is for personal use: the rights to the song still belong to its authors.",
       "use": "Open Karaoke",
       "features": {
@@ -1899,8 +1901,8 @@
           "body": "The ones somebody wrote on the site, the ones you paste, or a draft to correct."
         },
         "offline": {
-          "title": "All on your computer",
-          "body": "The song is prepared and played on your PC. Its site is asked for the lyrics and, if you look for them, so is LRCLIB."
+          "title": "On your computer",
+          "body": "The song is prepared and played on your PC. Its site is asked for the lyrics and, if you look for them, so is LRCLIB. Your voice only leaves it if you sing online."
         }
       },
       "needs": "The Separator. If it is missing, it downloads with the first song."
