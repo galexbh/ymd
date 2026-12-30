@@ -2,7 +2,7 @@
 //! everybody has.
 
 use super::server::Server;
-use super::ymd::{lines, together, Ymd, VIDEO};
+use super::ymd::{lines, together, Told, Ymd, VIDEO};
 use pretty_assertions::assert_eq;
 use serde_json::json;
 use std::time::Duration;
@@ -55,6 +55,13 @@ async fn the_song_is_downloaded_and_prepared_with_a_click() {
     let room = beto.is_ready(2).await;
     assert_eq!(room.song.unwrap().item_id, Some(own));
     ana.is_ready(2).await;
+    // It was shown as soon as it was in the catalog, and not once it was prepared.
+    let shown = beto.told().into_iter().any(|told| {
+        let Told::Room(room) = told else { return false };
+        let is_there = room.song.is_some_and(|song| song.item_id == Some(own));
+        is_there && PREPARING(room.people[1].copy)
+    });
+    assert!(shown);
     let songs = beto.karaoke.songs().await.unwrap();
     assert_eq!((songs.len(), songs[0].source), (1, LyricsSource::Room));
     let its = beto.karaoke.lyrics(own).await.unwrap();

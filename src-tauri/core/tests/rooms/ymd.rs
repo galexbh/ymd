@@ -270,7 +270,7 @@ pub fn lines(later: u64) -> Vec<LyricLine> {
 }
 
 /// What the original voice sings.
-fn notes(later: u64) -> Vec<(u64, u64, f64)> {
+pub fn notes(later: u64) -> Vec<(u64, u64, f64)> {
     let starts = (1000..MS - 500).step_by(500);
     let notes = starts.map(|at| (at + later, at + later + 400, 57.1));
     notes.collect()
