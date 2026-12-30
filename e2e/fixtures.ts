@@ -79,6 +79,7 @@ interface MockRooms {
   leave: (id: number) => void;
   begin: () => void;
   setStuck: (stuck: boolean) => void;
+  mutes: (id: number, muted: boolean) => void;
   finish: () => void;
   passes: () => void;
   setLeft: (ms: number) => void;
