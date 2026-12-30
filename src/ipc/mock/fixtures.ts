@@ -925,27 +925,36 @@ export const SONG_SEED: SongSeed[] = [
 
 /** Their catalog entries, over the `count` that there are. */
 export function seedSongs(now: number, platform: MockPlatform, count: number): HistoryItem[] {
+  return SONG_SEED.map((seed, i) =>
+    songEntry(seed, count + SONG_SEED.length - i, now - (i + 1) * 9 * 60_000, platform),
+  );
+}
+
+/** The catalog entry `n` of a song that was downloaded then. */
+export function songEntry(
+  { title, kind, gone }: Pick<SongSeed, "title" | "kind" | "gone">,
+  n: number,
+  when: number,
+  platform: MockPlatform,
+): HistoryItem {
   const p = platformPaths(platform);
-  return SONG_SEED.map(({ title, kind, gone }, i) => {
-    const n = count + SONG_SEED.length - i;
-    const [preset, ext] = kind === "audio" ? ["MP3 320 kbps", "mp3"] : ["MP4 1080p", "mp4"];
-    const dir = kind === "audio" ? p.audioDir : p.videoDir;
-    const id = videoIdFor(title);
-    return {
-      id: n,
-      seq: n,
-      presetId: PRESET_IDS[preset],
-      url: `https://www.youtube.com/watch?v=${id}`,
-      title,
-      filepath: joinPath(p.sep, dir, `${safeFileName(title)} [${id}].${ext}`),
-      kind,
-      presetName: preset,
-      size: kind === "audio" ? 9_400_000 : 88_000_000,
-      thumbnail: thumbnail(title, kind),
-      extractor: "youtube",
-      completedAt: new Date(now - (i + 1) * 9 * 60_000).toISOString(),
-      exists: !gone,
-      transcript: false,
-    };
-  });
+  const [preset, ext] = kind === "audio" ? ["MP3 320 kbps", "mp3"] : ["MP4 1080p", "mp4"];
+  const dir = kind === "audio" ? p.audioDir : p.videoDir;
+  const id = videoIdFor(title);
+  return {
+    id: n,
+    seq: n,
+    presetId: PRESET_IDS[preset],
+    url: `https://www.youtube.com/watch?v=${id}`,
+    title,
+    filepath: joinPath(p.sep, dir, `${safeFileName(title)} [${id}].${ext}`),
+    kind,
+    presetName: preset,
+    size: kind === "audio" ? 9_400_000 : 88_000_000,
+    thumbnail: thumbnail(title, kind),
+    extractor: "youtube",
+    completedAt: new Date(when).toISOString(),
+    exists: !gone,
+    transcript: false,
+  };
 }

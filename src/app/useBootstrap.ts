@@ -9,6 +9,7 @@ import { connectJobs, onJobChange } from "../store/jobs";
 import { connectBrowserLinks, connectClipboard } from "../store/clipboard";
 import { connectKaraoke } from "../store/karaoke";
 import { useNav } from "../store/nav";
+import { connectRooms } from "../store/rooms";
 import { useSettings } from "../store/settings";
 import { connectSeparations } from "../store/separations";
 import { connectTelegram } from "../store/telegram";
@@ -66,6 +67,7 @@ export function useBootstrap() {
       connectTranscripts(),
       connectSeparations(),
       connectKaraoke(),
+      connectRooms(),
       connectTelegram(),
     ]).then((results) => {
       for (const r of results) {

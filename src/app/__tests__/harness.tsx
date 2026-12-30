@@ -14,6 +14,7 @@ import { resetNav, useNav, type Route, type SettingsSection } from "../../store/
 import { resetPendingStore } from "../../store/pending";
 import { resetClipboardStore } from "../../store/clipboard";
 import { resetReceiveStore } from "../../store/receive";
+import { resetRoomsStore } from "../../store/rooms";
 import { resetSeparationsStore } from "../../store/separations";
 import { resetSingingStore } from "../../store/singing";
 import { resetTelegramStore } from "../../store/telegram";
@@ -33,6 +34,7 @@ export function resetStores() {
   resetKaraokeStore();
   resetSingingStore();
   resetCharactersStore();
+  resetRoomsStore();
   resetTelegramStore();
   resetPendingStore();
   resetNav();

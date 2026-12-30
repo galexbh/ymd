@@ -45,7 +45,6 @@ import {
   type NetworkSettings,
   type ProbeResult,
   type QueueSchedule,
-  type RoomServer,
   type SeparateRequest,
   type SeparationJob,
   type SeparationOptions,
@@ -70,6 +69,7 @@ import {
 } from "../../screens/settings/network";
 import { ManualClock, RealClock, type MockClock, type TimerId } from "./clock";
 import { MockKaraoke } from "./karaoke";
+import { MockRooms, type RoomsOptions } from "./rooms";
 import {
   BRIDGE_BROWSERS,
   DEFAULT_FILENAME_TEMPLATE,
@@ -96,6 +96,7 @@ import {
   clipNameSuffix,
   seedHistory,
   seedSongs,
+  songEntry,
   siteFor,
   thumbnail,
   videoIdFor,
@@ -148,6 +149,9 @@ export interface MockBackendOptions {
   noGraphics?: boolean;
   /** With songs, the add-on and the separator are installed too. Default "empty". */
   karaoke?: "empty" | "songs";
+  /** The server of the rooms at the start, and whether others do things by themselves in one.
+   * Default: no server, and nobody does. */
+  rooms?: RoomsOptions;
   /** Where Telegram is at the start. Default "off". */
   telegram?: TelegramStage;
   /** whether its bot has the API of Telegram. Default "off". */
@@ -459,6 +463,7 @@ export class MockBackend {
   /** what each catalog entry has separated, as `id.output` */
   private readonly separated = new Set<string>();
   readonly karaoke: MockKaraoke;
+  readonly rooms: MockRooms;
   private telegram: TelegramStatus;
   /** what Telegram says of the next key, or null when it takes it */
   private telegramRefuses: ErrorCode | null = null;
@@ -554,6 +559,16 @@ export class MockBackend {
       install: (id) => this.installDep(id, {}),
       next: () => this.nextTranscript(),
     });
+    this.rooms = new MockRooms(
+      {
+        clock: this.clock,
+        emit: (event, payload) => this.emit(event, payload),
+        karaoke: this.karaoke,
+        entry: (title) => this.history.find((h) => h.title === title)?.id ?? null,
+        download: (title) => this.downloadSong(title),
+      },
+      options.rooms,
+    );
     if (scenario === "first-run" && options.settings?.onboarded === undefined) {
       this.settings.onboarded = false;
     }
@@ -827,6 +842,7 @@ export class MockBackend {
       transcripts: clone(this.transcripts),
       separations: clone(this.separations),
       karaoke: this.karaoke.snapshot(),
+      rooms: this.rooms.snapshot(),
       telegram: clone(this.telegram),
       sends: clone(this.sends),
       cookies: clone(this.cookies),
@@ -1021,43 +1037,9 @@ export class MockBackend {
         return this.diagnosticsExport();
       default:
         if (cmd.startsWith("karaoke_")) return this.karaoke.handle(cmd, a);
-        if (cmd === "room" || cmd.startsWith("room_")) return this.rooms(cmd);
+        if (cmd === "room" || cmd.startsWith("room_")) return this.rooms.handle(cmd, a);
         if (cmd.startsWith("plugin:")) return this.plugin(cmd, a);
         throw commandError("unknown", `mock backend: unhandled command "${cmd}"`);
-    }
-  }
-
-  // ───────────── Rooms ─────────────
-
-  /** A ymd that has no server and is in no room, and with nobody to call. */
-  private rooms(cmd: string): unknown {
-    switch (cmd) {
-      case "room":
-      case "room_leave":
-      case "room_server_cancel":
-      case "room_server_forget_permission":
-        return null;
-      case "room_server":
-        return {
-          state: { kind: "none" },
-          signsIn: false,
-          byHand: false,
-          accounts: [],
-          account: null,
-          address: null,
-          page: null,
-          leftover: false,
-        } satisfies RoomServer;
-      case "room_open":
-        throw commandError("room_server_missing", "there is no server");
-      case "room_read":
-      case "room_join":
-        throw commandError("room_invitation", "it is not an invitation");
-      default:
-        if (cmd.startsWith("room_server_")) {
-          throw commandError("cloudflare_unreachable", "there is no way to Cloudflare");
-        }
-        throw commandError("unknown", "there is no room");
     }
   }
 
@@ -2273,8 +2255,18 @@ export class MockBackend {
   }
 
   /** What the person does in Telegram once ymd opens it. */
+  /** The song of a room gets to the catalog. */
+  private downloadSong(title: string): number {
+    const id = this.nextHistoryId++;
+    const now = this.clock.now();
+    const entry = songEntry({ title, kind: "audio" }, id, now, this.platform);
+    this.history.unshift({ ...entry, seq: ++this.seq });
+    return id;
+  }
+
   private openLink(url: string): null {
     if (!/^https?:\/\//i.test(url)) throw commandError("unknown", "only a web page can be opened");
+    this.rooms.server.opened(url);
     if (url.startsWith("https://t.me/botfather")) {
       this.clock.setTimeout(() => (this.clipboard = MOCK_BOT_KEY), BOTFATHER_MS);
     }
