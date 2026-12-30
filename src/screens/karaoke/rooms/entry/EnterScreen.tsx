@@ -5,8 +5,8 @@ import { Trans, useTranslation } from "react-i18next";
 import { readClipboardText } from "../../../../app/native";
 import { useNav } from "../../../../store/nav";
 import { placeOf, useRooms } from "../../../../store/rooms";
+import { ownerOf, useRoomStage } from "../../../../store/roomStage";
 import { Button, TextField } from "../../../../ui";
-import { hostOf } from "../people";
 import { QUIET, type Scene } from "../Wings";
 import { useReading, type Reading } from "./invitation";
 import { LimitScreen, RoomLimit } from "./LimitScreen";
@@ -20,6 +20,8 @@ import s from "./entry.module.css";
 export function EnterScreen() {
   const { t } = useTranslation();
   const { room, entering, entryError, invited, leave } = useRooms();
+  /** They were in already: the server lost the room, and everybody has to be let in again. */
+  const owner = useRoomStage(ownerOf(room));
   const me = useMe();
   const [text, setText] = useState("");
   const reading = useReading(text);
@@ -51,8 +53,6 @@ export function EnterScreen() {
 
   const refusal =
     phase?.kind === "out" ? refusalOf(phase.why) : entryError && refusalBy(entryError.code);
-  /** They were in already: the server lost the room, and everybody has to be let in again. */
-  const owner = room && room.me !== 0 ? hostOf(room)?.name : undefined;
   const waits = !refusal && (entering === "join" || room !== null);
   const scene: Scene = {
     ...QUIET,

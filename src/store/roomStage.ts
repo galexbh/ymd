@@ -23,6 +23,9 @@ interface RoomStageState {
   /** With it, whoever loses the connection while they sing finds their song where it was, and so do
    * those who heard them. */
   rested: Rested | null;
+  /** The last room of somebody else that they were let into, and who opened it: ymd forgets that when
+   * the server loses the room. */
+  inside: { roomId: string; owner: string } | null;
 }
 
 const FRESH: RoomStageState = {
@@ -32,6 +35,7 @@ const FRESH: RoomStageState = {
   refusedIn: null,
   renewedIn: null,
   rested: null,
+  inside: null,
 };
 
 export const useRoomStage = create<RoomStageState>(() => FRESH);
@@ -53,5 +57,18 @@ export function restedIn(room: Room): Rested | null {
 /** ymd only keeps the place of a song of this computer until another one is opened. */
 export const forgetRested = () =>
   useRoomStage.setState(({ rested }) => (rested?.state.remote ? {} : { rested: null }));
+
+/** Whoever opened the room is the first one in it. */
+export function noteInside({ roomId, host, phase, people }: Room): void {
+  const owner = people.find(({ id }) => id === 0)?.name;
+  if (host || phase.kind !== "in" || !owner) return;
+  const { inside } = useRoomStage.getState();
+  if (inside?.roomId === roomId && inside.owner === owner) return;
+  useRoomStage.setState({ inside: { roomId, owner } });
+}
+
+/** Who has to let them in again, if they were in that room before. */
+export const ownerOf = (room: Room | null) => (st: RoomStageState) =>
+  room && st.inside?.roomId === room.roomId ? st.inside.owner : null;
 
 export const resetRoomStageStore = () => useRoomStage.setState(FRESH);

@@ -164,6 +164,8 @@ export class MockRooms {
   private getFails: ErrorCode | null = null;
   private ordersFail: ErrorCode | null = null;
   private entering = 0;
+  /** as whom they came in */
+  private myself: RoomMe = { name: "", character: null };
   private numbers = { room: 0, call: 0, person: 0, turn: 0, door: 1, song: 0 };
 
   constructor(
@@ -330,13 +332,15 @@ export class MockRooms {
     this.plays();
   }
 
-  /** The server lost the room: whoever is in one of somebody else has to be let in again. */
+  /** The server lost the room: whoever is in one of somebody else has to be let in again, and until
+   * then knows nothing of it. */
   forgets(): void {
     if (this.on().host) throw new Error("the host opens it again");
     this.hushed();
     this.host.karaoke.hush();
-    this.mine = null;
-    this.set({ phase: { kind: "waiting" }, unheard: false });
+    [this.mine, this.getting] = [null, false];
+    this.numbers.song++;
+    this.set({ ...unknown(), phase: { kind: "waiting" } });
   }
 
   /** There is no more room. With `limit`, `until` is when it starts again. */
@@ -357,12 +361,11 @@ export class MockRooms {
     this.guests.set(0, owner);
     this.guests.set(2, other);
     this.numbers.person = 2;
-    const mine = this.on().people.find((one) => one.id === this.on().me)!;
-    const is = ({ name, character }: RoomGuest, id: number): RoomPerson => ({
+    const is = ({ name, character }: RoomMe, id: number): RoomPerson => ({
       ...{ id, name, character },
       ...{ ...NEW_HERE, copy: MISSING },
     });
-    const people = [is(owner, 0), { ...mine, id: me }, is(other, 2)];
+    const people = [is(owner, 0), is(this.myself, me), is(other, 2)];
     this.set({ phase: { kind: "in" }, me, people, endsAt: Date.now() + ROOM_MS });
     if (this.lively) this.hostSong();
   }
@@ -498,6 +501,7 @@ export class MockRooms {
     this.room = this.fresh(server, me, {
       ...{ phase: { kind: "in" }, host: true, invitation: invitation(this.numbers.door) },
       endsAt: Date.now() + ROOM_MS,
+      people: [{ id: 0, ...me, ...NEW_HERE, copy: MISSING }],
     });
     this.later(ROOM_MS, () => this.out("over"));
     this.calls(CALL_MS);
@@ -529,17 +533,12 @@ export class MockRooms {
     throw commandError(why as ErrorCode, detail);
   }
 
-  private fresh(server: string, { name, character }: RoomMe, more: Partial<Room>): Room {
-    const mine: RoomPerson = {
-      ...{ id: 0, name, character },
-      ...{ ...NEW_HERE, copy: MISSING },
-    };
+  private fresh(server: string, me: RoomMe, more: Partial<Room>): Room {
+    this.myself = me;
     this.numbers.person = 0;
     return {
       ...{ roomId: `room-${++this.numbers.room}`, phase: { kind: "connecting" }, server },
-      ...{ me: 0, host: false, endsAt: 0, invitation: null, people: [mine], knocks: [] },
-      ...{ song: null, difficulty: "normal", turns: [], playing: false },
-      ...{ muted: false, unheard: false },
+      ...{ ...unknown(), host: false, muted: false },
       ...more,
     };
   }
@@ -560,8 +559,8 @@ export class MockRooms {
   /** Somebody who is not in yet, nor at the door. */
   private nextGuest(): RoomGuest {
     const here = [...this.guests.values(), ...this.callers.values()];
-    const mine = this.on().people.find((one) => one.id === this.on().me)?.name;
-    const free = ROOM_PEOPLE.filter((one) => !here.includes(one) && one.name !== mine);
+    const { name } = this.myself;
+    const free = ROOM_PEOPLE.filter((one) => !here.includes(one) && one.name !== name);
     return free[0] ?? { ...ROOM_PEOPLE[0], name: `Ana ${this.numbers.call}` };
   }
 
@@ -981,6 +980,13 @@ export class MockRooms {
     this.host.emit(EVT_ROOM_UPDATE, copy(this.room));
   }
 }
+
+/** What is known of a room at its door. */
+const unknown = () =>
+  ({
+    ...{ me: 0, endsAt: 0, invitation: null, people: [], knocks: [] },
+    ...{ song: null, difficulty: "normal", turns: [], playing: false, unheard: false },
+  }) satisfies Partial<Room>;
 
 const SONG: RoomSong = {
   itemId: null,

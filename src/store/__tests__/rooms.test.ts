@@ -234,13 +234,14 @@ describe("where somebody is with the room", () => {
     );
     be.rooms.letIn();
     expect(placeOf(st().room)).toBe("inside");
+    expect(placeOf({ ...st().room!, phase: { kind: "lost" } })).toBe("inside");
     // The server lost the room, and everybody has to call again.
     be.rooms.forgets();
-    expect(st().room).toMatchObject({ me: 1, phase: { kind: "waiting" } });
+    expect(st().room).toMatchObject({ me: 0, people: [], phase: { kind: "waiting" } });
     expect(placeOf(st().room)).toBe("door");
     const again = st().room!;
     expect(placeOf({ ...again, phase: { kind: "connecting" } })).toBe("door");
-    expect(placeOf({ ...again, phase: { kind: "lost" } })).toBe("inside");
+    expect(placeOf({ ...again, phase: { kind: "lost" } })).toBe("door");
     expect(placeOf({ ...again, phase: { kind: "out", why: "refused", until: null } })).toBe("door");
     be.rooms.letIn();
     be.rooms.out("put_out");

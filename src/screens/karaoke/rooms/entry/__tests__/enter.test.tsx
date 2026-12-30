@@ -145,6 +145,23 @@ describe("Entrar a una sala: the door", () => {
     expect(useNav.getState().karaoke).toEqual({ kind: "room" });
   });
 
+  it("says who has to let them in again, only if the server lost that room", async () => {
+    const { be, user, tick, write } = await knock();
+    const says = (text: string) => expect(screen.getByRole("status")).toHaveTextContent(text);
+    const first = "Quien te invitó tiene que dejarte entrar. Avísale que ya llegaste.";
+    says(first);
+    act(() => be.rooms.letIn());
+    act(() => be.rooms.forgets());
+    says("Se perdió la conexión con la sala. Ana tiene que dejarte entrar otra vez.");
+    // They leave, and call again.
+    await user.click(button("Cancelar"));
+    act(() => useNav.getState().openOnline("enter"));
+    await write(INVITATION);
+    await user.click(button("Entrar"));
+    await tick(1000);
+    says(first);
+  });
+
   it("stops waiting, with the invitation still there", async () => {
     const { be, user, tick } = await knock();
     await user.click(button("Cancelar"));
@@ -161,6 +178,8 @@ describe("Entrar a una sala: the door", () => {
     expect(calls(be, "room_leave")).toHaveLength(0);
     const strip = () => within(screen.getByRole("region", { name: "La sala" }));
     expect(strip().getByRole("heading", { name: "Sigues tocando la puerta" })).toBeVisible();
+    // Nobody is known from outside, and no room is left for them.
+    expect(strip().queryByRole("list")).toBeNull();
     await user.click(strip().getByRole("button", { name: "Volver a la sala" }));
     expect(heading("Tocando la puerta")).toBeVisible();
     await user.click(button("Volver a Karaoke"));

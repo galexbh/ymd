@@ -705,7 +705,8 @@ describe("when the server loses the room", () => {
     press("Volver a la sala");
     expect(button("Cancelar")).toBeEnabled();
     await others((rooms) => rooms.letIn());
-    expect(stage()).toBeVisible();
+    expect(screen.getByTestId("room")).toBeVisible();
+    expect(screen.queryByText("Tocando la puerta")).toBeNull();
   });
 });
 

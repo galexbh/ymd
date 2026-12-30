@@ -174,14 +174,16 @@ function Still({ room }: { room: Room }) {
         : t("karaoke.online.still.guest", { name: hostOf(room)?.name });
   return (
     <section className={cx("card", s.still)} aria-label={t("karaoke.online.still.label")}>
-      <ul className={s.faces}>
-        {people.map((one, i) => (
-          <li key={one.id}>
-            <Portrait key={cast[i].id} character={cast[i]} size={34} />
-            <span className="visually-hidden">{one.name}</span>
-          </li>
-        ))}
-      </ul>
+      {people.length > 0 && (
+        <ul className={s.faces}>
+          {people.map((one, i) => (
+            <li key={one.id}>
+              <Portrait key={cast[i].id} character={cast[i]} size={34} />
+              <span className="visually-hidden">{one.name}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className={s.stillText}>
         <h2>{title}</h2>
         <p role="status">{end ? end.body : newsOf(t, room)}</p>
