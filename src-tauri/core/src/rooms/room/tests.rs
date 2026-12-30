@@ -510,6 +510,18 @@ fn what_others_say_is_a_short_text() {
         );
         assert!(person.name.starts_with("Bea a"));
     }
+    // Nor does anybody trust the host.
+    let people = vec![crate::rooms::say::Person {
+        id: 1,
+        name: long.name.clone(),
+        character: long.character.clone(),
+    }];
+    party.all[1].ordered(0, Order::People { people });
+    let person = &party.all[1].room().people[0];
+    assert_eq!(
+        (person.name.chars().count(), &person.character),
+        (40, &None)
+    );
     party.all[0].knock(77, Some(long));
     assert_eq!(party.all[0].room().knocks[0].name.chars().count(), 40);
     // Whoever does not have the key of the room is not even shown.
@@ -523,7 +535,7 @@ fn what_others_say_is_a_short_text() {
     assert_eq!(party.all[0].room().knocks.len(), 0);
 }
 
-/// Whoever comes in late, with the song already there.
+/// Nothing of the song that there was stays.
 #[test]
 fn a_new_song_starts_the_table_again() {
     let mut party = Party::of(2);
