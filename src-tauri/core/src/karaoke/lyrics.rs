@@ -86,7 +86,7 @@ pub fn plain(text: &str) -> String {
 }
 
 /// Whether they can be worked with: not too much, whoever they come from, and at least one word.
-fn check<'a>(lines: impl Iterator<Item = &'a str>) -> CmdResult<()> {
+pub fn check<'a>(lines: impl Iterator<Item = &'a str>) -> CmdResult<()> {
     let (mut chars, mut words) = (0, 0);
     for line in lines {
         chars += line.chars().take(CHARS_MAX + 1).count();

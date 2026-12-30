@@ -197,6 +197,26 @@
       "title": "The prepared song can’t be opened",
       "action": "Remove it from Karaoke and prepare it again from the Catalog."
     },
+    "room_invitation": {
+      "title": "That invitation doesn’t work",
+      "action": "Copy all of it, from https to the end, and paste it again. If it still fails, ask for a new one."
+    },
+    "room_not_found": {
+      "title": "That room is no longer there",
+      "action": "It ended, or its invitation changed. Ask whoever created it for another one."
+    },
+    "room_unreachable": {
+      "title": "Couldn’t connect to the room",
+      "action": "Check your internet connection and try again."
+    },
+    "room_limit": {
+      "title": "The room’s server reached its limit for today",
+      "action": "Cloudflare’s free plan renews every day. Try again then."
+    },
+    "room_server_missing": {
+      "title": "You don’t have a server for your rooms yet",
+      "action": "Click Connect with Cloudflare and ymd sets it up in your account."
+    },
     "telegram_key": {
       "title": "Telegram doesn’t accept your bot’s key",
       "action": "Open Telegram in Add-ons, turn it off and turn it on again with a new key."
@@ -811,7 +831,8 @@
         "draft": "This is a draft: ymd wrote what it heard. Correct what doesn’t match.",
         "pasted": "These are the lyrics you pasted. Listen if each line comes in on time, and correct what doesn’t match.",
         "written": "Somebody wrote these lyrics on the site of the song. If something doesn’t match, correct it.",
-        "found": "These lyrics are from LRCLIB, where people write them. If something doesn’t match, correct it."
+        "found": "These lyrics are from LRCLIB, where people write them. If something doesn’t match, correct it.",
+        "room": "These are the lyrics of whoever created the room. If something doesn’t match, correct it: in the room everyone still sings with theirs."
       },
       "keys": "What you change is timed by itself when you save. Enter adds a line; the ones you leave empty are removed.",
       "wholeLines": "This song marks the whole line, not each word.",
@@ -849,6 +870,7 @@
       "why": {
         "output": "There is no sound output. Connect your speakers or headphones and continue.",
         "silence": "It stopped because ymd was out of view.",
+        "waiting": "The singer’s voice isn’t coming through. It goes on by itself when it’s back.",
         "microphone": "The microphone can't be used. Connect it again, or go on without points.",
         "permission": "Your system doesn't let ymd use the microphone. Give it permission in the privacy settings, or go on without points."
       },

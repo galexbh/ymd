@@ -197,6 +197,26 @@
       "title": "No se puede abrir la canción preparada",
       "action": "Quítala de Karaoke y prepárala otra vez desde el Catálogo."
     },
+    "room_invitation": {
+      "title": "Esa invitación no vale",
+      "action": "Cópiala entera, desde https hasta el final, y pégala otra vez. Si sigue igual, pide una nueva."
+    },
+    "room_not_found": {
+      "title": "Esa sala ya no está",
+      "action": "Terminó, o su invitación cambió. Pide otra a quien la creó."
+    },
+    "room_unreachable": {
+      "title": "No se pudo conectar con la sala",
+      "action": "Revisa tu conexión a internet y vuelve a intentarlo."
+    },
+    "room_limit": {
+      "title": "El servidor de la sala llegó a su tope de hoy",
+      "action": "El plan gratis de Cloudflare se renueva cada día. Vuelve a intentarlo entonces."
+    },
+    "room_server_missing": {
+      "title": "Todavía no tienes un servidor para tus salas",
+      "action": "Pulsa Conectar con Cloudflare y ymd lo monta en tu cuenta."
+    },
     "telegram_key": {
       "title": "Telegram no acepta la clave de tu bot",
       "action": "Abre Telegram en Add-ons, desactívalo y vuelve a activarlo con una clave nueva."
@@ -811,7 +831,8 @@
         "draft": "Esto es un borrador: ymd escribió lo que oyó. Corrige lo que no coincida.",
         "pasted": "Es la letra que pegaste. Escucha si cada línea entra a tiempo y corrige lo que no coincida.",
         "written": "Alguien escribió esta letra en el sitio de la canción. Si algo no coincide, corrígelo.",
-        "found": "Esta letra es de LRCLIB, donde la escribe la gente. Si algo no coincide, corrígelo."
+        "found": "Esta letra es de LRCLIB, donde la escribe la gente. Si algo no coincide, corrígelo.",
+        "room": "Es la letra de quien creó la sala. Si algo no coincide, corrígelo: en la sala se sigue cantando con la suya."
       },
       "keys": "Lo que cambies se pone a tiempo solo al guardar. Con Enter agregas una línea; las que dejes vacías se quitan.",
       "wholeLines": "En esta canción se marca la línea entera, no cada palabra.",
@@ -849,6 +870,7 @@
       "why": {
         "output": "No hay salida de sonido. Conecta tus parlantes o audífonos y sigue.",
         "silence": "Se detuvo porque ymd dejó de estar a la vista.",
+        "waiting": "La voz de quien canta no llega. Sigue sola cuando vuelva.",
         "microphone": "No se puede usar el micrófono. Conéctalo otra vez, o sigue sin puntos.",
         "permission": "El sistema no deja que ymd use el micrófono. Dale permiso en los ajustes de privacidad, o sigue sin puntos."
       },

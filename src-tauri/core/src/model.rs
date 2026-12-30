@@ -634,6 +634,16 @@ pub enum ErrorCode {
     SpeakersFailed,
     /// The microphone did not hear those tones, as happens with headphones.
     DelayUnheard,
+    /// It is not the invitation to a room, or it goes to a place where there cannot be one.
+    RoomInvitation,
+    /// The room is over, or its invitation is no longer good.
+    RoomNotFound,
+    /// The server of the room does not answer.
+    RoomUnreachable,
+    /// The server gave all that is free in a day. `detail` is when it starts again (RFC 3339).
+    RoomLimit,
+    /// There is no server to open rooms in.
+    RoomServerMissing,
     /// Telegram does not accept the key of the bot, or it is no longer in the keychain.
     TelegramKey,
     /// Another program gets the messages of the bot.
@@ -990,6 +1000,8 @@ pub enum LyricsSource {
     Pasted,
     /// What a program heard: the site's own recognition or the transcriber.
     Draft,
+    /// Those of the host of an online room, who had the song first.
+    Room,
 }
 
 /// What of the lyrics can be marked while they are sung.
@@ -1356,6 +1368,8 @@ pub enum SingPause {
     Permission,
     /// Nobody said that the song was still in view.
     Silence,
+    /// The voice of who sings, somewhere else, does not arrive.
+    Waiting,
 }
 
 /// How the song that is being sung goes.
@@ -1374,6 +1388,9 @@ pub struct SingState {
     pub microphone: bool,
     /// `None` when it is sung without points.
     pub score: Option<SingScore>,
+    /// Somebody else sings it in an online room, and here it is heard: it only takes `Volume`,
+    /// `Alive` and `Stop`.
+    pub remote: bool,
     pub error: Option<JobError>,
 }
 
@@ -1403,6 +1420,186 @@ pub enum SingOrder {
     /// The song is still in view. Only the window knows, so only it says so.
     Alive,
     Stop,
+}
+
+// ───────────────────────────── Rooms ─────────────────────────────
+
+/// A character of ymd or of its gallery, by its name there. The drawing never goes through a room.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomCharacter {
+    pub id: String,
+    pub version: u32,
+}
+
+/// Who opens a room or comes into one. No `Debug`, as everything here that has a name.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomMe {
+    pub name: String,
+    pub character: Option<RoomCharacter>,
+}
+
+/// Why somebody is no longer in a room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomOut {
+    /// The host did not let them in.
+    Refused,
+    /// The host put them out.
+    PutOut,
+    /// Its time is over, or the host closed it.
+    Over,
+    /// There is no place for more people.
+    Full,
+    /// The server saw something that no ymd does.
+    Rude,
+    /// They came in again from another computer.
+    Replaced,
+    /// The connection was lost, and did not come back in time.
+    Lost,
+    /// The server gave all that is free in a day.
+    Limit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RoomPhase {
+    Connecting,
+    /// Until the host lets them in.
+    Waiting,
+    In,
+    /// Without a connection. ymd tries to come back by itself.
+    Lost,
+    Out {
+        why: RoomOut,
+        /// With `Limit`, when it starts again: milliseconds since 1970.
+        until: Option<i64>,
+    },
+}
+
+/// How the copy that somebody has of the song of the room is.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RoomCopy {
+    /// They do not have it, or it is not prepared.
+    Missing,
+    Preparing {
+        /// From 0 to 1, of what it is doing now.
+        progress: Option<f64>,
+    },
+    /// Looking at whether it is the same recording as that of the host.
+    Checking,
+    /// It is another version.
+    Other,
+    Ready,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomPerson {
+    /// The host is always 0.
+    pub id: u8,
+    pub name: String,
+    pub character: Option<RoomCharacter>,
+    /// They lost the connection. Their place waits two minutes.
+    pub away: bool,
+    pub copy: RoomCopy,
+}
+
+/// Somebody at the door.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomKnock {
+    /// For `room_admit` and `room_refuse`. It is not the one that they will have inside.
+    pub id: u32,
+    pub name: String,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomSong {
+    /// `HistoryItem::id` of the copy of this computer, once it is in the catalog.
+    pub item_id: Option<i64>,
+    pub title: String,
+    pub ms: u64,
+    /// The name of the site that it is of.
+    pub site: String,
+    /// ymd can download it by itself. If not, whoever does not have it has to look for it there.
+    pub gettable: bool,
+    /// Why `room_get_song` could not.
+    pub error: Option<JobError>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomTurnState {
+    Next,
+    Singing,
+    Done,
+    /// They left it, or the room.
+    Left,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomTurn {
+    pub turn: u32,
+    /// [`RoomPerson::id`].
+    pub who: u8,
+    /// They may no longer be there when the table is shown.
+    pub name: String,
+    pub state: RoomTurnState,
+    pub score: Option<SingScore>,
+}
+
+/// An online room, as it is seen from here.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Room {
+    pub room_id: JobId,
+    pub phase: RoomPhase,
+    /// The name of its server.
+    pub server: String,
+    /// [`RoomPerson::id`]. 0 for the host, and for who is not in yet.
+    pub me: u8,
+    pub host: bool,
+    /// When its time is over, in milliseconds since 1970.
+    pub ends_at: i64,
+    /// Only for the host. It is another one when somebody is put out.
+    pub invitation: Option<String>,
+    pub people: Vec<RoomPerson>,
+    pub knocks: Vec<RoomKnock>,
+    pub song: Option<RoomSong>,
+    pub difficulty: SingDifficulty,
+    /// The first one that is not over is the one who sings.
+    pub turns: Vec<RoomTurn>,
+    /// Nobody hears who sings here: only their points go out.
+    pub muted: bool,
+}
+
+/// By hand, and with nothing of who is there nor of how to come in.
+impl std::fmt::Debug for Room {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut room = f.debug_struct("Room");
+        room.field("room_id", &self.room_id);
+        room.field("phase", &self.phase).finish_non_exhaustive()
+    }
+}
+
+/// How somebody sings their turn in a room. The song, the difficulty and the name are those of the
+/// room.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomSingRequest {
+    /// From 0 to 1.
+    pub music: f64,
+    /// That of the original voice.
+    pub voice: f64,
+    /// [`SoundDevice::id`]. `None` for the one that the system uses.
+    pub microphone: Option<String>,
+    /// [`SingTurn::delay`].
+    pub delay: i32,
 }
 
 // ───────────────────────────── Telegram ─────────────────────────────
@@ -1662,6 +1859,8 @@ pub const EVT_KARAOKE_SING: &str = "karaoke://sing";
 pub const EVT_KARAOKE_VOICE: &str = "karaoke://voice";
 /// Payload: `SoundCheck`.
 pub const EVT_KARAOKE_CHECK: &str = "karaoke://check";
+/// Payload: `Room`.
+pub const EVT_ROOM_UPDATE: &str = "room://update";
 /// Payload: `TelegramStatus`.
 pub const EVT_TELEGRAM_STATUS: &str = "telegram://status";
 /// Payload: `TelegramSend`.

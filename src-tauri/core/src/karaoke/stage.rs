@@ -304,6 +304,7 @@ impl Stage {
                 why: None,
                 microphone: false,
                 score: None,
+                remote: false,
                 error: None,
             },
             folder,

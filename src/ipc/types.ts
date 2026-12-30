@@ -344,6 +344,16 @@ export type ErrorCode =
   /** the microphone did not hear those tones, as happens with headphones */
   | "delay_unheard"
   | "song_too_long"
+  /** it is not the invitation to a room, or it goes to a place where there cannot be one */
+  | "room_invitation"
+  /** the room is over, or its invitation is no longer good */
+  | "room_not_found"
+  /** the server of the room does not answer */
+  | "room_unreachable"
+  /** the server gave all that is free in a day. `detail` is when it starts again (RFC 3339) */
+  | "room_limit"
+  /** there is no server to open rooms in */
+  | "room_server_missing"
   /** Telegram does not accept the key of the bot, or it is no longer in the keychain */
   | "telegram_key"
   /** another program gets the messages of the bot */
@@ -589,8 +599,8 @@ export interface SeparationOptions {
 export const LYRICS_MAX = 20_000;
 
 /** Where the lyrics came from: a person who wrote them on the site, the person who uses ymd, or
- * what a program heard. */
-export type LyricsSource = "written" | "found" | "pasted" | "draft";
+ * what a program heard. `room`: those of the host of an online room, who had the song first. */
+export type LyricsSource = "written" | "found" | "pasted" | "draft" | "room";
 /** Whether each word has its time, or only the whole line. */
 export type LyricsMarks = "words" | "lines";
 
@@ -844,13 +854,17 @@ export interface SingState {
   ms: number;
   at: number;
   /** why it stopped: it was asked, there is no way to the speakers or to the microphone, the system
-   * does not let ymd use that one, or nobody was there. With `ended`, `silence` says that it was
-   * closed after a long pause, and null that the song is over. */
-  why: "asked" | "output" | "microphone" | "permission" | "silence" | null;
+   * does not let ymd use that one, nobody was there, or the voice of who sings somewhere else does
+   * not arrive (`waiting`). With `ended`, `silence` says that it was closed after a long pause, and
+   * null that the song is over. */
+  why: "asked" | "output" | "microphone" | "permission" | "silence" | "waiting" | null;
   /** whether the microphone is open */
   microphone: boolean;
   /** null when it is sung without points */
   score: SingScore | null;
+  /** Somebody else sings it in an online room, and here it is heard: it only takes `volume`,
+   * `alive` and `stop`. */
+  remote: boolean;
   error: JobError | null;
 }
 
@@ -867,6 +881,142 @@ export type SingOrder =
   /** the screen is still in view: without an order for two seconds, the song stops */
   | { do: "alive" }
   | { do: "stop" };
+
+// ───────────── Rooms ─────────────
+/** A character of ymd or of its gallery, by its name there. */
+export interface RoomCharacter {
+  id: string;
+  version: number;
+}
+
+/** Who opens a room or comes into one. */
+export interface RoomMe {
+  name: string;
+  character: RoomCharacter | null;
+}
+
+export type RoomOut =
+  /** the host did not let them in */
+  | "refused"
+  /** the host put them out */
+  | "put_out"
+  /** its time is over, or the host closed it */
+  | "over"
+  /** there is no place for more people */
+  | "full"
+  /** the server saw something that no ymd does */
+  | "rude"
+  /** they came in again from another computer */
+  | "replaced"
+  /** the connection was lost, and did not come back in time */
+  | "lost"
+  /** the server gave all that is free in a day */
+  | "limit";
+
+export type RoomPhase =
+  | { kind: "connecting" }
+  /** until the host lets them in */
+  | { kind: "waiting" }
+  | { kind: "in" }
+  /** without a connection: ymd tries to come back by itself */
+  | { kind: "lost" }
+  /** with `limit`, `until` is when it starts again: milliseconds since 1970 */
+  | { kind: "out"; why: RoomOut; until: number | null };
+
+/** How the copy that somebody has of the song of the room is. */
+export type RoomCopy =
+  /** they do not have it, or it is not prepared */
+  | { kind: "missing" }
+  /** from 0 to 1, of what it is doing now */
+  | { kind: "preparing"; progress: number | null }
+  /** looking at whether it is the same recording as that of the host */
+  | { kind: "checking" }
+  /** it is another version */
+  | { kind: "other" }
+  | { kind: "ready" };
+
+export interface RoomPerson {
+  /** the host is always 0 */
+  id: number;
+  name: string;
+  character: RoomCharacter | null;
+  /** they lost the connection: their place waits two minutes */
+  away: boolean;
+  copy: RoomCopy;
+}
+
+/** Somebody at the door. */
+export interface RoomKnock {
+  /** for `roomAdmit` and `roomRefuse`; it is not the one that they will have inside */
+  id: number;
+  name: string;
+}
+
+export interface RoomSong {
+  /** `HistoryItem.id` of the copy of this computer, once it is in the catalog */
+  itemId: number | null;
+  title: string;
+  ms: number;
+  /** the name of the site that it is of */
+  site: string;
+  /** ymd can download it by itself. If not, whoever does not have it has to look for it there. */
+  gettable: boolean;
+  /** why `roomGetSong` could not */
+  error: JobError | null;
+}
+
+export type RoomTurnState =
+  | "next"
+  | "singing"
+  | "done"
+  /** they left it, or the room */
+  | "left";
+
+export interface RoomTurn {
+  turn: number;
+  /** `RoomPerson.id` */
+  who: number;
+  /** they may no longer be there when the table is shown */
+  name: string;
+  state: RoomTurnState;
+  score: SingScore | null;
+}
+
+/** An online room, as it is seen from here. Payload of `EVT_ROOM_UPDATE`. */
+export interface Room {
+  roomId: string;
+  phase: RoomPhase;
+  /** the name of its server */
+  server: string;
+  /** `RoomPerson.id`: 0 for the host, and for who is not in yet */
+  me: number;
+  host: boolean;
+  /** when its time is over, in milliseconds since 1970; 0 until it is known */
+  endsAt: number;
+  /** only for the host. It is another one when somebody is put out. */
+  invitation: string | null;
+  people: RoomPerson[];
+  knocks: RoomKnock[];
+  song: RoomSong | null;
+  difficulty: SingDifficulty;
+  /** the first one that is not over is the one who sings */
+  turns: RoomTurn[];
+  /** nobody hears who sings here: only their points go out */
+  muted: boolean;
+}
+
+/** How somebody sings their turn in a room. The song, the difficulty and the name are those of the
+ * room. */
+export interface RoomSingRequest {
+  /** from 0 to 1 */
+  music: number;
+  /** that of the original voice */
+  voice: number;
+  /** `SoundDevice.id`; null for the one that the system uses */
+  microphone: string | null;
+  /** `SingTurn.delay` */
+  delay: number;
+}
 
 // ───────────── Telegram ─────────────
 export type TelegramStage =
@@ -1030,6 +1180,7 @@ export const EVT_KARAOKE_SONGS = "karaoke://songs";
 export const EVT_KARAOKE_SING = "karaoke://sing";
 export const EVT_KARAOKE_VOICE = "karaoke://voice";
 export const EVT_KARAOKE_CHECK = "karaoke://check";
+export const EVT_ROOM_UPDATE = "room://update";
 export const EVT_TELEGRAM_STATUS = "telegram://status";
 export const EVT_TELEGRAM_SEND = "telegram://send";
 export const EVT_DEPS_PROGRESS = "deps://progress";

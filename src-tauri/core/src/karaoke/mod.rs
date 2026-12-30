@@ -27,9 +27,10 @@ pub mod melody;
 pub mod original;
 pub mod prepare;
 pub mod score;
+pub mod share;
 pub mod sing;
 pub mod stage;
-mod talk;
+pub(crate) mod talk;
 pub mod timing;
 
 use crate::addon::program::{Failure, Limits};
@@ -656,7 +657,7 @@ fn is_device(id: Option<&str>) -> CmdResult<()> {
 }
 
 /// The name of who sings, as it can be shown: a short line.
-fn name_of(name: &str) -> String {
+pub fn name_of(name: &str) -> String {
     let words = lyrics::plain(name);
     let name: String = words.chars().take(NAME_CHARS).collect();
     name.trim_end().to_owned()

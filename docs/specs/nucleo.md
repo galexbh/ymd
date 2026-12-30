@@ -16,16 +16,18 @@ src-tauri/
 
 Cada módulo del núcleo usa los de su capa o los de abajo, y nunca en círculo:
 
-| Capa             | Módulos                                                  |
-| ---------------- | -------------------------------------------------------- |
-| 6. Casos de uso  | `app`                                                    |
-| 5. Trabajos      | `jobs`, `transcribe`, `separate`, `karaoke`, `telegram`  |
-| 4. Servicios     | `auth`, `history`, `addon`                               |
-| 3. Herramientas  | `ytdlp`, `deps`                                          |
-| 2. Configuración | `settings`, `diagnostics`                                |
-| 1. Base          | `model`, `paths`, `process`, `tmp`, `timers`, `open_url` |
+| Capa             | Módulos                                                          |
+| ---------------- | ---------------------------------------------------------------- |
+| 6. Casos de uso  | `app`                                                            |
+| 5. Trabajos      | `jobs`, `transcribe`, `separate`, `karaoke`, `rooms`, `telegram` |
+| 4. Servicios     | `auth`, `history`, `addon`                                       |
+| 3. Herramientas  | `ytdlp`, `deps`                                                  |
+| 2. Configuración | `settings`, `diagnostics`                                        |
+| 1. Base          | `model`, `paths`, `process`, `tmp`, `timers`, `open_url`         |
 
-El núcleo habla con el exterior por ocho interfaces. Siete son de quien las usa: `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `TelegramEnv`, `SecretStore` y `KeyStore`. La otra es `app::Shell`, la ventana: le da los avisos, el idioma del sistema y el portapapeles mientras se ve.
+`rooms`, las salas en línea, usa `karaoke` para cantar y para oír, y `karaoke` no sabe que hay salas.
+
+El núcleo habla con el exterior por nueve interfaces. Ocho son de quien las usa: `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `RoomsEnv`, `TelegramEnv`, `SecretStore` y `KeyStore`. La otra es `app::Shell`, la ventana: le da los avisos, el idioma del sistema y el portapapeles mientras se ve.
 
 ## Requisitos
 
