@@ -415,7 +415,8 @@ impl Stage {
             return Some(Err(state));
         }
         self.clear(&mut place);
-        place.kept = None;
+        // It is right before a turn of a room that a microphone is tried.
+        place.kept.take_if(|kept| !kept.shared);
         let (alive, gone) = watch::channel(());
         let (orders, received) = mpsc::channel(ORDERS);
         (self.announce)(Told::Check(&state));
