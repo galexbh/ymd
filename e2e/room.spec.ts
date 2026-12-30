@@ -247,6 +247,29 @@ for (const [width, height] of [
   });
 }
 
+test("eight say how they are with whole words, in the smallest window", async ({ page, app }) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await room(page, app);
+  await song(page, 6);
+  await mock(page, (be) => {
+    be.rooms.enter();
+    be.rooms.listens(2, true);
+  });
+  const people = page.getByRole("list", { name: /^En la sala/ });
+  await expect(people.getByText("Escucha", { exact: true })).toBeVisible();
+  await expect(people.getByText("Falta", { exact: true })).toBeVisible();
+  const cut = await people.locator("li").evaluateAll((all) =>
+    all.flatMap((one) => {
+      const { right } = one.querySelector("button, div")!.getBoundingClientRect();
+      const words = [...one.querySelectorAll("[aria-hidden]")].filter((el) => el.textContent);
+      return words
+        .filter((el) => el.getBoundingClientRect().right > right - 2)
+        .map((el) => el.textContent);
+    }),
+  );
+  expect(cut).toEqual([]);
+});
+
 test("the order is changed by dragging somebody", async ({ page, app }) => {
   await room(page, app);
   await song(page, 3);
