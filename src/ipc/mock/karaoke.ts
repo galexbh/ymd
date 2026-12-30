@@ -133,6 +133,8 @@ export class MockKaraoke {
   private lastOrder = 0;
   private ticking: TimerId | null = null;
   private refuses: ErrorCode | null = null;
+  /** Whether somebody sings in the songs that are prepared. */
+  private originals = true;
   private noFind: ErrorCode | null = null;
   private nextRun = 1;
 
@@ -161,6 +163,11 @@ export class MockKaraoke {
   /** What looking for lyrics fails with from now on; null = it works. */
   setFindFails(code: ErrorCode | null): void {
     this.noFind = code;
+  }
+
+  /** Whether somebody sings in the songs that are prepared from now on. */
+  setHasVoice(hasVoice: boolean): void {
+    this.originals = hasVoice;
   }
 
   setPerson(person: Partial<Person>): void {
@@ -251,8 +258,10 @@ export class MockKaraoke {
       case "karaoke_remove":
         this.remove((p) => p.song.itemId === a.itemId);
         return null;
-      case "karaoke_notes":
-        return notesFor(this.find(Number(a.itemId)).lines);
+      case "karaoke_notes": {
+        const { song, lines } = this.find(Number(a.itemId));
+        return song.hasVoice ? notesFor(lines) : [];
+      }
       case "karaoke_devices":
         return copy(this.devices);
       case "karaoke_check":
@@ -385,6 +394,10 @@ export class MockKaraoke {
     if (at === STAGES.length) return this.finish(run);
     const [stage, steps, ms] = STAGES[at];
     if (stage === "audio" && this.lacks(run, this.deaf(run))) return;
+    const { kind } = this.asked.get(run.runId)!;
+    if (stage === "melody" && !this.originals && (kind === "pasted" || kind === "draft")) {
+      return this.end(run, "no_voice", "nobody sings in it");
+    }
     const progress = steps > 1 ? step / steps : null;
     // As long as a song of four minutes takes.
     const eta = stage === "separating" && step > 0 ? (steps - step) * 6 : null;
@@ -399,7 +412,9 @@ export class MockKaraoke {
   private finish(run: KaraokePrep): void {
     const lyrics = this.asked.get(run.runId)!;
     const item = this.host.item(run.itemId)!;
-    const made = this.prepared(item, lyrics.kind);
+    const voiceless = !this.originals;
+    const marks = voiceless ? "lines" : "words";
+    const made = this.prepared(item, lyrics.kind, { marks, voiceless });
     if (lyrics.kind === "pasted") made.lines = timed(lyrics.text);
     this.songs = [made, ...this.songs.filter((p) => p.song.itemId !== run.itemId)];
     this.host.emit(EVT_KARAOKE_SONGS, null);
@@ -415,8 +430,9 @@ export class MockKaraoke {
     const marks = seed.marks ?? "words";
     const reviewed = seed.reviewed ?? false;
     const best = copy(seed.best ?? []);
-    const song = { itemId, title, thumbnail, ms: SONG_MS, source, marks, reviewed, best };
-    return { song, lines } satisfies Prepared;
+    const hasVoice = !seed.voiceless;
+    const about = { itemId, title, thumbnail, ms: SONG_MS, source };
+    return { song: { ...about, marks, reviewed, best, hasVoice }, lines } satisfies Prepared;
   }
 
   private end(run: KaraokePrep, code: ErrorCode, detail: string): void {
@@ -470,6 +486,8 @@ export class MockKaraoke {
     const prepared = this.find(itemId);
     checkText(text);
     await new Promise<void>((resolve) => this.host.clock.setTimeout(resolve, TIMING_MS));
+    // There is nothing to find other words in.
+    if (!prepared.song.hasVoice) throw commandError("no_voice", "nobody sings in it");
     prepared.lines = timed(text);
     Object.assign(prepared.song, { source: "pasted", reviewed: false, best: [] });
     this.host.emit(EVT_KARAOKE_SONGS, null);
@@ -480,13 +498,13 @@ export class MockKaraoke {
 
   private async open({ itemId, turn, after }: SingRequest): Promise<SingState> {
     if (this.refuses) throw commandError(this.refuses, "it could not be opened");
-    this.find(itemId);
+    const { hasVoice } = this.find(itemId).song;
     this.stopTicking();
     this.endCheck();
     const run = `sing-${this.nextRun++}`;
     const left = after && this.left?.sing.runId === after ? this.left : null;
     this.left = null;
-    this.turn = left ? left.turn : turn && { ...turn, counts: true, over: 0 };
+    this.turn = left ? left.turn : hasVoice ? turn && { ...turn, counts: true, over: 0 } : null;
     this.sing = {
       runId: run,
       itemId,

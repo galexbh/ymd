@@ -558,6 +558,7 @@ fn song_in(folder: JobId) -> Song {
     Song {
         folder,
         ms: 1000,
+        has_voice: true,
         lyrics: Lyrics {
             source: LyricsSource::Pasted,
             marks: LyricsMarks::Lines,

@@ -291,6 +291,23 @@ describe("Cantar", () => {
     });
   });
 
+  it("without the original voice there is one volume, and no points for anybody", async () => {
+    const { be, orders } = await open("Gato en Casa - Ventana al sur");
+    act(() => useSinging.getState().choose({ scored: true }));
+    await wait(300 + 3 * 600 + 50);
+    expect(phase()).toBe("playing");
+    // What the separator took for a voice is of the music, and sounds with it.
+    const asked = calls(be, "karaoke_sing")[0].args!.request;
+    expect(asked).toMatchObject({ music: 0.8, voice: 0.8, turn: null });
+    expect(calls(be, "karaoke_notes")).toHaveLength(0);
+    expect(screen.queryByTestId("sing-points")).toBeNull();
+    expect(screen.queryByRole("slider", { name: "Voz original" })).toBeNull();
+    fireEvent.change(screen.getByRole("slider", { name: "Música" }), { target: { value: "50" } });
+    expect(orders().slice(-1)).toEqual([{ do: "volume", music: 0.5, voice: 0.5 }]);
+    // The one of the voice is for the songs that have it.
+    expect(useKaraoke.getState().volume).toEqual({ music: 0.5, voice: 0.2 });
+  });
+
   it("the lyrics can be read whole by a screen reader", async () => {
     await start();
     expect(screen.getByRole("heading", { name: "Letra" })).toBeInTheDocument();

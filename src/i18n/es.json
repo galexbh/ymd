@@ -181,6 +181,10 @@
       "title": "No se encontró una letra que cantar",
       "action": "Pega la letra tú o prueba con otra opción."
     },
+    "no_voice": {
+      "title": "Esta versión no trae la voz original",
+      "action": "Sin voz no se puede saber cuándo va cada línea. Prueba con Buscar la letra, que casi siempre trae los tiempos, o usa la versión con voz."
+    },
     "lyrics_too_long": {
       "title": "La letra es muy larga",
       "action": "Caben 20.000 caracteres. Pega solo la letra de esta canción."
@@ -896,7 +900,11 @@
       "start": "Empezar",
       "headphones": "Con audífonos los puntos son más justos: el micrófono solo te oye a ti.",
       "marks": "Mejores marcas",
-      "noMarks": "Todavía nadie la ha cantado con puntos."
+      "noMarks": "Todavía nadie la ha cantado con puntos.",
+      "voiceless": {
+        "title": "Esta versión no trae la voz original",
+        "body": "Se canta con la letra, sin puntos. Para tenerlos, prepara la versión con voz."
+      }
     },
     "delay": {
       "title": "Probar retraso",

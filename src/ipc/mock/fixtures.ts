@@ -880,6 +880,8 @@ export interface SongSeed {
   /** its file left the disk */
   gone?: boolean;
   best?: SongMark[];
+  /** nobody sings in it: it was already a karaoke */
+  voiceless?: boolean;
 }
 
 /** Songs that do not exist, for `karaoke: "songs"`; newest first. */
@@ -896,7 +898,14 @@ export const SONG_SEED: SongSeed[] = [
     ],
   },
   { title: "Los de Abril - Cometa roja", kind: "audio", source: "pasted", reviewed: true },
-  { title: "Gato en Casa - Ventana al sur", kind: "audio", source: "written", reviewed: true },
+  {
+    title: "Gato en Casa - Ventana al sur",
+    kind: "audio",
+    source: "written",
+    marks: "lines",
+    reviewed: true,
+    voiceless: true,
+  },
   { title: "Lado B - Cinta azul", kind: "audio", source: "written", marks: "lines", gone: true },
   {
     title: "Kilómetro Nueve - Camino a la sierra (en vivo en el Teatro de la Estación)",

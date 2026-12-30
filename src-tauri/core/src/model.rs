@@ -618,6 +618,8 @@ pub enum ErrorCode {
     KaraokeFailed,
     /// There are no words to sing.
     NoLyrics,
+    /// Nobody sings in the original, and nothing else says when each line is sung.
+    NoVoice,
     /// More text than the lyrics of a song have.
     LyricsTooLong,
     /// The file lasts longer than a song of Karaoke can.
@@ -1017,6 +1019,9 @@ pub struct KaraokeSong {
     pub missing: bool,
     /// The best mark of each difficulty that has one, from the easiest.
     pub best: Vec<SongMark>,
+    /// The original has somebody singing. One that is already a karaoke does not, so there is
+    /// nothing to compare who sings with, and it has no points.
+    pub has_voice: bool,
 }
 
 /// How far from the melody a note can be.

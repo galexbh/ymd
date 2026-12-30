@@ -56,6 +56,7 @@ const ERROR_CODES = {
   speakers_failed: true,
   delay_unheard: true,
   no_lyrics: true,
+  no_voice: true,
   lyrics_too_long: true,
   song_damaged: true,
   song_too_long: true,

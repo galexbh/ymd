@@ -991,6 +991,7 @@ fn song() -> Song {
     Song {
         folder: JobId::new_v4(),
         ms: 241_300,
+        has_voice: true,
         lyrics: Lyrics {
             source: LyricsSource::Pasted,
             marks: LyricsMarks::Lines,
@@ -1070,6 +1071,29 @@ fn a_song_prepared_again_is_another_one_with_other_lyrics() {
     assert_eq!((now.folder, now.lyrics), (second.folder, corrected));
 }
 
+/// F19: whether somebody sings in the original stays with the song, whatever its lyrics are.
+#[test]
+fn a_song_without_a_voice_stays_so_until_it_is_prepared_again() {
+    let h = seeded();
+    let id = h.query(&q(None, None, 1, 0)).unwrap().items[0].id;
+    let karaoke = Song {
+        has_voice: false,
+        ..song()
+    };
+    let has_voice = || {
+        (
+            h.song(id).unwrap().unwrap().has_voice,
+            h.songs().unwrap()[0].has_voice,
+        )
+    };
+    assert!(h.save_song(id, &karaoke).unwrap());
+    assert_eq!(has_voice(), (false, false));
+    assert!(h.save_lyrics(id, &karaoke.folder, &song().lyrics).unwrap());
+    assert_eq!(has_voice(), (false, false));
+    assert!(h.save_song(id, &song()).unwrap());
+    assert_eq!(has_voice(), (true, true));
+}
+
 /// Downloading a song again does not take it out of Karaoke; another one in its place does.
 #[test]
 fn a_song_stays_when_its_file_is_downloaded_again() {
@@ -1138,12 +1162,14 @@ fn migrates_a_v7_database_and_keeps_its_songs() {
     assert!(h.save_song(id, &song).unwrap());
     drop(h);
     let conn = rusqlite::Connection::open(&path).unwrap();
-    let back = "ALTER TABLE songs DROP COLUMN best; PRAGMA user_version = 7;";
+    let back = "ALTER TABLE songs DROP COLUMN best; ALTER TABLE songs DROP COLUMN has_voice;
+                PRAGMA user_version = 7;";
     conn.execute_batch(back).unwrap();
     drop(conn);
 
     let h = History::open(&path).unwrap();
     assert_eq!(h.schema_version().unwrap(), SCHEMA_VERSION);
+    // Nobody looked for a voice in them, so they are sung as they were.
     assert_eq!(h.song(id).unwrap().unwrap(), song);
     assert_eq!(h.songs().unwrap()[0].best, []);
     let mark = SongMark {

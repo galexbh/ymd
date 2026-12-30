@@ -181,6 +181,10 @@
       "title": "No lyrics to sing were found",
       "action": "Paste the lyrics yourself or try another option."
     },
+    "no_voice": {
+      "title": "This version does not have the original voice",
+      "action": "Without a voice nobody can tell when each line goes. Try Find the lyrics, which almost always has the times, or use the version with a voice."
+    },
     "lyrics_too_long": {
       "title": "The lyrics are too long",
       "action": "They can have 20,000 characters. Paste only the lyrics of this song."
@@ -896,7 +900,11 @@
       "start": "Start",
       "headphones": "Headphones make the points fairer: the microphone only hears you.",
       "marks": "Best scores",
-      "noMarks": "Nobody has sung it for points yet."
+      "noMarks": "Nobody has sung it for points yet.",
+      "voiceless": {
+        "title": "This version does not have the original voice",
+        "body": "You sing it with the lyrics, without points. For points, prepare the version with a voice."
+      }
     },
     "delay": {
       "title": "Test the delay",

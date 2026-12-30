@@ -239,6 +239,20 @@ describe("Revisar la letra", () => {
     expect(dialog.getByRole("textbox")).toHaveValue("♪");
   });
 
+  it("without the original voice a line is all that sounds, and other words have no place", async () => {
+    const { be, user, tick } = await review("Gato en Casa - Ventana al sur");
+    await user.click(screen.getByRole("button", { name: "Escuchar la línea 2" }));
+    const heard = calls(be, "karaoke_sing")[0].args!.request;
+    expect(heard).toMatchObject({ music: 1, voice: 1, turn: null });
+    await user.click(screen.getByRole("button", { name: "Pegar otra letra" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Pegar otra letra" }));
+    fireEvent.change(dialog.getByRole("textbox"), { target: { value: "otra letra" } });
+    await user.click(dialog.getByRole("button", { name: "Reemplazar la letra" }));
+    await tick(900);
+    expect(await dialog.findByText("Esta versión no trae la voz original")).toBeInTheDocument();
+    expect(dialog.getByRole("textbox")).toHaveValue("otra letra");
+  });
+
   it("can be read again when it could not be read", async () => {
     const read = vi.spyOn(api, "karaokeLyrics");
     read.mockRejectedValueOnce({ code: "song_damaged", detail: "bad" });

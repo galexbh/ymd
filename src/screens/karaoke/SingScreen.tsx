@@ -20,7 +20,7 @@ import { comesIn, lineAt, sung } from "./lines";
 import { NotesBoard } from "./NotesBoard";
 import { formatPoints } from "./points";
 import { Sheet } from "./Sheet";
-import { phaseOf, type Singer } from "./singer";
+import { mixOf, phaseOf, type Singer } from "./singer";
 import { NextTurn, Results } from "./Turns";
 import type { Take } from "./ranking";
 import { usePlace, useSinger } from "./useSinger";
@@ -39,17 +39,17 @@ interface Sheets {
  * and at the end it says what they did. */
 export function SingScreen({ song }: { song: KaraokeSong }) {
   const { t } = useTranslation();
-  const { itemId, title, ms: length } = song;
+  const { itemId, title, ms: length, hasVoice } = song;
   // Who sings was chosen before getting here, and stays as it is until the end.
   const [cast] = useState(() =>
     useSinging
       .getState()
       .cast.map((name, i) => name.trim() || t("karaoke.before.someone", { n: i + 1 })),
   );
-  const turnAt = (at: number) => turnOf(useSinging.getState(), cast[at]);
+  const turnAt = (at: number) => (hasVoice ? turnOf(useSinging.getState(), cast[at]) : null);
   /** whose turn it is; null when it is sung without a microphone */
   const [turn, setTurn] = useState(() => turnAt(0));
-  const [singer, view] = useSinger(itemId, useKaraoke.getState().volume, turn);
+  const [singer, view] = useSinger(itemId, mixOf(useKaraoke.getState().volume, hasVoice), turn);
   /** what those who are done did; the one who sings now comes after them */
   const [takes, setTakes] = useState<Take[]>([]);
   /** those who, after this one, don't want to sing */
@@ -244,7 +244,7 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
         {scored && <Microphone singer={singer} />}
         <div className={s.mix}>
           <Sync lag={lag} />
-          <Volumes singer={singer} />
+          <Volumes singer={singer} hasVoice={hasVoice} />
         </div>
       </footer>
     </section>
@@ -457,12 +457,12 @@ function Sync({ lag }: { lag: number }) {
   );
 }
 
-function Volumes({ singer }: { singer: Singer }) {
+function Volumes({ singer, hasVoice }: { singer: Singer; hasVoice: boolean }) {
   const { t } = useTranslation();
   const volume = useKaraoke((st) => st.volume);
   return (
     <div className={s.volumes}>
-      {(["music", "voice"] as const).map((of) => (
+      {(hasVoice ? (["music", "voice"] as const) : (["music"] as const)).map((of) => (
         <label key={of} className={s.volume}>
           {t(`karaoke.screen.${of}`)}
           <input
@@ -475,7 +475,7 @@ function Volumes({ singer }: { singer: Singer }) {
             onChange={(e) => {
               const next = { ...volume, [of]: Number(e.target.value) / 100 };
               useKaraoke.setState({ volume: next });
-              singer.setVolume(next);
+              singer.setVolume(mixOf(next, hasVoice));
             }}
           />
         </label>

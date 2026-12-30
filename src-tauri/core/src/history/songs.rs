@@ -28,6 +28,8 @@ pub struct Song {
     /// The folder with its sound, by its name. Each time it is prepared it is another one.
     pub folder: JobId,
     pub ms: u64,
+    /// Somebody sings in the original.
+    pub has_voice: bool,
     pub lyrics: Lyrics,
 }
 
@@ -75,7 +77,8 @@ impl History {
         let rows = {
             let conn = self.conn();
             let mut stmt = conn.prepare(
-                "SELECT item_id, title, thumbnail, filepath, ms, source, marks, reviewed, best
+                "SELECT item_id, title, thumbnail, filepath, ms, source, marks, reviewed, best,
+                    has_voice
                  FROM songs JOIN downloads ON id = item_id
                  ORDER BY prepared_at DESC, item_id DESC",
             )?;
@@ -83,14 +86,15 @@ impl History {
                 let song = (r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(4)?);
                 let lyrics: (String, String, bool) = (r.get(5)?, r.get(6)?, r.get(7)?);
                 let texts: (String, String) = (r.get(3)?, r.get(8)?);
-                Ok((song, texts, lyrics))
+                Ok((song, texts, lyrics, r.get(9)?))
             })?;
             rows.collect::<Result<Vec<_>, _>>()?
         };
         let mut drives = Drives::default();
         rows.into_iter()
-            .map(|(song, (file, best), (source, marked, reviewed))| {
+            .map(|(song, (file, best), lyrics, has_voice)| {
                 let (item_id, title, thumbnail, ms) = song;
+                let (source, marked, reviewed) = lyrics;
                 let file = Path::new(&file);
                 let best = marks(&best).into_iter();
                 let best = best.map(|(difficulty, Mark { points, name })| SongMark {
@@ -108,6 +112,7 @@ impl History {
                     reviewed,
                     missing: !drives.connected(file) || !file.is_file(),
                     best: best.collect(),
+                    has_voice,
                 })
             })
             .collect()
@@ -117,18 +122,21 @@ impl History {
         let row = self
             .conn()
             .query_row(
-                "SELECT folder, ms, source, marks, reviewed, lines FROM songs WHERE item_id = ?1",
+                "SELECT folder, ms, source, marks, reviewed, lines, has_voice
+                 FROM songs WHERE item_id = ?1",
                 [item_id],
                 |r| {
                     let texts: [String; 4] = [r.get(0)?, r.get(2)?, r.get(3)?, r.get(5)?];
-                    Ok((texts, r.get::<_, i64>(1)?, r.get(4)?))
+                    Ok((texts, r.get::<_, i64>(1)?, r.get(4)?, r.get(6)?))
                 },
             )
             .optional()?;
-        row.map(|([folder, source, marks, lines], ms, reviewed)| {
+        row.map(|(texts, ms, reviewed, has_voice)| {
+            let [folder, source, marks, lines] = texts;
             Ok(Song {
                 folder: JobId::try_parse(&folder)?,
                 ms: u64::try_from(ms)?,
+                has_voice,
                 lyrics: Lyrics {
                     source: named(source)?,
                     marks: named(marks)?,
@@ -154,8 +162,8 @@ impl History {
         let lyrics = &song.lyrics;
         let saved = self.conn().execute(
             "INSERT OR REPLACE INTO songs
-                (item_id, folder, ms, source, marks, reviewed, lines, prepared_at)
-             SELECT id, ?2, ?3, ?4, ?5, ?6, ?7, ?8 FROM downloads WHERE id = ?1",
+                (item_id, folder, ms, source, marks, reviewed, lines, prepared_at, has_voice)
+             SELECT id, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 FROM downloads WHERE id = ?1",
             params![
                 item_id,
                 song.folder.to_string(),
@@ -165,6 +173,7 @@ impl History {
                 lyrics.reviewed,
                 serde_json::to_string(&lyrics.lines)?,
                 super::normalize_time(None),
+                song.has_voice,
             ],
         )?;
         Ok(saved > 0)

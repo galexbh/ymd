@@ -195,16 +195,27 @@ const HEARD: [(u64, u64, &str); 9] = [
     (14_200, 15_000, "ti"),
 ];
 
+/// A busy computer can take seconds to start a program.
+const CALM: Limits = Limits {
+    ready: Duration::from_secs(20),
+    quiet: Duration::from_secs(20),
+};
+/// Where a program hangs, and what is seen is that ymd does not wait for it.
+const HURRY: Limits = Limits {
+    ready: Duration::from_secs(3),
+    quiet: Duration::from_secs(1),
+};
+
 fn harness() -> Harness {
     harness_at(NOBODY.into())
 }
 
 /// With an LRCLIB of its own.
 fn harness_at(lrclib: String) -> Harness {
-    let limits = Limits {
-        ready: Duration::from_secs(3),
-        quiet: Duration::from_secs(1),
-    };
+    harness_that_waits(CALM, lrclib)
+}
+
+fn harness_that_waits(limits: Limits, lrclib: String) -> Harness {
     let patience = Patience {
         prepare: limits,
         sing: limits,
@@ -957,6 +968,115 @@ async fn the_lyrics_that_somebody_chose_get_the_times_of_the_song() {
     h.is_idle().await;
 }
 
+/// F19: there is nothing to hear in it, so the lines are sung when they say, and nobody has points.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_song_without_a_voice_is_sung_without_points() {
+    let server = MockServer::start_async().await;
+    // It is not even as long as this one, and it is all that there is.
+    let timed = record(1, 160.0, "", Some(&synced(4000)));
+    server.mock(|when, then| {
+        when.path("/api/get/1");
+        then.status(200).json_body(timed);
+    });
+    let h = harness_at(server.base_url());
+    h.does("separate", &[READY, "music", DONE].join("\n"));
+    let item = h.save("a.mp3");
+    let prep = h.prepare(item, From::Found { id: 1 }).await;
+    h.until(&prep, Stage::Done).await;
+    assert!(!h.songs().await[0].has_voice);
+    let lyrics = h.karaoke.lyrics(item).await.unwrap();
+    assert_eq!(
+        (lyrics.source, lyrics.marks),
+        (LyricsSource::Found, LyricsMarks::Lines)
+    );
+    let lines = lyrics.lines.iter().map(|line| (line.start, line.sure));
+    assert_eq!(lines.collect::<Vec<_>>(), [(6000, true), (9000, true)]);
+    // What is left of the music in the other track is nobody's melody.
+    assert_eq!(h.karaoke.notes(item).await.unwrap(), []);
+
+    // Whoever asks for points and a microphone gets neither.
+    let argv = h.path("argv");
+    let sings = sings(&[FIRST, SECOND, ENDS]);
+    h.does("sing", &format!("argv {argv}\n{sings}"));
+    let song = h.karaoke.sing(turn(item, "Ana")).await.unwrap();
+    assert_eq!(h.sings(&song, SingPhase::Paused).await.score, None);
+    h.order(&song, SING);
+    assert_eq!(h.sings(&song, SingPhase::Ended).await.score, None);
+    assert_eq!(
+        h.orders(1).await[0],
+        json!({ "do": "play", "microphone": false })
+    );
+    assert!(!h.lines("argv")[0].contains("usb"), "{:?}", h.lines("argv"));
+    assert_eq!((h.voices().len(), h.songs().await[0].best.len()), (0, 0));
+
+    // A line that is corrected stays where it was.
+    let mut lines = as_they_are(&lyrics);
+    lines[1].text = "a mi casa sin ti".into();
+    let saved = h.karaoke.save_lyrics(item, lines).await.unwrap();
+    assert_eq!((saved.lines[0].start, saved.lines[1].start), (6000, 9000));
+    // The same words are found in those that there were, and there is nowhere to look for others.
+    let pasted = h.karaoke.paste_lyrics(item, format!("{LYRICS}, amor"));
+    let pasted = pasted.await.unwrap();
+    assert_eq!(pasted.marks, LyricsMarks::Lines);
+    assert!(
+        pasted.lines[1].start.abs_diff(9000) <= 100,
+        "{:?}",
+        pasted.lines
+    );
+    for other in [
+        "Otra letra\nque no es esta",
+        &format!("{LYRICS}\nY un estribillo nuevo"),
+    ] {
+        let other = h.karaoke.paste_lyrics(item, other.into()).await;
+        assert_eq!(other.unwrap_err().code, ErrorCode::NoVoice);
+    }
+    assert_eq!(h.karaoke.lyrics(item).await.unwrap(), pasted);
+    h.is_idle().await;
+}
+
+/// F19: without a voice, nobody can tell when words without times are sung.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_a_voice_the_lyrics_have_to_say_when() {
+    let server = MockServer::start_async().await;
+    server.mock(|when, then| {
+        when.path("/api/get/1");
+        then.status(200).json_body(record(1, 100.0, LYRICS, None));
+    });
+    let h = harness_at(server.base_url());
+    let item = h.ready("a.mp3").await;
+    let before = h.folders();
+    h.does("separate", &[READY, "music", DONE].join("\n"));
+    for lyrics in [paste(LYRICS), From::Draft, From::Found { id: 1 }] {
+        let prep = h.prepare(item, lyrics).await;
+        assert_eq!(h.error(&prep).await.0, ErrorCode::NoVoice);
+        let worked = |prep: &KaraokePrep| matches!(prep.stage, Stage::Melody | Stage::Timing);
+        assert!(
+            !h.told_of(&prep).iter().any(worked),
+            "it goes on for nothing"
+        );
+    }
+    assert_eq!(h.folders(), before);
+    assert!(h.songs().await[0].has_voice, "it is the one there was");
+
+    // The captions do.
+    let events = json!([
+        { "tStartMs": 9800, "dDurationMs": 2000, "segs": [{ "utf8": "Ya no quiero volver" }] },
+        { "tStartMs": 12_900, "dDurationMs": 2000, "segs": [{ "utf8": "a la casa sin ti" }] },
+    ]);
+    let written = json!({ "language": "es", "subtitles": { "es": h.track("written", &events) } });
+    let url = h.publish("b.mp3", written);
+    let item = h.save_from("b.mp3", &url, 100.02, Value::Null);
+    let prep = h.prepare(item, From::Written).await;
+    h.until(&prep, Stage::Done).await;
+    let lyrics = h.karaoke.lyrics(item).await.unwrap();
+    let lines: Vec<_> = lyrics.lines.iter().map(|line| line.start).collect();
+    assert_eq!(
+        (lines, lyrics.marks),
+        (vec![9800, 12_900], LyricsMarks::Lines)
+    );
+    h.is_idle().await;
+}
+
 /// S6: what LRCLIB answers is from strangers.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_lrclib_that_misbehaves_only_says_so() {
@@ -1303,7 +1423,7 @@ async fn what_is_not_installed_is_said_all_together() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_program_that_misbehaves_does_not_prepare_a_song() {
     use ErrorCode::{DiskFull, KaraokeFailed, SongDamaged};
-    let h = harness();
+    let h = harness_that_waits(HURRY, NOBODY.into());
     let item = h.save("a.mp3");
     let error = |kind: &str| {
         format!("{READY}\n{{\"type\":\"error\",\"kind\":\"{kind}\",\"detail\":\"x\"}}\nexit 1")
@@ -1711,7 +1831,7 @@ async fn a_program_that_does_not_let_go_is_closed() {
 /// the song.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_answer_to_one_order_is_not_that_of_the_next_one() {
-    let h = harness();
+    let h = harness_that_waits(HURRY, NOBODY.into());
     let item = h.ready("a.mp3").await;
     let lines = [PLAYS, "until pause", "until play", RESTS, "hang"];
     h.does(
@@ -2327,7 +2447,7 @@ async fn nothing_of_who_sings_is_logged() {
 /// S1: a microphone can be tried before singing, and it is closed with its trial.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_microphone_is_tried_before_singing() {
-    let h = harness();
+    let h = harness_that_waits(HURRY, NOBODY.into());
     let argv = h.path("argv");
     let voice = r#"{"type":"voice","note":57.12,"level":0.61}"#;
     h.does("listen", &format!("argv {argv}\n{OPENS}\n{voice}\norders"));
@@ -2541,7 +2661,7 @@ async fn the_delay_is_measured() {
 /// S2 and S6: what the program says of the devices has a limit, and no error has their names.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_devices_are_found_without_opening_them() {
-    let h = harness();
+    let h = harness_that_waits(HURRY, NOBODY.into());
     let found = h.karaoke.devices().await.unwrap();
     let (microphone, output) = (&found.microphones[0], &found.outputs[0]);
     assert_eq!(
@@ -2611,7 +2731,7 @@ async fn the_notes_of_a_song_are_drawn() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_program_that_misbehaves_ends_the_song() {
     use ErrorCode::{KaraokeFailed, SongDamaged};
-    let h = harness();
+    let h = harness_that_waits(HURRY, NOBODY.into());
     let item = h.ready("a.mp3").await;
     let ready = r#"{"type":"ready","protocol":1}"#;
     let playing = r#"{"type":"playing","ms":0}"#;
@@ -2891,6 +3011,7 @@ async fn the_real_program_listens_and_gives_points() {
     let song = Song {
         folder,
         ms,
+        has_voice: true,
         lyrics: Lyrics {
             source: LyricsSource::Pasted,
             marks: LyricsMarks::Words,

@@ -31,6 +31,10 @@ export interface Volume {
   voice: number;
 }
 
+/** Where nobody sings, what is left in the track of the voice is of the music: they go together. */
+export const mixOf = (volume: Volume, hasVoice: boolean): Volume =>
+  hasVoice ? volume : { music: volume.music, voice: volume.music };
+
 export interface SingerView {
   /** null while there is no song open */
   state: SingState | null;

@@ -100,6 +100,21 @@ test("two people sing in turns, and it says who won", async ({ page, app }) => {
   await expect(song(page, "Taller Kirie")).toContainText("mejor marca");
 });
 
+test("a song without the original voice only has to be started", async ({ page, app }) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await app.open({ karaoke: "songs", speed: 1 });
+  await page.getByTestId("nav-karaoke").click();
+  await song(page, "Gato en Casa").press("Enter");
+  await expect(page.getByText("Esta versión no trae la voz original")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("meter")).toHaveCount(0);
+  await expect(start(page)).toBeInViewport({ ratio: 1 });
+  await start(page).press("Enter");
+  await expect(page.getByTestId("sing")).toHaveAttribute("data-phase", "playing");
+  await expect(page.getByTestId("sing-line")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("sing").locator("canvas")).toHaveCount(0);
+  await expect(page.getByRole("slider", { name: "Voz original" })).toHaveCount(0);
+});
+
 test("a draft is corrected and sung", async ({ page, app }) => {
   await app.open({ karaoke: "songs" });
   await page.getByTestId("nav-karaoke").click();

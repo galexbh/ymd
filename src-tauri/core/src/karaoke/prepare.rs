@@ -7,12 +7,16 @@
 //! - The words are put in time with what the transcriber hears, in the voice alone and in all of the
 //!   song. If the second time fails, the first one is enough. Without a transcriber they can still
 //!   be those that a person wrote, by lines, or go with what the site recognized.
+//! - Where nobody sings there is nothing to hear: the lines that say when they are sung stay as they
+//!   are, and with any others it ends there, before the rest of the work.
 //! - Leaving the list is what stops the work, as in the separations.
 //! - Everything is made in a folder of `tmp/` that goes when the run ends. A song is saved whole, and
 //!   only if its entry is still there and its file has not changed since the start.
 
 use super::timing::{self, voice, Heard, Known};
-use super::{closing, engine, library, lrclib, lyrics, unavailable, Karaoke, LONGEST};
+use super::{
+    closing, engine, library, lrclib, lyrics, no_voice, original, unavailable, Karaoke, LONGEST,
+};
 use crate::addon::files::{fits, Stamp};
 use crate::addon::media::{self, Samples};
 use crate::addon::runs::{self, Job, Started, Ticket};
@@ -31,6 +35,7 @@ use crate::model::{
 };
 use crate::separate::{engine as separate, media as tracks};
 use crate::transcribe::{captions, engine as transcribe};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -98,8 +103,12 @@ struct Task {
 enum Text {
     /// With when each line is sung, more or less.
     Captions(Vec<(String, u64, u64)>),
-    /// The same, but of a recording that could begin sooner or later than this one.
-    Timed(Vec<(String, u64, u64)>),
+    /// The same, but of a recording that could begin sooner or later than this one, or be another
+    /// one if it does not last the `same`.
+    Timed {
+        lines: Vec<(String, u64, u64)>,
+        same: bool,
+    },
     Lines(Vec<String>),
     /// What is heard.
     Draft,
@@ -322,6 +331,20 @@ impl Karaoke {
             limits: self.patience.prepare,
         };
         let apart = separate::separate(&request, self.progress(&run_id, (0, 1)), gone()).await?;
+        let (voice, music) = (apart.voice.clone(), apart.music.clone());
+        let has_voice = blocking(move || {
+            let loudness = |track: &Path| File::open(track).and_then(original::loudness);
+            let (voice, music) = (loudness(&voice), loudness(&music));
+            let voice = voice.map_err(CommandError::unknown)?;
+            Ok(original::has_voice(
+                &voice,
+                &music.map_err(CommandError::unknown)?,
+            ))
+        });
+        let has_voice = has_voice.await?;
+        if !has_voice && matches!(text, Text::Lines(_) | Text::Draft) {
+            return Err(no_voice().into());
+        }
         self.enter(&run_id, Stage::Melody)?;
         let song = task.dir.join("song");
         tokio::fs::create_dir(&song)
@@ -339,31 +362,14 @@ impl Karaoke {
         self.enter(&run_id, Stage::Timing)?;
         let folder = song.clone();
         let total = blocking(move || library::length(&folder)).await?;
-        let sung = song.join(library::VOICE);
-        let voice = task.dir.join("voice-speech.pcm");
-        media::samples(&sung, &voice, total, &SPEECH, &tools, gone()).await?;
-        let heard = match self.listen(task, &voice, &tools, total, ear).await {
-            // A person already said when each line is sung.
-            Err(Stop::Failed(e)) if source == LyricsSource::Written => {
-                log::warn!("karaoke: nobody could listen to the voice: {:?}", e.code);
-                Vec::new()
-            }
-            heard => heard?,
+        let heard = if has_voice {
+            self.hear(task, &song, &tools, total, source, ear).await?
+        } else {
+            Heard::default()
         };
         let (me, folder) = (Arc::clone(self), song.clone());
         let lyrics = blocking(move || {
-            // Leaving the list is what stops it.
-            let wanted = || me.preps.any(|prep| prep.run_id == run_id);
-            let audio = std::fs::read(&voice).map_err(CommandError::unknown)?;
-            let Some((voice, attacks)) = voice::listen(&audio, &wanted) else {
-                return Ok(None);
-            };
-            drop(audio);
-            let heard = Heard {
-                ears: heard,
-                voice,
-                attacks,
-            };
+            let wanted = || me.is_wanted(&run_id);
             library::keep_heard(&folder, &heard)?;
             let lines = match text {
                 Text::Lines(lines) => lines,
@@ -379,7 +385,14 @@ impl Karaoke {
                     }
                     return Ok(lyrics);
                 }
-                Text::Timed(lines) => return Ok(lyrics::found(&lines, &heard, total, &wanted)),
+                // With nobody to hear, the times of another recording say nothing of this one. Where
+                // nobody sings they are all there is.
+                Text::Timed { lines, same } if has_voice && !same && heard.ears.is_empty() => {
+                    lines.into_iter().map(|(text, ..)| text).collect()
+                }
+                Text::Timed { lines, .. } => {
+                    return Ok(lyrics::found(&lines, &heard, total, &wanted))
+                }
             };
             let known: Vec<_> = lines.iter().map(|line| Known::Free(line)).collect();
             Ok(lyrics::timed(source, &known, &heard, total, &wanted))
@@ -388,9 +401,50 @@ impl Karaoke {
         let song = Song {
             folder: run_id,
             ms: total,
+            has_voice,
             lyrics,
         };
         self.save(task, stamp, song).await
+    }
+
+    /// Leaving the list is what stops a run.
+    fn is_wanted(&self, run_id: &JobId) -> bool {
+        self.preps.any(|prep| prep.run_id == *run_id)
+    }
+
+    /// Listens to the voice of the song that is in the folder `song`.
+    async fn hear(
+        self: &Arc<Self>,
+        task: &Task,
+        song: &Path,
+        tools: &Tools,
+        total: u64,
+        source: LyricsSource,
+        ear: Ear,
+    ) -> Result<Heard, Stop> {
+        let sung = song.join(library::VOICE);
+        let voice = task.dir.join("voice-speech.pcm");
+        let gone = task.gone.clone().wait();
+        media::samples(&sung, &voice, total, &SPEECH, tools, gone).await?;
+        let ears = match self.listen(task, &voice, tools, total, ear).await {
+            // A person already said when each line is sung.
+            Err(Stop::Failed(e)) if source == LyricsSource::Written => {
+                log::warn!("karaoke: nobody could listen to the voice: {:?}", e.code);
+                Vec::new()
+            }
+            ears => ears?,
+        };
+        let (me, run_id) = (Arc::clone(self), task.run_id);
+        let sound = blocking(move || {
+            let audio = std::fs::read(&voice).map_err(CommandError::unknown)?;
+            Ok(voice::listen(&audio, &|| me.is_wanted(&run_id)))
+        });
+        let (voice, attacks) = sound.await?.ok_or(Stop::Canceled)?;
+        Ok(Heard {
+            ears,
+            voice,
+            attacks,
+        })
     }
 
     /// Looks at the file, and makes a folder to work in.
@@ -474,7 +528,10 @@ impl Karaoke {
                 let text = match chosen.words {
                     lrclib::Words::Timed(lines) => {
                         enough = chosen.ms.abs_diff(total) <= lrclib::SAME_LENGTH;
-                        Text::Timed(lines)
+                        Text::Timed {
+                            lines,
+                            same: enough,
+                        }
                     }
                     lrclib::Words::Plain(lines) => Text::Lines(lines),
                 };
@@ -513,17 +570,10 @@ impl Karaoke {
                 }
             }
         };
-        let text = match (text, &ear) {
-            (Text::Draft, Ear::Nobody) => {
-                let why = "there is nothing to make a draft with";
-                return Err(CommandError::new(ErrorCode::NoLyrics, why).into());
-            }
-            // The times of another recording say nothing of this one.
-            (Text::Timed(lines), Ear::Nobody) if !enough => {
-                Text::Lines(lines.into_iter().map(|(text, ..)| text).collect())
-            }
-            (text, _) => text,
-        };
+        if let (Text::Draft, Ear::Nobody) = (&text, &ear) {
+            let why = "there is nothing to make a draft with";
+            return Err(CommandError::new(ErrorCode::NoLyrics, why).into());
+        }
         Ok((source, text, ear))
     }
 

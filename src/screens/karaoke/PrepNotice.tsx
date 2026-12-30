@@ -35,6 +35,7 @@ export function PrepNotice({ run, url, onChooseLyrics, backToRow }: Props) {
   );
   if (!run.error) return null;
   const { code, detail } = run.error;
+  const useOther = code === "no_lyrics" || code === "no_voice" || code === "lyrics_too_long";
   const dismiss = () => {
     backToRow();
     void cancel(run.runId);
@@ -82,11 +83,7 @@ export function PrepNotice({ run, url, onChooseLyrics, backToRow }: Props) {
       code={code}
       about={run.title}
       detail={detail}
-      actions={
-        code === "no_lyrics" || code === "lyrics_too_long"
-          ? [other]
-          : fixes(code, useless ? undefined : again, url)
-      }
+      actions={useOther ? [other] : fixes(code, useless ? undefined : again, url)}
       onDismiss={dismiss}
     />
   );

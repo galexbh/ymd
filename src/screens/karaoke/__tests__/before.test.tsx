@@ -118,6 +118,41 @@ describe("Antes de cantar", () => {
   });
 });
 
+describe("a song without the original voice", () => {
+  it("says so, and asks for nothing that is only for the points", async () => {
+    const { be, check, start, sung, tick } = await before("Gato en Casa - Ventana al sur");
+    await tick(500);
+    const about = "Esta versión no trae la voz original";
+    expect(screen.getByText(about)).toBeInTheDocument();
+    expect(screen.getByText(/^Se canta con la letra, sin puntos/)).toBeInTheDocument();
+    for (const role of ["textbox", "combobox", "radiogroup", "meter", "slider"]) {
+      expect(screen.queryByRole(role), role).toBeNull();
+    }
+    expect(screen.queryByRole("button", { name: "Probar retraso" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Mejores marcas" })).toBeNull();
+    // Nor is any microphone opened to try it.
+    expect(calls(be, "karaoke_check")).toHaveLength(0);
+    expect(check()).toBeNull();
+    await start();
+    await tick(0);
+    expect(sung()[0].turn).toBeNull();
+    // The choices are still there for the next song.
+    expect(useSinging.getState().scored).toBe(true);
+  });
+
+  it("is not stopped by devices that can't be read", async () => {
+    const { start, sung, tick } = await before("Gato en Casa - Ventana al sur", () =>
+      vi
+        .spyOn(api, "karaokeDevices")
+        .mockRejectedValue({ code: "karaoke_failed", detail: "no answer" }),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    await start();
+    await tick(0);
+    expect(sung()).toHaveLength(1);
+  });
+});
+
 describe("the microphone", () => {
   it("shows how loud it hears, and closes with the screen", async () => {
     const { check, tick, orders } = await before(undefined, undefined, { clock: "real" });

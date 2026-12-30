@@ -10,6 +10,8 @@
 //!   What it says of a voice, its note and how loud it is, is compared with the original one
 //!   ([`melody`], [`score`]). A microphone can be tried before ([`check`]), and only one is ever open
 //!   ([`stage`]).
+//! - An original without a voice ([`original`]) has nothing to compare: it is sung with its words, and
+//!   without a microphone.
 //! - Nothing asks a site for anything until somebody wants the options of a song, looks for its
 //!   lyrics or prepares it.
 //! - The logs only get how something ended and its error code: no titles, no paths, not a word of
@@ -22,6 +24,7 @@ pub mod library;
 pub mod lrclib;
 pub mod lyrics;
 pub mod melody;
+pub mod original;
 pub mod prepare;
 pub mod score;
 pub mod sing;
@@ -131,6 +134,11 @@ fn not_prepared() -> CommandError {
 
 fn closing() -> CommandError {
     CommandError::unknown("ymd is closing")
+}
+
+fn no_voice() -> CommandError {
+    let why = "nobody sings in it, and the lyrics do not say when";
+    CommandError::new(ErrorCode::NoVoice, why)
 }
 
 /// What the window gets of the lyrics of a song.
@@ -243,11 +251,12 @@ impl Karaoke {
         item_id: i64,
         lines: Vec<LyricLineEdit>,
     ) -> CmdResult<KaraokeLyrics> {
-        self.rewrite(item_id, move |before, heard, total, wanted| {
+        self.rewrite(item_id, move |song, heard, wanted| {
+            let before = song.lyrics;
             let edited = lyrics::edited(&lines)?;
             let known = lyrics::known(&edited, &before.lines);
-            let mut lyrics =
-                lyrics::timed(before.source, &known, &heard, total, wanted).ok_or_else(closing)?;
+            let lyrics = lyrics::timed(before.source, &known, &heard, song.ms, wanted);
+            let mut lyrics = lyrics.ok_or_else(closing)?;
             lyrics.marks = before.marks;
             lyrics.reviewed = true;
             Ok(lyrics)
@@ -261,17 +270,21 @@ impl Karaoke {
         item_id: i64,
         text: String,
     ) -> CmdResult<KaraokeLyrics> {
-        self.rewrite(item_id, move |before, mut heard, total, wanted| {
+        self.rewrite(item_id, move |song, mut heard, wanted| {
             let lines = lyrics::pasted(&text)?;
             let known: Vec<_> = lines.iter().map(|line| timing::Known::Free(line)).collect();
             let nobody = heard.ears.is_empty();
             if nobody {
                 // The lines there were say when something is sung.
-                let words = before.lines.into_iter().flat_map(|line| line.words);
+                let words = song.lyrics.lines.into_iter().flat_map(|line| line.words);
                 heard.ears.push(words.collect());
             }
-            let lyrics = lyrics::timed(LyricsSource::Pasted, &known, &heard, total, wanted);
+            let lyrics = lyrics::timed(LyricsSource::Pasted, &known, &heard, song.ms, wanted);
             let mut lyrics = lyrics.ok_or_else(closing)?;
+            // A line that was not there before has no time, and there is no voice to find it in.
+            if !song.has_voice && lyrics.lines.iter().any(|line| !line.sure) {
+                return Err(no_voice());
+            }
             if nobody {
                 lyrics.marks = LyricsMarks::Lines;
             }
@@ -280,23 +293,20 @@ impl Karaoke {
         .await
     }
 
-    /// Gives a song other lyrics, unless it is prepared again meanwhile. `write` gets how long it is
-    /// and whether ymd still goes on.
+    /// Gives a song other lyrics, unless it is prepared again meanwhile. `write` gets the song, what
+    /// was heard in it and whether ymd still goes on.
     async fn rewrite(
         self: &Arc<Self>,
         item_id: i64,
-        write: impl FnOnce(Lyrics, timing::Heard, u64, &dyn Fn() -> bool) -> CmdResult<Lyrics>
-            + Send
-            + 'static,
+        write: impl FnOnce(Song, timing::Heard, &dyn Fn() -> bool) -> CmdResult<Lyrics> + Send + 'static,
     ) -> CmdResult<KaraokeLyrics> {
         let me = Arc::clone(self);
         let lyrics = blocking(move || {
             let history = me.env.history();
-            let Some(Song { folder, ms, lyrics }) = history.song(item_id)? else {
-                return Err(not_prepared());
-            };
+            let song = history.song(item_id)?.ok_or_else(not_prepared)?;
+            let folder = song.folder;
             let heard = library::heard(&library::folder(&me.env.songs_dir(), &folder))?;
-            let lyrics = write(lyrics, heard, ms, &|| !*me.closing.borrow())?;
+            let lyrics = write(song, heard, &|| !*me.closing.borrow())?;
             if !history.save_lyrics(item_id, &folder, &lyrics)? {
                 return Err(changed("the song is not the one there was"));
             }
@@ -331,11 +341,14 @@ impl Karaoke {
         }
     }
 
-    /// The notes of a song, to be drawn.
+    /// The notes of a song, to be drawn. Without a voice there are none that anybody sings.
     pub async fn notes(self: &Arc<Self>, item_id: i64) -> CmdResult<Vec<KaraokeNote>> {
         let me = Arc::clone(self);
         blocking(move || {
             let song = me.env.history().song(item_id)?.ok_or_else(not_prepared)?;
+            if !song.has_voice {
+                return Ok(Vec::new());
+            }
             let melody = library::melody(&library::folder(&me.env.songs_dir(), &song.folder))?;
             Ok(melody.drawn(&song.lyrics.lines, song.lyrics.marks))
         })
@@ -399,7 +412,8 @@ impl Karaoke {
         Ok(state)
     }
 
-    /// Opens a song, in pause, and closes what there was.
+    /// Opens a song, in pause, and closes what there was. Without a voice in the original there is
+    /// nothing to compare who sings with, so nobody listens to them.
     pub async fn sing(self: &Arc<Self>, request: SingRequest) -> CmdResult<SingState> {
         let SingRequest {
             item_id,
@@ -410,17 +424,18 @@ impl Karaoke {
         } = request;
         is_device(turn.as_ref().and_then(|turn| turn.microphone.as_deref()))?;
         let exe = self.program().await?;
-        let (microphone, delay) = match &turn {
-            Some(turn) => (turn.microphone.clone(), turn.delay),
-            None => (None, 0),
-        };
         let me = Arc::clone(self);
-        let (folder, song, total, singer) = blocking(move || {
+        let (folder, song, total, singer, (microphone, delay)) = blocking(move || {
             let song = me.env.history().song(item_id)?.ok_or_else(not_prepared)?;
             let place = library::folder(&me.env.songs_dir(), &song.folder);
             let total = library::length(&place)?;
+            let turn = turn.filter(|_| song.has_voice);
+            let ear = turn
+                .as_ref()
+                .map(|turn| (turn.microphone.clone(), turn.delay));
             let singer = turn.map(|turn| me.singer(turn, song.lyrics, &place));
-            Ok((song.folder, place, total, singer.transpose()?))
+            let singer = singer.transpose()?;
+            Ok((song.folder, place, total, singer, ear.unwrap_or_default()))
         })
         .await?;
         let opened = self.stage.open(item_id, folder, singer, after);

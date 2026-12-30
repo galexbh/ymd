@@ -10,6 +10,7 @@ import {
   Button,
   ErrorNotice,
   IconButton,
+  Notice,
   SegmentedControl,
   Select,
   TextField,
@@ -28,8 +29,64 @@ const LEVELS: SingDifficulty[] = ["easy", "normal", "hard"];
 const SYSTEM = "";
 const NONE = "-";
 
-/** Who sings, how hard and with which microphone: it is remembered from one song to the next. */
 export function BeforeScreen({ song }: { song: KaraokeSong }) {
+  return song.hasVoice ? <Choosing song={song} /> : <Voiceless song={song} />;
+}
+
+/** Without the original voice there is nothing to compare who sings with, so nothing to choose. */
+function Voiceless({ song }: { song: KaraokeSong }) {
+  const { t } = useTranslation();
+  const loadDevices = useSinging((st) => st.loadDevices);
+  useEffect(() => {
+    // Only to know where it sounds, for how late that is: without it the song sounds the same.
+    loadDevices().catch(() => {});
+  }, [loadDevices]);
+  const start = (e: FormEvent) => {
+    e.preventDefault();
+    useNav.getState().openSong("sing", song.itemId);
+  };
+  return (
+    <div className={screen.screen}>
+      <Header />
+      <div className={s.before}>
+        <Card song={song} />
+        <form className={s.form} onSubmit={start} data-testid="before-singing">
+          <Notice live={false} title={t("karaoke.before.voiceless.title")}>
+            {t("karaoke.before.voiceless.body")}
+          </Notice>
+          <div className={s.actions}>
+            <Start />
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function Header() {
+  const { t } = useTranslation();
+  return (
+    <ScreenHeader
+      title={t("karaoke.before.title")}
+      back={{
+        label: t("karaoke.back"),
+        onClick: () => useNav.getState().navigate("karaoke"),
+      }}
+    />
+  );
+}
+
+function Start() {
+  const { t } = useTranslation();
+  return (
+    <Button type="submit" variant="primary" leadingIcon={MicVocal}>
+      {t("karaoke.before.start")}
+    </Button>
+  );
+}
+
+/** Who sings, how hard and with which microphone: it is remembered from one song to the next. */
+function Choosing({ song }: { song: KaraokeSong }) {
   const { t } = useTranslation();
   const singing = useSinging();
   const { devices, difficulty, choose, loadDevices } = singing;
@@ -67,13 +124,7 @@ export function BeforeScreen({ song }: { song: KaraokeSong }) {
   const usual = microphones.find((one) => one.default)?.name;
   return (
     <div className={screen.screen}>
-      <ScreenHeader
-        title={t("karaoke.before.title")}
-        back={{
-          label: t("karaoke.back"),
-          onClick: () => useNav.getState().navigate("karaoke"),
-        }}
-      />
+      <Header />
       <div className={s.before}>
         <Card song={song} />
         <form className={s.form} onSubmit={start} data-testid="before-singing">
@@ -141,9 +192,7 @@ export function BeforeScreen({ song }: { song: KaraokeSong }) {
           </div>
           <Voice />
           <div className={s.actions}>
-            <Button type="submit" variant="primary" leadingIcon={MicVocal}>
-              {t("karaoke.before.start")}
-            </Button>
+            <Start />
             {scored && (
               <Button leadingIcon={Clock} onClick={() => setMeasuring(true)}>
                 {t("karaoke.delay.title")}
@@ -168,6 +217,23 @@ function Card({ song }: { song: KaraokeSong }) {
       <Thumb src={song.thumbnail} width="100%" fallback={Music} className={s.cover} />
       <h2 className={s.title}>{title}</h2>
       <p className={s.length}>{formatDuration(Math.round(song.ms / 1000))}</p>
+      {song.hasVoice && <Marks best={best} />}
+      <Button
+        className={s.review}
+        variant="ghost"
+        leadingIcon={NotebookPen}
+        onClick={() => useNav.getState().openSong("lyrics", itemId)}
+      >
+        {t("karaoke.review")}
+      </Button>
+    </section>
+  );
+}
+
+function Marks({ best }: Pick<KaraokeSong, "best">) {
+  const { t } = useTranslation();
+  return (
+    <>
       <h3 className={s.label}>{t("karaoke.before.marks")}</h3>
       {best.length > 0 ? (
         <dl className={s.marks}>
@@ -182,15 +248,7 @@ function Card({ song }: { song: KaraokeSong }) {
       ) : (
         <p className={s.hint}>{t("karaoke.before.noMarks")}</p>
       )}
-      <Button
-        className={s.review}
-        variant="ghost"
-        leadingIcon={NotebookPen}
-        onClick={() => useNav.getState().openSong("lyrics", itemId)}
-      >
-        {t("karaoke.review")}
-      </Button>
-    </section>
+    </>
   );
 }
 

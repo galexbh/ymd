@@ -329,6 +329,8 @@ export type ErrorCode =
   | "karaoke_failed"
   /** there was nothing to sing in the lyrics that were asked for */
   | "no_lyrics"
+  /** nobody sings in the original, and the lyrics do not say when each line is sung */
+  | "no_voice"
   /** pasted lyrics over `LYRICS_MAX` */
   | "lyrics_too_long"
   /** what was prepared can't be read: the song has to be prepared again */
@@ -606,6 +608,8 @@ export interface KaraokeSong {
   missing: boolean;
   /** the best mark of each difficulty that has one, from the easiest */
   best: SongMark[];
+  /** Somebody sings in the original. If not, as when it is already a karaoke, it has no points. */
+  hasVoice: boolean;
 }
 
 /** How far from the melody a note can be. */
