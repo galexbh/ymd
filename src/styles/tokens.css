@@ -202,6 +202,7 @@
   --sing-control-hover: #483d59;
   --sing-focus: #ffd36b;
   --scrim-sing: rgb(91 63 196 / 0.24);
+  --shadow-sing: rgb(10 3 30 / 0.55);
   --sing-band: #f6eedd;
   --sing-text: #2a1840;
   --sing-next: #6b5a86;
@@ -282,6 +283,7 @@
   --sing-control-hover: #483d59;
   --sing-focus: #ffd36b;
   --scrim-sing: rgb(16 6 42 / 0.5);
+  --shadow-sing: rgb(10 3 30 / 0.55);
   --sing-band: #2b1d50;
   --sing-text: #f6eedd;
   --sing-next: #b9aade;

@@ -43,9 +43,9 @@ use crate::history::songs::{Lyrics, Song};
 use crate::history::{History, Recording};
 use crate::model::{
     CmdResult, CommandError, ErrorCode, JobId, KaraokeFound, KaraokeLyrics, KaraokeNote,
-    KaraokeOptions, KaraokePrep, KaraokeSong, LyricLineEdit, LyricsMarks, LyricsSource, Settings,
-    SingOrder, SingRequest, SingState, SingTurn, SingVoice, SoundCheck, SoundCheckRequest,
-    SoundDevices,
+    KaraokeOptions, KaraokePrep, KaraokePulse, KaraokeSong, LyricLineEdit, LyricsMarks,
+    LyricsSource, Settings, SingOrder, SingRequest, SingState, SingTurn, SingVoice, SoundCheck,
+    SoundCheckRequest, SoundDevices,
 };
 use score::Score;
 use stage::{Feat, Opened, Singer, Stage, Told};
@@ -351,6 +351,16 @@ impl Karaoke {
             }
             let melody = library::melody(&library::folder(&me.env.songs_dir(), &song.folder))?;
             Ok(melody.drawn(&song.lyrics.lines, song.lyrics.marks))
+        })
+        .await
+    }
+
+    /// What the music of a song does, for the stage to move with it.
+    pub async fn pulse(self: &Arc<Self>, item_id: i64) -> CmdResult<KaraokePulse> {
+        let me = Arc::clone(self);
+        blocking(move || {
+            let song = me.env.history().song(item_id)?.ok_or_else(not_prepared)?;
+            library::pulse(&library::folder(&me.env.songs_dir(), &song.folder))
         })
         .await
     }

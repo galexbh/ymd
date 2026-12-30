@@ -22,6 +22,7 @@ import screen from "../shared/screen.module.css";
 import { DelayDialog } from "./DelayDialog";
 import { MicLevel } from "./MicLevel";
 import { formatPoints } from "./points";
+import { CharacterPick, StageChoice } from "./stage/Choices";
 import s from "./before.module.css";
 
 const LEVELS: SingDifficulty[] = ["easy", "normal", "hard"];
@@ -142,6 +143,7 @@ function Choosing({ song }: { song: KaraokeSong }) {
                 />
                 <p className={s.hint}>{t(`karaoke.before.${difficulty}Hint`)}</p>
               </div>
+              <StageChoice />
             </>
           )}
           {error && (
@@ -272,6 +274,7 @@ function Cast() {
       <ol ref={names} className={s.cast}>
         {cast.map((name, i) => (
           <li key={i}>
+            <CharacterPick seat={i} name={name || t("karaoke.before.someone", { n: i + 1 })} />
             <TextField
               label={t("karaoke.before.name", { n: i + 1 })}
               hideLabel

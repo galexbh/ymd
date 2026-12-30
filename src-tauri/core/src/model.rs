@@ -1184,6 +1184,16 @@ pub struct KaraokeNote {
     pub pitch: Option<f64>,
 }
 
+/// What the music of a song does, for the stage to move with it. It changes no points.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KaraokePulse {
+    /// When each beat is, in milliseconds and in order. `None` if the song has no clear one.
+    pub beats: Option<Vec<u64>>,
+    /// How loud the music is, from 0 to 1, ten times a second.
+    pub loudness: Vec<f64>,
+}
+
 /// A microphone, or somewhere to sound. Its name can have that of a person: no log gets it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

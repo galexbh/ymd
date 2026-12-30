@@ -6,11 +6,13 @@ export type Take = Pick<SingScore, "points" | "hits" | "best" | "record"> | null
 
 export interface Ranked extends NonNullable<Take> {
   name: string;
+  /** their place among those who sing */
+  seat: number;
 }
 
 /** From the most points; with the same ones, in the order in which they sang. */
 export function ranking(cast: string[], takes: Take[]): Ranked[] {
-  const all = takes.flatMap((take, i) => (take ? [{ ...take, name: cast[i] }] : []));
+  const all = takes.flatMap((take, i) => (take ? [{ ...take, name: cast[i], seat: i }] : []));
   return all.sort((a, b) => b.points - a.points);
 }
 

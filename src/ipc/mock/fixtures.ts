@@ -10,6 +10,7 @@ import type {
   HistoryItem,
   KaraokeFound,
   KaraokeNote,
+  KaraokePulse,
   LyricLine,
   LyricsMarks,
   LyricsSource,
@@ -839,6 +840,13 @@ export function notesFor(lines: LyricLine[]): KaraokeNote[] {
       pitch: i === 1 && j === 0 ? null : TUNE[(i * 5 + j) % TUNE.length],
     })),
   );
+}
+
+/** Two beats a second. The song that is marked by lines has no clear one. */
+export function pulseFor(marks: LyricsMarks): KaraokePulse {
+  const beats = Array.from({ length: SONG_MS / 500 }, (_, i) => 500 * i);
+  const loudness = Array.from({ length: SONG_MS / 100 }, (_, i) => 0.5 + 0.3 * Math.sin(i / 9));
+  return { beats: marks === "words" ? beats : null, loudness };
 }
 
 /** How each line is sung by who sings well: far from being perfect. */

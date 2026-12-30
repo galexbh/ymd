@@ -8,7 +8,7 @@ use super::melody::{Melody, Moment, Note, NOTES, STEP};
 use super::timing::Heard;
 use super::LONGEST;
 use crate::history::History;
-use crate::model::{CmdResult, CommandError, ErrorCode, JobId};
+use crate::model::{CmdResult, CommandError, ErrorCode, JobId, KaraokePulse};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -28,6 +28,10 @@ const TEXT_MAX: u64 = 16 * 1024 * 1024;
 const VERSION: u32 = 1;
 /// Milliseconds that compressing a song can add to it.
 const ROUNDING: u64 = 1000;
+/// The milliseconds of each value of `loudness`.
+const LOUDNESS_STEP: u64 = 100;
+/// The fewest milliseconds there are between two beats: no song has 600 in a minute.
+const BEAT_MIN: u64 = 100;
 
 pub fn folder(songs: &Path, id: &JobId) -> PathBuf {
     songs.join(id.to_string())
@@ -75,6 +79,15 @@ struct Curve {
     pitch: Vec<Option<f32>>,
     /// From 0 to 100.
     sure: Vec<f32>,
+}
+
+/// And what it takes to move the stage.
+#[derive(Deserialize)]
+struct Music {
+    version: u32,
+    ms: u64,
+    beats: Option<Vec<u64>>,
+    loudness: Vec<f64>,
 }
 
 fn read<T: DeserializeOwned>(folder: &Path, name: &str) -> CmdResult<T> {
@@ -144,6 +157,33 @@ pub fn melody(folder: &Path) -> CmdResult<Melody> {
     let notes = notes.collect::<Option<_>>();
     let notes = notes.ok_or_else(|| wrong("notes that make no sense"))?;
     Ok(Melody { moments, notes })
+}
+
+/// What the music of the song does. May block (disk).
+pub fn pulse(folder: &Path) -> CmdResult<KaraokePulse> {
+    let Music {
+        version,
+        ms,
+        beats,
+        loudness,
+    } = read(folder, SHEET)?;
+    let total = Sheet { version, ms }.length()? + ROUNDING;
+    let wrong = |what: &str| damaged(format!("{SHEET} has {what}"));
+    let apart = |two: &[u64]| match two {
+        [one, next] => next.checked_sub(*one).is_some_and(|gap| gap >= BEAT_MIN),
+        _ => true,
+    };
+    let steady = |beats: &Vec<u64>| {
+        beats.last().is_none_or(|last| *last <= total) && beats.windows(2).all(apart)
+    };
+    if !beats.as_ref().is_none_or(steady) {
+        return Err(wrong("a pulse that nobody can follow"));
+    }
+    let long = u64::try_from(loudness.len()).unwrap_or(u64::MAX);
+    if long > total / LOUDNESS_STEP || !loudness.iter().all(|loud| (0.0..=1.0).contains(loud)) {
+        return Err(wrong("music that cannot be that loud"));
+    }
+    Ok(KaraokePulse { beats, loudness })
 }
 
 /// What was heard in the song. May block (disk).
@@ -295,6 +335,39 @@ mod tests {
         ] {
             let e = of(melody, notes).unwrap_err();
             assert_eq!(e.code, ErrorCode::SongDamaged, "{notes}");
+        }
+    }
+
+    #[test]
+    fn a_song_without_a_clear_beat_follows_its_volume() {
+        let dir = tempfile::tempdir().unwrap();
+        let of = |beats: &str, loudness: &str| {
+            let sheet =
+                format!(r#"{{"version":1,"ms":1000,"beats":{beats},"loudness":{loudness}}}"#);
+            super::pulse(&song(dir.path(), &sheet))
+        };
+        let read = of("[120,620]", "[0,0.31,1]").unwrap();
+        assert_eq!(read.beats, Some(vec![120, 620]));
+        assert_eq!(read.loudness, [0.0, 0.31, 1.0]);
+        let unclear = of("null", "[0.5]").unwrap();
+        assert_eq!((unclear.beats, unclear.loudness), (None, vec![0.5]));
+        assert!(of("[]", "[]").is_ok());
+
+        let long = format!("[{}]", vec!["0.5"; 21].join(","));
+        for (beats, loudness) in [
+            ("[620,120]", "[]"),
+            ("[120,121]", "[]"),
+            ("[-5]", "[]"),
+            ("[9000]", "[]"),
+            ("7", "[]"),
+            ("null", "[1.5]"),
+            ("null", "[-0.1]"),
+            ("null", "[null]"),
+            ("null", "null"),
+            ("null", &long),
+        ] {
+            let e = of(beats, loudness).unwrap_err();
+            assert_eq!(e.code, ErrorCode::SongDamaged, "{beats} {loudness}");
         }
     }
 

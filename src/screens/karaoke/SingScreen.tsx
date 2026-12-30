@@ -6,6 +6,7 @@ import { api, toCommandError } from "../../ipc/commands";
 import type {
   CommandError,
   KaraokeNote,
+  KaraokePulse,
   KaraokeSong,
   LyricLine,
   LyricsMarks,
@@ -22,7 +23,11 @@ import { formatPoints } from "./points";
 import { Sheet } from "./Sheet";
 import { mixOf, phaseOf, type Singer } from "./singer";
 import { NextTurn, Results } from "./Turns";
-import type { Take } from "./ranking";
+import { ranking, type Take } from "./ranking";
+import { Flowers, Stars } from "./stage/Marks";
+import type { Scene } from "./stage/show";
+import { Theater } from "./stage/Theater";
+import { useStreak } from "./stage/useStreak";
 import { usePlace, useSinger } from "./useSinger";
 import s from "./sing.module.css";
 
@@ -33,7 +38,14 @@ interface Sheets {
   lines: LyricLine[];
   marks: LyricsMarks;
   notes: KaraokeNote[];
+  pulse: KaraokePulse | null;
 }
+
+/** What there is around the notes. */
+type Stage = "whole" | "plain" | "none";
+/** What a computer that can't keep up leaves aside, and what it is told. */
+const LESS: Record<Stage, Stage> = { whole: "plain", plain: "none", none: "none" };
+const LESS_MS = 8000;
 
 /** A song with its lyrics, in the whole window. With a microphone each one sings it whole, in turns,
  * and at the end it says what they did. */
@@ -50,6 +62,23 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
   /** whose turn it is; null when it is sung without a microphone */
   const [turn, setTurn] = useState(() => turnAt(0));
   const [singer, view] = useSinger(itemId, mixOf(useKaraoke.getState().volume, hasVoice), turn);
+  const streak = useStreak(singer);
+  const [characters] = useState(() => {
+    const chosen = useSinging.getState().characters;
+    return cast.map((_, i) => chosen[i] ?? null);
+  });
+  /** It only gets smaller: the next song looks again at what this computer can do. */
+  const [stage, setStage] = useState<Stage>(() => (useSinging.getState().stage ? "whole" : "none"));
+  const [saving, setSaving] = useState(false);
+  const saveFrames = () => {
+    setStage((now) => LESS[now]);
+    setSaving(true);
+  };
+  useEffect(() => {
+    if (!saving) return;
+    const timer = setTimeout(() => setSaving(false), LESS_MS);
+    return () => clearTimeout(timer);
+  }, [saving, stage]);
   /** what those who are done did; the one who sings now comes after them */
   const [takes, setTakes] = useState<Take[]>([]);
   /** those who, after this one, don't want to sing */
@@ -78,9 +107,11 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
         singer.open(3),
         api.karaokeLyrics(itemId),
         withNotes ? api.karaokeNotes(itemId) : [],
+        // The stage can do without it.
+        withNotes ? api.karaokePulse(itemId).catch(() => null) : null,
       ]).then(
-        ([ready, { lines, marks }, notes]) => {
-          setSheets({ lines, marks, notes });
+        ([ready, { lines, marks }, notes, pulse]) => {
+          setSheets({ lines, marks, notes, pulse });
           // Unless somebody left, or asked it to wait, before the lyrics were here.
           if (ready && singer.view.count !== null) singer.countIn();
         },
@@ -134,6 +165,22 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
   }, [phase, singer]);
 
   const noMicrophone = why === "microphone" || why === "permission";
+  const best = phase === "over" && next === undefined ? ranking(cast, done)[0] : undefined;
+  const scene: Scene = best
+    ? { at: "results", who: best.seat, record: best.record }
+    : phase === "over"
+      ? { at: "turn", who: next === undefined ? takes.length : done.length }
+      : { at: phase === "opening" || phase === "failed" ? "closed" : "song", who: takes.length };
+  const theater = scored !== null && stage !== "none";
+  const notes = sheets?.notes ?? NO_NOTES;
+  const board = scored && (
+    <NotesBoard
+      notes={notes}
+      difficulty={scored.difficulty}
+      singer={singer}
+      last={phase === "over" ? null : (score?.last ?? null)}
+    />
+  );
   return (
     <section
       ref={screen}
@@ -149,20 +196,40 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
         singer={singer}
         turn={scored}
         points={score?.points ?? 0}
+        streak={theater ? streak.count : null}
         next={next}
       />
-      <div className={s.stage} data-scored={!!scored || undefined}>
-        {scored && (
-          <NotesBoard
-            notes={sheets?.notes ?? NO_NOTES}
-            difficulty={scored.difficulty}
+      <div
+        className={s.stage}
+        data-scored={!!scored || undefined}
+        data-theater={theater || undefined}
+        data-over={phase === "over" || undefined}
+      >
+        {theater ? (
+          <Theater
             singer={singer}
-            last={phase === "over" ? null : (score?.last ?? null)}
-          />
+            notes={notes}
+            pulse={sheets?.pulse ?? null}
+            cast={characters}
+            scene={scene}
+            streak={streak}
+            cover={song.thumbnail}
+            decor={stage === "whole"}
+            onSlow={saveFrames}
+          >
+            {phase !== "over" && board}
+            {phase === "counting" && !!view.count && (
+              <p key={view.count} className={s.callout} aria-hidden="true">
+                {view.count}
+              </p>
+            )}
+          </Theater>
+        ) : (
+          board
         )}
         <div className={s.band}>
           {sheets && phase !== "opening" && phase !== "failed" && phase !== "over" && (
-            <Lyrics {...sheets} singer={singer} count={view.count || null} />
+            <Lyrics {...sheets} singer={singer} count={theater ? null : view.count || null} />
           )}
           {phase === "opening" && (
             <p className={s.opening} role="status">
@@ -170,6 +237,11 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
             </p>
           )}
         </div>
+        {saving && (
+          <p className={s.saving} role="status">
+            {t(theater ? "karaoke.show.noDecor" : "karaoke.show.noShow")}
+          </p>
+        )}
         {phase === "paused" && (
           <Sheet above title={t("karaoke.screen.paused")} about={reason}>
             {why && why !== "asked" && <p id={reason}>{t(`karaoke.screen.why.${why}`)}</p>}
@@ -259,6 +331,7 @@ function Head({
   singer,
   turn,
   points,
+  streak,
   next,
 }: {
   title: string;
@@ -267,6 +340,8 @@ function Head({
   /** who sings with points */
   turn: SingTurn | null;
   points: number;
+  /** lines in a row that went well; null without a stage */
+  streak: number | null;
   next: string | undefined;
 }) {
   const { t } = useTranslation();
@@ -295,6 +370,12 @@ function Head({
               {t("karaoke.screen.points", { points: formatPoints(points) })}
             </span>
           </p>
+          {streak !== null && (
+            <div className={s.feats}>
+              <Stars points={points} />
+              <Flowers count={streak} />
+            </div>
+          )}
         </>
       )}
       <div className={s.what}>

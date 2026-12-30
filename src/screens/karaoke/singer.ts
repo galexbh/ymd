@@ -68,6 +68,7 @@ export function phaseOf({ state, error, count }: SingerView): SingerPhase {
 const isPlaying = ({ state, error }: SingerView) => state?.phase === "playing" && !error;
 
 type Timer = ReturnType<typeof setTimeout>;
+type Follow = (frame?: number) => void;
 
 export class Singer {
   view = CLOSED;
@@ -82,7 +83,7 @@ export class Singer {
   /** where it was sent, until it says that it is there */
   private place: number | null = null;
   /** who follows the song frame by frame */
-  private readonly followers = new Set<() => void>();
+  private readonly followers = new Set<Follow>();
   private frame: number | undefined;
   /** what stops listening to it */
   private deaf: (() => void)[] | null = null;
@@ -116,8 +117,8 @@ export class Singer {
     return () => this.close();
   };
 
-  /** Calls it at every frame while the song plays, and whenever it jumps or stops. */
-  readonly onFrame = (follow: () => void): (() => void) => {
+  /** Calls it at every frame while the song plays, with its time, and whenever something changes. */
+  readonly onFrame = (follow: Follow): (() => void) => {
     this.followers.add(follow);
     this.roll();
     return () => this.followers.delete(follow);
@@ -418,9 +419,9 @@ export class Singer {
   /** One loop for all of them, and none while nothing moves. */
   private roll(): void {
     if (this.frame !== undefined || this.followers.size === 0 || !isPlaying(this.view)) return;
-    this.frame = requestAnimationFrame(() => {
+    this.frame = requestAnimationFrame((frame) => {
       this.frame = undefined;
-      this.followers.forEach((follow) => follow());
+      this.followers.forEach((follow) => follow(frame));
       this.roll();
     });
   }

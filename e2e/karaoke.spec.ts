@@ -78,6 +78,8 @@ test("singing goes with the keyboard alone", async ({ page, app }) => {
 });
 
 test("two people sing in turns, and it says who won", async ({ page, app }) => {
+  // Twelve times faster there is no time to draw a stage that moves; singing.spec.ts looks at it.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await app.open({ karaoke: "songs", speed: 12 });
   await page.getByTestId("nav-karaoke").click();
   await song(page, "Taller Kirie").click();
@@ -172,7 +174,7 @@ for (const [width, height] of [
     await expect(line).toBeInViewport({ ratio: 1 });
     await expect(page.getByTestId("sing-next")).toBeInViewport({ ratio: 1 });
     // The notes never cover the lyrics.
-    const notes = (await page.getByTestId("sing").locator("canvas").boundingBox())!;
+    const notes = (await page.getByTestId("notes").boundingBox())!;
     expect(notes.height).toBeGreaterThan(150);
     expect(notes.y + notes.height).toBeLessThanOrEqual((await line.boundingBox())!.y);
     await expect(page.getByRole("slider", { name: "Voz original" })).toBeInViewport({ ratio: 1 });

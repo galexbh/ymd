@@ -107,6 +107,33 @@ describe("Antes de cantar", () => {
     expect(sung()).toHaveLength(1);
   });
 
+  it("each one has a character, that comes back with their name", async () => {
+    const { user, start, sung } = await before();
+    await user.type(names()[0], "Ana");
+    const pick = () => screen.getByRole("button", { name: /^Personaje de Ana/ });
+    expect(pick()).toHaveAccessibleName("Personaje de Ana: Kiri");
+    await user.click(pick());
+    expect(pick()).toHaveAccessibleName("Personaje de Ana: Amate");
+    await user.click(screen.getByRole("button", { name: "Agregar a alguien" }));
+    // Nobody has written their name yet, and there is somebody to see.
+    expect(screen.getByRole("button", { name: /^Personaje de Cantante 2: / })).toBeInTheDocument();
+    await start();
+    expect(useSinging.getState().looks).toEqual({ Ana: "amate" });
+    // ymd is not told: it is only for the eyes.
+    expect(JSON.stringify(sung())).not.toContain("amate");
+  });
+
+  it("the stage can be left out, and it is remembered", async () => {
+    const { user, start } = await before();
+    const without = () => screen.getByRole("checkbox", { name: /^Sin escenario/ });
+    expect(without()).not.toBeChecked();
+    await user.click(without());
+    expect(without()).toBeChecked();
+    await start();
+    expect(screen.queryByTestId("stage")).toBeNull();
+    expect(useSinging.getState().stage).toBe(false);
+  });
+
   it("how hard it is goes with the turn", async () => {
     const { user, start, sung, tick } = await before();
     expect(screen.getByText("Perdona desafinar un poco.")).toBeInTheDocument();

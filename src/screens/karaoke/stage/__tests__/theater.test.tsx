@@ -1,0 +1,183 @@
+// The stage in the running app. There is no canvas here, so there is one that only counts.
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { calls, renderApp, type Harness } from "../../../../app/__tests__/harness";
+import { api } from "../../../../ipc/commands";
+import type { SingOrder } from "../../../../ipc/types";
+import { useSinging } from "../../../../store/singing";
+
+const drawn = { pictures: 0 };
+/** How many frames of the screen are lost for each one that is seen. */
+let lost = 0;
+
+beforeEach(() => {
+  drawn.pictures = 0;
+  lost = 0;
+  const paints = (canvas: HTMLCanvasElement) =>
+    new Proxy({} as Record<string, unknown>, {
+      get: (kept, name: string) => {
+        if (name in kept) return kept[name];
+        if (name === "canvas") return canvas;
+        if (name.startsWith("create")) return () => ({ addColorStop: () => {} });
+        return () => void (name === "drawImage" && drawn.pictures++);
+      },
+      set: (kept, name: string, value) => {
+        kept[name] = value;
+        return true;
+      },
+    });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
+    this: HTMLCanvasElement,
+  ) {
+    return paints(this) as never;
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 1180, 473),
+  );
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  delete (HTMLImageElement.prototype as Partial<HTMLImageElement>).decode;
+  localStorage.clear();
+});
+
+const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms).then(() => {}));
+const theater = () => screen.queryByTestId("stage");
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const points = () => screen.getByTestId("sing-points").firstElementChild!.textContent;
+
+async function sing(cast: string[], choices: { stage?: boolean } = {}) {
+  const { be } = await renderApp({ clock: "real", karaoke: "songs", route: "karaoke" });
+  act(() => useSinging.setState({ cast, stage: true, ...choices }));
+  const song = await screen.findByRole("button", { name: /^Taller Kirie/ });
+  vi.useFakeTimers();
+  const next = window.requestAnimationFrame;
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((frame) => {
+    let left = lost;
+    const skip = (now: number): unknown => (left-- > 0 ? next(skip) : frame(now));
+    return next(skip);
+  });
+  fireEvent.click(song);
+  await wait(0);
+  press("Empezar");
+  await wait(300 + 3 * 600 + 50);
+  return be;
+}
+async function toTheEnd(be: Harness["be"]) {
+  const { runId } = be.snapshot().karaoke.sing!;
+  await act(() => api.karaokeOrder(runId, { do: "seek", ms: 60_000 }).then(() => {}));
+  await wait(2200);
+}
+
+describe("the stage", () => {
+  it("is drawn while they sing, and goes with the turns", async () => {
+    const be = await sing(["Ana", "Luis"]);
+    expect(theater()).toHaveAttribute("data-scene", "song");
+    const before = drawn.pictures;
+    await wait(500);
+    expect(drawn.pictures).toBeGreaterThan(before + 100);
+    await toTheEnd(be);
+    expect(theater()).toHaveAttribute("data-scene", "turn");
+    press("Saltar turno");
+    await wait(0);
+    expect(theater()).toHaveAttribute("data-scene", "results");
+    expect(screen.getAllByRole("img", { name: /de 5 estrellas$/ }).length).toBeGreaterThan(1);
+  });
+
+  it("goes on by itself between two turns, and then it rests", async () => {
+    const be = await sing(["Ana", "Luis"]);
+    await toTheEnd(be);
+    const during = async (ms: number) => {
+      const before = drawn.pictures;
+      await wait(ms);
+      return drawn.pictures - before;
+    };
+    // The goodbye, the curtain, and the one who comes in front of it.
+    for (let second = 0; second < 5; second++) expect(await during(1000)).toBeGreaterThan(100);
+    await wait(15_000);
+    expect(await during(1000)).toBe(0);
+  });
+
+  it("draws nothing once a pause has settled", async () => {
+    await sing(["Ana"]);
+    fireEvent.click(screen.getByTestId("sing-pause"));
+    await wait(2500);
+    const before = drawn.pictures;
+    await wait(2000);
+    expect(drawn.pictures).toBe(before);
+  });
+
+  it("is not there if they don't want it, and the rest is", async () => {
+    await sing(["Ana"], { stage: false });
+    expect(theater()).toBeNull();
+    expect(screen.getByTestId("notes")).toBeInTheDocument();
+    expect(screen.getByTestId("sing-line")).toBeInTheDocument();
+    expect(points()).toBe("0");
+  });
+
+  it("does not stop the song if its pulse can't be read", async () => {
+    vi.spyOn(api, "karaokePulse").mockRejectedValue(new Error("damaged"));
+    await sing(["Ana"]);
+    expect(screen.getByTestId("sing").dataset.phase).toBe("playing");
+    expect(theater()).toBeInTheDocument();
+  });
+});
+
+describe("a computer that can't keep up", () => {
+  it("loses the scenery first and then the characters, is told, and gets them back later", async () => {
+    lost = 2;
+    const be = await sing(["Ana", "Luis"]);
+    expect(theater()).toHaveAttribute("data-decor", "true");
+    await wait(3500);
+    expect(theater()).toHaveAttribute("data-decor", "false");
+    expect(screen.getByText(/^Se apagó el decorado/)).toHaveAttribute("role", "status");
+    await wait(3500);
+    expect(theater()).toBeNull();
+    expect(screen.getByText(/^Se apagó el escenario/)).toBeInTheDocument();
+    expect(screen.getByTestId("notes")).toBeInTheDocument();
+
+    // It does not come back in the same song, though now it could.
+    lost = 0;
+    await wait(9000);
+    expect(screen.queryByText(/^Se apagó/)).toBeNull();
+    await toTheEnd(be);
+    press("Empezar");
+    await wait(2500);
+    expect(theater()).toBeNull();
+    // What was chosen is as it was: the next song has a stage.
+    expect(useSinging.getState().stage).toBe(true);
+  });
+});
+
+describe("the show never changes the score", () => {
+  it("the same song has the same points and the same orders without it", async () => {
+    const play = async (stage: boolean) => {
+      const be = await sing(["Ana"], { stage });
+      await wait(9000);
+      const seen = points();
+      const orders = calls(be, "karaoke_order").map((c) => (c.args!.order as SingOrder).do);
+      const told = calls(be, "karaoke_sing").map((c) => c.args!.request);
+      cleanup();
+      vi.mocked(window.requestAnimationFrame).mockRestore();
+      vi.useRealTimers();
+      return { seen, orders, told };
+    };
+    const withIt = await play(true);
+    expect(withIt.seen).not.toBe("0");
+    expect(await play(false)).toEqual(withIt);
+  });
+
+  it("nothing of the stage can give an order", () => {
+    const sources = import.meta.glob<string>("../*.{ts,tsx}", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    expect(Object.keys(sources).length).toBeGreaterThan(10);
+    for (const [name, source] of Object.entries(sources)) {
+      expect(source, name).not.toMatch(/ipc\/(?!types")|\.order\(|store\/karaoke/);
+    }
+  });
+});

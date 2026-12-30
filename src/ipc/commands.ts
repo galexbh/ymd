@@ -21,6 +21,7 @@ import type {
   KaraokeOptions,
   KaraokePrep,
   KaraokePrepRequest,
+  KaraokePulse,
   KaraokeSong,
   LyricLineEdit,
   MediaRef,
@@ -162,6 +163,8 @@ export const api = {
   karaokeRemove: (itemId: number) => invoke<void>("karaoke_remove", { itemId }),
   /** the notes of a song, to be drawn */
   karaokeNotes: (itemId: number) => invoke<KaraokeNote[]>("karaoke_notes", { itemId }),
+  /** what its music does, for the stage to move with it */
+  karaokePulse: (itemId: number) => invoke<KaraokePulse>("karaoke_pulse", { itemId }),
   /** what microphones and speakers there are; it opens none */
   karaokeDevices: () => invoke<SoundDevices>("karaoke_devices"),
   /** Tries a microphone. It closes what was open: the song, or another one that was being tried. */

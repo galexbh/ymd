@@ -728,6 +728,14 @@ export interface KaraokeNote {
   pitch: number | null;
 }
 
+/** What the music of a song does, for the stage to move with it. It changes no points. */
+export interface KaraokePulse {
+  /** when each beat is, in milliseconds and in order; null if the song has no clear one */
+  beats: number[] | null;
+  /** how loud the music is, from 0 to 1, ten times a second */
+  loudness: number[];
+}
+
 /** A microphone, or somewhere to sound. Its name can have that of a person: no log gets it. */
 export interface SoundDevice {
   id: string;

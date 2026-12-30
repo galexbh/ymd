@@ -1,5 +1,5 @@
-// What is chosen before singing: who sings, how hard, with which microphone, and how late the sound
-// of each device arrives. It is remembered in this window; names and voices go nowhere else.
+// What is chosen before singing: who sings and as whom, how hard, with which microphone, and how late
+// the sound of each device arrives. It is remembered in this window; names and voices go nowhere else.
 import { create } from "zustand";
 import { api } from "../ipc/commands";
 import type { SingDifficulty, SingTurn, SoundDevice, SoundDevices } from "../ipc/types";
@@ -27,6 +27,13 @@ interface Choices {
   cast: string[];
   /** names that sang before, the last one first */
   known: string[];
+  /** The character of each one of `cast`; null if nobody chose it. Which ones there are is a matter
+   * of the stage. */
+  characters: (string | null)[];
+  /** the one that each name had the last time */
+  looks: Record<string, string>;
+  /** false: only the lyrics, the notes and the points */
+  stage: boolean;
   difficulty: SingDifficulty;
   /** false: without a microphone, and without points */
   scored: boolean;
@@ -44,12 +51,15 @@ interface SingingState extends Choices {
   devices: SoundDevices | null;
   loadDevices: () => Promise<void>;
   setName: (at: number, name: string) => void;
+  setCharacter: (at: number, character: string) => void;
   /** one more, if there is room */
   invite: (name?: string) => void;
   dismiss: (at: number) => void;
   /** they are going to sing: their names are remembered */
   remember: () => void;
-  choose: (choice: Partial<Pick<Choices, "difficulty" | "scored" | "microphone">>) => void;
+  choose: (
+    choice: Partial<Pick<Choices, "difficulty" | "scored" | "microphone" | "stage">>,
+  ) => void;
   setLag: (lag: number) => void;
   setDelay: (delay: number) => void;
 }
@@ -57,6 +67,9 @@ interface SingingState extends Choices {
 const DEFAULTS: Choices = {
   cast: [""],
   known: [],
+  characters: [],
+  looks: {},
+  stage: true,
   difficulty: "normal",
   scored: true,
   microphone: null,
@@ -66,6 +79,17 @@ const DEFAULTS: Choices = {
 
 const isText = (value: unknown): value is string =>
   typeof value === "string" && value.length <= NAME_MAX;
+
+/** What is kept by name, but for what makes no sense. */
+function texts(value: unknown): Record<string, string> {
+  if (typeof value !== "object" || value === null) return {};
+  const all = Object.entries(value).filter(([name, text]) => isText(name) && isText(text));
+  return Object.fromEntries(all.slice(-KNOWN_MAX)) as Record<string, string>;
+}
+
+/** Somebody can be called like something that every object has. */
+const lookOf = (looks: Record<string, string>, name: string): string | undefined =>
+  Object.entries(looks).find(([known]) => known === name)?.[1];
 
 function numbers(value: unknown): Record<string, number> {
   if (typeof value !== "object" || value === null) return {};
@@ -90,6 +114,11 @@ function stored(): Choices {
     return {
       cast: cast.length > 0 ? cast : DEFAULTS.cast,
       known: names(kept.known, KNOWN_MAX),
+      characters: Array.isArray(kept.characters)
+        ? kept.characters.slice(0, SINGERS_MAX).map((one) => (isText(one) ? one : null))
+        : [],
+      looks: texts(kept.looks),
+      stage: kept.stage !== false,
       difficulty:
         DIFFICULTIES.find((difficulty) => difficulty === kept.difficulty) ?? DEFAULTS.difficulty,
       scored: kept.scored !== false,
@@ -102,12 +131,10 @@ function stored(): Choices {
   }
 }
 
-function keep({ cast, known, difficulty, scored, microphone, lags, delays }: Choices) {
+function keep(state: Choices) {
+  const kept = Object.keys(DEFAULTS).map((name) => [name, state[name as keyof Choices]]);
   try {
-    localStorage.setItem(
-      KEY,
-      JSON.stringify({ cast, known, difficulty, scored, microphone, lags, delays }),
-    );
+    localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(kept)));
   } catch {
     // It lasts as long as the window.
   }
@@ -160,23 +187,49 @@ export const useSinging = create<SingingState>((set, get) => {
 
     loadDevices: async () => set({ devices: await api.karaokeDevices() }),
 
-    setName: (at, name) =>
-      change({ cast: get().cast.map((one, i) => (i === at ? name.slice(0, NAME_MAX) : one)) }),
+    setName: (at, name) => {
+      const { cast, looks } = get();
+      const written = name.slice(0, NAME_MAX);
+      change({ cast: cast.map((one, i) => (i === at ? written : one)) });
+      // Who sang before comes back as they were.
+      const look = lookOf(looks, written.trim());
+      if (look) get().setCharacter(at, look);
+    },
+
+    setCharacter: (at, character) => {
+      const { cast, characters } = get();
+      change({ characters: cast.map((_, i) => (i === at ? character : (characters[i] ?? null))) });
+    },
 
     invite: (name = "") => {
       const { cast } = get();
-      if (cast.length < SINGERS_MAX) change({ cast: [...cast, name] });
+      if (cast.length === SINGERS_MAX) return;
+      change({ cast: [...cast, ""] });
+      get().setName(cast.length, name);
     },
 
     dismiss: (at) => {
-      const cast = get().cast.filter((_, i) => i !== at);
-      if (cast.length > 0) change({ cast });
+      const { cast, characters } = get();
+      if (cast.length === 1) return;
+      const stays = (_: unknown, i: number) => i !== at;
+      change({ cast: cast.filter(stays), characters: characters.filter(stays) });
     },
 
     remember: () => {
-      const cast = get().cast.map((name) => name.trim());
-      const names = [...cast.filter(Boolean), ...get().known];
-      change({ cast, known: [...new Set(names)].slice(0, KNOWN_MAX) });
+      const { characters, looks, ...before } = get();
+      const cast = before.cast.map((name) => name.trim());
+      const names = [...cast.filter(Boolean), ...before.known];
+      const known = [...new Set(names)].slice(0, KNOWN_MAX);
+      const chosen = { ...looks };
+      cast.forEach((name, i) => {
+        const character = characters[i];
+        if (name && character) chosen[name] = character;
+      });
+      const kept = known.flatMap((name) => {
+        const look = lookOf(chosen, name);
+        return look ? [[name, look] as const] : [];
+      });
+      change({ cast, known, looks: Object.fromEntries(kept) });
     },
 
     choose: change,

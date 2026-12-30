@@ -60,7 +60,7 @@ export function NotesBoard({
   }, [singer, notes, scale, difficulty]);
   return (
     <div className={s.board}>
-      <canvas ref={canvas} className={s.notes} aria-hidden="true" />
+      <canvas ref={canvas} className={s.notes} aria-hidden="true" data-testid="notes" />
       {deaf ? (
         <p className={s.deaf} role="status">
           {t("karaoke.screen.deaf")}

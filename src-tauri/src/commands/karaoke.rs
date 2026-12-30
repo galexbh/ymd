@@ -3,8 +3,8 @@ use crate::shell::in_view;
 use tauri::WebviewWindow;
 use ymd_core::model::{
     CmdResult, DepsReport, JobId, KaraokeFound, KaraokeLyrics, KaraokeNote, KaraokeOptions,
-    KaraokePrep, KaraokePrepRequest, KaraokeSong, LyricLineEdit, SingOrder, SingRequest, SingState,
-    SoundCheck, SoundCheckRequest, SoundDevices,
+    KaraokePrep, KaraokePrepRequest, KaraokePulse, KaraokeSong, LyricLineEdit, SingOrder,
+    SingRequest, SingState, SoundCheck, SoundCheckRequest, SoundDevices,
 };
 
 /// The songs that can be sung, from the last one that was prepared.
@@ -92,6 +92,12 @@ pub async fn karaoke_remove(state: State<'_>, item_id: i64) -> CmdResult<()> {
 #[tauri::command]
 pub async fn karaoke_notes(state: State<'_>, item_id: i64) -> CmdResult<Vec<KaraokeNote>> {
     state.karaoke.notes(item_id).await
+}
+
+/// What the music of a song does, for the stage to move with it.
+#[tauri::command]
+pub async fn karaoke_pulse(state: State<'_>, item_id: i64) -> CmdResult<KaraokePulse> {
+    state.karaoke.pulse(item_id).await
 }
 
 /// What microphones and speakers there are. It opens none.

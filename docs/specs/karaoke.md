@@ -8,13 +8,13 @@ Llega en tres partes:
 | ----- | -------------------------------------------------------------------------- | ---------- |
 | 1     | Preparar la canción, revisar la letra y cantar, sin micrófono y sin puntos | Este texto |
 | 2     | Micrófono, puntos, turnos y marcas                                         | Este texto |
-| 3     | El escenario, con personajes, racha y estrellas                            | Pendiente  |
+| 3     | El escenario, con personajes, racha y estrellas                            | Este texto |
 
 La parte 1 salió en la 0.20.0, para Windows y Linux. La descarga del programa va en un solo sitio, `package()` de `deps/karaoke.rs`.
 
 ## Comportamiento
 
-Conserva los números de la spec completa. Los que faltan son de la parte 3.
+Conserva los números de la spec completa. Lo del escenario tiene los suyos, más abajo.
 
 | #   | Requisito                                                                                                                                                                                                                                                                                                                                                                        | Prueba                                                                                                                                                                                                                                                                                                    |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -135,6 +135,7 @@ KaraokeLyrics         itemId, source, marks: "words" | "lines", reviewed, lines:
 LyricLine             start, end, words: { text, start, end }[], sure
 LyricLineEdit         text, start
 KaraokeNote           start, end, pitch: number | null
+KaraokePulse          beats: number[] | null, loudness: number[]
 SoundDevices          microphones, outputs: { id, name, default }[]
 SoundCheckRequest     kind: "level" | "delay", microphone
 SoundCheck            runId, kind, phase, level, heard, progress, delay, error
@@ -160,6 +161,7 @@ karaoke_save_lyrics(itemId, lines)    → KaraokeLyrics
 karaoke_paste_lyrics(itemId, text)    → KaraokeLyrics
 karaoke_remove(itemId)
 karaoke_notes(itemId)                 → KaraokeNote[]
+karaoke_pulse(itemId)                 → KaraokePulse
 karaoke_devices()                     → SoundDevices
 karaoke_check(request)                → SoundCheck
 karaoke_sing(request)                 → SingState
@@ -178,6 +180,7 @@ karaoke://check                       SoundCheck
 - `after` es la canción que se cerró sola en una pausa larga: la nueva sigue donde iba, con sus puntos. Si la letra cambió mientras tanto, los puntos eran de la otra y la canción empieza de nuevo. `seek` los empieza de cero.
 - `last` da cada frase una vez, en orden. `best` y `last.line` son posiciones en `KaraokeLyrics.lines`.
 - `at` es la hora en que sonaba `ms`: entre dos avisos, la ventana avanza sola.
+- `KaraokePulse` es solo para el escenario. `beats` va en milisegundos y es `null` si el pulso no es claro; `loudness` es el volumen de la música, de 0 a 1, cada 100 ms. Sale de `song.json` con los límites de S6. Si no se puede leer, se canta igual.
 - El Transcriptor hace el borrador sin preguntar al sitio, así que la ventana lo ofrece antes de que `karaoke_options` responda.
 
 ## Cantar
@@ -213,6 +216,32 @@ Los puntos tienen que ser justos. Con sonido en vez de micrófono:
 Las tres cifras son de **Fácil**, **Normal** y **Difícil**. Lo comprueba `the_points_are_fair`, con lo que el programa oyó de verdad en cada caso.
 
 Las marcas son para divertirse: poner una grabación delante del micrófono también da puntos, y ymd no intenta impedirlo.
+
+## Escenario
+
+Un teatro de papel donde un personaje actúa con quien canta. Es para los ojos: todo lo que dice está también en texto, y nada de él vuelve al núcleo.
+
+| #   | Requisito                                                                                                                                                                                                                          | Prueba                                                                                                      |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| E1  | El personaje tiene su propio sitio, el 30 % de la izquierda, y nunca tapa la letra ni las notas. Si la ventana es pequeña o el texto está ampliado, se encoge él                                                                   | `singing.spec.ts`, a 880×560, 1180×760 y 1920×1080, y con el texto al 150 %; `layout.test.ts`               |
+| E2  | Abre la boca según el volumen de quien canta y la cierra a los 150 ms de silencio, sin saltos. No imita vocales, porque ymd no sabe cuál suena                                                                                     | `puppet.test.ts`                                                                                            |
+| E3  | El cuerpo sigue el pulso de la canción, y la cabeza sube con las notas altas. Si el pulso no es claro, sigue el volumen de la música                                                                                               | `a_song_without_a_clear_beat_follows_its_volume`, `pulse.test.ts`                                           |
+| E4  | Hace un gesto en cada momento: **Perfecto**, racha, cambio de turno, final y récord. Cada gesto tiene dos versiones que se alternan, y una celebración va antes que cualquier otro. Si una frase se fue, da ánimo y nunca se burla | `puppet.test.ts`, `stage.test.ts`                                                                           |
+| E5  | **Racha:** frases seguidas en **Bien** o **Perfecto**. A las 4 se encienden las luces. A las 8 el escenario florece, hasta que la racha se corte. Los silencios de la canción no la cortan                                         | `streak.test.ts`, `stage.test.ts`                                                                           |
+| E6  | **Estrellas:** de 1 a 5, a los 2000, 4000, 6000, 8000 y 9500 puntos                                                                                                                                                                | `streak.test.ts`                                                                                            |
+| E7  | Quienes esperan su turno se ven al fondo y solo se balancean. En el cambio, uno se despide, baja el telón y entra el otro                                                                                                          | `singing.spec.ts`, `stage.test.ts`                                                                          |
+| E8  | La carátula es el cartel del escenario, si cabe. Las luces usan los colores de ymd                                                                                                                                                 | Capturas en claro y oscuro                                                                                  |
+| E9  | Con movimiento reducido el escenario es una imagen quieta, que solo cambia entre un momento y otro. Nunca hay más de 3 destellos por segundo                                                                                       | `singing.spec.ts`, `pulse.test.ts`                                                                          |
+| E10 | **Sin escenario** deja la letra, las notas y los puntos. Si la PC baja de 40 cuadros por segundo durante 3 s, ymd apaga primero el decorado y luego los personajes, lo dice y no los vuelve a encender hasta la siguiente canción  | `stage.test.ts`, `theater.test.tsx`                                                                         |
+| E11 | Nada del escenario cambia los puntos                                                                                                                                                                                               | `theater.test.tsx` («the show never changes the score»)                                                     |
+| P3  | 55 cuadros por segundo o más a 1920×1080, con 4 personajes                                                                                                                                                                         | 118 en una laptop con Radeon 780M y pantalla de 120 Hz. Gasta 15 puntos de un hilo más que sin escenario    |
+| P7  | 32 MB de memoria el personaje que canta y 2 MB cada uno de los que esperan                                                                                                                                                         | 0,9 MB cada dibujo. Quienes esperan usan una copia más pequeña                                              |
+| P8  | Todo el karaoke suma 200 KB al instalador como mucho                                                                                                                                                                               | El escenario suma 125 KB comprimidos: 114 de dibujos y 11 de código. Falta medir el total con un instalador |
+
+- El personaje se elige en **Antes de cantar** y se recuerda con el nombre. Vienen dos, Kiri y Amate, y ninguno da ventaja.
+- **Un personaje es una imagen con sus piezas y un `.json`** que dice dónde está cada una y por dónde se une a las demás. No lleva código: los gestos son de ymd y los hacen todos. La cara la dibuja ymd encima.
+- Las cuentas están en `src/screens/karaoke/stage/`, aparte del dibujo: `streak.ts`, `pulse.ts`, `puppet.ts`, `skeleton.ts`, `layout.ts`, `show.ts` y `pace.ts`. El dibujo es un lienzo 2D que usa los mismos cuadros que las notas, y no dibuja nada cuando nada se mueve.
+- Los personajes y sus gestos son propios. Nada de otros juegos, y ningún símbolo sagrado de adorno.
 
 ## Errores
 

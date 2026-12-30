@@ -5,6 +5,7 @@ import { Button } from "../../ui";
 import { formatPoints } from "./points";
 import { Sheet } from "./Sheet";
 import { lead, ranking, type Take } from "./ranking";
+import { Stars } from "./stage/Marks";
 import s from "./sing.module.css";
 
 /** Between one and the next. */
@@ -83,7 +84,10 @@ export function Results({
           const best = one.best === null ? undefined : lines[one.best];
           return (
             <li key={i}>
-              <b className={s.singer}>{one.name}</b>
+              <span className={s.singer}>
+                <b>{one.name}</b>
+                <Stars points={one.points} size={14} />
+              </span>
               <span className={s.total}>{formatPoints(one.points)}</span>
               <span className={s.how}>
                 {t("karaoke.results.hits", { hits: one.hits })}{" "}

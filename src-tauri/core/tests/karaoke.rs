@@ -2727,6 +2727,25 @@ async fn the_notes_of_a_song_are_drawn() {
     assert_eq!(damaged.code, ErrorCode::SongDamaged);
 }
 
+/// A stage that cannot move is no reason to stop singing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_pulse_of_a_song_is_only_for_the_stage() {
+    let h = harness();
+    let item = h.ready("a.mp3").await;
+    let pulse = h.karaoke.pulse(item).await.unwrap();
+    assert_eq!((pulse.beats, pulse.loudness), (None, vec![0.0, 0.31]));
+    assert!(h.karaoke.pulse(item + 1).await.is_err());
+    let sheet = h.root.join("karaoke").join(&h.folders()[0]);
+    let sheet = sheet.join("song.json");
+    let whole = std::fs::read_to_string(&sheet).unwrap();
+    let broken = whole.replace(r#""beats":null"#, r#""beats":[9,1]"#);
+    assert_ne!(broken, whole);
+    std::fs::write(&sheet, broken).unwrap();
+    let damaged = h.karaoke.pulse(item).await.unwrap_err();
+    assert_eq!(damaged.code, ErrorCode::SongDamaged);
+    h.karaoke.sing(turn(item, "Ana")).await.unwrap();
+}
+
 /// S6: a program that says anything else, or nothing, ends the song with a reason.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_program_that_misbehaves_ends_the_song() {

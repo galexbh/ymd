@@ -83,6 +83,50 @@ describe("the microphone", () => {
   });
 });
 
+describe("the characters", () => {
+  const looks = () => st().characters;
+
+  it("each one has theirs, and they go with their name", () => {
+    st().setName(0, "Ana");
+    st().invite("Luis");
+    st().setCharacter(1, "kiri");
+    expect(looks()).toEqual([null, "kiri"]);
+    st().remember();
+    st().dismiss(1);
+    expect(looks()).toEqual([null]);
+    // The same name, in another place: they are who they were.
+    st().setName(0, "Luis");
+    expect(looks()).toEqual(["kiri"]);
+    st().invite("Ana");
+    expect(looks()[1] ?? null).toBeNull();
+    expect(kept()).toMatchObject({ looks: { Luis: "kiri" } });
+  });
+
+  it("the ones of names that are forgotten are forgotten too", () => {
+    for (let i = 0; i < 30; i++) {
+      st().setName(0, `Persona ${i}`);
+      st().setCharacter(0, "amate");
+      st().remember();
+    }
+    expect(Object.keys(st().looks).sort()).toEqual([...st().known].sort());
+  });
+
+  it("a name can be like something that every object has", () => {
+    st().setName(0, "constructor");
+    expect(looks()[0] ?? null).toBeNull();
+    st().remember();
+    expect(st().looks).toEqual({});
+  });
+});
+
+it("there is a stage unless somebody says no", () => {
+  expect(st().stage).toBe(true);
+  st().choose({ stage: false });
+  expect(kept()).toMatchObject({ stage: false });
+  resetSingingStore();
+  expect(st().stage).toBe(false);
+});
+
 describe("the delay", () => {
   it("belongs to the devices", async () => {
     const be = installMockBackend({ karaoke: "songs" });
@@ -124,6 +168,9 @@ it("what is kept and makes no sense is left aside", () => {
       known: "Ana",
       difficulty: "god",
       microphone: 3,
+      characters: "kiri",
+      looks: { Ana: 7, Luis: "kiri" },
+      stage: "maybe",
       lags: { a: "1", b: 90_000, c: 50 },
       delays: null,
     }),
@@ -135,6 +182,9 @@ it("what is kept and makes no sense is left aside", () => {
     difficulty: "normal",
     scored: true,
     microphone: null,
+    characters: [],
+    looks: { Luis: "kiri" },
+    stage: true,
     lags: { c: 50 },
     delays: {},
   });

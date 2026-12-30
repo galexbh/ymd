@@ -44,6 +44,7 @@ import {
   SUNG,
   lyricLine,
   notesFor,
+  pulseFor,
   type SongSeed,
 } from "./fixtures";
 
@@ -262,6 +263,8 @@ export class MockKaraoke {
         const { song, lines } = this.find(Number(a.itemId));
         return song.hasVoice ? notesFor(lines) : [];
       }
+      case "karaoke_pulse":
+        return pulseFor(this.find(Number(a.itemId)).song.marks);
       case "karaoke_devices":
         return copy(this.devices);
       case "karaoke_check":

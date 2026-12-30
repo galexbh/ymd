@@ -1,0 +1,173 @@
+import { describe, expect, it, vi } from "vitest";
+import type { SingVerdict } from "../../../../ipc/types";
+import { layoutOf } from "../layout";
+import { Pace } from "../pace";
+import { Show, type Moment } from "../show";
+import { NO_STREAK, type Streak } from "../streak";
+
+const FRAME = 1 / 60;
+const QUIET: Moment = { ms: 0, voice: 0, pitch: 0 };
+const beats = Array.from({ length: 200 }, (_, i) => i * 500);
+
+function stage(cast = 1, still = false): Show {
+  const show = new Show(cast, still);
+  show.hear({ beats, loudness: [] });
+  show.resize(layoutOf(1180, 473, cast - 1));
+  show.go({ at: "song", who: 0 });
+  return show;
+}
+function run(show: Show, seconds: number, moment: Moment = QUIET) {
+  for (let i = 0; i < seconds / FRAME; i++) show.step(FRAME, moment);
+}
+const streak = (count: number, verdict: SingVerdict = "good"): Streak => ({
+  count,
+  line: count,
+  verdict,
+});
+const gesture = (show: Show, seat = 0) => show.actors[seat].puppet.gesture;
+
+describe("a computer that is too slow", () => {
+  /** Whether it was too slow in so many seconds of these frames a second. */
+  const slow = (pace: Pace, fps: number, seconds: number, from = 0) => {
+    let was = false;
+    for (let at = from; at <= from + seconds * 1000; at += 1000 / fps) was ||= pace.isSlow(at);
+    return was;
+  };
+
+  it("is one that draws less than 40 frames a second for three seconds", () => {
+    expect(slow(new Pace(), 30, 3.1)).toBe(true);
+    expect(slow(new Pace(), 30, 2.8)).toBe(false);
+    expect(slow(new Pace(), 45, 20)).toBe(false);
+  });
+
+  it("is not one that had a bad moment, or that nobody was looking at", () => {
+    const pace = new Pace();
+    expect(slow(pace, 25, 2.2)).toBe(false);
+    expect(slow(pace, 60, 1.2, 2250)).toBe(false);
+    expect(slow(pace, 25, 2.2, 3500)).toBe(false);
+    const hidden = new Pace();
+    expect(Array.from({ length: 20 }, (_, i) => hidden.isSlow(i * 1000))).not.toContain(true);
+  });
+
+  it("is looked at again after a change", () => {
+    const pace = new Pace();
+    expect(slow(pace, 30, 3.1)).toBe(true);
+    expect(slow(pace, 30, 2.8, 3200)).toBe(false);
+  });
+});
+
+describe("what the points do to the stage", () => {
+  it("four lines in a row turn the lights on, and eight make it bloom until the streak ends", () => {
+    const show = stage();
+    show.went(streak(3));
+    run(show, 2);
+    expect([show.lights, show.bloom]).toEqual([0, 0]);
+    show.went(streak(4));
+    run(show, 2);
+    expect([show.lights, show.bloom]).toEqual([1, 0]);
+    show.went(streak(8));
+    run(show, 6);
+    expect([show.lights, show.bloom]).toEqual([1, 1]);
+    expect(show.petals.length).toBeGreaterThan(0);
+    show.went(streak(0, "almost"));
+    run(show, 2);
+    expect([show.lights, show.bloom]).toEqual([0, 0]);
+  });
+
+  it("the character celebrates, and a line that went away has a nod", () => {
+    const seen = (now: Streak) => {
+      const show = stage();
+      show.went(now);
+      return gesture(show);
+    };
+    expect(seen(streak(1, "perfect"))).toBe("perfect");
+    expect(seen(streak(4, "perfect"))).toBe("streak");
+    expect(seen(streak(0, "missed"))).toBe("cheer");
+    expect(seen(streak(1, "good"))).toBeNull();
+    expect(seen(streak(0, "almost"))).toBeNull();
+    expect(seen(NO_STREAK)).toBeNull();
+  });
+});
+
+describe("the turns", () => {
+  it("one says goodbye, the curtain closes, and the next one comes in front of it", () => {
+    const show = stage(3);
+    run(show, 1.5);
+    expect(show.curtain).toBe(0);
+    show.go({ at: "turn", who: 1 });
+    expect([show.leading, gesture(show, 0)]).toEqual([0, "bow"]);
+    run(show, 1);
+    expect(show.curtain).toBe(0);
+    run(show, 1.6);
+    expect(show.curtain).toBe(1);
+    expect([show.leading, show.inFront, gesture(show, 1)]).toEqual([1, true, "hello"]);
+    show.go({ at: "closed", who: 1 });
+    show.go({ at: "song", who: 1 });
+    run(show, 1.5);
+    expect([show.leading, show.inFront, show.curtain]).toEqual([1, false, 0]);
+  });
+
+  it("if they skip their turn, somebody else comes", () => {
+    const show = stage(3);
+    show.go({ at: "turn", who: 1 });
+    run(show, 3);
+    show.go({ at: "turn", who: 2 });
+    expect([show.leading, gesture(show, 2)]).toEqual([2, "hello"]);
+  });
+
+  it("those who wait are behind, smaller, and move with the music", () => {
+    const show = stage(4);
+    run(show, 2, { ms: 750, voice: 1, pitch: 0 });
+    const [lead, ...waiting] = show.actors;
+    for (const { spot, puppet } of waiting) {
+      expect(spot.h).toBeLessThan(lead.spot.h / 2);
+      expect(puppet.pose.x).not.toBe(0);
+      expect(puppet.pose.mouth).toBe(0);
+    }
+    expect(lead.puppet.pose.mouth).toBeGreaterThan(0.9);
+  });
+
+  it("at the end the one who won is in front, and a record is something else", () => {
+    for (const [record, does] of [
+      [true, "record"],
+      [false, "bow"],
+    ] as const) {
+      const show = stage(2);
+      show.go({ at: "results", who: 1, record });
+      expect([show.leading, gesture(show, 1)]).toEqual([1, does]);
+      run(show, 2);
+      expect([show.lights, show.bloom, show.curtain]).toEqual([1, 1, 0]);
+    }
+  });
+
+  it("after a while nothing moves, and nothing is drawn", () => {
+    const show = stage(2);
+    show.go({ at: "results", who: 0, record: false });
+    run(show, 5);
+    expect(show.moves).toBe(true);
+    run(show, 8);
+    expect(show.moves).toBe(false);
+  });
+});
+
+describe("with less motion", () => {
+  it("nothing moves by itself, whatever is heard", () => {
+    const show = stage(2, true);
+    const picture = () => JSON.stringify([show.actors, show.curtain, show.petals, show.glow]);
+    const before = picture();
+    run(show, 3, { ms: 750, voice: 1, pitch: 1 });
+    expect(picture()).toBe(before);
+    expect([show.moves, show.curtain]).toEqual([false, 0]);
+  });
+
+  it("each scene is a picture, and it says when there is another one", () => {
+    const show = stage(2, true);
+    show.changed = vi.fn();
+    show.went(streak(8));
+    expect([show.lights, show.bloom, show.petals]).toEqual([1, 1, []]);
+    expect(gesture(show)).toBeNull();
+    show.go({ at: "turn", who: 1 });
+    expect([show.leading, show.curtain, show.inFront]).toEqual([1, 1, true]);
+    expect(show.changed).toHaveBeenCalledTimes(2);
+  });
+});

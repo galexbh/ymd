@@ -52,6 +52,12 @@
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
+.feats {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-5);
+}
 .what {
   display: flex;
   align-items: baseline;
@@ -59,14 +65,14 @@
   min-width: 0;
 }
 /* with points, the song goes to the other side */
-.points + .what {
+.points ~ .what {
   flex-direction: column;
   align-items: end;
   gap: 0;
   margin-inline-start: auto;
   line-height: 1.3;
 }
-.points + .what .title {
+.points ~ .what .title {
   max-width: 100%;
 }
 .title {
@@ -118,6 +124,44 @@
   display: block;
   width: 100%;
   height: 100%;
+}
+/* With a theater the lyrics take what they need, and the theater the rest: it is the one that shrinks.
+   At the end there is nothing to read, and it is all for it. */
+.stage[data-theater] {
+  --rows: minmax(0, 1fr) max(27%, 10.5rem);
+}
+.stage[data-theater][data-over] {
+  --rows: minmax(0, 1fr) 0;
+}
+.stage[data-theater] .lines {
+  grid-template-rows: minmax(0, 1.6fr) minmax(0, 1fr);
+  padding-block-end: var(--space-4);
+}
+/* «3, 2, 1», over the notes */
+.callout {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--sing-focus);
+  font-family: var(--font-display);
+  font-size: clamp(4rem, 8vw, 7rem);
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 5px 0 var(--shadow-sing);
+  animation: count 600ms var(--ease-out);
+}
+/* what was turned off for the song to go on */
+.saving {
+  position: absolute;
+  inset: var(--space-3) auto auto 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 90%;
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--sing-ink);
+  color: var(--sing-tag);
 }
 /* How the line went, as a paper tag by the place where it was sung. */
 .verdict,
@@ -273,6 +317,34 @@
 .stage[data-scored] .scrim[data-above] .sheet {
   margin-bottom: 0;
 }
+/* Who has just sung, or won, is at the left. */
+.stage[data-theater][data-over] .scrim {
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center end;
+  padding-inline: 38% 9%;
+  background: none;
+}
+/* With little room only the list scrolls: who won and the buttons are always in sight. */
+.stage[data-theater][data-over] .sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 29rem;
+  max-height: 100%;
+  padding-inline: var(--space-6);
+}
+.stage[data-theater][data-over] .results {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+@media (max-width: 1099px) {
+  .stage[data-theater][data-over] .sheet {
+    gap: var(--space-3);
+    max-width: 25rem;
+    padding: var(--space-4);
+  }
+}
 @keyframes appear {
   from {
     opacity: 0;
@@ -313,6 +385,12 @@
   border-top: 1px solid var(--sing-line);
 }
 .singer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.singer b {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

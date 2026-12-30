@@ -935,6 +935,17 @@
       "title": "¿Quitar de Karaoke?",
       "body": "Se borra lo que se preparó para cantarla, con la letra que hayas corregido. La canción sigue en el Catálogo.",
       "missing": "Su archivo ya no está en el disco, así que no se podrá preparar otra vez."
+    },
+    "show": {
+      "stars": "{{count}} de {{total}} estrellas",
+      "streak_one": "Racha de {{count}} línea",
+      "streak_other": "Racha de {{count}} líneas",
+      "character": "Personaje de {{name}}: {{character}}",
+      "change": "Cambiar a {{character}}",
+      "without": "Sin escenario",
+      "withoutHint": "Solo la letra, las notas y los puntos.",
+      "noDecor": "Se apagó el decorado para que la canción no se trabe.",
+      "noShow": "Se apagó el escenario para que la canción no se trabe."
     }
   },
   "telegram": {

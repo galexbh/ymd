@@ -222,7 +222,7 @@ Lucide only, stroke 1.75, 16px (14 in chips and metadata, 18 in notices and sett
 Filed cards with a download arrow. Three drawings (16, 24 and 64 grids) live in `src/assets/brand/geometry.ts`; `node scripts/brand.mjs` writes every file that shows the mark, including the favicon, the app, tray and extension icons, and the installer art. Don't edit those by hand.
 
 ### Motion
-State changes only: 150ms for hover and colour, 200ms for a dialog, 180ms for the check. With reduced motion nothing animates.
+State changes only: 150ms for hover and colour, 200ms for a dialog, 180ms for the check. With reduced motion nothing animates. The stage of karaoke is the one exception, with the limits below.
 
 ### Singing
 The one screen that is not the app's world: the side panel goes away and the song is all there is.
@@ -233,6 +233,18 @@ The one screen that is not the app's world: the side panel goes away and the son
 - How each line went is a paper tag over the notes, with its word: gold, pink, lilac or grey. The points are the one large figure of the bar above.
 - That colour and the bar above follow the song between two notices of the program: here time is what is shown, and it can be known. It is the exception to progress that is never estimated.
 - With reduced motion, words change whole and nothing slides, but the notes still come: they are the song. The tag of a line stays until the next one.
+
+#### The stage
+With a microphone, a theater of cut paper takes the upper part, and a character acts with who sings. It is the only thing in ymd that moves for the sake of it, so it has limits:
+
+- It is only on this screen, and only while somebody sings or has just sung. Nothing moves in a pause, and after the results it rests in some seconds.
+- It is an extra for the eyes. What it says is also in text, it changes no points, and **Sin escenario** takes it away.
+- The notes hang in front of it as a sheet of paper, and the lyrics have a band of their own. When there is little room, the character shrinks; the text never does.
+- The lamps change their light with the beat, by little and never more than three times a second. Nothing blinks, shakes or covers the screen, except the curtain between two turns.
+- With reduced motion it is a still picture, that changes only with a turn, the lights or the results.
+- If the computer can't keep 40 frames a second, the scenery goes first and then the characters, and a line says so.
+- Everything is paper: flat pieces with a cream edge and a soft shadow, in the violets, corals, pinks and golds of `--sing-*`. No gradients on the pieces, and no sacred symbols as ornament.
+- A character celebrates and cheers. It never makes fun of a line that went away.
 
 ## Browser extension
 
@@ -248,6 +260,7 @@ The popup and the welcome page import the app's `base.css` and tokens, so a toke
 - Don't add a second accent, a green "success", or red for anything but failure and irreversible actions.
 - Don't put glass on glass, or on anything that repeats.
 - Don't animate, smooth or estimate progress. A song being sung is the exception.
+- Don't take the motion of the karaoke stage anywhere else.
 - Don't tell states or selection apart by colour alone.
 - Don't use capitals, tracking or a type size above the headline.
 - Don't add webfonts, icons from another set, emoji, or third-party marks such as YouTube's logo.
