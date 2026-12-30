@@ -21,6 +21,8 @@ pub trait Shell: Send + Sync + 'static {
     /// is looking. May block.
     fn clipboard(&self) -> Option<String>;
     fn clear_clipboard(&self);
+    /// Opens a web page in the browser of the person. May block.
+    fn open_page(&self, page: &str) -> anyhow::Result<()>;
 }
 
 /// Everything the window is told. It serializes as its payload.

@@ -24,6 +24,9 @@ impl Shell for TauriShell {
             log::warn!("the clipboard could not be cleared");
         }
     }
+    fn open_page(&self, page: &str) -> anyhow::Result<()> {
+        crate::commands::open::open_page(page)
+    }
 }
 
 /// Tells every window. One that has just closed is no problem of whoever tells it.
