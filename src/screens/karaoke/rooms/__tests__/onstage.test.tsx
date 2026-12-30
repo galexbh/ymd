@@ -4,10 +4,29 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calls } from "../../../../app/__tests__/harness";
 import { api } from "../../../../ipc/commands";
+import { ROOM_PEOPLE } from "../../../../ipc/mock/rooms";
 import type { SingOrder } from "../../../../ipc/types";
+import type { Performer } from "../../../../store/characters";
 import { useNav } from "../../../../store/nav";
 import { lagOf, useSinging } from "../../../../store/singing";
-import { button, enterRoom, key, none, press, readyRoom, wait, type InRoom } from "./inRoom";
+import { performerOf } from "../people";
+import {
+  button,
+  enterRoom,
+  key,
+  none,
+  press,
+  readyRoom,
+  wait,
+  withSong,
+  type InRoom,
+} from "./inRoom";
+
+vi.mock("../../stage/Portrait", () => ({
+  Portrait: ({ character }: { character: Performer }) => (
+    <i data-testid="face" data-character={character.id} />
+  ),
+}));
 
 let hidden = false;
 afterEach(() => {
@@ -332,6 +351,19 @@ describe("somebody else's turn", () => {
     expect(screen.getByText("Canta Luis", { ignore: "[role=status]" })).toBeVisible();
   });
 
+  it("says that they did not want to be heard, in the place of how loud they are", async () => {
+    const room = await theirTurn();
+    await room.others((rooms) => [rooms.mutes(1, true), rooms.begin()]);
+    await wait(2000);
+    expect(phase()).toBe("playing");
+    expect(screen.getByText("Luis apagó su voz")).toBeVisible();
+    expect(screen.queryByRole("slider", { name: "Voz de Luis" })).toBeNull();
+    expect(screen.getByRole("slider", { name: "Música" })).toBeEnabled();
+    await room.others((rooms) => rooms.mutes(1, false));
+    expect(screen.queryByText("Luis apagó su voz")).toBeNull();
+    expect(screen.getByRole("slider", { name: "Voz de Luis" })).toBeEnabled();
+  });
+
   it("can be skipped when their voice never comes", async () => {
     const room = await theirTurn();
     await room.others((rooms) => [rooms.begin(), rooms.setStuck(true)]);
@@ -601,6 +633,24 @@ describe("the results", () => {
     key("Escape");
     await wait(100);
     expect(screen.getByTestId("room")).toBeVisible();
+  });
+
+  it("show who left as they were", async () => {
+    const room = await enterRoom();
+    const beto = ROOM_PEOPLE.find((one) => one.name === "Beto")!;
+    await room.others((rooms) => rooms.enter(beto));
+    await withSong(room);
+    press("Empezar");
+    await wait(300);
+    press("Paso esta vez");
+    await wait(100);
+    await room.others((rooms) => [rooms.begin(), rooms.finish(), rooms.leave(1)]);
+    await wait(100);
+    expect(rows()[0]).toMatch(/^1Beto/);
+    // Without a character, they would have another of the ones of ymd.
+    const face = within(sheet()).getByTestId("face");
+    expect(face).toHaveAttribute("data-character", beto.character!.id);
+    expect(performerOf({ ...beto, character: null }, []).id).not.toBe(beto.character!.id);
   });
 
   it("have a list that can be reached when they are many", async () => {

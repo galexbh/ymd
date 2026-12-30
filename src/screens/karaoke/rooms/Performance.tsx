@@ -20,7 +20,7 @@ import { useStreak } from "../stage/useStreak";
 import { Answers } from "./Answers";
 import { leaveRoom, useAsk } from "./ask";
 import { answer } from "./invitation";
-import { hostOf, performerOf } from "./people";
+import { hostOf, performerOf, personOf } from "./people";
 import { RoomPlayer, isGone } from "./player";
 import { Queue } from "./Queue";
 import { RoomResults } from "./Results";
@@ -145,7 +145,8 @@ export function Performance({
   useEffect(() => player.setDelay(delay), [player, delay]);
 
   // ───────────── what is going on ─────────────
-  const away = (turn && table.people.find((one) => one.id === turn.who)?.awayUntil) ?? null;
+  const other = turn && !mine ? personOf(table, turn.who) : undefined;
+  const away = other?.awayUntil ?? null;
   /** what the player has is of this turn */
   const here = singing || tail >= 0;
   /** they are singing, or about to */
@@ -156,7 +157,7 @@ export function Performance({
   const late = useLate(waited, COMES_MS);
   const phase = over
     ? "results"
-    : !mine && away !== null
+    : away !== null
       ? "gone"
       : !goes
         ? "next"
@@ -208,10 +209,7 @@ export function Performance({
   // ───────────── the stage ─────────────
   const [stage, saving, saveFrames] = useStage();
   const performers = useCharacters((st) => st.performers);
-  const faces = turns.map(({ who, name }) => {
-    const person = table.people.find((one) => one.id === who);
-    return performerOf(person ?? { name, character: null }, performers);
-  });
+  const faces = turns.map((one) => performerOf(one, performers));
   const ranked = over ? rankingOf(turns) : [];
   const before = beforeIn(turns, over ? turns.length : at);
   const seats = over
@@ -417,7 +415,7 @@ export function Performance({
         )}
         {plays && turn && phase !== "coming" && (
           <div className={cx(k.mic, s.hears)}>
-            <Icon icon={mine ? Mic : Ear} size={16} />
+            <Icon icon={mine ? Mic : other?.muted ? EarOff : Ear} size={16} />
             <span>
               {mine
                 ? t(`karaoke.room.sing.${room.muted ? "youAreNot" : "youAreHeard"}`)
@@ -449,7 +447,8 @@ export function Performance({
               value={music}
               onChange={(value) => useKaraoke.setState({ volume: { ...volume, music: value } })}
             />
-            {!mine && (
+            {other?.muted && <p>{t("karaoke.room.sing.silent", { name: turn.name })}</p>}
+            {!mine && !other?.muted && (
               <Volume
                 label={t("karaoke.room.sing.voiceOf", { name: turn.name })}
                 value={others}

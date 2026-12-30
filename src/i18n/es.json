@@ -1152,6 +1152,7 @@
         "youAreHeard": "Te oyen",
         "youAreNot": "No te oyen",
         "voiceOf": "Voz de {{name}}",
+        "silent": "{{name}} apagó su voz",
         "waitFor": "Los demás te esperan.",
         "noMicrophone": "No se puede usar el micrófono. Conéctalo otra vez, o deja tu turno.",
         "noPermission": "El sistema no deja que ymd use el micrófono. Dale permiso en los ajustes de privacidad, o deja tu turno.",

@@ -84,13 +84,6 @@ describe("what is on the stage", () => {
     expect(tableOf(ended, room({ turns: over, phase: { kind: "lost" } }))).toBeNull();
     expect(tableOf(playing, room({ turns: [turn(0, "left")] }))).toBeNull();
   });
-
-  it("still knows who left before the end", () => {
-    const three = [person(0), person(1), person(2)];
-    const before = tableOf(null, room({ playing: true, turns: over, people: three }));
-    const after = tableOf(before, room({ turns: over }));
-    expect(after?.people.map((one) => one.id)).toEqual([0, 1, 2]);
-  });
 });
 
 describe("the plan", () => {

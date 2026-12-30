@@ -1152,6 +1152,7 @@
         "youAreHeard": "They hear you",
         "youAreNot": "They don't hear you",
         "voiceOf": "{{name}}'s voice",
+        "silent": "{{name}} turned their voice off",
         "waitFor": "The others are waiting for you.",
         "noMicrophone": "The microphone cannot be used. Connect it again, or give up your turn.",
         "noPermission": "The system does not let ymd use the microphone. Allow it in the privacy settings, or give up your turn.",

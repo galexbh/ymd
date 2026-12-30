@@ -176,6 +176,11 @@
     gap: var(--space-3);
   }
 }
+.volumes p {
+  color: var(--sing-ink);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
 .ready {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

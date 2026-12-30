@@ -19,7 +19,6 @@ export interface Table {
   turns: RoomTurn[];
   song: RoomSong;
   difficulty: SingDifficulty;
-  /** the people of then: somebody may have left when what they did is told */
   people: RoomPerson[];
   playing: boolean;
 }
@@ -30,10 +29,8 @@ const isSame = (a: RoomSong, b: RoomSong | null) =>
 /** Whoever saw them sing sees what each one did, until they go back to the room or there is another
  * song: a new plan does not take it away. */
 export function tableOf(before: Table | null, room: Room): Table | null {
-  const { phase, turns, song, difficulty, playing } = room;
+  const { phase, turns, song, difficulty, playing, people } = room;
   if (phase.kind !== "in" || !song) return null;
-  const known = before?.people.filter(({ id }) => !personOf(room, id)) ?? [];
-  const people = [...room.people, ...known];
   if (playing) return { turns, song, difficulty, people, playing };
   if (!before || !isSame(before.song, song) || turns.length === 0) return null;
   // The points of the last one come when nobody is left.
