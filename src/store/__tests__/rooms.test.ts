@@ -5,7 +5,7 @@ import { installMockBackend, type MockBackend, type MockBackendOptions } from ".
 import { INVITATION } from "../../ipc/mock/rooms";
 import { EVT_ROOM_UPDATE, type Room } from "../../ipc/types";
 import { resetNav, useNav } from "../nav";
-import { connectRooms, isOpen, onRoomChange, resetRoomsStore, useRooms } from "../rooms";
+import { connectRooms, isOpen, onRoomChange, placeOf, resetRoomsStore, useRooms } from "../rooms";
 
 const ANA = { name: "Ana", character: null };
 const st = () => useRooms.getState();
@@ -94,8 +94,10 @@ describe("the room", () => {
     await tick(1000);
     expect(await refused).toMatchObject({ code: "room_not_found" });
     expect(st()).toMatchObject({ room: null, entering: null });
+    expect(st()).toMatchObject({ entryError: { code: "room_not_found" }, invited: true });
     be.rooms.setEntryFails(null);
     const again = st().callAgain(ANA);
+    expect(st().entryError).toBeNull();
     await tick(1000);
     await again;
     expect(st().room!.phase.kind).toBe("waiting");
@@ -115,6 +117,7 @@ describe("the room", () => {
     await joined;
     expect(st()).toMatchObject({ room: null, entering: null });
     // There is no invitation left to call again with.
+    expect(st().invited).toBe(false);
     await st().callAgain(ANA);
     expect(called(be, "room_join")).toHaveLength(1);
 
@@ -164,6 +167,45 @@ describe("the server of the rooms", () => {
     await st().makeServer("a2", true);
     expect(called(be, "room_server_make")[0].args).toEqual({ account: "a2", byHand: true });
     expect(st().server).toMatchObject({ byHand: true, state: { step: "token" } });
+    expect(st().byHand).toBe(true);
+  });
+
+  it("bringing it up to date goes on being that when it is tried again", async () => {
+    const { be, tick } = await start({ server: "outdated", signsIn: true });
+    await st().updateServer();
+    expect(called(be, "room_server_make")[0].args).toEqual({ account: null, byHand: false });
+    useRooms.setState({ entryError: { code: "room_server_missing", detail: "" } });
+    await st().makeServer("a1");
+    // Why a room did not open before is of no use with another server.
+    expect(st()).toMatchObject({ errand: "update", entryError: null });
+    await tick(10_000);
+    expect(st().server!.state).toMatchObject({ kind: "ready", outdated: false });
+    st().settle();
+    await st().makeServer();
+    expect(st().errand).toBe("make");
+  });
+
+  it("canceling is another errand, and it keeps where it got to", async () => {
+    const { be, tick } = await start({ signsIn: true });
+    await st().makeServer();
+    await tick(3000);
+    const { reached } = st();
+    be.rooms.server.hold("giving_back");
+    await st().cancelServer();
+    expect(called(be, "room_server_cancel")).toHaveLength(1);
+    expect(reached).not.toBe("browser");
+    expect(st()).toMatchObject({ errand: "cancel", reached });
+  });
+
+  it("says that ymd did not take what was asked, until it is settled", async () => {
+    await start();
+    const busy = { code: "unknown", detail: "busy" };
+    vi.spyOn(api, "roomServerRemove").mockRejectedValueOnce(busy);
+    await st().removeServer();
+    expect(st()).toMatchObject({ errand: "remove", serverError: { detail: "busy" } });
+    useRooms.setState({ entryError: { code: "room_limit", detail: "" } });
+    st().settle();
+    expect(st()).toMatchObject({ errand: null, serverError: null, entryError: null });
   });
 
   it("says that it could not be read", async () => {
@@ -174,6 +216,25 @@ describe("the server of the rooms", () => {
     expect(st()).toMatchObject({ server: null, serverError: { detail: "the keychain is locked" } });
     await st().loadServer();
     expect(st()).toMatchObject({ serverError: null, server: { state: { kind: "ready" } } });
+  });
+});
+
+describe("where somebody is with the room", () => {
+  it("at the door until they are let in, and inside also after it is over", async () => {
+    const { be, tick } = await start();
+    expect(placeOf(null)).toBeNull();
+    const joined = st().join(INVITATION, ANA);
+    await tick(1000);
+    await joined;
+    expect(placeOf(st().room)).toBe("door");
+    const waiting = st().room!;
+    expect(placeOf({ ...waiting, phase: { kind: "out", why: "refused", until: null } })).toBe(
+      "door",
+    );
+    be.rooms.letIn();
+    expect(placeOf(st().room)).toBe("inside");
+    be.rooms.out("put_out");
+    expect(placeOf(st().room)).toBe("inside");
   });
 });
 

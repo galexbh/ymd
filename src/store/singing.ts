@@ -1,5 +1,6 @@
 // What is chosen before singing: who sings and as whom, how hard, with which microphone, and how late
-// the sound of each device arrives. It is remembered in this window; names and voices go nowhere else.
+// the sound of each device arrives. It is remembered in this window; names and voices go nowhere
+// else, but for the online rooms that somebody opens or comes into.
 import { create } from "zustand";
 import { api } from "../ipc/commands";
 import type { SingDifficulty, SingTurn, SoundDevice, SoundDevices } from "../ipc/types";

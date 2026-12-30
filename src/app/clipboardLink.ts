@@ -24,6 +24,10 @@ function isIpHost(host: string): boolean {
   return host.startsWith("[") || /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
 }
 
+/** An invitation to an online room of karaoke: it is a secret, and there is nothing to download. */
+const isInvitation = ({ hostname, hash }: URL) =>
+  hash.length > 1 && hostname.toLowerCase().endsWith(".workers.dev");
+
 /** Parse one http(s) link with a plain domain host; null for anything else. */
 function parseLink(text: string): { url: string; host: string } | null {
   const url = text.trim();
@@ -38,7 +42,7 @@ function parseLink(text: string): { url: string; host: string } | null {
     return null;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-  if (parsed.username || parsed.password) return null;
+  if (parsed.username || parsed.password || isInvitation(parsed)) return null;
   const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
   if (!host || isIpHost(host) || !host.includes(".")) return null;
   return { url, host };
