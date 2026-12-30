@@ -14,18 +14,25 @@ En el código, quien creó la sala es el **anfitrión** (`host`) y los demás, *
 
 ## Comportamiento
 
-| #   | Requisito                                                                                                                                                                                                                                          | Prueba                                                      |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| F1  | ymd monta el servidor sin pasos a mano, y dice en cuál va                                                                                                                                                                                          | `the_server_deploys_itself`                                 |
-| F2  | Hasta 8 personas, y el anfitrión deja entrar a cada una. La sala dura 4 horas como mucho. **Sacar** corta a esa persona en el acto y cambia la invitación                                                                                          | `who_is_put_out_hears_nothing_more`                         |
-| F3  | Cada quien descarga la canción con su propio ymd. El audio de la canción nunca pasa por la sala                                                                                                                                                    | `the_song_never_goes_through_the_room`                      |
-| F4  | Todos juegan con la letra y las notas del anfitrión, para que los puntos se puedan comparar. Solo él elige canción y turnos                                                                                                                        | `only_the_host_gives_orders`                                |
-| F5  | Quien canta puede elegir **Que no me oigan**: comparte sus puntos y no su voz. Corta al instante y descarta lo que estaba por salir. La prueba del micrófono nunca se transmite                                                                    | `the_voice_stops_at_once`                                   |
-| F6  | Si alguien pierde la conexión, la sala sigue. Al volver en menos de 2 minutos conserva sus puntos, y si estaba cantando repite el turno                                                                                                            | `a_cut_does_not_end_the_room`                               |
-| F7  | Al llegar al tope gratis del día, lo dice con la hora en que se renueva                                                                                                                                                                            | `the_daily_limit_is_told`                                   |
-| F8  | **Quitar mi servidor** lo borra de la cuenta, y **Actualizarlo** sale cuando ymd trae uno más nuevo. Los dos vuelven a pedir permiso. ymd solo toca el servidor que él creó. Si el montaje se corta, al volver a intentarlo sigue o empieza limpio | `the_server_can_be_removed`, `a_half_made_server_is_mended` |
-| F9  | Antes de cantar, ymd comprueba que la copia de cada quien sea la misma canción: compara el volumen de la música a lo largo del tiempo con el del anfitrión. Si empieza antes o después, la ajusta. Si es otra versión, no deja jugar con ella      | `another_version_is_not_played`                             |
-| F10 | Cada quien ve el personaje de los demás. Por la sala viaja su número y versión en la galería, nunca el dibujo. Si no se tiene, **Descargar los personajes**, y mientras sale uno incluido                                                          | `a_character_never_goes_through_the_room`                   |
+| #   | Requisito                                                                                                                                                                                                                                          | Prueba                                                                                      |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| F1  | ymd monta el servidor sin pasos a mano, y dice en cuál va                                                                                                                                                                                          | `the_server_deploys_itself`                                                                 |
+| F2  | Hasta 8 personas, y el anfitrión deja entrar a cada una. La sala dura 4 horas como mucho. **Sacar** corta a esa persona en el acto y cambia la invitación                                                                                          | `who_is_put_out_hears_nothing_more`                                                         |
+| F3  | Cada quien descarga la canción con su propio ymd. El audio de la canción nunca pasa por la sala                                                                                                                                                    | `the_song_never_goes_through_the_room`                                                      |
+| F4  | Todos juegan con la letra y las notas del anfitrión, para que los puntos se puedan comparar. Solo él elige canción y turnos                                                                                                                        | `only_the_host_gives_orders`                                                                |
+| F5  | Quien canta puede elegir **Que no me oigan**: comparte sus puntos y no su voz. Corta al instante y descarta lo que estaba por salir. La prueba del micrófono nunca se transmite                                                                    | `the_voice_stops_at_once`                                                                   |
+| F6  | Si alguien pierde la conexión, la sala sigue. Al volver en menos de 2 minutos conserva sus puntos, y si estaba cantando repite el turno                                                                                                            | `a_cut_does_not_end_the_room`                                                               |
+| F7  | Al llegar al tope gratis del día, lo dice con la hora en que se renueva                                                                                                                                                                            | `the_daily_limit_is_told`                                                                   |
+| F8  | **Quitar mi servidor** lo borra de la cuenta, y **Actualizarlo** sale cuando ymd trae uno más nuevo. Los dos vuelven a pedir permiso. ymd solo toca el servidor que él creó. Si el montaje se corta, al volver a intentarlo sigue o empieza limpio | `the_server_can_be_removed`, `a_half_made_server_is_mended`                                 |
+| F9  | Antes de cantar, ymd comprueba que la copia de cada quien sea la misma canción: compara el volumen de la música a lo largo del tiempo con el del anfitrión. Si empieza antes o después, la ajusta. Si es otra versión, no deja jugar con ella      | `another_version_is_not_played`                                                             |
+| F10 | Cada quien ve el personaje de los demás. Por la sala viaja su número y versión en la galería, nunca el dibujo. Si no se tiene, **Descargar los personajes**, y mientras sale uno incluido                                                          | `a_character_never_goes_through_the_room`                                                   |
+| F11 | El anfitrión prepara los turnos y empieza cuando quiere, aunque alguien no tenga lista la canción: esa persona se queda y ve los puntos. Mientras se canta, el orden no cambia. Al terminar puede empezar otra vez con los mismos                  | `they_sing_by_turns`, `nobody_sings_until_it_starts`, `whoever_cannot_hear_sees_the_points` |
+| F12 | **Solo escuchar**: quien lo elige no sale en el orden, y deja los turnos que tenía                                                                                                                                                                 | `whoever_only_listens_is_left_out`                                                          |
+| F13 | Quien tiene el turno puede pasar (**Paso esta vez**), antes de cantar o mientras canta. El anfitrión puede **Saltar su turno**. Los demás dejan de oírlo en el momento                                                                             | `a_turn_can_be_passed_or_skipped`, `a_turn_that_is_left_stops_sounding`                     |
+| F14 | Si el anfitrión se va, la sala termina para todos, también si alguien canta. La ventana pregunta antes                                                                                                                                             | `the_room_ends_when_the_host_leaves`                                                        |
+| F15 | **Descargar y preparar** baja la canción con la cola de siempre y la prepara con la letra del anfitrión, sin el add-on de transcribir. Al terminar se compara. Si falla, dice por qué y se puede repetir                                           | `the_song_is_downloaded_and_prepared_with_a_click`, `what_fails_can_be_tried_again`         |
+| F16 | Lo que se oye de otra persona nunca le quita el sitio a lo que se abre en este equipo: una canción propia o la prueba del micrófono lo callan, y vuelve al cerrarlas. Quien oye elige el volumen o lo cierra, y no puede pausar a quien canta      | `what_is_opened_here_goes_before_who_sings`, `whoever_hears_only_orders_what_they_hear`     |
+| F17 | Una canción de una sala no deja marca: su letra es la del anfitrión, y una marca es de la letra propia                                                                                                                                             | `everybody_hears_who_sings`                                                                 |
 
 **Fuera de alcance:** salas públicas, chat de texto, video, dos voces a la vez y tablas mundiales.
 
@@ -149,31 +156,40 @@ Cada mensaje binario y cada `card` es `nonce (24 al azar) + XChaCha20-Poly1305`.
 
 ## Lo que se dicen
 
-JSON en UTF-8 dentro de los canales 1 y 2. Uno que no cabe va en partes.
+JSON en UTF-8 dentro de los canales 1 y 2. Uno que no cabe va en partes. Un mensaje que no se conoce se ignora, así que una versión nueva puede agregar otros.
 
-| Canal 1                                                                            | Qué es                                                     |
-| ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `{"t":"card","name":"Ana","character":{"id":"xolo-1","version":1},"ymd":"0.22.0"}` | Quién soy. También es lo que lleva `card`                  |
-| `{"t":"copy","song":2,"state":"missing","progress":null}`                          | Cómo va mi copia: `missing`, `preparing`, `other`, `ready` |
-| `{"t":"sung","turn":5,"points":8420,"hits":84,"best":"…"}`                         | Terminé                                                    |
-| `{"t":"stopped","turn":5}`                                                         | Dejé el turno                                              |
+| Canal 1                                                                            | Qué es                                                                                                                                   |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `{"t":"card","name":"Ana","character":{"id":"xolo-1","version":1},"ymd":"0.22.0"}` | Quién soy. También es lo que lleva `card` al llamar, y se repite al cambiar de nombre o de personaje. Un personaje propio va como `null` |
+| `{"t":"copy","song":2,"state":"missing","progress":null}`                          | Cómo va mi copia: `missing`, `preparing` (con `progress`, de 0 a 1), `checking`, `other`, `ready`                                        |
+| `{"t":"listens","listens":true}`                                                   | Solo escucho, o ya no                                                                                                                    |
+| `{"t":"sung","turn":5,"points":8420,"hits":84,"best":3}`                           | Terminé. `best` es el número de la mejor línea, o `null`. Va detrás de la última voz                                                     |
+| `{"t":"stopped","turn":5,"again":false}`                                           | Dejé el turno. Con `again` no fue a propósito (falló algo), y lo repito                                                                  |
 
-| Canal 2                                                                                         | Qué es                                                      |
-| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `{"t":"people","people":[{"id":0,"name":"…","character":null}]}`                                | Quiénes son, según el anfitrión, cada vez que cambia        |
-| `{"t":"song","song":2,"extractor":"youtube","id":"…","title":"…","ms":241300,"parts":9}`        | La canción. `null` en lugar de los datos si no hay          |
-| `{"t":"part","song":2,"part":0,"data":"…"}`                                                     | Letra, notas y volumen, comprimidos con deflate y en base64 |
-| `{"t":"turns","turns":[{"turn":5,"who":0,"state":"next","points":null}],"difficulty":"normal"}` | El orden, y cómo va. Entero cada vez                        |
+| Canal 2                                                                                                        | Qué es                                                                                                                              |
+| -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `{"t":"people","people":[{"id":0,"name":"…","character":null}]}`                                               | Quiénes son, según el anfitrión, cada vez que cambia                                                                                |
+| `{"t":"song","song":2,"is":{"extractor":"Youtube","id":"…","title":"…","ms":241300,"parts":9}}`                | La canción. `is` es `null` si no hay                                                                                                |
+| `{"t":"part","song":2,"part":0,"data":"…"}`                                                                    | Letra, notas y volumen, comprimidos con deflate y en base64                                                                         |
+| `{"t":"turns","turns":[{"turn":5,"who":0,"state":"next","points":null}],"difficulty":"normal","playing":true}` | El orden, y cómo va. Entero cada vez. `state` es `next`, `singing`, `done` o `left`; `points`, `{"points":8420,"hits":84,"best":3}` |
 
-El canal 3 no es JSON: va 10 veces por segundo, y su forma está en `rooms/beat.rs`: lugar de la canción, si está en pausa, puntos, racha, hasta 4 notas con su volumen y, si se comparte la voz, 5 paquetes de Opus de 20 ms.
+El canal 3 no es JSON: va 10 veces por segundo, y su forma está en `rooms/beat.rs`: el turno y cuántas veces empezó, lugar de la canción, si está en pausa o terminó, puntos, racha, cómo fueron las últimas 4 líneas, hasta 4 notas con su volumen y, si se comparte la voz, 5 paquetes de Opus de 20 ms. Los puntos y las notas de un paso son los de su sonido.
 
-**Quien vuelve o entra tarde** recibe del anfitrión `people`, `song` con sus partes y `turns`.
+**Los turnos.** `turns` solo prepara, con todos en `next`. `playing` pasa a `true` al empezar, y a `false` cuando todos están en `done` o `left`. El turno en curso es el primero que no terminó, y el anfitrión le dice al servidor quién es con `singer`. Quien repite un turno lo hace con otro número: así nada que venga en camino cuenta para el nuevo.
+
+**Quien vuelve o entra tarde** recibe del anfitrión `people`, `song` con sus partes y `turns`, y de cada uno su `copy` y su `listens`. Esos pueden llegar antes que lo del anfitrión: se guardan hasta saber de quién y de qué canción son.
+
+**Todos juegan con lo que mandó el anfitrión,** también él: letra, notas y volumen salen de las mismas partes. Cada quien los mueve lo que su copia empieza antes o después, hasta 60 s.
+
+**De dónde se descarga.** Por la sala viajan el sitio y el identificador, nunca una dirección. ymd la arma (`rooms/address.rs`) solo para los sitios donde basta con eso y con un identificador que tenga la forma de los de ahí: YouTube, SoundCloud, Vimeo, Dailymotion y BiliBili. De otro sitio, `gettable` es `false`, y hay que descargarla a mano.
+
+**El ritmo.** ymd manda como mucho 16 mensajes por segundo con 30 de margen: menos de lo que el servidor admite. Primero lo que se pide y se dice, luego la voz, y al final las partes de una canción. Una voz que esperó más de 1 s se descarta. Sin conexión no se guarda nada: al volver se cuenta todo otra vez.
 
 ## La voz
 
 `ymd-karaoke sing --share 1` además dice, 10 veces por segundo mientras el micrófono está abierto, `{"type":"sound","ms":12300,"opus":["…","…"]}`: paquetes de 20 ms, mono, 24 kbit/s, en base64, y el lugar de la canción donde empieza el primero, ya corregido con el retraso. La orden `{"do":"share","on":false}` corta al instante. Lo que se comparte ya no lleva lo que se cuela de los parlantes, hasta donde se puede: con quien calla, es silencio.
 
-`ymd-karaoke hear --protocol 1 --song carpeta [--output ID] [--music 0.8] [--voice 1] [--shift 0]` hace sonar la música de la copia propia con la voz que le llega. Recibe `{"do":"sound","ms":12300,"opus":["…"]}`, `volume`, `pause`, `alive` y `stop`. Empieza a sonar cuando tiene 600 ms de voz por delante, y dice `playing`, `position`, `paused` y `done` como `sing`. Si la voz se corta, la música sigue 2 s y luego se pausa sola hasta que vuelva. Si se atrasa más de 1,5 s, salta. `--shift` es cuánto más tarde empieza la copia propia que la del anfitrión.
+`ymd-karaoke hear --protocol 1 --song carpeta [--output ID] [--music 0.8] [--voice 1] [--shift 0]` hace sonar la música de la copia propia con la voz que le llega. Recibe `{"do":"sound","ms":12300,"opus":["…"]}`, `volume`, `pause`, `end`, `alive` y `stop`. Empieza a sonar cuando tiene 600 ms de voz por delante, y dice `playing`, `position`, `paused` y `done` como `sing`. Si la voz se corta, la música sigue 2 s y luego se pausa sola hasta que vuelva. Si se atrasa más de 1,5 s, salta. `--shift` es cuánto más tarde empieza la copia propia que la del anfitrión, hasta 60 s. Todos los lugares de los que habla son de la canción del anfitrión. Su `PROTOCOL.md` manda.
 
 Un paso de voz sin sonido (**Que no me oigan**) va con `"opus":[]`: marca el lugar, y la música sigue igual.
 
@@ -205,46 +221,81 @@ pub struct RoomServer {
     pub page: Option<String>,         // lo que hay que abrir ahora en Cloudflare
     pub leftover: bool,               // queda un permiso que solo la persona puede borrar
 }
-pub enum RoomPhase { Connecting, Waiting, In, Lost, Out { why: RoomOut } }
+pub struct RoomCharacter { pub id: String, pub version: u32 }
+pub struct RoomMe { pub name: String, pub character: Option<RoomCharacter> }
+pub enum RoomOut { Refused, PutOut, Over, Full, Rude, Replaced, Lost, Limit }
+pub enum RoomPhase { Connecting, Waiting, In, Lost, Out { why: RoomOut, until: Option<i64> } } // until: con Limit, cuándo se renueva
 pub enum RoomCopy { Missing, Preparing { progress: Option<f64> }, Checking, Other, Ready }
-pub struct RoomPerson { pub id: u8, pub name: String, pub character: Option<RoomCharacter>, pub away: bool, pub copy: RoomCopy }
-pub struct RoomKnock { pub call: u32, pub name: String }
-pub struct RoomSong { pub item_id: Option<i64>, pub title: String, pub ms: u64, pub site: String }
-pub enum RoomTurnState { Next, Singing, Done, Left }
-pub struct RoomTurn { pub turn: u32, pub who: u8, pub state: RoomTurnState, pub score: Option<SingScore> }
-pub struct Room {
-    pub room_id: JobId, pub phase: RoomPhase, pub server: String, pub me: u8, pub ends_at: i64,
-    pub invitation: Option<String>,   // solo al anfitrión
-    pub people: Vec<RoomPerson>, pub knocks: Vec<RoomKnock>,
-    pub song: Option<RoomSong>, pub difficulty: SingDifficulty, pub turns: Vec<RoomTurn>,
-    pub muted: bool,                  // «Que no me oigan»
+pub struct RoomPerson {
+    pub id: u8,                       // el anfitrión es el 0
+    pub name: String,
+    pub character: Option<RoomCharacter>,
+    pub away_until: Option<i64>,      // sin conexión, y hasta cuándo se le guarda el sitio
+    pub listens: bool,
+    pub copy: RoomCopy,
 }
+pub struct RoomKnock { pub call: u32, pub name: String, pub character: Option<RoomCharacter> }
+pub struct RoomSong {
+    pub item_id: Option<i64>,         // la copia propia en el catálogo, preparada o no
+    pub title: String,
+    pub ms: u64,
+    pub site: String,
+    pub gettable: bool,               // ymd sabe descargarla
+    pub error: Option<JobError>,      // por qué no se pudo descargar o preparar
+}
+pub enum RoomTurnState { Next, Singing, Done, Left }
+pub struct RoomTurn { pub turn: u32, pub who: u8, pub name: String, pub state: RoomTurnState, pub score: Option<SingScore> }
+pub struct Room {
+    pub room_id: JobId,               // la de este equipo: cambia cada vez que se entra
+    pub phase: RoomPhase,
+    pub server: String,
+    pub me: u8,
+    pub host: bool,
+    pub ends_at: i64,
+    pub invitation: Option<String>,   // solo el anfitrión
+    pub people: Vec<RoomPerson>,      // hasta 8: la ventana decide a quién muestra el escenario
+    pub knocks: Vec<RoomKnock>,
+    pub song: Option<RoomSong>,
+    pub difficulty: SingDifficulty,
+    pub turns: Vec<RoomTurn>,
+    pub playing: bool,
+    pub muted: bool,
+}
+pub struct RoomSheet { pub ms: u64, pub marks: LyricsMarks, pub lines: Vec<LyricLine>, pub notes: Vec<KaraokeNote> }
+pub struct RoomSingRequest { pub music: f64, pub voice: f64, pub microphone: Option<String>, pub delay: i32 }
 ```
 
-| Comando                                                              | Qué hace                                                                                                                                  |
-| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `room_server`                                                        | `RoomServer`                                                                                                                              |
-| `room_server_make { account?, byHand? }`                             | Monta o actualiza. Con `account` contesta en `choice`, o elige desde el principio. Con `byHand`, con un permiso copiado aunque haya OAuth |
-| `room_server_paste { text }`                                         | El permiso, pegado a mano, en `token`                                                                                                     |
-| `room_server_remove { byHand? }`                                     | Lo quita                                                                                                                                  |
-| `room_server_cancel`                                                 | Cancela. Si no hay nada en marcha, olvida el fallo                                                                                        |
-| `room_server_forget_permission`                                      | La persona ya borró el permiso que quedaba                                                                                                |
-| `room_open { me }`                                                   | Crea la sala. `me` es nombre y personaje                                                                                                  |
-| `room_read { invitation }`                                           | Dice el servidor de una invitación, o que no vale. No se conecta                                                                          |
-| `room_join { invitation, me }`                                       | Llama a la puerta                                                                                                                         |
-| `room_leave`                                                         | Se va. Si es el anfitrión, la termina                                                                                                     |
-| `room_admit { call }`, `room_refuse { call }`, `room_put_out { id }` | Anfitrión                                                                                                                                 |
-| `room_song { itemId }`, `room_turns { who, difficulty }`             | Anfitrión                                                                                                                                 |
-| `room_get_song`                                                      | Descarga y prepara la copia propia                                                                                                        |
-| `room_sing { music, voice, microphone, delay }`                      | Empieza el turno propio. Es un `karaoke_sing` normal, con su `SingState` y sus eventos                                                    |
-| `room_mute { muted }`                                                | **Que no me oigan**                                                                                                                       |
-| `room`                                                               | La sala, si hay una                                                                                                                       |
+| Comando                                                              | Qué hace                                                                                                                                                                                    |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `room_server`                                                        | `RoomServer`                                                                                                                                                                                |
+| `room_server_make { account?, byHand? }`                             | Monta o actualiza. Con `account` contesta en `choice`, o elige desde el principio. Con `byHand`, con un permiso copiado aunque haya OAuth                                                   |
+| `room_server_paste { text }`                                         | El permiso, pegado a mano, en `token`                                                                                                                                                       |
+| `room_server_remove { byHand? }`                                     | Lo quita                                                                                                                                                                                    |
+| `room_server_cancel`                                                 | Cancela. Si no hay nada en marcha, olvida el fallo                                                                                                                                          |
+| `room_server_forget_permission`                                      | La persona ya borró el permiso que quedaba                                                                                                                                                  |
+| `room`                                                               | La sala que hay, o la que terminó y nadie dejó aún                                                                                                                                          |
+| `room_open { me }`                                                   | Crea la sala y contesta cuando ya está abierta. `me` es nombre y personaje: se piden antes                                                                                                  |
+| `room_read { invitation }`                                           | Dice el servidor de una invitación, o que no vale. No se conecta                                                                                                                            |
+| `room_join { invitation, me }`                                       | Llama a la puerta, y contesta cuando ya espera                                                                                                                                              |
+| `room_leave`                                                         | Se va. Si es el anfitrión, la termina. También quita la que terminó sola                                                                                                                    |
+| `room_me { me }`                                                     | Cambia nombre y personaje dentro de la sala                                                                                                                                                 |
+| `room_listen { listens }`                                            | **Solo escuchar**                                                                                                                                                                           |
+| `room_admit { call }`, `room_refuse { call }`, `room_put_out { id }` | Anfitrión. Al sacar a alguien, `invitation` cambia                                                                                                                                          |
+| `room_song { itemId }`                                               | Anfitrión. Una canción preparada y con voz, o `null`                                                                                                                                        |
+| `room_turns { who, difficulty }`                                     | Anfitrión. Prepara el orden. Alguien puede salir más de una vez                                                                                                                             |
+| `room_start`, `room_stop`                                            | Anfitrión. Empieza, también otra vez con los mismos, o termina antes                                                                                                                        |
+| `room_skip { turn }`                                                 | Anfitrión. **Saltar su turno**                                                                                                                                                              |
+| `room_pass`                                                          | **Paso esta vez**                                                                                                                                                                           |
+| `room_get_song`                                                      | **Descargar y preparar**. Cómo va llega en `copy` y `song.error`                                                                                                                            |
+| `room_sheet`                                                         | `RoomSheet`: la letra y las notas para el escenario, en los lugares de la copia propia. Es la misma para todos, así que no se usan `karaoke_lyrics` ni `karaoke_notes`                      |
+| `room_sing { request }`                                              | Abre el turno propio, en pausa. Desde ahí es un `karaoke_sing` normal, con sus órdenes, su `SingState` y sus eventos, pero sin `seek`. Cerrarlo (`stop`) deja el turno; si falla, se repite |
+| `room_mute { muted }`                                                | **Que no me oigan**                                                                                                                                                                         |
 
-Eventos: `room:update` con `Room`, `room:server` con `RoomServer`. Lo que se oye de otra persona llega por `karaoke:sing` y `karaoke:voice`, los mismos de cuando se canta aquí, con `SingState.remote` en `true`: así el escenario no distingue.
+Eventos: `room://update` con `Room`, `room://server` con `RoomServer`. Lo que se oye de otra persona llega por `karaoke://sing` y `karaoke://voice`, los mismos de cuando se canta aquí, con `SingState.remote` en `true`: así el escenario no distingue. Llega cuando se oye, no cuando se recibe. A eso que se oye solo se le puede cambiar el volumen o cerrarlo.
 
-Errores nuevos: `room_invitation`, `room_not_found`, `room_unreachable`, `room_limit`, `room_server_missing` y los de Cloudflare.
+Errores nuevos: `room_invitation`, `room_not_found`, `room_unreachable`, `room_limit` (`detail` es cuándo se renueva, RFC 3339), `room_server_missing`, `room_other_version` y los de Cloudflare.
 
-**Montar el servidor.** Los estados van con `kind` (`none`, `making`, `ready`, `failed`), y los pasos y los errores, como en estas tablas. Las órdenes no devuelven nada: cómo va llega por `room:server`.
+**Montar el servidor.** Los estados van con `kind` (`none`, `making`, `ready`, `failed`), y los pasos y los errores, como en estas tablas. Las órdenes no devuelven nada: cómo va llega por `room://server`.
 
 | `step`                          | Qué pasa                                                                                                                |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |

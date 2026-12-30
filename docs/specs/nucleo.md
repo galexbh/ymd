@@ -27,7 +27,7 @@ Cada módulo del núcleo usa los de su capa o los de abajo, y nunca en círculo:
 
 `rooms`, las salas en línea, usa `karaoke` para cantar y para oír, y `karaoke` no sabe que hay salas.
 
-El núcleo habla con el exterior por nueve interfaces. Ocho son de quien las usa: `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `RoomsEnv`, `TelegramEnv`, `SecretStore` y `KeyStore`. La otra es `app::Shell`, la ventana: le da los avisos, el idioma del sistema y el portapapeles mientras se ve.
+El núcleo habla con el exterior por once interfaces. Diez son de quien las usa: `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `RoomsEnv`, `CloudEnv`, `TelegramEnv`, `SecretStore`, `KeyStore` y `ServerStore`. La otra es `app::Shell`, la ventana: le da los avisos, el idioma del sistema, el portapapeles mientras se ve y las páginas que se abren en el navegador.
 
 ## Requisitos
 
