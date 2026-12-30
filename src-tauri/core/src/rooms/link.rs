@@ -40,7 +40,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
-use tokio::time::{interval_at, sleep, timeout, Instant, MissedTickBehavior};
+use tokio::time::{sleep, sleep_until, timeout, Instant};
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::WebSocketStream;
@@ -65,6 +65,10 @@ pub struct Patience {
     pub heartbeat: Duration,
     /// Without hearing anything, there is nobody at the other end.
     pub silence: Duration,
+    /// The same while somebody sings here for the others: they believe that they are heard. Only one
+    /// sings at a time, so in a room there is only one who says it so often.
+    pub sung_heartbeat: Duration,
+    pub sung_silence: Duration,
     /// Before the first time that it looks for a lost connection. Each wait is twice the last one.
     pub wait: Duration,
     pub longest_wait: Duration,
@@ -80,6 +84,8 @@ impl Default for Patience {
             connect: Duration::from_secs(20),
             heartbeat: Duration::from_secs(15),
             silence: Duration::from_secs(40),
+            sung_heartbeat: Duration::from_secs(2),
+            sung_silence: Duration::from_secs(9),
             wait: Duration::from_millis(500),
             longest_wait: Duration::from_secs(15),
             lost: Duration::from_secs(120),
@@ -385,13 +391,14 @@ impl Line {
             me: &self.me,
             seat: &mut self.seat,
             was_there: &mut self.was_there,
+            queue: &self.queue,
             news: &self.news,
         };
         let ended = tokio::select! {
             biased;
             () = left(&mut self.leaves) => Ended::Left,
-            ended = says.all(&mut sink, self.patience.heartbeat) => ended,
-            ended = hears.all(stream, self.patience.silence) => ended,
+            ended = says.all(&mut sink, &self.patience) => ended,
+            ended = hears.all(stream, &self.patience) => ended,
         };
         match ended {
             Ended::Lost if self.news.send(News::Lost).await.is_err() => Ended::Left,
@@ -449,13 +456,20 @@ struct Says<'a> {
 impl Says<'_> {
     /// Sends what there is until it cannot. The heartbeat goes even while there is a lot to say: its
     /// answer can be all that somebody who sings gets.
-    async fn all(mut self, sink: &mut Sink, heartbeat: Duration) -> Ended {
-        let mut beats = interval_at(Instant::now() + heartbeat, heartbeat);
-        beats.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    async fn all(mut self, sink: &mut Sink, patience: &Patience) -> Ended {
+        let mut last = Instant::now();
         loop {
+            // What is sung comes out of the queue, so this is looked at again when it begins.
+            let heartbeat = match self.queue.sung_since(Instant::now()) {
+                Some(_) => patience.sung_heartbeat,
+                None => patience.heartbeat,
+            };
             let next = tokio::select! {
                 biased;
-                _ = beats.tick() => Some(Out::Ask(ToServer::Here)),
+                () = sleep_until(last + heartbeat) => {
+                    last = Instant::now();
+                    Some(Out::Ask(ToServer::Here))
+                }
                 next = self.queue.wait() => next,
             };
             let Some(next) = next else {
@@ -488,20 +502,26 @@ struct Hears<'a> {
     me: &'a AtomicU8,
     seat: &'a mut Option<Seat>,
     was_there: &'a mut bool,
+    queue: &'a Queue,
     news: &'a mpsc::Sender<News>,
 }
 
 impl Hears<'_> {
     /// Hears what there is until there is no more, or there is too much.
-    async fn all(mut self, mut stream: SplitStream<Socket>, silence: Duration) -> Ended {
+    async fn all(mut self, mut stream: SplitStream<Socket>, patience: &Patience) -> Ended {
         let mut pace = Pace::new(HEARD_EVERY_SECOND, HEARD_AT_ONCE);
         loop {
-            let message = match timeout(silence, stream.next()).await {
-                Ok(Some(Ok(message))) => message,
-                Ok(Some(Err(Error::Io(e)))) if e.kind() == ErrorKind::QuotaExceeded => {
+            let message = tokio::select! {
+                biased;
+                message = stream.next() => message,
+                () = self.nobody(patience) => return Ended::Lost,
+            };
+            let message = match message {
+                Some(Ok(message)) => message,
+                Some(Err(Error::Io(e))) if e.kind() == ErrorKind::QuotaExceeded => {
                     return Ended::TooMuch;
                 }
-                Ok(Some(Err(_)) | None) | Err(_) => return Ended::Lost,
+                Some(Err(_)) | None => return Ended::Lost,
             };
             if !pace.take(1.0, Instant::now()) {
                 return Ended::TooMuch;
@@ -517,6 +537,24 @@ impl Hears<'_> {
                     return Ended::Left;
                 }
             }
+        }
+    }
+
+    /// Until nothing is heard for so long that there is nobody.
+    async fn nobody(&self, patience: &Patience) {
+        let heard = Instant::now();
+        let end = heard + patience.silence;
+        loop {
+            let now = Instant::now();
+            // Before the song nobody asked so often.
+            let sung = self.queue.sung_since(now);
+            let sung = sung.map(|since| since.max(heard) + patience.sung_silence);
+            let end = sung.map_or(end, |sung| sung.min(end));
+            if end <= now {
+                return;
+            }
+            // Somebody can begin to sing meanwhile.
+            sleep_until(end.min(now + patience.sung_silence)).await;
         }
     }
 
