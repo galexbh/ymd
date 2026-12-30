@@ -36,6 +36,14 @@ pub(super) fn person(id: u8, card: &Card, copy: RoomCopy) -> RoomPerson {
     }
 }
 
+/// Puts out somebody who is in the server and the host does not know: they were put out, or let in,
+/// right when the connection was lost, and the other end never heard of it. With the invitation that
+/// there is now they can call again.
+pub(super) fn turns_away(id: u8, door: &Door) -> Do {
+    let door = door.text().to_owned();
+    Do::Ask(ToServer::PutOut { id, door })
+}
+
 impl State {
     /// How the copy that somebody has of the song is, as far as it is known.
     pub(super) fn copy_of(&self, id: u8) -> RoomCopy {
@@ -110,13 +118,12 @@ impl State {
             return Err(wrong("they are not in the room"));
         }
         self.room.invitation = Some(invitation);
-        let door = door.text().to_owned();
-        let mut to_do = vec![Do::Ask(ToServer::PutOut { id, door })];
+        let mut to_do = vec![turns_away(id, door)];
         to_do.extend(self.left(id));
         Ok(to_do)
     }
 
-    pub(super) fn joined(&mut self, id: u8, call: u32) -> Vec<Do> {
+    pub(super) fn joined(&mut self, id: u8, call: u32, door: Option<&Door>) -> Vec<Do> {
         self.room.knocks.retain(|knock| knock.call != call);
         if !self.is_host() {
             // The host says who they are.
@@ -124,7 +131,7 @@ impl State {
         }
         let place = self.calls.iter().position(|other| other.call == call);
         let Some(Call { card, .. }) = place.map(|place| self.calls.swap_remove(place)) else {
-            return Vec::new();
+            return door.map(|door| turns_away(id, door)).into_iter().collect();
         };
         self.forget(id);
         let copy = self.copy_of(id);

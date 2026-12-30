@@ -24,7 +24,7 @@ use crate::karaoke::share::Beat;
 use crate::model::{
     CommandError, JobId, Room, RoomCopy, RoomOut, RoomPerson, RoomPhase, SingDifficulty,
 };
-use people::{person, Call, Told};
+use people::{person, turns_away, Call, Told};
 use song::{copy_of, Song};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -198,7 +198,7 @@ impl State {
                 self.room.knocks.retain(|knock| knock.call != call);
                 Vec::new()
             }
-            FromServer::Joined { id, call } => self.joined(id, call),
+            FromServer::Joined { id, call } => self.joined(id, call, door),
             FromServer::Away { id } => {
                 self.away.retain(|(other, _)| *other != id);
                 self.away.push((id, now.saturating_add(PLACE_WAITS)));
@@ -251,8 +251,11 @@ impl State {
         self.room.knocks.clear();
         let mut to_do = Vec::new();
         if let Some(door) = door {
-            let door = door.text().to_owned();
-            to_do.push(Do::Ask(ToServer::Open { door }));
+            let text = door.text().to_owned();
+            to_do.push(Do::Ask(ToServer::Open { door: text }));
+            let known = |id: u8| id == me || self.room.people.iter().any(|p| p.id == id);
+            let strangers = people.iter().filter(|id| !known(**id));
+            to_do.extend(strangers.map(|id| turns_away(*id, door)));
         }
         let gone: Vec<_> = self.room.people.iter().map(|person| person.id).collect();
         for id in gone.into_iter().filter(|id| !people.contains(id)) {

@@ -442,6 +442,46 @@ fn whoever_leaves_or_is_put_out_sings_no_more() {
     assert!(party.all[0].put_out(0, &door, String::new()).is_err());
 }
 
+/// What the host asked can be lost with the connection. Who the server has and they do not know does not
+/// stay there without anybody seeing them.
+#[test]
+fn who_the_host_does_not_know_is_put_out() {
+    let mut party = Party::of(2);
+    let host = &mut party.all[0];
+    let puts_out = |to_do: &[Do], door: &Door| -> Vec<u8> {
+        let ids = to_do.iter().filter_map(|one| match one {
+            Do::Ask(ToServer::PutOut { id, door: said }) if said == door.text() => Some(*id),
+            _ => None,
+        });
+        ids.collect()
+    };
+    // One is put out and another one is let in, and nobody hears of it.
+    let door = Door::fresh().unwrap();
+    host.put_out(1, &door, "new".into()).unwrap();
+    host.knock(12, Some(card("Caro")));
+    host.answer(12, true).unwrap();
+    host.lost();
+    let to_do = host.server(comes(0, &[0, 1, 2], &[1]), Some(&door), 0);
+    assert!(matches!(&to_do[0], Do::Ask(ToServer::Open { door: said }) if said == door.text()));
+    assert_eq!(puts_out(&to_do, &door), [1, 2]);
+    assert_eq!(host.room().people.len(), 1);
+    // Nor does somebody who comes in without having been let in.
+    let to_do = host.server(FromServer::Joined { id: 3, call: 99 }, Some(&door), 0);
+    assert_eq!(puts_out(&to_do, &door), [3]);
+    // Who they know stays.
+    host.knock(13, Some(card("Dani")));
+    host.answer(13, true).unwrap();
+    let to_do = host.server(FromServer::Joined { id: 4, call: 13 }, Some(&door), 0);
+    assert_eq!(puts_out(&to_do, &door), [0; 0]);
+    let to_do = host.server(comes(0, &[0, 4], &[]), Some(&door), 0);
+    assert_eq!(puts_out(&to_do, &door), [0; 0]);
+    assert_eq!(host.room().people.len(), 2);
+    // A guest puts out nobody.
+    let guest = &mut party.all[1];
+    let to_do = guest.server(comes(1, &[0, 1, 7], &[]), None, 0);
+    assert_eq!(puts_out(&to_do, &door), [0; 0]);
+}
+
 /// F4, with a guest that is no ymd: neither orders of a guest nor what they say of others count.
 #[test]
 fn only_the_host_decides() {

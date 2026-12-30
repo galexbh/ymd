@@ -110,6 +110,37 @@ async fn who_is_put_out_hears_nothing_more() {
     assert_eq!(server.cuts(), [""; 0]);
 }
 
+/// F2, when what the host asks is lost with the connection and nobody knows yet that there is none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn who_was_put_out_without_a_connection_does_not_stay() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    together(&[&ana, &beto]).await;
+    let old = ana.room().invitation.unwrap();
+    server.is_dumb(true);
+    ana.rooms.put_out(1).unwrap();
+    // The server took it, and did nothing.
+    let asked = |server: &Server| {
+        let passed = server.passed().into_iter().filter_map(|passed| passed.text);
+        passed.filter(|text| text.contains("put_out")).count()
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!((asked(&server), ana.room().people.len()), (0, 1));
+    server.cut(0).await;
+    server.is_dumb(false);
+    let out = RoomPhase::Out {
+        why: RoomOut::PutOut,
+        until: None,
+    };
+    beto.until("out", |room| room.phase == out).await;
+    // Nor can they come again with what they had.
+    beto.rooms.leave().await;
+    let no = beto.rooms.join(&old, beto.me()).await.unwrap_err();
+    assert_eq!(no.code, ErrorCode::RoomNotFound);
+    ana.is_in().await;
+    assert_eq!(names(&ana.room()), ["Ana"]);
+}
+
 /// The same as `together`, in a room that is open already.
 async fn together_with(host: &Ymd, invitation: &str, guests: &[&Ymd]) {
     for guest in guests {
