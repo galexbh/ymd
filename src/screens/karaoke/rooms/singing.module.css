@@ -173,7 +173,7 @@
     width: 3rem;
   }
   .volumes input {
-    width: 4.5rem;
+    width: 4rem;
   }
   .volumes {
     gap: var(--space-3);

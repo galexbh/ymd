@@ -148,6 +148,13 @@ for (const [width, height, letters] of [
     await expect(stage(page)).toHaveAttribute("data-phase", "playing");
     await fits(page);
     await read(page);
+    // What is said of a network that stands still moves nothing.
+    const words = await box(page, "sing-line");
+    await mock(page, (be) => be.rooms.setUnheard(true));
+    await expect(stage(page).locator("footer").getByText("Quizá no te oyen")).toBeVisible();
+    await fits(page);
+    expect(await box(page, "sing-line")).toEqual(words);
+    await mock(page, (be) => be.rooms.setUnheard(false));
     // Somebody leaves and another one calls: neither the notes nor the lyrics move.
     const before = await box(page, "notes");
     await mock(page, (be) => {
@@ -268,6 +275,32 @@ test("eight say how they are with whole words, in the smallest window", async ({
     }),
   );
   expect(cut).toEqual([]);
+});
+
+test("in English too, what is under the stage is one line with eight", async ({ page, app }) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await room(page, app);
+  await song(page, 7);
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-tab-language").click();
+  await page.getByRole("radio", { name: "English" }).click();
+  await page.getByTestId("nav-karaoke").click();
+  await button(page, "Back to the room").click();
+  await button(page, "Start").click();
+  await expect(page.getByRole("group", { name: "Your turn" })).toBeVisible();
+  await button(page, "Start").click();
+  await expect(stage(page)).toHaveAttribute("data-phase", "playing");
+  const foot = stage(page).locator("footer");
+  const rows = () =>
+    foot.evaluate((el) => {
+      const all = [...el.children].map((one) => one.getBoundingClientRect());
+      return all.filter((one) => one.top >= all[0].bottom).length;
+    });
+  await expect(foot.getByText("They hear you")).toBeVisible();
+  expect(await rows()).toBe(0);
+  await mock(page, (be) => be.rooms.setUnheard(true));
+  await expect(foot.getByText("They may not hear you")).toBeVisible();
+  expect(await rows()).toBe(0);
 });
 
 test("the order is changed by dragging somebody", async ({ page, app }) => {

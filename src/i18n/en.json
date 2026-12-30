@@ -1120,7 +1120,7 @@
         "try": "Try it",
         "done": "Done",
         "again": "Look again",
-        "mute": "Don't let them hear me",
+        "mute": "Mute my voice",
         "muteHint": "You only send your notes and your points."
       },
       "pick": {
@@ -1157,7 +1157,7 @@
         "youAreNot": "They don't hear you",
         "youMayNot": "They may not hear you",
         "voiceOf": "{{name}}'s voice",
-        "silent": "{{name}} turned their voice off",
+        "silent": "{{name}} is muted",
         "waitFor": "The others are waiting for you.",
         "noMicrophone": "The microphone cannot be used. Connect it again, or give up your turn.",
         "noPermission": "The system does not let ymd use the microphone. Allow it in the privacy settings, or give up your turn.",
@@ -1412,7 +1412,7 @@
       },
       "heard": {
         "title": "They will hear you sing",
-        "body": "The others in the room, and nobody else. If you'd rather not, choose Don't let them hear me."
+        "body": "The others in the room, and nobody else. If you'd rather not, choose Mute my voice."
       },
       "recorded": {
         "title": "They could record you",
