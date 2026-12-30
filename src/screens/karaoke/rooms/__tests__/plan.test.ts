@@ -51,6 +51,16 @@ it("leaves more room for what is said when the letters are larger", () => {
   }
 });
 
+it("gives a wide place to each one while they are few", () => {
+  // Under it go their number, their name, who is «you» and the way to their menu.
+  for (const w of [940, 1180, 1740]) {
+    for (const ticket of [true, false]) {
+      expect(planOf(w, 330, 2, ticket).column).toBeGreaterThanOrEqual(176);
+    }
+  }
+  expect(planOf(940, 330, 2, true, 1.5).column).toBeGreaterThan(150);
+});
+
 it("marks no more places than people fit in a room", () => {
   expect(planOf(3400, 1300, 1, false).slots).toBe(8);
 });
