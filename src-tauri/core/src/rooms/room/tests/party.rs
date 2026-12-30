@@ -251,7 +251,7 @@ impl Party {
     }
 
     /// The state of each turn, which has to be the same for everybody.
-    pub fn table(&self) -> Vec<(u8, RoomTurnState, Option<u32>)> {
+    pub fn table(&self) -> Vec<(u16, RoomTurnState, Option<u32>)> {
         let of = |state: &State| -> Vec<_> {
             let turns = state.room().turns.iter();
             let points = |turn: &crate::model::RoomTurn| turn.score.as_ref().map(|s| s.points);

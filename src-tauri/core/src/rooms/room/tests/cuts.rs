@@ -39,7 +39,7 @@ fn who_left_while_the_host_was_away_is_no_turn() {
     party.server(1, FromServer::Left { id: 2 });
     party.all.pop();
     party.comes_back(0);
-    assert_eq!(party.table(), [(0, Done, Some(8420)), (2, Left, None)]);
+    assert_eq!(party.table(), [(0, Done, Some(8420)), (256, Left, None)]);
     for state in &party.all {
         assert!(!state.room().playing);
     }
@@ -128,7 +128,7 @@ fn comes_back(host: &mut State, id: u8, name: &str) {
     host.server(FromServer::Joined { id, call }, None, 0);
 }
 
-fn turns_of(host: &State) -> Vec<(u8, RoomTurnState)> {
+fn turns_of(host: &State) -> Vec<(u16, RoomTurnState)> {
     let turns = host.room().turns.iter();
     turns.map(|turn| (turn.who, turn.state)).collect()
 }
@@ -142,11 +142,14 @@ fn whoever_waited_for_their_turn_still_has_it() {
     party.play(&[0, 1, 2, 1]);
     let go = party.begin(0);
     let host = starts_over(&mut party);
-    assert_eq!(turns_of(host), [(0, Next), (1, Left), (2, Left), (1, Left)]);
+    assert_eq!(
+        turns_of(host),
+        [(0, Next), (256, Left), (257, Left), (256, Left)]
+    );
     host.resume(go).unwrap();
     // They come in another order, so their numbers are others.
     comes_back(host, 1, "Guest 2");
-    let turns = [(0, Singing), (1, Left), (1, Next), (1, Left)];
+    let turns = [(0, Singing), (256, Left), (1, Next), (256, Left)];
     assert_eq!(turns_of(host), turns);
     // Nobody else gets one, nor anybody twice.
     comes_back(host, 2, "Eva");
@@ -164,7 +167,7 @@ fn whoever_waited_for_their_turn_still_has_it() {
     comes_back(host, 1, "Guest 1");
     assert_eq!(
         turns_of(host),
-        [(0, Singing), (1, Next), (1, Left), (1, Next)]
+        [(0, Singing), (1, Next), (258, Left), (1, Next)]
     );
 }
 
@@ -185,9 +188,9 @@ fn nobody_sings_twice_after_the_room_was_lost() {
     assert_eq!(
         turns_of(host),
         [
-            (1, Left),
+            (256, Left),
             (0, Done),
-            (2, Left),
+            (257, Left),
             (0, Singing),
             (1, Next),
             (2, Next)

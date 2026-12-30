@@ -1180,7 +1180,7 @@ export type RoomTurnState =
 
 export interface RoomTurn {
   turn: number;
-  /** `RoomPerson.id` */
+  /** `RoomPerson.id`, or from 256 on if they are no longer in the room: each of those has their own */
   who: number;
   /** they may no longer be there when the table is shown */
   name: string;

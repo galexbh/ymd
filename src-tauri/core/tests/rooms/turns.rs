@@ -51,7 +51,7 @@ fn read(server: &Server, invitation: &str) -> Read {
     read
 }
 
-fn turns(room: &Room) -> Vec<(u8, Turn)> {
+fn turns(room: &Room) -> Vec<(u16, Turn)> {
     let turns = room.turns.iter();
     turns.map(|turn| (turn.who, turn.state)).collect()
 }
@@ -216,7 +216,7 @@ async fn the_song_never_goes_through_the_room() {
                 assert!(from == 0);
                 parts.add(part, said["data"].as_str().unwrap());
             }
-            "song" | "people" | "turns" => assert_eq!(from, 0),
+            "song" | "people" | "gone" | "turns" => assert_eq!(from, 0),
             "card" | "copy" | "sung" | "stopped" | "listens" | "mutes" => {}
             other => panic!("{other}"),
         }
@@ -381,7 +381,7 @@ async fn only_the_host_gives_orders() {
     assert!(beto.rooms.sing(request).await.is_err());
     assert!(ana.room() == before);
     let said = read(&server, &before.invitation.unwrap()).said;
-    let orders = ["people", "song", "part", "turns"];
+    let orders = ["people", "song", "part", "gone", "turns"];
     let of_guest = said.iter().filter(|(from, ..)| *from == 1);
     for (_, said, _) in of_guest {
         assert!(!orders.contains(&said["t"].as_str().unwrap()));

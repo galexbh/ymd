@@ -9,6 +9,7 @@
 //!   one, so what is still on its way from the one before is of no turn.
 //! - Nothing here is written in a log.
 
+mod gone;
 mod owed;
 mod people;
 mod song;
@@ -17,7 +18,7 @@ mod turns;
 use super::beat::Go;
 use super::invite::Door;
 use super::parts::Parts;
-use super::say::{self, Card, Chosen, Order, Points, Said};
+use super::say::{self, Card, Chosen, Gone, Order, Points, Said};
 use super::sheet::Sheet;
 use super::trust;
 use super::wire::{FromServer, Seat, ToServer, Why, ALL, HOST, PLACE_WAITS};
@@ -87,6 +88,10 @@ pub struct State {
     begun: Option<Begun>,
     /// For the host, the turns that each one still had when the server lost the room.
     owed: Vec<Vec<u32>>,
+    /// For the host, the number of the next one who leaves and has something in the table.
+    next_gone: u16,
+    /// For a guest, those of the table who are no longer here, as the host says.
+    gone: Vec<Gone>,
     /// What was done in the last turn from here, until the table of the host has it.
     done: Option<(u32, Points)>,
     /// What everybody was told of the own copy.
@@ -149,6 +154,8 @@ impl State {
             go: None,
             begun: None,
             owed: Vec::new(),
+            next_gone: gone::FIRST,
+            gone: Vec::new(),
             done: None,
             copy: None,
         }
@@ -264,6 +271,7 @@ impl State {
         self.before = before.or(self.before.take());
         self.told.clear();
         self.away.clear();
+        self.gone.clear();
         (self.seat, self.go) = (None, None);
         (self.begun, self.done) = (None, None);
         vec![Do::Hush]
@@ -356,7 +364,7 @@ impl State {
         self.room.knocks.clear();
         let me = self.room.me;
         self.rests(me);
-        if !self.current().is_some_and(|turn| turn.who == me) {
+        if !self.current().is_some_and(|turn| turns::is_of(turn, me)) {
             self.go = None;
         }
         vec![Do::Rest]
@@ -381,7 +389,7 @@ impl State {
             if let Some(song) = self.song.as_ref() {
                 to_do.push(Do::Hand(to, song.number, Arc::clone(&song.texts)));
             }
-            to_do.push(Do::Tell(to, self.table()));
+            to_do.extend(self.tells_turns(to));
         } else if to == HOST || to == ALL {
             // Sealed with their number: who has it is not only what the server says.
             to_do.push(Do::Say(HOST, Said::Card(self.mine.clone())));
@@ -443,6 +451,10 @@ impl State {
             }
             Order::Song { song, is } => self.changes_song(song, is),
             Order::Part { song, part, data } => self.takes(song, part, &data),
+            Order::Gone { gone } => {
+                self.takes_gone(&gone);
+                Vec::new()
+            }
             Order::Turns {
                 turns,
                 difficulty,

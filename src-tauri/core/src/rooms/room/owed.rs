@@ -4,7 +4,7 @@
 //! what is seen at the door: their name and their character. Nobody sings twice because of that. What is
 //! given back is a turn that nobody had begun and whose time did not go by, and it is given once.
 
-use super::turns::is_over;
+use super::turns::{is_of, is_over};
 use super::State;
 use crate::model::{RoomTurn, RoomTurnState};
 use crate::rooms::say::Card;
@@ -19,7 +19,7 @@ impl State {
         let after = self.room.turns.iter().skip(place + 1);
         let after: Vec<_> = after.filter(|turn| !is_over(turn)).collect();
         for id in who {
-            let theirs = after.iter().filter(|turn| turn.who == *id);
+            let theirs = after.iter().filter(|turn| is_of(turn, *id));
             let theirs: Vec<_> = theirs.map(|turn| turn.turn).collect();
             if !theirs.is_empty() {
                 self.owed.push(theirs);
@@ -33,10 +33,10 @@ impl State {
         let Some(now) = self.current_place().map(|(place, _)| place) else {
             return false;
         };
-        let is_of = |turn: &RoomTurn| turn.name == card.name && turn.character == card.character;
+        let is_like = |turn: &RoomTurn| turn.name == card.name && turn.character == card.character;
         let is_theirs = |owed: &Vec<u32>| {
             let mut owed = owed.iter().filter_map(|turn| self.turn(*turn));
-            owed.any(is_of)
+            owed.any(is_like)
         };
         let Some(place) = self.owed.iter().position(is_theirs) else {
             return false;
@@ -46,7 +46,7 @@ impl State {
             let mut any = false;
             let after = turns.iter_mut().skip(now + 1);
             for turn in after.filter(|turn| owed.contains(&turn.turn)) {
-                (turn.who, turn.state) = (id, RoomTurnState::Next);
+                (turn.who, turn.state) = (id.into(), RoomTurnState::Next);
                 any = true;
             }
             any

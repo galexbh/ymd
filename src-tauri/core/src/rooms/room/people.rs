@@ -207,7 +207,7 @@ impl State {
             (person.name, person.character) = (card.name.clone(), card.character.clone());
         }
         self.changes_turns(|turns| {
-            for turn in turns.iter_mut().filter(|turn| turn.who == id) {
+            for turn in turns.iter_mut().filter(|turn| turns::is_of(turn, id)) {
                 turn.name.clone_from(&card.name);
                 turn.character.clone_from(&card.character);
             }
@@ -230,7 +230,7 @@ impl State {
             return Vec::new();
         };
         person.listens = listens;
-        let has = |turn: &RoomTurn| turn.who == id && !turns::is_over(turn);
+        let has = |turn: &RoomTurn| turns::is_of(turn, id) && !turns::is_over(turn);
         if !listens || !self.is_host() || !self.room.turns.iter().any(has) {
             return Vec::new();
         }
@@ -248,11 +248,12 @@ impl State {
         }
     }
 
-    /// Takes somebody out of the people, and what they had to sing.
+    /// Takes somebody out of the people, and what they had to sing. What they did stays.
     pub(super) fn forget(&mut self, id: u8) {
         self.told.remove(&id);
         self.room.people.retain(|person| person.id != id);
         self.leaves(id);
+        self.keeps_turns(id);
     }
 
     /// Somebody lost the connection: if they were singing, they go on once they are back.
@@ -286,7 +287,7 @@ impl State {
         self.changes_turns(|turns| {
             for turn in turns {
                 // Whoever left keeps the name and the character that they had.
-                if let Some(person) = met.iter().find(|person| person.id == turn.who) {
+                if let Some(person) = met.iter().find(|person| turns::is_of(turn, person.id)) {
                     turn.name.clone_from(&person.name);
                     turn.character.clone_from(&person.character);
                 }

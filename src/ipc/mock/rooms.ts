@@ -94,6 +94,8 @@ export const ROOM_SONG = "La Retreta - Barrilete";
 const PEOPLE_MAX = 8;
 /** Of this computer, in the places that wait for somebody. */
 const MYSELF = -1;
+/** The first number of those who are no longer in the room, and are in its table. */
+const GONE = 256;
 const ROOM_MS = 4 * 3_600_000;
 const PLACE_MS = 120_000;
 /** What it takes to come in, to be let in, and to look at the own copy. */
@@ -164,7 +166,7 @@ export class MockRooms {
   private getFails: ErrorCode | null = null;
   private ordersFail: ErrorCode | null = null;
   private entering = 0;
-  private numbers = { room: 0, call: 0, person: 0, turn: 0, door: 1, song: 0 };
+  private numbers = { room: 0, call: 0, person: 0, gone: 0, turn: 0, door: 1, song: 0 };
 
   constructor(
     private readonly host: RoomsHost,
@@ -261,6 +263,11 @@ export class MockRooms {
     const people = this.on().people.filter((one) => one.id !== id);
     this.set({ people });
     this.leaves(id);
+    // What they did is of a number that nobody in a room has.
+    const { turns } = this.on();
+    if (!turns.some((turn) => turn.who === id)) return;
+    const who = GONE + this.numbers.gone++;
+    this.set({ turns: turns.map((turn) => (turn.who === id ? { ...turn, who } : turn)) });
   }
 
   /** Whoever has the turn, somewhere else, begins to sing, or goes on. */

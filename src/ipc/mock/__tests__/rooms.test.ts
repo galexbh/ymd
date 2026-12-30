@@ -396,6 +396,8 @@ describe("mock backend: a room of this computer", () => {
     rooms.finish();
     rooms.leave(luis);
     expect(now().turns.map((turn) => turn.character)).toEqual([character, ANA.character]);
+    // Their number can be of somebody else later.
+    expect(now().turns.map((turn) => turn.who)).toEqual([256, 0]);
   });
 });
 

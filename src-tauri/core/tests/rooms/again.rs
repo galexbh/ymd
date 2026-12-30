@@ -108,6 +108,43 @@ async fn whoever_waited_for_their_turn_still_has_it() {
     assert_eq!(server.cuts(), [""; 0]);
 }
 
+/// F6 and F11: Beto sang, and then the server lost the room. Whoever comes in with the number that Beto
+/// had does not see his turn as theirs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nobody_sees_as_theirs_the_turn_of_who_left() {
+    let server = Server::new().await;
+    let (ana, beto, caro) = (
+        Ymd::new("Ana", &server),
+        Ymd::new("Beto", &server),
+        Ymd::new("Caro", &server),
+    );
+    let item = ana.has(1, 0);
+    beto.has(1, 0);
+    caro.has(1, 0);
+    let all = [&ana, &beto, &caro];
+    together(&all).await;
+    chooses(&all, item).await;
+    plays(&all, &[1, 0]).await;
+    beto.does("sing", "performs 4000");
+    let song = beto.sings().await;
+    beto.sung(&song, SingPhase::Ended).await;
+    done(&all, 0, Turn::Done).await;
+    beto.rooms.leave().await;
+    server.forgets().await;
+    let room = ana.until("a knock", |room| !room.knocks.is_empty()).await;
+    ana.rooms.answer(room.knocks[0].call, true).unwrap();
+    assert_eq!(caro.is_in().await.me, 1);
+    for ymd in [&ana, &caro] {
+        let is_all = |room: &Room| (room.turns.len(), room.people.len()) == (2, 2);
+        let room = ymd.until("the table", is_all).await;
+        assert_eq!((room.turns[0].who, &*room.turns[0].name), (256, "Beto"));
+        assert_eq!(room.turns[0].state, Turn::Done);
+        assert_eq!((room.turns[1].who, &*room.turns[1].name), (0, "Ana"));
+        assert_eq!(room.people[1].name, "Caro");
+    }
+    assert_eq!(server.cuts(), [""; 0]);
+}
+
 /// How each one sees the first turn.
 fn first(all: &[&Ymd]) -> Vec<Turn> {
     all.iter().map(|ymd| ymd.room().turns[0].state).collect()
