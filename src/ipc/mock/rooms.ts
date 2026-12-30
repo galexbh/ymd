@@ -332,10 +332,11 @@ export class MockRooms {
     if (this.lively) this.hostSong();
   }
 
-  /** The host chooses a song, or none. */
-  hostSong(title: string | null = ROOM_SONG): void {
+  /** The host chooses a song, or none. ymd may not know how to download it. */
+  hostSong(title: string | null = ROOM_SONG, gettable = true): void {
     const entry = title === null ? null : this.host.entry(title);
     this.sets(title, entry);
+    this.mySong({ gettable });
   }
 
   hostTurns(who: number[], difficulty: SingDifficulty = "normal"): void {
