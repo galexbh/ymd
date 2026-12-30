@@ -673,14 +673,13 @@ async fn a_character_is_read_and_sent() {
     let program = bin.join(exe_name("ymd-karaoke"));
     std::fs::copy(FAKE, &program).unwrap();
     home.note_karaoke();
-    // The first time that it runs, the system may look at it for longer than ymd waits.
-    std::process::Command::new(&program).output().unwrap();
     let half = home.root.join("data/characters/xolo-1.png.new");
     std::fs::create_dir_all(half.parent().unwrap()).unwrap();
     std::fs::write(&half, "half a sheet").unwrap();
     let (app, shell) = home.open();
     // What a crash left.
     assert!(!half.exists());
+    app.characters.never_hurry();
 
     let place = home.root.join("Videos");
     let folder = app.characters.template(place.clone()).await.unwrap();

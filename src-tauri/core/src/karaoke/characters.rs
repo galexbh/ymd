@@ -105,6 +105,8 @@ pub struct Characters {
     /// The folder in `tmp/` where the program leaves its work.
     work: Mutex<Option<JobId>>,
     closing: watch::Sender<bool>,
+    #[cfg(feature = "test-support")]
+    patient: std::sync::atomic::AtomicBool,
 }
 
 fn failed(why: impl Into<String>) -> CommandError {
@@ -148,7 +150,25 @@ impl Characters {
             working: Semaphore::new(1),
             work: Mutex::default(),
             closing: watch::Sender::new(false),
+            #[cfg(feature = "test-support")]
+            patient: Default::default(),
         })
+    }
+
+    /// From now on the time of the program is never up, for the tests of something else: a busy
+    /// computer can need longer.
+    #[cfg(feature = "test-support")]
+    pub fn never_hurry(&self) {
+        self.patient
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn time_is_up(&self) -> Later<'_, ()> {
+        #[cfg(feature = "test-support")]
+        if self.patient.load(std::sync::atomic::Ordering::SeqCst) {
+            return Box::pin(std::future::pending());
+        }
+        self.env.time_is_up()
     }
 
     /// Those that can sing besides the ones of ymd: the downloaded ones, by their name, and the one
@@ -311,7 +331,7 @@ impl Characters {
         let english = self.env.english();
         let made = blocking(move || folder::create(&place, english).map_err(|e| not_made(&e)));
         let made = made.await?;
-        let left = trial::template(&exe, &made, self.env.time_is_up(), self.closed()).await;
+        let left = trial::template(&exe, &made, self.time_is_up(), self.closed()).await;
         let folder = made.clone();
         blocking(move || {
             let explained = left
@@ -385,8 +405,7 @@ impl Characters {
             tokio::fs::create_dir_all(&work)
                 .await
                 .map_err(|e| not_made(&e))?;
-            let cleaned =
-                trial::clean(exe, folder, &work, self.env.time_is_up(), self.closed()).await;
+            let cleaned = trial::clean(exe, folder, &work, self.time_is_up(), self.closed()).await;
             if let Err(wrong) = cleaned.map_err(reason)? {
                 return Ok(Err(wrong));
             }
