@@ -207,6 +207,7 @@ test("the one of the folder sings and says goodbye, and is another one after pai
   await expect.poll(() => look(stage)).not.toBe(first);
   await expect(stage).toHaveAttribute("data-scene", "results", { timeout: 40_000 });
   await press(page, "Que cante otra vez");
+  await expect(win(page).getByRole("button", { name: "Que cante otra vez" })).toBeFocused();
   await expect(stage).toHaveAttribute("data-scene", "song");
   await press(page, "Volver a leer");
   await expect(win(page).getByRole("button", { name: "Volver a leer" })).toBeFocused();

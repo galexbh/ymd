@@ -46,23 +46,37 @@ export function Own() {
     }
   };
   const character = trial?.character ?? null;
+  // For who asked for less motion it does not sing: it is only seen.
+  const [still] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
   return (
     <div className={s.own}>
       <div className={s.trial}>
         {character ? (
-          <Trying key={round} onAgain={() => setRound((n) => n + 1)} />
+          <Trying key={round} still={still} />
         ) : (
           <div className={s.stage}>
             <p className={s.waits}>{t(`karaoke.characters.own.${trial ? "fix" : "waits"}`)}</p>
           </div>
         )}
         {character && (
-          <p className={s.name}>
-            {t("karaoke.characters.own.sings", {
-              name: character.data.name,
-              author: character.author,
-            })}
-          </p>
+          <div className={s.credit}>
+            <p className={s.name}>
+              {t("karaoke.characters.own.sings", {
+                name: character.data.name,
+                author: character.author,
+              })}
+            </p>
+            {!still && (
+              <Button
+                variant="ghost"
+                size="sm"
+                leadingIcon={RotateCcw}
+                onClick={() => setRound((n) => n + 1)}
+              >
+                {t("karaoke.characters.own.encore")}
+              </Button>
+            )}
+          </div>
         )}
       </div>
       <ol className={s.steps}>
@@ -178,9 +192,7 @@ function faultText(
 const CAST = [TRIED];
 
 /** The one of the folder sings some lines on a small stage, and says goodbye. */
-function Trying({ onAgain }: { onAgain: () => void }) {
-  const { t } = useTranslation();
-  const [still] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+function Trying({ still }: { still: boolean }) {
   const [singer] = useState(() => new Pretender(still));
   const over = useSyncExternalStore(singer.onFrame, () => singer.view.state?.phase === "ended");
   const lines = useSyncExternalStore(singer.onFrame, () => linesAt(singer.heard()));
@@ -200,11 +212,6 @@ function Trying({ onAgain }: { onAgain: () => void }) {
         decor={decor}
         onSlow={() => setDecor(false)}
       />
-      {over && (
-        <Button className={s.encore} size="sm" leadingIcon={RotateCcw} onClick={onAgain}>
-          {t("karaoke.characters.own.encore")}
-        </Button>
-      )}
     </div>
   );
 }
