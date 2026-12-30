@@ -8,8 +8,7 @@ export function useStreak(singer: Singer): Streak {
     let streak = NO_STREAK;
     return () => {
       const { state } = singer.view;
-      // It opens again after a long pause, and goes on where it was.
-      if (state) streak = follow(streak, state.score?.last ?? null);
+      if (state) streak = follow(streak, state.score);
       return streak;
     };
   });

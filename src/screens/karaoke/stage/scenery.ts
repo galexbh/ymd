@@ -69,7 +69,7 @@ export class Scenery {
     const { w, h, floor, valance } = to;
     this.floor = this.made(w, floor, (x) => {
       const tile = (parts.floor.w * floor) / parts.floor.h;
-      for (let at = 0; at < w; at += tile - 0.5) {
+      for (let at = 0; at < w; at += Math.max(1, tile - 0.5)) {
         put(x, art, "floor", { x: at, y: 0, w: tile, h: floor });
       }
     });

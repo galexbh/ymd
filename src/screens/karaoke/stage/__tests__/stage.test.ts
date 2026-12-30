@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SingVerdict } from "../../../../ipc/types";
 import { layoutOf } from "../layout";
-import { Pace } from "../pace";
+import { Pace, watch } from "../pace";
 import { Show, type Moment } from "../show";
 import { NO_STREAK, type Streak } from "../streak";
 
@@ -47,6 +47,37 @@ describe("a computer that is too slow", () => {
     expect(slow(pace, 25, 2.2, 3500)).toBe(false);
     const hidden = new Pace();
     expect(Array.from({ length: 20 }, (_, i) => hidden.isSlow(i * 1000))).not.toContain(true);
+  });
+
+  it("is not one with a screen that shows no more", () => {
+    const seen = (screen: number) => {
+      const pace = new Pace();
+      for (let i = 0; i < 10; i++) pace.rests(1000 / screen);
+      return pace;
+    };
+    for (const hertz of [24, 30, 50, 60, 144]) expect(slow(seen(hertz), hertz, 20)).toBe(false);
+    expect(slow(seen(30), 20, 3.2)).toBe(true);
+    for (const hertz of [60, 120]) expect(slow(seen(hertz), 30, 3.1)).toBe(true);
+    // A frame that was late while it was looked at does not make the screen slower.
+    const once = seen(60);
+    once.rests(80);
+    expect(slow(once, 30, 3.1)).toBe(true);
+  });
+
+  it("the screen is looked at for a moment, and not after leaving", () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    try {
+      const pace = new Pace();
+      const rests = vi.spyOn(pace, "rests");
+      watch(pace);
+      vi.advanceTimersByTime(1000);
+      expect(rests).toHaveBeenCalledTimes(12);
+      expect(vi.getTimerCount()).toBe(0);
+      watch(pace)();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is looked at again after a change", () => {

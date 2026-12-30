@@ -24,9 +24,11 @@ export const NO_STREAK: Streak = { count: 0, line: null, verdict: null };
 const WELL: SingVerdict[] = ["perfect", "good"];
 
 /** The streak after what is known now. Only a line that is over changes it: a silence between two of
- * them does not, and the song from its beginning starts another one. */
-export function follow(streak: Streak, last: SingScore["last"]): Streak {
-  if (!last) return streak.line === null ? streak : NO_STREAK;
+ * them does not, and neither does a song that opens again after a long pause, with its points and
+ * without its last line. From its beginning it starts another one. */
+export function follow(streak: Streak, score: Pick<SingScore, "last" | "points"> | null): Streak {
+  const last = score?.last;
+  if (!last) return score?.points ? streak : NO_STREAK;
   if (last.line === streak.line) return streak;
   const { line, verdict } = last;
   const before = streak.line !== null && line < streak.line ? 0 : streak.count;

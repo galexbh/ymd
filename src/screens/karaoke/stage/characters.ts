@@ -66,7 +66,13 @@ export const CHARACTERS: Included[] = [
   { id: "amate", picture: amatePicture, data: amate },
 ];
 
-/** The one that somebody chose. Without a choice, or if it is no longer there, those who sing
- * together don't look alike. */
-export const characterOf = (id: string | null | undefined, seat: number): Included =>
-  CHARACTERS.find((one) => one.id === id) ?? CHARACTERS[seat % CHARACTERS.length];
+/** The one that each of those who sing together chose. Without a choice, or if it is no longer there,
+ * they have one that fewer of them have. */
+export function castOf(ids: (string | null | undefined)[]): Included[] {
+  const cast = ids.map((id) => CHARACTERS.find((one) => one.id === id));
+  const seen = (who: Included) => cast.filter((one) => one === who).length;
+  cast.forEach((one, seat) => {
+    if (!one) cast[seat] = CHARACTERS.reduce((few, who) => (seen(who) < seen(few) ? who : few));
+  });
+  return cast.map((one) => one ?? CHARACTERS[0]);
+}

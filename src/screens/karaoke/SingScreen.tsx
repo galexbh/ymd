@@ -108,7 +108,9 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
         api.karaokeLyrics(itemId),
         withNotes ? api.karaokeNotes(itemId) : [],
         // The stage can do without it.
-        withNotes ? api.karaokePulse(itemId).catch(() => null) : null,
+        withNotes && useSinging.getState().stage
+          ? api.karaokePulse(itemId).catch(() => null)
+          : null,
       ]).then(
         ([ready, { lines, marks }, notes, pulse]) => {
           setSheets({ lines, marks, notes, pulse });

@@ -1,18 +1,18 @@
 // What is chosen of the stage before singing: who acts for each one, and whether there is one.
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useSinging } from "../../../store/singing";
 import { Checkbox } from "../../../ui";
-import { CHARACTERS, characterOf } from "./characters";
+import { CHARACTERS, castOf } from "./characters";
 import { Portrait } from "./Portrait";
 import s from "./stage.module.css";
 
 /** The character of who has this seat. Pressing it brings the next one. */
 export function CharacterPick({ seat, name }: { seat: number; name: string }) {
   const { t } = useTranslation();
-  const chosen = characterOf(
-    useSinging((st) => st.characters[seat]),
-    seat,
-  );
+  const { cast, characters } = useSinging();
+  const all = useMemo(() => castOf(cast.map((_, i) => characters[i])), [cast, characters]);
+  const chosen = all[seat];
   const next = CHARACTERS[(CHARACTERS.indexOf(chosen) + 1) % CHARACTERS.length];
   return (
     <>

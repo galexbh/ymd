@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { KaraokeNote, SingDifficulty, SingScore } from "../../ipc/types";
 import { askedFor, scaleOf } from "./notes";
@@ -25,6 +25,9 @@ export function NotesBoard({
 }) {
   const { t } = useTranslation();
   const canvas = useRef<HTMLCanvasElement>(null);
+  /** the line that was over before this board was here: how it went was already seen */
+  const [seen, setSeen] = useState(last?.line);
+  if (seen !== undefined && seen !== last?.line) setSeen(undefined);
   const scale = useMemo(() => scaleOf(notes), [notes]);
   const deaf = usePlace(singer, (ms) => {
     const since = singer.spoke();
@@ -66,7 +69,8 @@ export function NotesBoard({
           {t("karaoke.screen.deaf")}
         </p>
       ) : (
-        last && (
+        last &&
+        last.line !== seen && (
           <p
             key={last.line}
             aria-hidden="true"

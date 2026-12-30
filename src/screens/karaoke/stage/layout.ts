@@ -37,6 +37,9 @@ export interface Layout {
 
 /** How far a character that sings gets from the middle of its feet, for how tall it is. */
 export const REACH = { left: 0.36, right: 0.25 };
+/** In less than this nothing would be seen of a theater. */
+const LEAST = 40;
+export const isSeen = ({ w, h }: Layout) => w >= LEAST && h >= LEAST;
 /** From this height on there is room for something under the notes. */
 const ROOMY = 330;
 

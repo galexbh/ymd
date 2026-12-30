@@ -116,7 +116,7 @@ describe("Antes de cantar", () => {
     expect(pick()).toHaveAccessibleName("Personaje de Ana: Amate");
     await user.click(screen.getByRole("button", { name: "Agregar a alguien" }));
     // Nobody has written their name yet, and there is somebody to see.
-    expect(screen.getByRole("button", { name: /^Personaje de Cantante 2: / })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Personaje de Cantante 2: Kiri" })).toBeVisible();
     await start();
     expect(useSinging.getState().looks).toEqual({ Ana: "amate" });
     // ymd is not told: it is only for the eyes.

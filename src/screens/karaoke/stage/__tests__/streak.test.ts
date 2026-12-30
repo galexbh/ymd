@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { SingScore, SingVerdict } from "../../../../ipc/types";
 import { NO_STREAK, follow, starsOf } from "../streak";
 
-const last = (line: number, verdict: SingVerdict): SingScore["last"] => ({ line, verdict });
+const last = (line: number, verdict: SingVerdict): Pick<SingScore, "last" | "points"> => ({
+  last: { line, verdict },
+  points: 1000 * (line + 1),
+});
 const after = (...verdicts: SingVerdict[]) =>
   verdicts.reduce((streak, verdict, line) => follow(streak, last(line, verdict)), NO_STREAK);
 
@@ -23,9 +26,17 @@ describe("the streak", () => {
     expect(streak.count).toBe(2);
   });
 
+  it("goes on when the song opens again after a long pause", () => {
+    const streak = after("good", "good", "good");
+    // ymd remembers the points and not the last line.
+    const opened = follow(streak, { last: null, points: 3000 });
+    expect(opened).toBe(streak);
+    expect(follow(opened, last(3, "good")).count).toBe(4);
+  });
+
   it("begins again with the song", () => {
     const streak = after("good", "good", "good");
-    expect(follow(streak, null)).toBe(NO_STREAK);
+    expect(follow(streak, { last: null, points: 0 })).toBe(NO_STREAK);
     expect(follow(NO_STREAK, null)).toBe(NO_STREAK);
     // Though nobody said that it was at its beginning.
     expect(follow(streak, last(0, "perfect")).count).toBe(1);

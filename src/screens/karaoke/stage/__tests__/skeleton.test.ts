@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHARACTERS, characterOf, type Character, type Point } from "../characters";
+import { CHARACTERS, castOf, type Character, type Point } from "../characters";
 import { REST, type Pose } from "../gestures";
 import { assemble, turned, type Placed } from "../skeleton";
 
@@ -59,7 +59,11 @@ describe.each(CHARACTERS)("$id", ({ data }) => {
 });
 
 it("without a choice, those who sing together don't look alike", () => {
-  expect(characterOf(null, 0)).not.toBe(characterOf(null, 1));
-  expect(characterOf("amate", 0).id).toBe("amate");
-  expect(characterOf("one that is gone", 2)).toBe(characterOf(undefined, 0));
+  const ids = (...chosen: (string | null | undefined)[]) => castOf(chosen).map((one) => one.id);
+  expect(ids(null, null, null, undefined)).toEqual(["kiri", "amate", "kiri", "amate"]);
+  // Neither from each other nor from those who did choose.
+  expect(ids("amate", null)).toEqual(["amate", "kiri"]);
+  expect(ids(null, "kiri", "one that is gone")).toEqual(["amate", "kiri", "kiri"]);
+  // Two can want the same one.
+  expect(ids("amate", "amate")).toEqual(["amate", "amate"]);
 });

@@ -4,8 +4,9 @@ import props from "../../../assets/stage/props.webp";
 import sky from "../../../assets/stage/sky.webp";
 import type { KaraokeNote, KaraokePulse } from "../../../ipc/types";
 import type { Singer } from "../singer";
-import { characterOf } from "./characters";
+import { castOf } from "./characters";
 import type { Box } from "./layout";
+import { Pace, watch } from "./pace";
 import { picture } from "./pictures";
 import { Show, type Scene } from "./show";
 import type { Streak } from "./streak";
@@ -54,6 +55,8 @@ export function Theater({
   const [show] = useState(
     () => new Show(cast.length, matchMedia("(prefers-reduced-motion: reduce)").matches),
   );
+  const [pace] = useState(() => new Pace());
+  useEffect(() => watch(pace), [pace]);
   const slow = useRef(onSlow);
   useEffect(() => void (slow.current = onSlow), [onSlow]);
 
@@ -68,8 +71,8 @@ export function Theater({
     if (pulse) show.hear(pulse);
   }, [show, pulse]);
 
-  const characters = useMemo(() => cast.map(characterOf), [cast]);
-  const [pictures, setPictures] = useState<Pictures | null>(null);
+  const characters = useMemo(() => castOf(cast), [cast]);
+  const [pictures, setPictures] = useState<Omit<Pictures, "cover"> | null>(null);
   useEffect(() => {
     if (!canvas.current?.getContext("2d")) return;
     let gone = false;
@@ -77,27 +80,35 @@ export function Theater({
       data: one.data,
       image: await picture(one.picture),
     }));
-    Promise.all([
-      Promise.all(seats),
-      decor ? loadArt() : null,
-      // A song goes on without its cover.
-      cover && decor ? picture(cover).catch(() => null) : null,
-    ]).then(
-      ([seats, art, cover]) => gone || setPictures({ seats, art, cover }),
+    Promise.all([Promise.all(seats), decor ? loadArt() : null]).then(
+      ([seats, art]) => gone || setPictures({ seats, art }),
       // They come with ymd: without them there are still the notes.
       () => {},
     );
     return () => {
       gone = true;
     };
-  }, [characters, decor, cover]);
+  }, [characters, decor]);
+  const [poster, setPoster] = useState<HTMLImageElement | null>(null);
+  useEffect(() => {
+    if (!cover || !decor) return;
+    let gone = false;
+    // It can come from far away: nobody waits for it.
+    picture(cover).then(
+      (image) => gone || setPoster(image),
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, [cover, decor]);
 
   const painter = useRef<Painter | null>(null);
   useEffect(() => {
     const el = canvas.current;
-    const x = el?.getContext("2d", { alpha: false });
+    const x = el?.getContext("2d");
     if (!el || !x) return;
-    const made = new Painter(el, x, singer, show, notes, () => slow.current());
+    const made = new Painter(el, x, singer, show, notes, pace, () => slow.current());
     painter.current = made;
     const fit = () => setBox(made.fit().notes);
     fit();
@@ -108,10 +119,10 @@ export function Theater({
       made.close();
       painter.current = null;
     };
-  }, [singer, show, notes]);
+  }, [singer, show, notes, pace]);
   useEffect(() => {
-    if (pictures) painter.current?.dress(pictures);
-  }, [pictures, singer, show, notes]);
+    if (pictures) painter.current?.dress({ ...pictures, cover: poster });
+  }, [pictures, poster, singer, show, notes, pace]);
 
   return (
     <div className={s.theater} data-testid="stage" data-scene={at} data-decor={decor}>

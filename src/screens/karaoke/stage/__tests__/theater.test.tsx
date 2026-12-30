@@ -117,6 +117,43 @@ describe("the stage", () => {
     expect(points()).toBe("0");
   });
 
+  it("goes on where it was after a long pause", async () => {
+    await sing(["Ana"]);
+    const streak = () => screen.getByRole("img", { name: /^Racha de/ });
+    await wait(14_000);
+    const before = streak().getAttribute("aria-label");
+    expect(before).not.toBe("Racha de 0 líneas");
+    fireEvent.click(screen.getByTestId("sing-pause"));
+    // So long that ymd closes the song, and opens it again to go on.
+    await wait(31_000);
+    press("Seguir");
+    await wait(300);
+    expect(streak()).toHaveAttribute("aria-label", before);
+  });
+
+  it("does not wait for the cover of the song", async () => {
+    HTMLImageElement.prototype.decode = function () {
+      return /\.(webp)/.test(this.src) ? Promise.resolve() : new Promise(() => {});
+    };
+    await sing(["Ana"]);
+    expect(drawn.pictures).toBeGreaterThan(100);
+  });
+
+  it("draws nothing when there is no room, and the song goes on", async () => {
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(
+      new DOMRect(0, 0, 1180, 2),
+    );
+    await sing(["Ana"]);
+    expect(screen.getByTestId("sing").dataset.phase).toBe("playing");
+    // Only the portrait from before the song.
+    expect(drawn.pictures).toBe(2);
+  });
+
+  it("does not ask for a pulse that nobody would follow", async () => {
+    const be = await sing(["Ana"], { stage: false });
+    expect(calls(be, "karaoke_pulse")).toHaveLength(0);
+  });
+
   it("does not stop the song if its pulse can't be read", async () => {
     vi.spyOn(api, "karaokePulse").mockRejectedValue(new Error("damaged"));
     await sing(["Ana"]);
@@ -127,8 +164,8 @@ describe("the stage", () => {
 
 describe("a computer that can't keep up", () => {
   it("loses the scenery first and then the characters, is told, and gets them back later", async () => {
-    lost = 2;
     const be = await sing(["Ana", "Luis"]);
+    lost = 2;
     expect(theater()).toHaveAttribute("data-decor", "true");
     await wait(3500);
     expect(theater()).toHaveAttribute("data-decor", "false");
@@ -149,6 +186,29 @@ describe("a computer that can't keep up", () => {
     // What was chosen is as it was: the next song has a stage.
     expect(useSinging.getState().stage).toBe(true);
   });
+});
+
+it("a screen that shows few frames keeps its stage", async () => {
+  lost = 1;
+  await sing(["Ana"]);
+  await wait(8000);
+  expect(theater()).toHaveAttribute("data-decor", "true");
+});
+
+it("how a line went is not said again when the stage goes away", async () => {
+  await sing(["Ana"]);
+  const verdict = () => screen.queryByTestId("verdict");
+  lost = 2;
+  while (theater()?.dataset.decor !== "false") await wait(100);
+  while (theater()) {
+    lost = verdict() ? 2 : 0;
+    await wait(100);
+  }
+  expect(verdict()).toBeNull();
+  // And the next one is.
+  lost = 0;
+  await wait(9000);
+  expect(verdict()).toBeInTheDocument();
 });
 
 describe("the show never changes the score", () => {

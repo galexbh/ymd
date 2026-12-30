@@ -5,13 +5,13 @@ import { fold, heightOf, noteAt, scaleOf, type Scale } from "../notes";
 import { phaseOf, type Singer } from "../singer";
 import type { Character } from "./characters";
 import { drawCharacter, shrink, sizeOf, type Sheet } from "./drawing";
-import { layoutOf, type Layout } from "./layout";
-import { Pace } from "./pace";
+import { isSeen, layoutOf, type Layout } from "./layout";
+import type { Pace } from "./pace";
 import { Scenery, type Art, type StageInks } from "./scenery";
 import type { Actor, Moment, Show } from "./show";
 
 /** Two frames closer than this are one: nobody sees more, and some screens have many. */
-const FRAME_MS = 12;
+const FRAME_MS = 9;
 /** A frame that comes late is not made up for. */
 const LATE_S = 0.05;
 /** The drawings are not worth more pixels than these across. */
@@ -44,7 +44,6 @@ export const inksOf = (canvas: HTMLElement): StageInks => {
 
 export class Painter {
   private readonly scale: Scale;
-  private readonly pace = new Pace();
   private readonly ink: StageInks;
   private readonly unfollow: () => void;
   private layout: Layout | null = null;
@@ -63,11 +62,13 @@ export class Painter {
     private readonly singer: Singer,
     private readonly show: Show,
     private readonly notes: KaraokeNote[],
+    private readonly pace: Pace,
     /** it has been too slow for too long */
     private readonly onSlow: () => void,
   ) {
     this.scale = scaleOf(notes);
     this.ink = inksOf(canvas);
+    pace.reset();
     this.unfollow = singer.onFrame((frame) => this.draw(frame));
     show.changed = () => this.wake();
   }
@@ -80,6 +81,8 @@ export class Painter {
 
   /** The canvas has another size. Says where the notes go. */
   fit(): Layout {
+    // Putting it together again takes a while, and it is not what is slow.
+    this.pace.reset();
     const { width, height } = this.canvas.getBoundingClientRect();
     this.dense = Math.min(window.devicePixelRatio || 1, WIDEST / Math.max(1, width));
     this.canvas.width = Math.round(width * this.dense);
@@ -98,7 +101,7 @@ export class Painter {
 
   private prepare(): void {
     const { pictures, layout, dense } = this;
-    if (!pictures || !layout || layout.w === 0 || layout.h === 0) return;
+    if (!pictures || !layout || !isSeen(layout)) return;
     const { art, cover, seats } = pictures;
     this.scenery = art && new Scenery(art, this.ink, layout, dense);
     if (cover) this.scenery?.hang(cover);
@@ -157,7 +160,7 @@ export class Painter {
 
   private paint(): void {
     const { x, layout, show, scenery, pictures, dense } = this;
-    if (!pictures || !layout) return;
+    if (!pictures || !layout || !isSeen(layout)) return;
     x.setTransform(dense, 0, 0, dense, 0, 0);
     if (scenery) scenery.behind(x, show, this.last / 1000);
     else {
