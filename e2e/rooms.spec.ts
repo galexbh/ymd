@@ -24,7 +24,7 @@ async function choose(page: Page, item: string) {
   await expect(page.getByTestId("wings")).toBeVisible();
 }
 
-/** Nothing goes out at the sides, and the picture is drawn. */
+/** Nothing goes out at the sides, nor under what is at the side. */
 async function fits(page: Page) {
   const out = await page.evaluate(() => {
     const main = document.getElementById("main")!;
@@ -36,7 +36,17 @@ async function fits(page: Page) {
         return at.width > 0 && (at.left < left - 0.5 || at.right > right + 0.5);
       })
       .map((el) => el.textContent);
-    return main.scrollWidth > main.clientWidth + 1 ? [...wide, "main"] : wide;
+    const aside = main.querySelector("aside")?.getBoundingClientRect();
+    const under = [...main.querySelectorAll("button, p, h2, li, input")]
+      .filter((el) => !el.closest(".visually-hidden, aside"))
+      .filter((el) => {
+        const at = el.getBoundingClientRect();
+        return (
+          !!aside && at.right > aside.left + 0.5 && at.bottom > aside.top && at.top < aside.bottom
+        );
+      })
+      .map((el) => `under: ${el.textContent}`);
+    return [...wide, ...under, ...(main.scrollWidth > main.clientWidth + 1 ? ["main"] : [])];
   });
   expect(out).toEqual([]);
 }

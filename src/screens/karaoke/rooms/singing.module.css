@@ -60,13 +60,18 @@
 .queue[data-many] {
   gap: var(--space-2);
 }
-/* Large letters in a small window: it is still only one line. */
-@container (max-width: 54rem) {
+/* In a small window it is still only one line, also with the wider letters of other systems. */
+@container (max-width: 60rem) {
   .singing footer {
     gap: var(--space-2);
     padding-inline: var(--space-4);
   }
-  .singing footer kbd,
+  .singing footer kbd {
+    display: none;
+  }
+}
+/* And with large ones. */
+@container (max-width: 54rem) {
   .hears > div {
     display: none;
   }
@@ -90,9 +95,11 @@
   flex: none;
 }
 /* The stage would change its size with another line under it: until somebody answers, the volumes
- * give their place. */
+ * give their place, and what can be done without gives it for the name. */
 @container (max-width: 68rem) {
-  .caller ~ .volumes {
+  .caller ~ .volumes,
+  .singing footer:has(.caller) kbd,
+  .singing footer:has(.caller) .hears > div {
     display: none;
   }
 }
