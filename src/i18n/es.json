@@ -1905,7 +1905,7 @@
         },
         "offline": {
           "title": "En tu equipo",
-          "body": "La canción se prepara y suena en tu PC. La letra se le pide a su sitio y, si la buscas tú, a LRCLIB. Tu voz solo sale si cantas en línea."
+          "body": "La canción se prepara aquí. La letra se pide a su sitio o, si la buscas, a LRCLIB. Tu voz solo sale si cantas en línea."
         }
       },
       "needs": "El Separador. Si falta, se descarga con la primera canción."

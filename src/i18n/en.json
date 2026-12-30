@@ -1905,7 +1905,7 @@
         },
         "offline": {
           "title": "On your computer",
-          "body": "The song is prepared and played on your PC. Its site is asked for the lyrics and, if you look for them, so is LRCLIB. Your voice only leaves it if you sing online."
+          "body": "It is prepared here, with lyrics from its site or LRCLIB. Your voice only leaves if you sing online."
         }
       },
       "needs": "The Separator. If it is missing, it downloads with the first song."
