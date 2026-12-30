@@ -539,15 +539,20 @@ impl Ymd {
 
     // ───────────── Singing ─────────────
 
-    /// Begins its turn, and plays it.
-    pub async fn sings(&self) -> SingState {
+    /// Opens the song of its turn, in pause.
+    pub async fn begins(&self) -> CmdResult<SingState> {
         let request = RoomSingRequest {
             music: 0.8,
             voice: 0.0,
             microphone: None,
             delay: 0,
         };
-        let song = self.rooms.sing(request).await.unwrap();
+        self.rooms.sing(request).await
+    }
+
+    /// Begins its turn, and plays it.
+    pub async fn sings(&self) -> SingState {
+        let song = self.begins().await.unwrap();
         assert!(!song.remote);
         self.sung(&song, SingPhase::Paused).await;
         self.order(&song, SingOrder::Play { microphone: true });

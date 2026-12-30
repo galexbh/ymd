@@ -21,9 +21,9 @@ const OPENS_EVERY: Duration = Duration::from_secs(1);
 /// How what was sung here for others ended.
 pub type Finished = (Go, Ended);
 
-/// What is heard of who sings somewhere else.
+/// Something that is sung for others, and what it is in the stage of this computer.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Heard {
+pub(super) struct Run {
     go: Go,
     run_id: RunId,
 }
@@ -51,7 +51,8 @@ fn ended(how: stage::Ended) -> Ended {
 }
 
 impl Live {
-    /// Whoever is here begins their turn. It is opened in pause, as any song.
+    /// Whoever is here begins their turn, or goes on with it: after a long pause the program closes, and
+    /// the turn is still theirs. It is opened in pause, as any song.
     pub async fn sing(self: &Arc<Self>, request: RoomSingRequest) -> CmdResult<SingState> {
         let RoomSingRequest {
             music,
@@ -59,17 +60,24 @@ impl Live {
             microphone,
             delay,
         } = request;
-        let (go, own, sheet, name, difficulty) = self.change(|inner| {
+        let (go, after, own, sheet, difficulty) = self.change(|inner| {
             let own = inner.own();
             let sheet = inner.state.song().and_then(|(.., sheet)| sheet.cloned());
             let (own, sheet) = own
                 .zip(sheet)
                 .ok_or_else(|| wrong("the song is not here"))?;
-            let (go, to_do) = inner.state.begin()?;
-            let room = inner.state.room();
-            let me = room.people.iter().find(|person| person.id == room.me);
-            let name = me.map(|me| me.name.clone()).unwrap_or_default();
-            Ok(((go, own, sheet, name, room.difficulty), to_do))
+            let waits = |sung: &Run| {
+                inner.state.is_now(sung.go) && self.karaoke.waits(&sung.run_id, &own.folder)
+            };
+            let (go, after, to_do) = match inner.sung.filter(waits) {
+                Some(Run { go, run_id }) => (go, Some(run_id), Vec::new()),
+                None => {
+                    let (go, to_do) = inner.state.begin()?;
+                    (go, None, to_do)
+                }
+            };
+            let difficulty = inner.state.room().difficulty;
+            Ok(((go, after, own, sheet, difficulty), to_do))
         })?;
         let moved = tokio::task::spawn_blocking(move || {
             let (lines, melody) = sheet.moved(own.later, own.ms);
@@ -91,12 +99,12 @@ impl Live {
                 lines,
                 marks,
                 melody,
-                name,
                 difficulty,
                 music,
                 voice,
                 microphone,
                 delay,
+                after,
                 out: Out {
                     tell: Box::new(tell),
                     voice: self.voice.subscribe(),
@@ -109,13 +117,22 @@ impl Live {
         let state = match opened.await {
             Ok(state) => state,
             Err(e) => {
-                self.finishes((go, Ended::Failed));
+                // What waits where it was still does.
+                if !after.is_some_and(|run_id| self.karaoke.waits(&run_id, &own.folder)) {
+                    self.finishes((go, Ended::Failed));
+                }
                 return Err(e);
             }
         };
-        if !self.lock().state.is_now(go) {
+        let run_id = state.run_id;
+        let is_now = {
+            let mut inner = self.lock();
+            inner.sung = Some(Run { go, run_id });
+            inner.state.is_now(go)
+        };
+        if !is_now {
             // It is only an order for a song that was just opened.
-            let _ = self.karaoke.order(&state.run_id, SingOrder::Stop);
+            let _ = self.karaoke.order(&run_id, SingOrder::Stop);
             return Err(wrong("the turn is over"));
         }
         Ok(state)
@@ -147,7 +164,7 @@ impl Live {
         inner.heard = self.karaoke.hear_other(copy(own)).map(|run_id| {
             // It was opened right now.
             let _ = self.karaoke.other_sings(&run_id, beat);
-            Heard { go, run_id }
+            Run { go, run_id }
         });
         if inner.heard.is_some() {
             inner.opened = Some(Instant::now());

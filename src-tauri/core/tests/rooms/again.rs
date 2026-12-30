@@ -3,8 +3,10 @@
 use super::server::Server;
 use super::ymd::{chooses, done, plays, together, Ymd};
 use pretty_assertions::assert_eq;
+use std::time::Duration;
 use ymd_core::model::{
-    Room, RoomPhase, RoomTurnState as Turn, SingDifficulty, SingPhase, SingState,
+    Room, RoomPhase, RoomTurnState as Turn, SingDifficulty, SingOrder, SingPause, SingPhase,
+    SingState,
 };
 
 /// F1 and F6: Cloudflare can lose the room while somebody sings. Whoever sang is at the door, as if they
@@ -50,4 +52,99 @@ async fn a_room_that_was_lost_while_they_sang_can_sing_again() {
     done(&all, 0, Turn::Done).await;
     let over = |state: &SingState| state.remote && state.phase == SingPhase::Ended;
     assert!(!ana.states(over).is_empty());
+}
+
+/// How each one sees the first turn.
+fn first(all: &[&Ymd]) -> Vec<Turn> {
+    all.iter().map(|ymd| ymd.room().turns[0].state).collect()
+}
+
+impl Ymd {
+    /// Sings some of the song, and leaves it in pause until its program closes. Gives how it was.
+    async fn rests(&self) -> SingState {
+        self.does("sing", "performs 500 300");
+        let song = self.sings().await;
+        let own = |state: &SingState| state.run_id == song.run_id;
+        let points = |state: &SingState| state.score.as_ref().is_some_and(|s| s.points > 0);
+        self.sees(|state| own(state) && state.ms > 5000 && points(state))
+            .await;
+        assert!(self.order(&song, SingOrder::Pause));
+        let closed = self.sung(&song, SingPhase::Ended).await;
+        assert_eq!(closed.why, Some(SingPause::Silence));
+        assert!(!closed.microphone);
+        closed
+    }
+}
+
+/// F6: a long pause closes the program, as when somebody sings alone. The turn is still theirs, with
+/// its points, and it goes on where it was: also for whoever hears it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_long_pause_does_not_lose_the_turn() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    let item = ana.has(1, 0);
+    beto.has(1, 0);
+    let all = [&ana, &beto];
+    together(&all).await;
+    chooses(&all, item).await;
+    plays(&all, &[1, 0]).await;
+    let closed = beto.rests().await;
+    let heard = ana.sees(|state| state.remote).await;
+    let turn = ana.room().turns[0].turn;
+    let waits = |state: &SingState| state.remote && state.why == Some(SingPause::Asked);
+    ana.sees(waits).await;
+    // Nothing happens by itself.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(first(&all), [Turn::Singing, Turn::Singing]);
+    assert_eq!(ana.room().turns[0].turn, turn);
+
+    beto.does("sing", "performs 2000");
+    let song = beto.sings().await;
+    assert_eq!(song.ms, closed.ms);
+    let points = |state: &SingState| state.score.as_ref().map(|score| (score.points, score.hits));
+    assert_eq!(points(&song), points(&closed));
+    let over = beto.sung(&song, SingPhase::Ended).await;
+    let points = done(&all, 0, Turn::Done).await;
+    assert!(points > 9000, "{points}");
+    assert_eq!(over.score.map(|score| score.points), Some(points));
+    // They heard it in one piece.
+    let runs = ana.states(|state| state.remote && state.run_id != heard.run_id);
+    assert_eq!(runs.len(), 0);
+    let ends = |state: &SingState| state.run_id == heard.run_id && state.phase == SingPhase::Ended;
+    assert_eq!(
+        ana.sees(ends).await.score.map(|score| score.points),
+        Some(points)
+    );
+}
+
+/// Nobody waits for ever for who does not come back, and what is no longer their turn does not go on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_long_pause_can_be_skipped_or_cut() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    let item = ana.has(1, 0);
+    beto.has(1, 0);
+    let all = [&ana, &beto];
+    together(&all).await;
+    chooses(&all, item).await;
+    plays(&all, &[1, 0]).await;
+    beto.rests().await;
+    // Without a connection it starts again, as with the song open.
+    server.cut(1).await;
+    ana.until("again", |room| room.turns[0].state == Turn::Next)
+        .await;
+    beto.is_in().await;
+    beto.until("again", |room| room.turns[0].state == Turn::Next)
+        .await;
+    let song = beto.sings().await;
+    assert_eq!(song.ms, 0);
+    assert!(beto.order(&song, SingOrder::Pause));
+    beto.sung(&song, SingPhase::Ended).await;
+    assert_eq!(first(&all), [Turn::Singing, Turn::Singing]);
+    ana.rooms.skip(ana.room().turns[0].turn).unwrap();
+    done(&all, 0, Turn::Left).await;
+    assert!(beto.begins().await.is_err());
+    // And the next one sings.
+    ana.sings().await;
+    beto.hears().await;
 }

@@ -3,7 +3,7 @@
 
 use super::share::Beat;
 use super::stage::{Copy, Goes, OpenedHeard, Out, Singer};
-use super::{hear, is_device, library, name_of, talk, Karaoke, Playing};
+use super::{hear, is_device, library, talk, Karaoke, Playing};
 use crate::addon::program::Failure;
 use crate::karaoke::melody::Melody;
 use crate::karaoke::score::Score;
@@ -17,7 +17,6 @@ pub struct Together {
     pub lines: Vec<LyricLine>,
     pub marks: LyricsMarks,
     pub melody: Melody,
-    pub name: String,
     pub difficulty: SingDifficulty,
     /// From 0 to 1.
     pub music: f64,
@@ -26,6 +25,8 @@ pub struct Together {
     pub microphone: Option<String>,
     /// How late a voice comes, in milliseconds.
     pub delay: i32,
+    /// The run of this same song that was closed after a long pause: it goes on from where it was.
+    pub after: Option<JobId>,
     pub out: Out,
 }
 
@@ -38,12 +39,12 @@ impl Karaoke {
             lines,
             marks,
             melody,
-            name,
             difficulty,
             music,
             voice,
             microphone,
             delay,
+            after,
             out,
         } = song;
         is_device(microphone.as_deref())?;
@@ -56,20 +57,26 @@ impl Karaoke {
             usual,
         );
         let delay = delay.clamp(*talk::DELAYS.start(), *talk::DELAYS.end());
-        let singer = Singer::new(name_of(&name), difficulty, score, delay, lines);
+        // The name is only for the mark.
+        let singer = Singer::new(String::new(), difficulty, score, delay, lines);
         self.play(Playing {
             exe,
             item_id: copy.item_id,
             folder: copy.folder,
             total: copy.ms,
             singer: Some(singer),
-            after: None,
+            after,
             music,
             voice,
             microphone,
             delay,
             out: Some(out),
         })
+    }
+
+    /// Whether what was sung for others with this run waits where it was, after a long pause.
+    pub fn waits(&self, run_id: &JobId, folder: &JobId) -> bool {
+        self.stage.waits(run_id, folder)
     }
 
     /// Opens what somebody else begins to sing. Nothing if there is something of this computer: a

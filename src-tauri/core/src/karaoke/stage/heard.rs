@@ -275,5 +275,6 @@ impl Stage {
         if shared {
             self.clear(&mut place);
         }
+        place.kept.take_if(|kept| kept.shared);
     }
 }

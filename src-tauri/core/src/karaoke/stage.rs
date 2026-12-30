@@ -9,7 +9,8 @@
 //!   in it may not know that it is. A song pauses then, which closes the microphone, and a microphone
 //!   that is being tried is closed.
 //! - The points of a song are here too, with the lyrics that they are of. A song that was closed
-//!   after a long pause leaves them, for whoever opens it again right after with the same ones.
+//!   after a long pause leaves them, for whoever opens it again right after with the same ones. One
+//!   that is for others waits like that too, and nobody hears that it ended.
 //! - A song can be sung for others ([`sharing`]), and there can be one that somebody else sings
 //!   ([`heard`]).
 //! - How it goes is told with its place held, so that it comes out in order and nothing is said of
@@ -166,6 +167,8 @@ struct Kept {
     folder: JobId,
     ms: u64,
     singer: Option<Singer>,
+    /// It is sung for others.
+    shared: bool,
 }
 
 #[derive(Default)]
@@ -315,7 +318,7 @@ impl Stage {
                 _ => true,
             };
             let song = kept.item_id == item_id && kept.folder == folder;
-            Some(kept.run_id) == after && song && same
+            Some(kept.run_id) == after && kept.shared == out.is_some() && song && same
         });
         let (ms, singer) = match kept {
             // Without points once, there are none any more.
@@ -441,6 +444,14 @@ impl Stage {
     /// Whether there is something.
     pub fn is_busy(&self) -> bool {
         self.lock().on.is_some()
+    }
+
+    /// Whether the song that was sung for others with this run was closed after a long pause, and
+    /// waits where it was for whoever opens it again.
+    pub fn waits(&self, run_id: &JobId, folder: &JobId) -> bool {
+        let place = self.lock();
+        let kept = place.kept.as_ref().filter(|kept| kept.shared);
+        kept.is_some_and(|kept| kept.run_id == *run_id && kept.folder == *folder)
     }
 
     /// The folder of the song.
@@ -642,14 +653,15 @@ impl Stage {
         let Some(On::Song(mut song)) = on else {
             return;
         };
-        // One that is for others is sung again from its start, with another number.
-        if matches!(ended, Ok(End::Alone)) && song.sharing.is_none() {
+        if matches!(ended, Ok(End::Alone)) {
             place.kept = Some(Kept {
                 run_id: *run_id,
                 item_id: song.state.item_id,
                 folder: song.folder,
                 ms: song.state.ms,
                 singer: song.singer.take(),
+                // The others know that it is in pause, and that is what it still is.
+                shared: song.sharing.take().is_some(),
             });
         }
         self.end(*song, |state| match ended {
