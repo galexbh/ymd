@@ -1,7 +1,7 @@
 //! Who is no ymd: a guest that says what they want, and a server that somebody changed. Neither of them
 //! can hold the others, nor take this computer.
 
-use super::server::Server;
+use super::server::{a_moment, Server};
 use super::ymd::{hurry, together, Told, Ymd};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{FutureExt, SinkExt, StreamExt};
@@ -48,6 +48,23 @@ async fn head(stream: &mut TcpStream) -> String {
     String::from_utf8(head).unwrap()
 }
 
+/// Calls at the door of a room. Returns what the server answers too.
+async fn calls(server: &Server, invitation: &Invitation) -> (String, TcpStream) {
+    let origin = server.origin();
+    let to = origin.strip_prefix("http://").unwrap();
+    let mut tcp = TcpStream::connect(to).await.unwrap();
+    let asks = format!(
+        "GET /v1/rooms/{} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+         Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\
+         Authorization: Door {}\r\n\r\n",
+        invitation.room.text(),
+        invitation.door.text()
+    );
+    tcp.write_all(asks.as_bytes()).await.unwrap();
+    let head = head(&mut tcp).await;
+    (head, tcp)
+}
+
 /// A guest with a program of their own, and with the key of the room.
 pub struct Guest {
     sink: SplitSink<Ws, Message>,
@@ -60,18 +77,8 @@ impl Guest {
     pub async fn comes(host: &Ymd, server: &Server, name: &str) -> Self {
         let invitation = Invitation::parse(&host.room().invitation.unwrap()).unwrap();
         let key = RoomKey::new(&invitation.room, &invitation.secret);
-        let origin = server.origin();
-        let to = origin.strip_prefix("http://").unwrap();
-        let mut tcp = TcpStream::connect(to).await.unwrap();
-        let asks = format!(
-            "GET /v1/rooms/{} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
-             Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\
-             Authorization: Door {}\r\n\r\n",
-            invitation.room.text(),
-            invitation.door.text()
-        );
-        tcp.write_all(asks.as_bytes()).await.unwrap();
-        assert!(head(&mut tcp).await.starts_with("HTTP/1.1 101"));
+        let (head, tcp) = calls(server, &invitation).await;
+        assert!(head.starts_with("HTTP/1.1 101"));
         let ws = WebSocketStream::from_raw_socket(tcp, Role::Client, None).await;
         let (mut sink, stream) = ws.split();
         let card = serde_json::to_vec(&card(name)).unwrap();
@@ -452,4 +459,45 @@ async fn who_sings_does_not_open_the_song_again_and_again() {
     assert_eq!(after[1], before[1] + 1);
     assert!(after[0] > before[0] + 1, "{after:?}");
     assert_eq!(server.cuts(), [""; 0]);
+}
+
+/// F2: whoever has the invitation can take every place at the door, and stay. The others are told that
+/// there is no place, and with another invitation the door is free again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn who_keeps_the_door_busy_is_left_outside_it() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    let old = ana.opens().await;
+    let invitation = Invitation::parse(&old).unwrap();
+    let mut there = Vec::new();
+    for _ in 0..4 {
+        let (head, tcp) = calls(&server, &invitation).await;
+        assert!(head.starts_with("HTTP/1.1 101"));
+        there.push(tcp);
+    }
+    let (head, _) = calls(&server, &invitation).await;
+    assert!(head.starts_with("HTTP/1.1 409"), "{head}");
+
+    let before = server.requests().len();
+    beto.rooms.join(&old, beto.me()).await.unwrap();
+    let full = RoomPhase::Out {
+        why: RoomOut::Full,
+        until: None,
+    };
+    beto.until("full", |room| room.phase == full).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(server.requests().len(), before + 1, "it calls only once");
+    beto.rooms.leave().await;
+
+    ana.rooms.renew().unwrap();
+    let another = |room: &Room| room.invitation.as_ref().is_some_and(|new| *new != old);
+    let new = ana.until("another", another).await.invitation.unwrap();
+    // The server hears of it a little later.
+    while !calls(&server, &invitation).await.0.contains(" 404 ") {
+        a_moment().await;
+    }
+    beto.rooms.join(&new, beto.me()).await.unwrap();
+    let call = ana.until("a knock", |room| !room.knocks.is_empty()).await;
+    ana.rooms.answer(call.knocks[0].call, true).unwrap();
+    beto.is_in().await;
 }

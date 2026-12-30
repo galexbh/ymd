@@ -1,5 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import en from "../src/i18n/en.json";
+import es from "../src/i18n/es.json";
 import server, { Room } from "./server.js";
 
 const KEY = "k".repeat(43);
@@ -168,8 +170,11 @@ describe("the page of an invitation", () => {
   it("says in Spanish and English where it is pasted, and runs nothing", async () => {
     const response = await ask("/");
     const page = await response.text();
-    expect(page).toContain("Karaoke → Entrar a una sala");
-    expect(page).toContain("Karaoke → Join a room");
+    // With the names that things have in ymd.
+    for (const { nav, karaoke } of [es, en]) {
+      const { menu, enter } = karaoke.online;
+      expect(page).toContain(`<b>${nav.karaoke} → ${menu} → ${enter}</b>`);
+    }
     expect(page).not.toMatch(/<script|<a |https?:|\son\w+=/);
     expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
@@ -321,16 +326,15 @@ describe("the door", () => {
     await openRoom();
     const callers = [await knock(), await knock(), await knock(), await knock()];
     await vi.advanceTimersByTimeAsync(5 * SECOND);
-    const fifth = await connect(`Door ${DOOR}`);
-    expect(fifth.out).toBe("full");
-    expect(fifth.closed).toBe(true);
+    expect((await call(`Door ${DOOR}`)).status).toBe(409);
     callers[0].says({ t: "leave" });
     expect((await knock()).sent).toEqual([{ t: "wait" }]);
   });
 
   it("calling again and again does not flood the host", async () => {
     const host = await openRoom();
-    for (let i = 0; i < 50; i++) (await knock()).says({ t: "leave" });
+    for (let i = 0; i < 4; i++) (await knock()).says({ t: "leave" });
+    for (let i = 0; i < 50; i++) expect((await call(`Door ${DOOR}`)).status).toBe(409);
     expect(host.told("knock")).toHaveLength(4);
   });
 
@@ -365,7 +369,17 @@ describe("the door", () => {
     expect(waiting[2].out).toBe("full");
     expect(host.told("unknock")).toEqual([{ t: "unknock", call: 8 }]);
     await vi.advanceTimersByTimeAsync(SECOND);
-    expect((await connect(`Door ${DOOR}`)).out).toBe("full");
+    expect((await call(`Door ${DOOR}`)).status).toBe(409);
+  });
+
+  it("whoever does not fit gets no connection to keep", async () => {
+    await openRoom();
+    for (let i = 0; i < 4; i++) await knock();
+    await vi.advanceTimersByTimeAsync(5 * SECOND);
+    const made = vi.fn();
+    vi.stubGlobal("WebSocketPair", made);
+    for (let i = 0; i < 10; i++) expect((await call(`Door ${DOOR}`)).status).toBe(409);
+    expect(made).not.toHaveBeenCalled();
   });
 
   it("gives each number once, and never the ones that are not for people", async () => {
