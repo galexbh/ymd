@@ -1,7 +1,8 @@
 // The program that plays a prepared song, for the screen that is open: it is opened with it and
 // closed when it goes. While the song plays, and only if the window can be seen, it is told that
 // somebody is still there; without that it stops by itself in two seconds. With a `turn` it also
-// listens to the microphone, which is only open while the song plays.
+// listens to the microphone, which is only open while the song plays. What somebody else sings in an
+// online room is followed in the same way, and takes no orders: `rooms/player.ts`.
 import { api, toCommandError } from "../../ipc/commands";
 import { events } from "../../ipc/events";
 import { settleListeners } from "../../store/listen";
@@ -114,9 +115,9 @@ export class Singer {
 
   constructor(
     private readonly itemId: number,
-    private volume: Volume,
+    protected volume: Volume,
     /** who sings, or null to do it without a microphone */
-    private turn: SingTurn | null = null,
+    protected turn: SingTurn | null = null,
   ) {}
 
   /** For `useSyncExternalStore`. With the screen, the song goes too. */
@@ -151,9 +152,8 @@ export class Singer {
         return false;
       }
       this.deaf = deaf;
-      const { itemId, volume } = this;
       const turn = this.muted ? null : this.turn;
-      const state = await api.karaokeSing({ itemId, ...volume, turn, after });
+      const state = await this.ask(turn, after);
       if (attempt !== this.attempt) {
         void this.send(state.runId, { do: "stop" });
         return false;
@@ -171,11 +171,24 @@ export class Singer {
     return phase === "loading" ? this.untilReady() : phase !== "error";
   }
 
+  /** Asks for the song. */
+  protected ask(turn: SingTurn | null, after: string | null): Promise<SingState> {
+    const { itemId, volume } = this;
+    return api.karaokeSing({ itemId, ...volume, turn, after });
+  }
+
   private listen(): Promise<(() => void)[]> {
     return settleListeners([
       events.onKaraokeSing((state) => this.receive(state)),
       events.onKaraokeVoice((voice) => this.hear(voice)),
     ]);
+  }
+
+  /** Hears of the songs that nobody opens here too, for as long as the screen is there. */
+  async attend(): Promise<void> {
+    const deaf = await this.listen();
+    if (this.changed && !this.deaf) this.deaf = deaf;
+    else deaf.forEach((off) => off());
   }
 
   /** Until the song that is being opened can be played, for the last one that waits for it. */
@@ -282,8 +295,9 @@ export class Singer {
 
   /** How loud they are heard now, from 0 to 1. */
   loudness(): number {
+    const { state } = this.view;
     const last = this.voices[this.voices.length - 1];
-    return this.view.state?.microphone && last ? last.level : 0;
+    return (state?.microphone || state?.remote) && last ? last.level : 0;
   }
 
   private hear(voice: SingVoice): void {
@@ -324,7 +338,8 @@ export class Singer {
     this.place = null;
     this.view = CLOSED;
     document.removeEventListener("visibilitychange", this.onVisibility);
-    if (state) void this.send(state.runId, { do: "stop" });
+    // Whoever sings somewhere else goes on, and is heard without the screen.
+    if (state && !state.remote) void this.send(state.runId, { do: "stop" });
     this.deaf?.forEach((off) => off());
     this.deaf = null;
     this.forgetVoices();
@@ -360,9 +375,18 @@ export class Singer {
     }
   }
 
-  private receive(state: SingState): void {
+  protected receive(state: SingState): void {
     if (!this.view.state) this.early.set(state.runId, state);
     else if (state.runId === this.view.state.runId) this.apply(state);
+  }
+
+  /** Leaves the one that there was for one that nobody opened here. */
+  protected adopt(state: SingState): void {
+    this.renew();
+    this.place = null;
+    this.forgetVoices();
+    this.view = CLOSED;
+    this.apply(state);
   }
 
   private apply(state: SingState): void {
@@ -410,7 +434,7 @@ export class Singer {
 
   private show(view: SingerView): void {
     this.view = view;
-    if (!isPlaying(view)) {
+    if (!isPlaying(view) || view.state?.remote) {
       clearInterval(this.beat);
       this.beat = undefined;
     } else if (document.hidden) {
@@ -439,6 +463,7 @@ export class Singer {
   }
 
   private readonly onVisibility = () => {
-    if (document.hidden && this.view.state?.phase === "playing") this.pause();
+    const { state } = this.view;
+    if (document.hidden && state?.phase === "playing" && !state.remote) this.pause();
   };
 }
