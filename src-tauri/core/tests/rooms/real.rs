@@ -202,12 +202,27 @@ async fn the_real_server_and_the_real_program() {
             .await;
     }
 
-    // The host sings, and the connection is lost: they sing it again.
+    // The host sings, and the network stands still for a while: the server hears it all at once.
     let sung = sings(ana, &alive).await;
     beto.hears().await;
     tokio::time::sleep(Duration::from_secs(8)).await;
+    ways[0].stands(true);
+    ana.until("not heard for now", |room| room.unheard).await;
+    since("Ana knows that she may not be heard");
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    ways[0].stands(false);
+    ana.until("heard again", |room| !room.unheard).await;
+    since("Ana is heard again");
+    let moments = seen(beto);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(seen(beto) > moments + 20, "it goes on");
+    // It is still the same connection.
+    let lost = |told: &Told| matches!(told, Told::Room(room) if room.phase == RoomPhase::Lost);
+    assert!(!ana.told().iter().any(lost));
+
+    // Then the connection is lost: they go on where they were.
     ways[0].cut(Duration::from_secs(3)).await;
-    ana.sung(&sung, SingPhase::Ended).await;
+    let closed = ana.sung(&sung, SingPhase::Ended).await;
     ana.is_in().await;
     since("Ana is back");
     let again = |room: &Room| room.turns[1].state == Turn::Next && room.people.len() == 3;
@@ -215,6 +230,7 @@ async fn the_real_server_and_the_real_program() {
         ymd.until("again", again).await;
     }
     let sung = sings(ana, &alive).await;
+    assert_eq!((sung.ms, points(sung.clone())), (closed.ms, points(closed)));
     let turn = ana
         .until("again", |room| room.turns[1].state == Turn::Singing)
         .await
