@@ -21,9 +21,12 @@ use super::sheet::Sheet;
 use super::trust;
 use super::wire::{FromServer, Seat, ToServer, Why, ALL, HOST};
 use crate::karaoke::share::Beat;
-use crate::model::{CommandError, JobId, Room, RoomOut, RoomPerson, RoomPhase, SingDifficulty};
-use people::{person, Call};
+use crate::model::{
+    CommandError, JobId, Room, RoomCopy, RoomOut, RoomPerson, RoomPhase, SingDifficulty,
+};
+use people::{person, Call, Told};
 use song::{copy_of, Song};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 pub use turns::Ended;
 
@@ -62,6 +65,7 @@ pub struct State {
     /// The place of whoever is here.
     seat: Option<Seat>,
     calls: Vec<Call>,
+    told: BTreeMap<u8, Told>,
     /// Whoever is here has another name, or character, than when they came in.
     renamed: bool,
     /// What they said of only listening, if they did.
@@ -104,7 +108,7 @@ impl State {
             ends_at: 0,
             invitation,
             people: if host {
-                vec![person(HOST, &mine)]
+                vec![person(HOST, &mine, RoomCopy::Missing)]
             } else {
                 Vec::new()
             },
@@ -120,6 +124,7 @@ impl State {
             mine,
             seat: None,
             calls: Vec::new(),
+            told: BTreeMap::new(),
             renamed: false,
             listens: None,
             away: Vec::new(),
@@ -254,11 +259,13 @@ impl State {
             self.forget(id);
         }
         if self.person(me).is_none() {
-            let mut mine = person(me, &self.mine);
-            mine.listens = self.listens == Some(true);
-            if let Some((_, copy, progress)) = self.copy {
-                mine.copy = copy_of(copy, progress);
+            // They still have what they had.
+            if let Some((song, copy, progress)) = self.copy {
+                self.copy_is(me, song, copy_of(copy, progress));
             }
+            self.told.entry(me).or_default().listens = self.listens == Some(true);
+            let mut mine = person(me, &self.mine, self.copy_of(me));
+            mine.listens = self.listens == Some(true);
             self.room.people.push(mine);
         }
         self.away.retain(|(id, _)| *id != me);
@@ -355,10 +362,7 @@ impl State {
                 state,
                 progress,
             } => {
-                let now = self.song.as_ref().map(|song| song.number);
-                if let Some(person) = self.person(from).filter(|_| now == Some(song)) {
-                    person.copy = copy_of(state, progress);
-                }
+                self.copy_is(from, song, copy_of(state, progress));
                 Vec::new()
             }
             Said::Sung { turn, points } if self.is_host() => self.sang(from, turn, points),

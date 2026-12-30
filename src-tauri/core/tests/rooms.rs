@@ -9,5 +9,7 @@ mod ymd;
 
 #[path = "rooms/coming.rs"]
 mod coming;
+#[path = "rooms/getting.rs"]
+mod getting;
 #[path = "rooms/turns.rs"]
 mod turns;

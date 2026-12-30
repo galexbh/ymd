@@ -16,18 +16,37 @@ pub(super) struct Call {
     pub card: Card,
 }
 
-pub(super) fn person(id: u8, card: &Card) -> RoomPerson {
+/// What somebody said of themselves. It can come before whoever is here knows of them, or of the
+/// song: that comes from the host, and this does not.
+#[derive(Default)]
+pub(super) struct Told {
+    pub listens: bool,
+    /// Of which song, and how it is.
+    pub copy: Option<(u32, RoomCopy)>,
+}
+
+pub(super) fn person(id: u8, card: &Card, copy: RoomCopy) -> RoomPerson {
     RoomPerson {
         id,
         name: card.name.clone(),
         character: card.character.clone(),
         away_until: None,
         listens: false,
-        copy: RoomCopy::Missing,
+        copy,
     }
 }
 
 impl State {
+    /// How the copy that somebody has of the song is, as far as it is known.
+    pub(super) fn copy_of(&self, id: u8) -> RoomCopy {
+        let Some(song) = &self.song else {
+            return RoomCopy::Missing;
+        };
+        let told = self.told.get(&id).and_then(|told| told.copy);
+        let told = told.filter(|(number, _)| *number == song.number);
+        told.map_or(RoomCopy::Checking, |(_, copy)| copy)
+    }
+
     pub(super) fn people(&self) -> Order {
         let people = self.room.people.iter().map(|person| Person {
             id: person.id,
@@ -108,7 +127,8 @@ impl State {
             return Vec::new();
         };
         self.forget(id);
-        self.room.people.push(person(id, &card));
+        let copy = self.copy_of(id);
+        self.room.people.push(person(id, &card, copy));
         let mut to_do = vec![Do::Tell(ALL, self.people())];
         to_do.extend(self.catch_up(id));
         to_do
@@ -164,6 +184,7 @@ impl State {
 
     /// Whoever only listens is in no plan, and leaves the turns they had.
     pub(super) fn listens(&mut self, id: u8, listens: bool) -> Vec<Do> {
+        self.told.entry(id).or_default().listens = listens;
         let Some(person) = self.person(id) else {
             return Vec::new();
         };
@@ -180,6 +201,7 @@ impl State {
 
     /// Takes somebody out of the people, and what they had to sing.
     pub(super) fn forget(&mut self, id: u8) {
+        self.told.remove(&id);
         self.room.people.retain(|person| person.id != id);
         self.leaves(id);
     }
@@ -199,9 +221,8 @@ impl State {
             if met.iter().any(|person| person.id == other.id) {
                 continue;
             }
-            let known = self.room.people.iter().find(|person| person.id == other.id);
-            let copy = known.map_or(RoomCopy::Missing, |person| person.copy);
-            let listens = known.is_some_and(|person| person.listens);
+            let listens = self.told.get(&other.id).is_some_and(|told| told.listens);
+            let copy = self.copy_of(other.id);
             met.push(RoomPerson {
                 id: other.id,
                 name: other.name,

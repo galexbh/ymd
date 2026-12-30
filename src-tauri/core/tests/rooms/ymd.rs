@@ -158,6 +158,7 @@ pub struct Ymd {
     pub karaoke: Arc<Karaoke>,
     pub rooms: Arc<Rooms>,
     pub name: &'static str,
+    server: Server,
     /// The last one: while the database is open, Windows does not delete it.
     _dir: tempfile::TempDir,
 }
@@ -185,7 +186,8 @@ pub fn hurry() -> Patience {
     Patience {
         connect: Duration::from_secs(10),
         heartbeat: Duration::from_millis(500),
-        silence: Duration::from_secs(2),
+        // Longer than what Windows takes to look at a program that it had not seen.
+        silence: Duration::from_secs(10),
         wait: Duration::from_millis(50),
         longest_wait: Duration::from_millis(200),
         lost: Duration::from_secs(5),
@@ -251,24 +253,28 @@ fn notes(later: u64) -> Vec<(u64, u64, f64)> {
 
 impl Ymd {
     pub fn new(name: &'static str, server: &Server) -> Self {
-        Self::at(name, server.origin(), hurry())
+        Self::with_patience(name, server, hurry())
     }
 
-    pub fn at(name: &'static str, origin: String, patience: Patience) -> Self {
+    pub fn with_patience(name: &'static str, server: &Server, patience: Patience) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_path_buf();
         for name in ["tmp", "Música", "bin", "karaoke"] {
             std::fs::create_dir(root.join(name)).unwrap();
         }
         for name in ["ymd-separate", "ymd-karaoke", "ffmpeg", "ffprobe"] {
-            std::fs::copy(FAKE, root.join("bin").join(exe_name(name))).unwrap();
+            let exe = root.join("bin").join(exe_name(name));
+            // Windows looks at every program that is new, and a copy is a new one.
+            if std::fs::hard_link(FAKE, &exe).is_err() {
+                std::fs::copy(FAKE, &exe).unwrap();
+            }
         }
         let env = Arc::new(Env {
             ffmpeg: root.join("bin"),
             settings: Arc::new(ymd_core::settings::defaults(&root, &root)),
             history: History::open(&root.join("history.sqlite3")).unwrap(),
             root,
-            origin,
+            origin: server.origin(),
             told: Mutex::default(),
             downloads: Mutex::default(),
             rooms: OnceLock::new(),
@@ -291,6 +297,7 @@ impl Ymd {
             karaoke,
             rooms,
             name,
+            server: server.clone(),
         };
         ymd.does("sing", FAST);
         ymd
@@ -323,19 +330,25 @@ impl Ymd {
 
     // ───────────── The catalog ─────────────
 
-    /// The song is in the catalog, as a download of the site left it.
-    pub fn saves(&self, id: JobId, seq: u64) -> i64 {
-        let path = self.env.root.join("Música").join("Una canción.mp3");
-        std::fs::write(&path, "100.02 s\n").unwrap();
-        let job: Job = serde_json::from_value(json!({
+    /// How a download of the song goes.
+    pub fn job(&self, id: JobId, seq: u64, stage: JobStage) -> Job {
+        let progress = if stage == JobStage::Done { 1.0 } else { 0.5 };
+        serde_json::from_value(json!({
             "id": id, "seq": seq, "url": "https://a.example/", "title": "Una canción",
-            "thumbnail": null, "presetId": "mp3-320", "kind": "audio", "stage": JobStage::Done,
-            "progress": 1.0, "downloadedBytes": null, "totalBytes": null, "speed": null,
-            "eta": null, "outputDir": self.env.root, "filepath": path, "error": null,
+            "thumbnail": null, "presetId": "mp3-320", "kind": "audio", "stage": stage,
+            "progress": progress, "downloadedBytes": null, "totalBytes": null, "speed": null,
+            "eta": null, "outputDir": self.env.root, "filepath": null, "error": null,
             "playlistIndex": null, "playlistCount": null, "createdAt": "2026-12-29T10:00:00Z",
             "finishedAt": null, "clip": null,
         }))
-        .unwrap();
+        .unwrap()
+    }
+
+    /// The song is in the catalog, as a download of the site left it.
+    pub fn saves(&self, id: JobId, seq: u64) -> i64 {
+        let path = self.env.root.join("Música").join("Una canción.mp3");
+        std::fs::write(&path, "60.02 s\n").unwrap();
+        let job = self.job(id, seq, JobStage::Done);
         let file = SavedFile {
             path: path.to_string_lossy().into_owned(),
             site: Some(SITE.into()),
@@ -395,6 +408,18 @@ impl Ymd {
         item
     }
 
+    /// What it prepares from now on is that song.
+    pub fn prepares(&self, version: u64, later: usize) {
+        let ready = r#"{"type":"ready","protocol":1,"total":10}"#;
+        let done = r#"{"type":"done"}"#;
+        self.does("separate", &format!("{ready}\ntracks\n{done}"));
+        let loudness = serde_json::to_string(&loudness(version, later, MS)).unwrap();
+        self.does("loudness", &loudness);
+        let ms = MS + later as u64;
+        let half = r#"{"type":"progress","done":5,"total":10}"#;
+        self.does("prepare", &format!("{ready}\n{half}\nsong {ms}\n{done}"));
+    }
+
     // ───────────── The room ─────────────
 
     pub fn room(&self) -> Room {
@@ -422,7 +447,7 @@ impl Ymd {
             }
             let waited = started.elapsed();
             assert!(
-                waited < Duration::from_secs(20),
+                waited < Duration::from_secs(60),
                 "{}: {what}, {}\n{:?}",
                 self.name,
                 serde_json::to_string(&room).unwrap(),
@@ -447,7 +472,19 @@ impl Ymd {
 
     /// Opens a room and gives its invitation.
     pub async fn opens(&self) -> String {
+        let doors = || {
+            let passed = self.server.passed().into_iter();
+            passed
+                .filter_map(|passed| passed.text)
+                .filter(|text| text.contains("\"open\""))
+                .count()
+        };
+        let before = doors();
         let room = self.rooms.open(self.me()).await.unwrap();
+        // The invitation is good once the server has its door.
+        while doors() == before {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
         assert_eq!((room.phase, room.me, room.host), (RoomPhase::In, 0, true));
         room.invitation.expect("the host has it")
     }
@@ -499,7 +536,7 @@ impl Ymd {
             }
             let waited = started.elapsed();
             assert!(
-                waited < Duration::from_secs(20),
+                waited < Duration::from_secs(60),
                 "{}: {:?}",
                 self.name,
                 self.states(|_| true).pop()

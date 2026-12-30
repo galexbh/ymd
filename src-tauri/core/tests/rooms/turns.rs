@@ -317,26 +317,29 @@ async fn the_voice_stops_at_once() {
     beto.karaoke.order(&check.run_id, SingOrder::Stop).unwrap();
     assert_eq!(voices(begins), [0; 0]);
 
-    beto.does("sing", "performs 1000");
+    beto.does("sing", "performs 500");
     plays(&all, &[1, 1]).await;
     let song = beto.sings().await;
     ana.hears().await;
     beto.rooms.mute(true).unwrap();
     let muted = Instant::now();
     assert!(beto.room().muted && !ana.room().muted);
-    let heard = beto.states(|_| true).len();
-    tokio::time::sleep(Duration::from_millis(700)).await;
-    assert!(beto.states(|_| true).len() > heard + 5, "they still sing");
+    // They still sing, and their points go out.
+    while voices(muted).len() < 8 {
+        assert!(muted.elapsed() < Duration::from_secs(20));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let quiet = voices(muted);
-    assert!(quiet.len() >= 5, "{quiet:?}");
     // One can be in the connection already.
     assert_eq!(quiet[1..].iter().sum::<usize>(), 0, "{quiet:?}");
     let orders = beto.noted("orders");
     assert!(orders.contains(&json!({ "do": "share", "on": false })));
 
     beto.rooms.mute(false).unwrap();
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(voices(muted).last(), Some(&5));
+    while voices(muted).last() != Some(&5) {
+        assert!(muted.elapsed() < Duration::from_secs(20));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     beto.rooms.mute(true).unwrap();
     beto.sung(&song, SingPhase::Ended).await;
     let points = done(&all, 0, Turn::Done).await;
@@ -492,6 +495,9 @@ async fn a_turn_that_is_left_stops_sounding() {
     let all = [&ana, &beto];
     together(&all).await;
     chooses(&all, item).await;
+    // Nobody gets to the end.
+    beto.does("sing", "performs 100");
+    ana.does("sing", "performs 100");
     plays(&all, &[1, 1, 1, 0]).await;
     for (turn, how) in ["passes", "is skipped", "closes it"].iter().enumerate() {
         let song = beto.sings().await;

@@ -29,6 +29,8 @@ pub enum Work {
 pub(super) struct Getting {
     /// Which song of the room.
     pub number: u32,
+    /// Where it is in the catalog, once it is there.
+    item: Option<i64>,
     progress: Option<f64>,
     works: mpsc::UnboundedSender<Work>,
 }
@@ -113,7 +115,7 @@ impl Live {
                 (Found::Ready(own), _) => (RoomCopy::Ready, Some(own.item_id)),
                 (_, Some(getting)) => {
                     let progress = getting.progress;
-                    (RoomCopy::Preparing { progress }, None)
+                    (RoomCopy::Preparing { progress }, getting.item)
                 }
                 (Found::Other(item), None) => (RoomCopy::Other, Some(item)),
                 (Found::Missing(item), None) => (RoomCopy::Missing, item),
@@ -174,6 +176,7 @@ impl Live {
             }
             inner.getting = Some(Getting {
                 number,
+                item: None,
                 progress: None,
                 works,
             });
@@ -191,9 +194,9 @@ impl Live {
             // Nothing here fails.
             let _ = me.change(|inner| {
                 let getting = &mut inner.getting;
-                if getting.take_if(|now| now.number == number).is_none() {
+                let Some(getting) = getting.take_if(|now| now.number == number) else {
                     return Ok(((), Vec::new()));
-                }
+                };
                 let (copy, error) = match ended {
                     Ok(()) => (RoomCopy::Checking, None),
                     Err(Missed::Canceled) => (RoomCopy::Missing, None),
@@ -202,7 +205,7 @@ impl Live {
                     }
                     Err(Missed::Failed(e)) => (RoomCopy::Missing, Some(e)),
                 };
-                Ok(((), inner.state.copy(number, copy, None, error)))
+                Ok(((), inner.state.copy(number, copy, getting.item, error)))
             });
             if is_here {
                 me.look.notify_one();
@@ -239,6 +242,7 @@ impl Live {
                 blocking(move || copies::saved(me.env.history(), seq, &chosen)).await?
             }
         };
+        self.advances(number, Some(item_id), None);
         let given = Given::new(move |folder, total| {
             let pulse = library::pulse(folder)?;
             let later = match_up(&sheet.loudness, &pulse.loudness).ok_or_else(other_version)?;
@@ -274,7 +278,7 @@ impl Live {
                     let unknown = || wrong("it could not be downloaded").into();
                     return Err(job.error.map_or_else(unknown, Missed::Failed));
                 }
-                _ => self.advances(number, Some(job.progress)),
+                _ => self.advances(number, None, Some(job.progress)),
             }
         }
         Err(Missed::Canceled)
@@ -300,22 +304,24 @@ impl Live {
                     let unknown = || wrong("it could not be prepared").into();
                     return Err(prep.error.map_or_else(unknown, Missed::Failed));
                 }
-                _ => self.advances(number, prep.progress),
+                _ => self.advances(number, None, prep.progress),
             }
         }
         Err(Missed::Canceled)
     }
 
-    fn advances(self: &Arc<Self>, number: u32, progress: Option<f64>) {
+    /// How it goes, and where the song is once it is known.
+    fn advances(self: &Arc<Self>, number: u32, item: Option<i64>, progress: Option<f64>) {
         // Nothing here fails.
         let _ = self.change(|inner| {
             let getting = inner.getting.as_mut();
             let Some(getting) = getting.filter(|getting| getting.number == number) else {
                 return Ok(((), Vec::new()));
             };
+            getting.item = item.or(getting.item);
             getting.progress = progress;
             let copy = RoomCopy::Preparing { progress };
-            Ok(((), inner.state.copy(number, copy, None, None)))
+            Ok(((), inner.state.copy(number, copy, getting.item, None)))
         });
     }
 }

@@ -1,7 +1,7 @@
 //! The song of the room, and how the copy of it that everybody has goes.
 
-use super::{Do, State};
-use crate::model::{CmdResult, JobError, RoomCopy, RoomSong};
+use super::{wrong, Do, State};
+use crate::model::{CmdResult, CommandError, JobError, RoomCopy, RoomSong};
 use crate::rooms::parts::Parts;
 use crate::rooms::say::{self, Chosen, Order, Said};
 use crate::rooms::sheet::Sheet;
@@ -80,11 +80,25 @@ impl State {
         self.song = song;
         self.room.turns.clear();
         self.room.playing = false;
-        for person in &mut self.room.people {
-            person.copy = RoomCopy::Missing;
+        let ids: Vec<_> = self.room.people.iter().map(|person| person.id).collect();
+        for id in ids {
+            self.shows_copy(id);
         }
         (self.go, self.done, self.copy, self.again) = (None, None, None, None);
         vec![Do::Hush]
+    }
+
+    fn shows_copy(&mut self, id: u8) {
+        let copy = self.copy_of(id);
+        if let Some(person) = self.person(id) {
+            person.copy = copy;
+        }
+    }
+
+    /// Somebody says how their copy of a song is.
+    pub(super) fn copy_is(&mut self, id: u8, song: u32, copy: RoomCopy) {
+        self.told.entry(id).or_default().copy = Some((song, copy));
+        self.shows_copy(id);
     }
 
     pub(super) fn changes_song(&mut self, number: u32, is: Option<Chosen>) -> Vec<Do> {
@@ -125,8 +139,17 @@ impl State {
     /// What the parts of the song were together. Without anything it cannot be sung.
     pub fn unpacked(&mut self, number: u32, sheet: Option<Sheet>) -> Vec<Do> {
         let song = self.song.as_mut().filter(|song| song.number == number);
-        let (Some(song), Some(sheet)) = (song, sheet) else {
+        let Some(song) = song else {
             return Vec::new();
+        };
+        let Some(sheet) = sheet else {
+            let CommandError { code, detail } = wrong("what came of the song makes no sense");
+            return self.copy(
+                number,
+                RoomCopy::Missing,
+                None,
+                Some(JobError { code, detail }),
+            );
         };
         let lines = sheet.lines.len();
         song.sheet = Some(Arc::new(sheet));
@@ -147,10 +170,7 @@ impl State {
             return Vec::new();
         };
         (song.item_id, song.error) = (item_id, error);
-        let me = self.room.me;
-        if let Some(person) = self.person(me) {
-            person.copy = copy;
-        }
+        self.copy_is(self.room.me, number, copy);
         let (state, progress) = match copy {
             RoomCopy::Missing => (say::Copy::Missing, None),
             RoomCopy::Preparing { progress } => (say::Copy::Preparing, roughly(progress)),

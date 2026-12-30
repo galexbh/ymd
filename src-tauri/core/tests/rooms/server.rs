@@ -55,10 +55,13 @@ struct Shared {
     answer: Option<Answer>,
     /// Nobody comes in: the connection closes.
     down: bool,
+    /// It hears, and says nothing.
+    dumb: bool,
     /// Why somebody was cut.
     cuts: Vec<String>,
 }
 
+#[derive(Clone)]
 pub struct Server {
     port: u16,
     shared: Arc<Mutex<Shared>>,
@@ -146,6 +149,11 @@ impl Server {
     /// Whether there is no way to it.
     pub fn is_down(&self, down: bool) {
         self.shared.lock().unwrap().down = down;
+    }
+
+    /// Whether it is there and answers nothing, as when the network is gone and nobody closed it.
+    pub fn is_dumb(&self, dumb: bool) {
+        self.shared.lock().unwrap().dumb = dumb;
     }
 
     pub async fn cut(&self, id: u8) {
@@ -436,6 +444,9 @@ impl Room {
     // ───────────── What they say ─────────────
 
     fn hears(&mut self, socket: u64, message: Message) {
+        if self.shared.lock().unwrap().dumb {
+            return;
+        }
         let (id, call) = (self.inside(socket), self.at_the_door(socket));
         let member = match (id, call) {
             (Some(id), _) => self.people.get_mut(&id),

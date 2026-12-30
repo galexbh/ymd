@@ -1,10 +1,17 @@
 //! Coming into a room, being in it, losing it and leaving it.
 
-use super::server::{a_moment, Answer, Server};
-use super::ymd::{together, Ymd};
+use super::server::{a_moment, Answer, Server, KEY};
+use super::ymd::{hurry, together, Ymd};
 use pretty_assertions::assert_eq;
+use std::sync::Arc;
 use std::time::Duration;
+use ymd_core::karaoke::share::Beat;
 use ymd_core::model::{ErrorCode, Room, RoomCharacter, RoomMe, RoomOut, RoomPhase};
+use ymd_core::rooms::beat::Go;
+use ymd_core::rooms::invite::{Invitation, ServerName};
+use ymd_core::rooms::link::{Entry, Link, News, Patience};
+use ymd_core::rooms::queue::Queue;
+use ymd_core::rooms::seal::RoomKey;
 
 const OVER: RoomPhase = RoomPhase::Out {
     why: RoomOut::Over,
@@ -230,15 +237,56 @@ async fn the_room_ends_when_the_host_leaves() {
     caro.opens().await;
 }
 
+/// S1 and F6 without a word: a network that goes away tells nobody. It is noticed because nothing is
+/// answered, and only then: whoever sings alone hears nothing else for a whole song.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_connection_that_says_nothing_is_lost() {
+    let server = Server::new().await;
+    let patience = Patience {
+        heartbeat: Duration::from_millis(100),
+        silence: Duration::from_millis(1500),
+        ..hurry()
+    };
+    let invitation = Invitation::fresh(ServerName::parse("a.b.workers.dev").unwrap()).unwrap();
+    let key = RoomKey::new(&invitation.room, &invitation.secret);
+    let address = format!("{}/v1/rooms/{}", server.origin(), invitation.room.text());
+    let queue = Arc::new(Queue::default());
+    let entry = Entry::Host(KEY.into());
+    let (link, mut news) = Link::open(address, entry, key, Arc::clone(&queue), patience).unwrap();
+    assert!(matches!(news.recv().await, Some(News::Up)));
+    let sings = async {
+        let mut tenths = tokio::time::interval(Duration::from_millis(100));
+        for time in 0..=u8::MAX {
+            tenths.tick().await;
+            queue.sing(Go { turn: 1, time }, Beat::default());
+        }
+    };
+    let lost = async { while !matches!(news.recv().await.unwrap(), News::Lost) {} };
+    let while_singing = tokio::time::timeout(Duration::from_secs(4), async {
+        tokio::select! {
+            () = sings => {}
+            () = lost => {}
+        }
+    });
+    assert!(while_singing.await.is_err(), "it was lost while they sang");
+
+    server.is_dumb(true);
+    let lost = async { while !matches!(news.recv().await.unwrap(), News::Lost) {} };
+    let lost = tokio::time::timeout(Duration::from_secs(20), lost);
+    assert!(lost.await.is_ok());
+    // Without anybody who says goodbye, it does not wait for long.
+    link.leave().await;
+}
+
 /// It is looked for during a time, and not for ever.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_connection_that_does_not_come_back_ends_the_room() {
     let server = Server::new().await;
-    let patience = ymd_core::rooms::link::Patience {
+    let patience = Patience {
         lost: Duration::from_millis(600),
-        ..super::ymd::hurry()
+        ..hurry()
     };
-    let ana = Ymd::at("Ana", server.origin(), patience);
+    let ana = Ymd::with_patience("Ana", &server, patience);
     ana.opens().await;
     server.is_down(true);
     server.cut(0).await;

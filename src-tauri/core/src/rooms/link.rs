@@ -51,7 +51,7 @@ const ANSWER_MAX: usize = 4096;
 pub struct Patience {
     /// To connect, with all that it takes.
     pub connect: Duration,
-    /// Without saying anything, ymd says that it is there.
+    /// How often ymd says that it is there.
     pub heartbeat: Duration,
     /// Without hearing anything, there is nobody at the other end.
     pub silence: Duration,

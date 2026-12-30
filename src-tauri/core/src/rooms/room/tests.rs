@@ -489,6 +489,41 @@ fn a_room_that_started_over_has_nobody_else() {
     assert_eq!(guest.people[0].copy, RoomCopy::Ready);
 }
 
+/// What the others say of themselves can come before what the host says of them and of the song.
+#[test]
+fn what_comes_early_is_not_lost() {
+    let mut host = Party::of(3);
+    host.choose();
+    let mut guest = State::new("s".into(), None, &card("Beto"));
+    guest.server(comes(3, &[0, 1, 2, 3], &[]), None, 0);
+    let copy = Said::Copy {
+        song: 1,
+        state: say::Copy::Ready,
+        progress: None,
+    };
+    guest.said(2, copy);
+    guest.said(2, Said::Listens { listens: true });
+    assert_eq!(guest.room().people.len(), 1);
+    guest.ordered(HOST, host.all[0].people());
+    guest.ordered(HOST, host.all[0].song_now());
+    let copies: Vec<_> = guest
+        .room()
+        .people
+        .iter()
+        .map(|p| (p.copy, p.listens))
+        .collect();
+    // Nobody knows of the others yet.
+    let unknown = (RoomCopy::Checking, false);
+    assert_eq!(copies, [unknown, unknown, (RoomCopy::Ready, true)]);
+    // Of another song it is of no use.
+    let mut order = host.all[0].song_now();
+    if let Order::Song { song, .. } = &mut order {
+        *song = 2;
+    }
+    guest.ordered(HOST, order);
+    assert_eq!(guest.room().people[2].copy, RoomCopy::Checking);
+}
+
 /// F6: the points stay, and whoever was singing starts again.
 #[test]
 fn whoever_was_singing_starts_again() {
