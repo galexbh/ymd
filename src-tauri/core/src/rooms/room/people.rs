@@ -49,13 +49,14 @@ pub(super) fn turns_away(id: u8, door: &Door) -> Do {
 }
 
 impl State {
-    /// How the copy that somebody has of the song is, as far as it is known.
+    /// How the copy that somebody has of the song is, as far as it is known. Who was at the door again
+    /// does not know yet whether the song is still the one that they had.
     pub(super) fn copy_of(&self, id: u8) -> RoomCopy {
-        let Some(song) = &self.song else {
+        let Some((song, ..)) = self.song() else {
             return RoomCopy::Missing;
         };
         let told = self.told.get(&id).and_then(|told| told.copy);
-        let told = told.filter(|(number, _)| *number == song.number);
+        let told = told.filter(|(number, _)| *number == song);
         told.map_or(RoomCopy::Checking, |(_, copy)| copy)
     }
 

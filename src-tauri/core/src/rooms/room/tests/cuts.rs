@@ -113,6 +113,37 @@ fn who_is_at_the_door_again_is_as_who_just_knocked() {
     party.begin(1);
 }
 
+/// Between coming in again and hearing which song it is, there is none: nobody has it ready.
+#[test]
+fn nobody_is_ready_before_there_is_a_song() {
+    let mut party = Party::of(2);
+    party.choose();
+    party.cut(1);
+    let copies = |state: &State| -> Vec<_> {
+        let people = state.room().people.iter();
+        people.map(|person| person.copy).collect()
+    };
+    let [host, guest] = &mut party.all[..] else {
+        panic!("there are two");
+    };
+    guest.server(FromServer::Wait, None, 0);
+    guest.server(again(1, &[0, 1]), None, 0);
+    assert_eq!(copies(guest), [RoomCopy::Missing]);
+    guest.ordered(HOST, host.people());
+    let copy = Said::Copy {
+        song: 1,
+        state: say::Copy::Ready,
+        progress: None,
+    };
+    guest.said(HOST, copy);
+    assert!(guest.room().song.is_none());
+    assert_eq!(copies(guest), [RoomCopy::Missing; 2]);
+    // It is the one that they had.
+    guest.ordered(HOST, host.song_now());
+    assert!(guest.room().song.is_some());
+    assert_eq!(copies(guest), [RoomCopy::Ready; 2]);
+}
+
 /// The door is only for who comes in: a server cannot leave the host out of their room.
 #[test]
 fn the_host_is_never_at_the_door() {
