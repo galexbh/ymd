@@ -8,9 +8,9 @@ import type { Room } from "../../../ipc/types";
 import { useCharacters } from "../../../store/characters";
 import { useNav } from "../../../store/nav";
 import { useSinging } from "../../../store/singing";
-import { Button, Dialog, Icon, cx, useToasts } from "../../../ui";
+import { Button, Dialog, Icon, cx } from "../../../ui";
 import { ScreenHeader } from "../../shared/ScreenHeader";
-import { complain, leaveRoom, useAsk } from "./ask";
+import { complain, leaveRoom, settle, tell, useAsk } from "./ask";
 import { ChangeInvitation, Lost, Strangers } from "./desk";
 import { Door } from "./Door";
 import {
@@ -60,6 +60,7 @@ export function Backstage({ room, picks }: { room: Room; picks: boolean }) {
   }, [plan, difficulty]);
   const start = async (singers: number[]) => {
     setStarting(true);
+    settle();
     try {
       if (!isPlanned(room, singers, difficulty)) await api.roomTurns(singers, difficulty);
       await api.roomStart();
@@ -169,11 +170,10 @@ export function Backstage({ room, picks }: { room: Room; picks: boolean }) {
             setPicking(false);
             void api.roomSong(itemId).catch((e: unknown) => {
               if (toCommandError(e).code !== "unsupported_url") return complain(t, e);
-              const [title, body] = [
-                t("karaoke.room.pick.unknown"),
-                t("karaoke.room.pick.unknownHint"),
-              ];
-              useToasts.getState().push({ tone: "error", title, body });
+              tell({
+                title: t("karaoke.room.pick.unknown"),
+                body: t("karaoke.room.pick.unknownHint"),
+              });
             });
           }}
         />

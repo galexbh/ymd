@@ -1147,6 +1147,7 @@
         "theirTurn": "Le toca a {{name}}",
         "waits": "Empieza en cuanto {{name}} pulse Empezar.",
         "skip": "Saltar su turno",
+        "comes": "{{name}} está por empezar",
         "sings": "Canta {{name}}",
         "youAreHeard": "Te oyen",
         "youAreNot": "No te oyen",
@@ -1186,10 +1187,14 @@
         "toRoom": "Volver a la sala",
         "next": "{{name}} elige la que sigue."
       },
+      "trouble": {
+        "title": "No se pudo",
+        "body": "Prueba otra vez en un momento."
+      },
       "over": {
         "put_out": {
-          "title": "Te sacaron de la sala",
-          "body": "Para volver hace falta una invitación nueva. La que tenías ya no sirve."
+          "title": "Ya no estás en la sala",
+          "body": "{{name}} te sacó. Para volver hace falta una invitación nueva."
         },
         "closed": {
           "title": "La sala terminó",
@@ -1375,8 +1380,8 @@
         "guest": "Sigues en la sala de {{name}}",
         "door": "Sigues tocando la puerta",
         "doorHint": "Quien te invitó tiene que dejarte entrar.",
-        "over": "La sala terminó",
         "overHint": "Vuelve para ver cómo quedó.",
+        "look": "Ver",
         "lost": "Se perdió la conexión. ymd está volviendo a entrar.",
         "knocks_one": "{{names}} toca la puerta.",
         "knocks_other": "{{names}} tocan la puerta.",
@@ -1532,6 +1537,7 @@
       "door": {
         "waiting": "Tocando la puerta",
         "waitingHint": "Quien te invitó tiene que dejarte entrar. Avísale que ya llegaste.",
+        "againHint": "Se perdió la conexión con la sala. {{name}} tiene que dejarte entrar otra vez.",
         "refused": "No te dejaron entrar",
         "refusedHint": "Escríbele a quien te invitó, y vuelve a tocar.",
         "full": "La sala está llena",

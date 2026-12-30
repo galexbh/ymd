@@ -6,7 +6,8 @@ import { Trans, useTranslation } from "react-i18next";
 import { api, toCommandError } from "../../../../ipc/commands";
 import type { CommandError, RoomAccount, RoomServer } from "../../../../ipc/types";
 import { useRooms } from "../../../../store/rooms";
-import { Button, ErrorNotice, TextField } from "../../../../ui";
+import { Button, TextField } from "../../../../ui";
+import { RoomError } from "../RoomError";
 import { openPage } from "./links";
 import { Moment, Waiting, Warnings, WideWarning } from "./parts";
 import s from "./entry.module.css";
@@ -111,7 +112,7 @@ function PasteForm() {
           {t("karaoke.online.byHand.wrong")}
         </p>
       ) : (
-        error && <ErrorNotice code={error.code} detail={error.detail} />
+        error && <RoomError code={error.code} detail={error.detail} />
       )}
     </form>
   );

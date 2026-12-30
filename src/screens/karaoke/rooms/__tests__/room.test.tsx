@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../../ipc/commands";
 import { useDeps } from "../../../../store/deps";
 import { useNav } from "../../../../store/nav";
+import { useRooms } from "../../../../store/rooms";
 import { useSinging } from "../../../../store/singing";
 import { button, enterRoom, none, press, readyRoom, wait, withSong, type InRoom } from "./inRoom";
 
@@ -154,6 +155,53 @@ describe("the room of who opened it", () => {
       expect(button(CHANGE)).toBeEnabled();
       expect(main()).toEqual(["Empezar"]);
     });
+  });
+
+  describe("when something can't be done", () => {
+    const UNKNOWN = { code: "unknown", detail: "nobody answered" };
+    const told = () => screen.queryAllByText("No se pudo").length;
+
+    it("says so without speaking of downloads, once, and it goes away", async () => {
+      await readyRoom();
+      vi.spyOn(api, "roomStart").mockRejectedValue(UNKNOWN);
+      for (let i = 0; i < 2; i++) {
+        press("Empezar");
+        await wait();
+      }
+      expect(told()).toBe(1);
+      expect(screen.getByText("Prueba otra vez en un momento.")).toBeVisible();
+      expect(screen.queryByText(/descarga/)).toBeNull();
+      // Above, and not over the button that is pressed again.
+      const region = screen.getByText("No se pudo").closest("[aria-live]");
+      expect(region).toHaveAttribute("data-high");
+      expect(button("Empezar")).toBeEnabled();
+      await wait(8100);
+      expect(told()).toBe(0);
+      act(() => useNav.getState().navigate("catalog"));
+      expect(region).not.toHaveAttribute("data-high");
+    });
+
+    it("still says what is known, until something else is asked for", async () => {
+      await readyRoom();
+      vi.spyOn(api, "roomStart").mockRejectedValueOnce({ code: "room_unreachable", detail: "" });
+      press("Empezar");
+      await wait();
+      expect(told()).toBe(0);
+      expect(screen.getByText("No se pudo conectar con la sala")).toBeVisible();
+      press("Empezar");
+      await wait(100);
+      expect(screen.getByTestId("room-stage")).toBeVisible();
+      expect(screen.queryByText("No se pudo conectar con la sala")).toBeNull();
+    });
+  });
+
+  it("is never an empty page", async () => {
+    await enterRoom();
+    // Nothing in ymd says it of whoever opened it.
+    act(() => useRooms.setState((st) => ({ room: { ...st.room!, phase: { kind: "waiting" } } })));
+    expect(screen.getByRole("heading", { level: 1, name: "Tu sala" })).toBeVisible();
+    expect(desk()).toHaveTextContent("Volviendo a entrar");
+    expect(button("Cerrar la sala")).toBeEnabled();
   });
 
   it("chooses one of the songs that have a voice", async () => {

@@ -17,11 +17,14 @@ export function NotesBoard({
   difficulty,
   singer,
   last,
+  says = null,
 }: {
   notes: KaraokeNote[];
   difficulty: SingDifficulty;
   singer: Singer;
   last: SingScore["last"];
+  /** what is said on it while there is nothing to see */
+  says?: string | null;
 }) {
   const { t } = useTranslation();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -67,6 +70,10 @@ export function NotesBoard({
       {deaf ? (
         <p className={s.deaf} role="status">
           {t("karaoke.screen.deaf")}
+        </p>
+      ) : says ? (
+        <p className={s.said} aria-hidden="true">
+          {says}
         </p>
       ) : (
         last &&

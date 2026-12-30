@@ -159,6 +159,8 @@ const useSinging = () => {
 export function Shell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const singing = useSinging();
+  // What there is to press in a room is below, and above there is a picture.
+  const inRoom = useNav((n) => n.route === "karaoke" && n.karaoke.kind === "room");
   const main = useRef<HTMLElement>(null);
   const seq = useNav((n) => n.seq);
   // Every screen scrolls in the same place: each one opens at its top. Before the effects of the
@@ -190,7 +192,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </main>
       <WindowControls />
       <ShortcutHelp />
-      <ToastRegion />
+      <ToastRegion high={inRoom} />
     </div>
   );
 }

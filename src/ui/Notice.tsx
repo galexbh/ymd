@@ -197,12 +197,17 @@ export function pendingToastTimers(): number {
   return toastTimers.size;
 }
 
-/** Mount once near the app root. */
-export function ToastRegion() {
+/** Mount once near the app root. With `high` they come at the top: what is below is not covered. */
+export function ToastRegion({ high = false }: { high?: boolean }) {
   const toasts = useToasts((s) => s.toasts);
   const dismiss = useToasts((s) => s.dismiss);
   return (
-    <div className={s.toastRegion} aria-live="polite" aria-relevant="additions">
+    <div
+      className={s.toastRegion}
+      data-high={high || undefined}
+      aria-live="polite"
+      aria-relevant="additions"
+    >
       {toasts.map((x) => (
         <Notice
           key={x.id}

@@ -256,6 +256,7 @@ While nobody sings, an online room is a still picture of the same paper: those w
 - What there is to do is in one calm card below, and only one button stands out at a time: inviting, letting somebody in, choosing the song or beginning.
 - What only some need is not there until they do: changing the invitation shows up once somebody was refused, or when nobody else fits at the door. Then the new one is the button that stands out, until it is copied.
 - When somebody sings, it gives way to the stage, with the limits of above. Whoever calls at the door is then told in the footer, in the place of the turns: nothing covers the notes nor the lyrics, and the stage does not change its size.
+- What could not be done is told over the picture, once, and it goes away: the button to try again is below, and nothing covers it.
 - When the lyrics come is set next to them, in a margin that they never get to, also while somebody else sings.
 
 #### The window of characters

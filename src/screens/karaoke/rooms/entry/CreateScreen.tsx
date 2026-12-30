@@ -6,7 +6,8 @@ import { useTranslation } from "react-i18next";
 import type { RoomServer } from "../../../../ipc/types";
 import { useNav } from "../../../../store/nav";
 import { isOpen, useRooms } from "../../../../store/rooms";
-import { Button, ErrorNotice, Notice, Skeleton } from "../../../../ui";
+import { Button, Notice, Skeleton } from "../../../../ui";
+import { RoomError } from "../RoomError";
 import { LAMPS } from "../plan";
 import { QUIET, type Scene } from "../Wings";
 import { Leftover } from "./Leftover";
@@ -77,7 +78,7 @@ export function CreateScreen() {
   return (
     <Page title={title} onBack={home} scene={scene}>
       {serverError && (
-        <ErrorNotice
+        <RoomError
           code={serverError.code}
           detail={serverError.detail}
           actions={
@@ -219,7 +220,7 @@ function Ready({
     >
       <p>{t("karaoke.online.ready.body")}</p>
       {error && (
-        <ErrorNotice
+        <RoomError
           code={error.code}
           detail={error.detail}
           actions={

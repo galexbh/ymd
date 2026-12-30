@@ -1147,6 +1147,7 @@
         "theirTurn": "{{name}}'s turn",
         "waits": "It begins as soon as {{name}} presses Start.",
         "skip": "Skip their turn",
+        "comes": "{{name}} is about to start",
         "sings": "{{name}} is singing",
         "youAreHeard": "They hear you",
         "youAreNot": "They don't hear you",
@@ -1186,10 +1187,14 @@
         "toRoom": "Back to the room",
         "next": "{{name}} chooses the next one."
       },
+      "trouble": {
+        "title": "That didn't work",
+        "body": "Try again in a moment."
+      },
       "over": {
         "put_out": {
-          "title": "You were put out of the room",
-          "body": "To come back you need a new invitation. The one you had no longer works."
+          "title": "You are no longer in the room",
+          "body": "{{name}} took you out. To come back you need a new invitation."
         },
         "closed": {
           "title": "The room is over",
@@ -1375,8 +1380,8 @@
         "guest": "You are still in {{name}}'s room",
         "door": "You are still at the door",
         "doorHint": "Whoever invited you has to let you in.",
-        "over": "The room is over",
         "overHint": "Go back to see how it ended.",
+        "look": "View",
         "lost": "The connection was lost. ymd is going back in.",
         "knocks_one": "{{names}} is at the door.",
         "knocks_other": "{{names}} are at the door.",
@@ -1532,6 +1537,7 @@
       "door": {
         "waiting": "Knocking on the door",
         "waitingHint": "Whoever invited you has to let you in. Tell them you are here.",
+        "againHint": "The connection with the room was lost. {{name}} has to let you in again.",
         "refused": "They didn't let you in",
         "refusedHint": "Write to whoever invited you, and knock again.",
         "full": "The room is full",
