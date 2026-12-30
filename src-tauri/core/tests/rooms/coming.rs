@@ -366,6 +366,51 @@ async fn a_connection_that_does_not_come_back_ends_the_room() {
     assert!(ana.rooms.start().is_err());
 }
 
+/// F6: the time that a place waits is counted from the last cut, although the connection did not last
+/// between one and the other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn each_cut_has_all_its_time() {
+    let server = Server::new().await;
+    let patience = Patience {
+        lost: Duration::from_secs(3),
+        ..hurry()
+    };
+    let ana = Ymd::with_patience("Ana", &server, patience);
+    ana.opens().await;
+    for _ in 0..3 {
+        server.is_down(true);
+        server.cut(0).await;
+        ana.until("lost", |room| room.phase == RoomPhase::Lost)
+            .await;
+        tokio::time::sleep(Duration::from_millis(1800)).await;
+        server.is_down(false);
+        let room = ana.until("again", |room| room.phase != RoomPhase::Lost);
+        assert_eq!(room.await.phase, RoomPhase::In);
+    }
+}
+
+/// F6: it looks for the connection until the very end of that time, and not until the last wait that
+/// fits in it whole.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn it_looks_until_the_end() {
+    let server = Server::new().await;
+    let patience = Patience {
+        wait: Duration::from_secs(2),
+        longest_wait: Duration::from_secs(2),
+        lost: Duration::from_secs(5),
+        ..hurry()
+    };
+    let ana = Ymd::with_patience("Ana", &server, patience);
+    ana.opens().await;
+    server.is_down(true);
+    server.cut(0).await;
+    // It looks after 2 s, after 4 and once more at the end.
+    tokio::time::sleep(Duration::from_millis(4400)).await;
+    server.is_down(false);
+    let room = ana.until("again", |room| room.phase != RoomPhase::Lost);
+    assert_eq!(room.await.phase, RoomPhase::In);
+}
+
 /// F7, before coming in and once inside.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_daily_limit_is_told() {
