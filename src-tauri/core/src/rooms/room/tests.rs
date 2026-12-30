@@ -459,6 +459,13 @@ fn whoever_cannot_hear_sees_the_points() {
         (points(&party.all[0]), points(&party.all[2])),
         (None, Some(700))
     );
+    // If they have to start again, those of the first time are of no use.
+    let to_do = party.all[0].copy(1, RoomCopy::Other, None, None);
+    party.does(0, to_do);
+    party.all[0].beat(1, go, beat);
+    assert_eq!(points(&party.all[0]), Some(700));
+    party.server(0, FromServer::Away { id: 1 });
+    assert_eq!((points(&party.all[0]), points(&party.all[2])), (None, None));
 }
 
 /// The server forgot the room, and it is another one with the same name: the host keeps the song and
