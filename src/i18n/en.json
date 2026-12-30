@@ -1116,7 +1116,6 @@
       },
       "pick": {
         "title": "Choose the song",
-        "hint": "Those you already prepared in Karaoke.",
         "voiceless": "It has no voice, so it gives no points",
         "unknown": "That song cannot be used in a room",
         "unknownHint": "The others could not find it: it is a part of a video, or its site is not known.",

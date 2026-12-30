@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { copyText } from "../../../app/native";
 import type { RoomKnock } from "../../../ipc/types";
 import { Button, cx } from "../../../ui";
+import { Answers } from "./Answers";
 import s from "./room.module.css";
 
 /** How long it says that it was copied. */
@@ -43,10 +44,9 @@ export function Door({
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(null), COPIED_MS);
   };
-  const answer = (comesIn: boolean) => {
-    if (!knock) return;
+  const answer = (call: number, comesIn: boolean) => {
     answered.current = true;
-    onAnswer(knock.call, comesIn);
+    onAnswer(call, comesIn);
   };
   const told = copied?.what === invitation ? copied : null;
   const says = told ? (told.ok ? "copied" : "notCopied") : alone ? "invite" : "anyone";
@@ -59,24 +59,7 @@ export function Door({
           : t(`karaoke.room.door.${says}`)}
       </p>
       {knock ? (
-        <div className={s.answers}>
-          <Button
-            size="sm"
-            className={s.dark}
-            aria-label={t("karaoke.room.door.noNamed", { name: knock.name })}
-            onClick={() => answer(false)}
-          >
-            {t("karaoke.room.door.no")}
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            aria-label={t("karaoke.room.door.yesNamed", { name: knock.name })}
-            onClick={() => answer(true)}
-          >
-            {t("karaoke.room.door.yes")}
-          </Button>
-        </div>
+        <Answers knock={knock} onAnswer={answer} />
       ) : (
         <Button
           size="sm"

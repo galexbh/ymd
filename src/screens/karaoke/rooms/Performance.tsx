@@ -17,6 +17,7 @@ import type { Scene } from "../stage/show";
 import { Theater } from "../stage/Theater";
 import { useStage } from "../stage/useStage";
 import { useStreak } from "../stage/useStreak";
+import { Answers } from "./Answers";
 import { leaveRoom, useAsk } from "./ask";
 import { hostOf, performerOf } from "./people";
 import { RoomPlayer, isGone } from "./player";
@@ -120,6 +121,13 @@ export function Performance({
     if ((await player.open(3)) && player.view.count !== null) player.countIn();
   };
   const giveUp = () => ask(api.roomPass());
+  /** somebody at the door, who only the host hears */
+  const knock = room.knocks.length > 0 ? room.knocks[0] : null;
+  const answer = (call: number, comesIn: boolean) => {
+    ask(comesIn ? api.roomAdmit(call) : api.roomRefuse(call));
+    // The button goes away with them, and the keys still have to work.
+    screen.current?.focus({ preventScroll: true });
+  };
   const skip = host && turn ? () => ask(api.roomSkip(turn.turn)) : null;
 
   const voice = mine ? volume.voice : others;
@@ -253,6 +261,9 @@ export function Performance({
     >
       <p className="visually-hidden" role="status">
         {said}
+      </p>
+      <p className="visually-hidden" role="status">
+        {knock && t("karaoke.room.door.knock", { name: knock.name })}
       </p>
       <Head
         title={song.title}
@@ -394,7 +405,15 @@ export function Performance({
             <Level singer={player} />
           </div>
         )}
-        <Queue turns={turns} at={at} begun={goes} away={away} me={me} faces={faces} />
+        {knock ? (
+          // In the place of the turns, so that neither the notes nor the lyrics move.
+          <div className={s.caller} data-testid="room-caller">
+            <span aria-hidden="true">{t("karaoke.room.door.knock", { name: knock.name })}</span>
+            <Answers knock={knock} onAnswer={answer} />
+          </div>
+        ) : (
+          <Queue turns={turns} at={at} begun={goes} away={away} me={me} faces={faces} />
+        )}
         {plays && turn && (
           <div className={cx(k.volumes, s.volumes)}>
             <Volume

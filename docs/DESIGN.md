@@ -254,7 +254,7 @@ While nobody sings, an online room is a still picture of the same paper: those w
 - Everything in it is also in the labels under it, in the same columns, with a word and an icon for how each one is. The keyboard does the same as the pointer: what is dragged can also be moved from the menu of each label.
 - A lit lamp is somebody who is ready, the shade is somebody who is missing the song, and only the shape is left of who lost the connection.
 - What there is to do is in one calm card below, and only one button stands out at a time: inviting, letting somebody in, choosing the song or beginning.
-- When somebody sings, it gives way to the stage, with the limits of above.
+- When somebody sings, it gives way to the stage, with the limits of above. Whoever calls at the door is then told in the footer, in the place of the turns: nothing covers the notes nor the lyrics, and the stage does not change its size.
 
 #### The window of characters
 Where each one chooses who acts for them. The characters are what one looks at, and the rest is as quiet as any dialog of ymd:

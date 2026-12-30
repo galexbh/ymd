@@ -354,6 +354,39 @@ describe("without connection", () => {
   });
 });
 
+describe("somebody at the door", () => {
+  it("is told to who sings, in the place of the turns, and the space bar still stops the song", async () => {
+    const room = await myTurn();
+    press("Empezar");
+    await wait(OPENS);
+    await room.others((rooms) => [
+      rooms.knock({ name: "Eva", character: null, sings: ["perfect"] }),
+      rooms.knock(),
+    ]);
+    const caller = within(stage()).getByTestId("room-caller");
+    expect(caller).toHaveTextContent("Eva quiere entrar");
+    expect(within(stage()).getAllByRole("status")[1]).toHaveTextContent("Eva quiere entrar");
+    const theTurns = () => screen.queryByRole("list", { name: "Turnos" });
+    expect(theTurns()).toBeNull();
+    act(() => button("Dejar entrar a Eva").focus());
+    press("Dejar entrar a Eva");
+    await wait(300);
+    expect(room.people().map((one) => one.name)).toContain("Eva");
+    // The next one who calls, with the keyboard back in the song.
+    expect(caller).toHaveTextContent("Noa quiere entrar");
+    expect(stage()).toHaveFocus();
+    expect(phase()).toBe("playing");
+    press("No dejar entrar a Noa");
+    await wait(300);
+    expect(room.people().map((one) => one.name)).not.toContain("Noa");
+    expect(screen.queryByTestId("room-caller")).toBeNull();
+    expect(theTurns()).toBeVisible();
+    key(" ");
+    await wait();
+    expect(phase()).toBe("paused");
+  });
+});
+
 describe("the results", () => {
   /** Luis and Sam sing at once; Ana does not. */
   async function results(guests = 2) {

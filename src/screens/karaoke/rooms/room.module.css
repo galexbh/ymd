@@ -208,12 +208,14 @@ button.tag {
   padding-inline: var(--space-3);
 }
 /* On the night, as the keys of the stage. */
-.ticket .dark {
+.ticket .dark,
+.answers .dark {
   border-color: transparent;
   background: var(--sing-control);
   color: var(--sing-ink);
 }
-.ticket .dark:hover {
+.ticket .dark:hover,
+.answers .dark:hover {
   background: var(--sing-control-hover);
 }
 .answers {

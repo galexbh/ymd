@@ -1116,7 +1116,6 @@
       },
       "pick": {
         "title": "Elegir la canción",
-        "hint": "Las que ya preparaste en Karaoke.",
         "voiceless": "No trae voz, así que no da puntos",
         "unknown": "Esa canción no sirve para una sala",
         "unknownHint": "Los demás no podrían encontrarla: es parte de un video, o no se sabe de qué sitio es.",
