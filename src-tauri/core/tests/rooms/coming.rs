@@ -86,8 +86,9 @@ async fn who_is_put_out_hears_nothing_more() {
     beto.rooms.leave().await;
     together_with(&ana, &invitation, &[&beto, &caro]).await;
     for ymd in [&ana, &beto, &caro] {
-        assert_eq!(names(&ymd.room()), ["Ana", "Beto", "Caro"]);
-        assert_eq!(ymd.room().invitation.is_some(), ymd.name == "Ana");
+        let room = ymd.until("everybody", |room| room.people.len() == 3).await;
+        assert_eq!(names(&room), ["Ana", "Beto", "Caro"]);
+        assert_eq!(room.invitation.is_some(), ymd.name == "Ana");
     }
 
     assert!(beto.rooms.put_out(2).is_err(), "only the host");
@@ -144,7 +145,9 @@ async fn another_invitation_leaves_out_who_was_at_the_door() {
         .await;
     ana.is_in().await;
     together_with(&ana, &new, &[&caro]).await;
-    assert_eq!(names(&beto.room()), ["Ana", "Beto", "Caro"]);
+    // Beto was there already, and hears of Caro on their own.
+    let room = beto.until("everybody", |room| room.people.len() == 3).await;
+    assert_eq!(names(&room), ["Ana", "Beto", "Caro"]);
     assert_eq!(server.cuts(), [""; 0]);
 }
 
