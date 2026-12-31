@@ -574,7 +574,8 @@ async fn a_foreign_answer_is_refused() {
         (format!("{asked}Sec-Fetch-Dest: iframe\r\n\r\n"), 403),
         (asked.replace(&host, "evil.example") + "\r\n", 403),
         (asked.replace("GET", "POST") + "\r\n", 405),
-        (format!("{asked}X: {}", "a".repeat(8 * 1024)), 431),
+        // More than is read: who says it still has to hear the answer.
+        (format!("{asked}X: {}", "a".repeat(1024 * 1024)), 431),
     ] {
         let (answered, _) = visit(&host, &request).expect("it is open");
         assert_eq!(answered, status, "{request}");

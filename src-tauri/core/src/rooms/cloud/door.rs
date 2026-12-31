@@ -95,7 +95,14 @@ impl Door {
         };
         let told = async {
             visitor.write_all(page.as_bytes()).await?;
-            visitor.shutdown().await
+            visitor.shutdown().await?;
+            // With something left to read, closing cuts the connection, and what was said may be
+            // lost. The answer does not wait for this.
+            if matches!(visit, Visit::Stranger(_)) {
+                let mut rest = [0; 1024];
+                while visitor.read(&mut rest).await? > 0 {}
+            }
+            std::io::Result::Ok(())
         };
         // The answer is as good if the browser does not wait for the page.
         let _ = tokio::time::timeout(PATIENCE, told).await;
