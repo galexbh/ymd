@@ -2,12 +2,15 @@
 import { create } from "zustand";
 import { api, toCommandError } from "../ipc/commands";
 import type { CommandError, FilesAdded, HistoryItem, MediaKind } from "../ipc/types";
+import { useAlbums } from "./albums";
 
 export const PAGE_SIZE = 20;
 
 interface HistoryState {
   search: string;
   kind: MediaKind | null;
+  /** the open album; null = the whole catalog */
+  album: number | null;
   page: number;
   items: HistoryItem[];
   total: number;
@@ -20,6 +23,7 @@ interface HistoryState {
   adding: number;
   setSearch: (s: string) => void;
   setKind: (k: MediaKind | null) => void;
+  setAlbum: (id: number | null) => void;
   setPage: (p: number) => void;
   refresh: () => Promise<void>;
   remove: (id: number) => Promise<void>;
@@ -34,6 +38,7 @@ let token = 0;
 export const useHistory = create<HistoryState>((set, get) => ({
   search: "",
   kind: null,
+  album: null,
   page: 0,
   items: [],
   total: 0,
@@ -50,6 +55,10 @@ export const useHistory = create<HistoryState>((set, get) => ({
     set({ kind, page: 0 });
     void get().refresh();
   },
+  setAlbum: (album) => {
+    set({ album, page: 0 });
+    void get().refresh();
+  },
   setPage: (page) => {
     set({ page: Math.max(0, page) });
     void get().refresh();
@@ -57,12 +66,13 @@ export const useHistory = create<HistoryState>((set, get) => ({
 
   refresh: async () => {
     const t = ++token;
-    const { search, kind, page } = get();
+    const { search, kind, album, page } = get();
     if (get().status !== "ready") set({ status: "loading" });
     try {
       const res = await api.historyQuery({
         search: search.trim() || null,
         kind,
+        album,
         limit: PAGE_SIZE,
         offset: page * PAGE_SIZE,
       });
@@ -84,18 +94,21 @@ export const useHistory = create<HistoryState>((set, get) => ({
 
   remove: async (id) => {
     await api.historyDelete(id);
+    void useAlbums.getState().load();
     await get().refresh();
   },
 
   clearAll: async () => {
     await api.historyClear();
     set({ page: 0 });
+    void useAlbums.getState().load();
     await get().refresh();
   },
 
   clearMissing: async () => {
     await api.historyClearMissing();
     set({ page: 0 });
+    void useAlbums.getState().load();
     await get().refresh();
   },
 
@@ -106,8 +119,9 @@ export const useHistory = create<HistoryState>((set, get) => ({
       if (!added) return null;
       const { items, already } = added;
       const [found, ...others] = already;
-      if (items.length > 0) set({ search: "", kind: null, page: 0 });
-      else if (found && others.length === 0) set({ search: found.title, kind: null, page: 0 });
+      const all = { kind: null, album: null, page: 0 };
+      if (items.length > 0) set({ ...all, search: "" });
+      else if (found && others.length === 0) set({ ...all, search: found.title });
       void get().refresh();
       return added;
     } finally {
@@ -121,6 +135,7 @@ export function resetHistoryStore() {
   useHistory.setState({
     search: "",
     kind: null,
+    album: null,
     page: 0,
     items: [],
     total: 0,

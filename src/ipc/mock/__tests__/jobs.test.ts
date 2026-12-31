@@ -76,7 +76,13 @@ describe("mock backend — jobs", () => {
     expect(done.filepath).toMatch(/^C:\\Users\\ana\\Videos\\.+\.mp4$/);
     expect(done.finishedAt).not.toBeNull();
 
-    const page = await api.historyQuery({ search: null, kind: null, limit: 1, offset: 0 });
+    const page = await api.historyQuery({
+      search: null,
+      kind: null,
+      album: null,
+      limit: 1,
+      offset: 0,
+    });
     expect(page.items[0].filepath).toBe(done.filepath);
   });
 
@@ -218,7 +224,13 @@ describe("mock backend — jobs", () => {
     await t.clock.advanceAsync(120_000, 250);
     const indexes = new Set(t.updates.map((u) => u.playlistIndex));
     expect(indexes).toEqual(new Set([1, 2, 3]));
-    const page = await api.historyQuery({ search: null, kind: "audio", limit: 3, offset: 0 });
+    const page = await api.historyQuery({
+      search: null,
+      kind: "audio",
+      album: null,
+      limit: 3,
+      offset: 0,
+    });
     expect(page.items.map((i) => i.title).sort()).toEqual(
       [probe.entries[1].title, probe.entries[4].title, probe.entries[6].title].sort(),
     );
@@ -305,6 +317,7 @@ describe("mock backend — probe", () => {
     const page = await api.historyQuery({
       search: String(job.seq).padStart(6, "0"),
       kind: null,
+      album: null,
       limit: 10,
       offset: 0,
     });
@@ -313,6 +326,7 @@ describe("mock backend — probe", () => {
     const bare = await api.historyQuery({
       search: String(job.seq),
       kind: null,
+      album: null,
       limit: 10,
       offset: 0,
     });

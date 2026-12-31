@@ -47,4 +47,16 @@ describe("mock backend: the address picks the settings it starts with", () => {
     expect(await api.roomServer()).toMatchObject(server);
     backend.dispose();
   });
+
+  it.each([
+    ["/", 0],
+    ["/?albums=some", 4],
+    ["/?albums=many", 14],
+    ["/?albums=bogus", 0],
+  ])("%s", async (address, albums) => {
+    window.history.replaceState(null, "", address);
+    const backend = bootMock();
+    expect(await api.albumsList()).toHaveLength(albums);
+    backend.dispose();
+  });
 });

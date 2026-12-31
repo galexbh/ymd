@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 
 /// From the base up. A module uses those of its own layer and of the ones below it.
 const LAYERS: [&[&str]; 6] = [
-    &["model", "open_url", "paths", "process", "timers", "tmp"],
+    &[
+        "model", "open_url", "paths", "process", "text", "timers", "tmp",
+    ],
     &["diagnostics", "settings"],
     &["deps", "ytdlp"],
     &["addon", "auth", "history"],

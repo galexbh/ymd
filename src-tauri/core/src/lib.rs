@@ -33,6 +33,7 @@ pub mod rooms;
 pub mod separate;
 pub mod settings;
 pub mod telegram;
+pub mod text;
 pub mod timers;
 pub mod tmp;
 pub mod transcribe;

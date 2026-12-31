@@ -12,6 +12,8 @@ export interface OpenOptions {
   braveClosed?: boolean;
   /** Cookie bridge: `none` = registered, nothing synced (default); `synced`; `nobridge`. */
   ext?: "none" | "synced" | "outdated" | "nobridge";
+  /** The albums that there are: four, or more than fit in a line. */
+  albums?: "none" | "some" | "many";
   /** Karaoke with some songs that are ready. */
   karaoke?: "songs";
   /** The server of the online rooms. */
@@ -38,6 +40,7 @@ export async function openApp(page: Page, opts: OpenOptions = {}): Promise<void>
     rooms: opts.rooms ?? "none",
     cloudflare: opts.cloudflare ?? "copy",
     people: opts.lively ? "lively" : "quiet",
+    albums: opts.albums ?? "none",
     ...(opts.karaoke && { karaoke: opts.karaoke }),
   });
   await page.goto(`/?${params.toString()}`);

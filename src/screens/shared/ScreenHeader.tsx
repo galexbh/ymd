@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useNav } from "../../store/nav";
 import { IconButton } from "../../ui";
@@ -23,6 +23,8 @@ export interface ScreenHeaderProps {
   end?: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
+  /** the title, to give it the focus when what had it goes */
+  headingRef?: Ref<HTMLHeadingElement>;
 }
 
 /** Page heading; receives focus after in-app navigation so screen readers land on it. */
@@ -33,8 +35,10 @@ export function ScreenHeader({
   end,
   description,
   actions,
+  headingRef,
 }: ScreenHeaderProps) {
   const ref = useRef<HTMLHeadingElement>(null);
+  useImperativeHandle(headingRef, () => ref.current!, []);
   const seq = useNav((n) => n.seq);
   useEffect(() => {
     if (seq > 0 && !document.activeElement?.closest("[data-keep-focus]")) {

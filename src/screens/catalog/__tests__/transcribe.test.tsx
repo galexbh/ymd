@@ -58,7 +58,11 @@ describe("Transcribir", () => {
     const { user, video, song, gone } = app;
     const menu = await openMore(app, gone.title);
     const names = within(menu).getAllByRole("menuitem");
-    expect(names.map((i) => i.textContent)).toEqual(["Volver a descargar", "Borrar del catálogo"]);
+    expect(names.map((i) => i.textContent)).toEqual([
+      "Agregar a un álbum",
+      "Volver a descargar",
+      "Borrar del catálogo",
+    ]);
     await user.keyboard("{Escape}");
 
     await choose(app, video.title, "Transcribir");

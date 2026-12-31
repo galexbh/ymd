@@ -13,6 +13,7 @@
 // of the website uses them. Read from the URL only.
 // `?karaoke=songs` starts with the add-on installed and some songs that are ready.
 // `?own=files` puts in the catalog some files of the person, without a link.
+// `?albums=some|many` starts with some albums, or with more than fit in a line.
 // `?rooms=ready|outdated` starts with a server for the online rooms (default `none`), and
 // `?cloudflare=button` with a ymd that Cloudflare knows, so nobody has to copy a permission. In a
 // room the others do things by themselves; with `?people=quiet`, only what they are told.
@@ -43,6 +44,7 @@ const THEMES: ThemeMode[] = ["light", "dark"];
 const LANGUAGES: Language[] = ["es", "en"];
 const TELEGRAM: TelegramStage[] = ["off", "unlinked", "on"];
 const SERVERS = ["none", "ready", "outdated"] as const;
+const ALBUMS = ["none", "some", "many"] as const;
 const API: TelegramApi[] = ["off", "on", "refused"];
 
 function readParam(name: string): string | null {
@@ -93,6 +95,7 @@ export function bootMock(): MockBackend {
     clipboard: url.get("clipboard"),
     karaoke: readParam("karaoke") === "songs" ? "songs" : "empty",
     ownFiles: readParam("own") === "files",
+    albums: ALBUMS.find((albums) => albums === readParam("albums")),
     rooms: {
       server: SERVERS.find((server) => server === readParam("rooms")),
       signsIn: readParam("cloudflare") === "button",

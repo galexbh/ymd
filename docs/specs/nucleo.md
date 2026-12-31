@@ -23,7 +23,7 @@ Cada módulo del núcleo usa los de su capa o los de abajo, y nunca en círculo:
 | 4. Servicios     | `auth`, `history`, `addon`                                       |
 | 3. Herramientas  | `ytdlp`, `deps`                                                  |
 | 2. Configuración | `settings`, `diagnostics`                                        |
-| 1. Base          | `model`, `paths`, `process`, `tmp`, `timers`, `open_url`         |
+| 1. Base          | `model`, `paths`, `process`, `text`, `tmp`, `timers`, `open_url` |
 
 `rooms`, las salas en línea, usa `karaoke` para cantar y para oír, y `karaoke` no sabe que hay salas.
 

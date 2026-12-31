@@ -4,6 +4,7 @@ use super::{blocking, App};
 use crate::diagnostics::export::{self, InfoInput};
 use crate::model::CmdResult;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 impl App {
@@ -19,6 +20,8 @@ impl App {
         }
         let report = self.tools_report(false).await.ok();
         let settings = self.core.settings();
+        let history = Arc::clone(&self.core.history);
+        let albums = blocking(move || history.count_albums()).await.ok();
         let info = export::info_text(&InfoInput {
             app_version: env!("CARGO_PKG_VERSION"),
             os: std::env::consts::OS,
@@ -27,6 +30,7 @@ impl App {
             locale: self.core.shell.locale(),
             settings: &settings,
             deps: report.as_ref(),
+            albums,
         });
         let logs = self.core.paths().logs_dir();
         let out =

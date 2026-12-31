@@ -604,6 +604,14 @@ pub enum ErrorCode {
     TooManyFiles,
     /// The disk of the file, or that of one before it, does not answer.
     DiskUnreachable,
+    /// There is nothing to read in the name of an album.
+    AlbumNameInvalid,
+    /// Another album has that name.
+    AlbumNameTaken,
+    /// The album was deleted.
+    AlbumGone,
+    /// There are as many albums as there can be.
+    TooManyAlbums,
     /// The file has no captions that can be used and the transcriber is not installed.
     TranscriberMissing,
     /// The transcriber does not know the language that is spoken.
@@ -823,6 +831,8 @@ pub struct HistoryItem {
     pub exists: bool,
     /// It has a transcript, and the text file is still there.
     pub transcript: bool,
+    /// The albums it is in, by their `Album::id`.
+    pub albums: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -830,6 +840,9 @@ pub struct HistoryItem {
 pub struct HistoryQuery {
     pub search: Option<String>,
     pub kind: Option<MediaKind>,
+    /// Only what is in this album. One that was deleted has nothing.
+    #[serde(default)]
+    pub album: Option<i64>,
     pub limit: u32,
     pub offset: u32,
 }
@@ -839,6 +852,28 @@ pub struct HistoryQuery {
 pub struct HistoryPage {
     pub items: Vec<HistoryItem>,
     pub total: u64,
+}
+
+/// Some entries of the catalog with a name. It is only a note: their files stay where they are, and
+/// one can be in several.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Album {
+    pub id: i64,
+    pub name: String,
+    pub count: u64,
+    /// The thumbnail of the newest of its entries that has one.
+    pub cover: Option<String>,
+}
+
+/// Which albums some entries go in, and which ones they leave. All of it is done, or nothing.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumItemsChange {
+    /// `HistoryItem::id`. One that is no longer there is left out.
+    pub item_ids: Vec<i64>,
+    pub add: Vec<i64>,
+    pub remove: Vec<i64>,
 }
 
 /// What became of the files that the person chose to add to the catalog.
@@ -2254,6 +2289,7 @@ pub const EVT_FILES_DROPPED: &str = "files://dropped";
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+    use serde_json::json;
 
     #[test]
     fn the_detail_of_an_error_does_not_say_whose_it_is() {
@@ -2263,5 +2299,32 @@ mod tests {
         assert_eq!(CommandError::from(e).detail, why);
         let e = CommandError::new(ErrorCode::DiskFull, r"C:\Users\ana\ymd\a");
         assert_eq!(e.detail, r"~\ymd\a");
+    }
+
+    /// As `src/ipc/types.ts` has them.
+    #[test]
+    fn the_window_says_the_albums_with_these_names() {
+        let change = json!({ "itemIds": [1], "add": [2], "remove": [3] });
+        let change: AlbumItemsChange = serde_json::from_value(change).unwrap();
+        assert_eq!(
+            (change.item_ids, change.add, change.remove),
+            (vec![1], vec![2], vec![3])
+        );
+        let query = json!({ "search": null, "kind": null, "album": 4, "limit": 1, "offset": 0 });
+        let query: HistoryQuery = serde_json::from_value(query).unwrap();
+        assert_eq!(query.album, Some(4));
+        let codes = [
+            ErrorCode::AlbumNameInvalid,
+            ErrorCode::AlbumNameTaken,
+            ErrorCode::AlbumGone,
+            ErrorCode::TooManyAlbums,
+        ];
+        let said = json!([
+            "album_name_invalid",
+            "album_name_taken",
+            "album_gone",
+            "too_many_albums"
+        ]);
+        assert_eq!(serde_json::to_value(codes).unwrap(), said);
     }
 }

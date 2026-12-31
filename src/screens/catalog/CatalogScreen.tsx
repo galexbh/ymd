@@ -1,5 +1,14 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import {
+  Album as AlbumIcon,
   AudioLines,
   BrushCleaning,
   Captions,
@@ -14,7 +23,11 @@ import {
   FolderOpen,
   Languages,
   Library,
+  ListMinus,
+  ListPlus,
   MicVocal,
+  Pencil,
+  Plus,
   Search,
   SearchX,
   Send,
@@ -64,11 +77,13 @@ import {
   formatEta,
   formatFiledDate,
   formatPercent,
+  useToasts,
   type MenuItem,
 } from "../../ui";
 import { currentLocale } from "../../i18n";
 import { openItem, showInFolder } from "../../app/native";
-import { api } from "../../ipc/commands";
+import { api, toCommandError } from "../../ipc/commands";
+import { useAlbums } from "../../store/albums";
 import { PAGE_SIZE, useHistory } from "../../store/history";
 import { useNav } from "../../store/nav";
 import { useReceive } from "../../store/receive";
@@ -86,6 +101,8 @@ import { PrepareDialog } from "../karaoke/PrepareDialog";
 import { PrepNotice } from "../karaoke/PrepNotice";
 import { focusUrlField } from "../receive/ingest";
 import { useAddFiles } from "./added";
+import { AlbumNameDialog, DeleteAlbumDialog, ItemAlbumsDialog } from "./AlbumDialogs";
+import { AlbumStrip } from "./AlbumStrip";
 import { AddonNotice, ConflictNotice, InCatalogNotice } from "./Notices";
 import { SeparateDialog } from "./SeparateDialog";
 import { SeparationNotice } from "./SeparationNotice";
@@ -101,10 +118,20 @@ export function CatalogScreen() {
   const [query, setQuery] = useState(h.search);
   const [confirm, setConfirm] = useState<"all" | "missing" | null>(null);
   const [clearing, setClearing] = useState(false);
+  const albums = useAlbums((st) => st.albums);
+  const album = albums?.find((one) => one.id === h.album);
+  const [asking, setAsking] = useState<"create" | "rename" | "delete" | null>(null);
 
   useEffect(() => {
     void useHistory.getState().refresh();
+    void useAlbums.getState().load();
   }, []);
+
+  // An album that is gone has nothing to show.
+  const isGone = h.album !== null && albums !== null && !album;
+  useEffect(() => {
+    if (isGone) useHistory.getState().setAlbum(null);
+  }, [isGone]);
 
   // debounce the search box
   useEffect(() => {
@@ -123,7 +150,7 @@ export function CatalogScreen() {
 
   const missingOnly = confirm === "missing";
   const filtered = !!h.search.trim() || h.kind !== null;
-  const isEmpty = h.status === "ready" && h.items.length === 0 && !filtered;
+  const isEmpty = h.status === "ready" && h.items.length === 0 && !filtered && h.album === null;
 
   const add = useAddFiles();
   // Nobody can press it while it works, and with the first file it goes from the card to the header:
@@ -149,35 +176,82 @@ export function CatalogScreen() {
       {t("catalog.add.action")}
     </Button>
   );
+
+  // What had the focus goes when an album is left, and «Nuevo álbum» moves with the first one.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const newRef = useRef<HTMLButtonElement>(null);
+  const focusOn = useRef<"heading" | "new" | null>(null);
+  useEffect(() => {
+    // Nothing gets it under a dialog.
+    if (asking) return;
+    const isLost = document.activeElement === document.body;
+    if (focusOn.current === "heading") heading.current?.focus({ preventScroll: true });
+    else if (focusOn.current === "new" && isLost) newRef.current?.focus();
+    focusOn.current = null;
+  }, [h.album, asking]);
+  const leave = () => {
+    focusOn.current = "heading";
+    h.setAlbum(null);
+  };
+  const newAlbum = (
+    <Button
+      ref={newRef}
+      variant="ghost"
+      leadingIcon={Plus}
+      data-testid="album-new"
+      onClick={() => setAsking("create")}
+    >
+      {t("catalog.album.new")}
+    </Button>
+  );
   const first = h.page * PAGE_SIZE;
   const last = Math.min(h.total, first + h.items.length);
 
   return (
     <div className={screen.screen}>
       <ScreenHeader
-        title={t("nav.catalog")}
-        description={t("catalog.description")}
+        headingRef={heading}
+        title={album?.name ?? t("nav.catalog")}
+        back={album && { label: t("catalog.album.back"), onClick: leave }}
+        description={
+          album
+            ? album.count > 0
+              ? t("catalog.album.about", { count: album.count })
+              : t("catalog.album.aboutEmpty")
+            : t("catalog.description")
+        }
         actions={
-          <>
-            {h.missing > 0 && (
+          album ? (
+            <>
+              <Button variant="ghost" leadingIcon={Pencil} onClick={() => setAsking("rename")}>
+                {t("catalog.album.rename")}
+              </Button>
+              <Button variant="ghost" leadingIcon={Trash2} onClick={() => setAsking("delete")}>
+                {t("catalog.album.delete")}
+              </Button>
+            </>
+          ) : (
+            <>
+              {h.missing > 0 && (
+                <Button
+                  variant="ghost"
+                  leadingIcon={BrushCleaning}
+                  onClick={() => setConfirm("missing")}
+                >
+                  {t("catalog.clearMissing", { count: h.missing })}
+                </Button>
+              )}
               <Button
                 variant="ghost"
-                leadingIcon={BrushCleaning}
-                onClick={() => setConfirm("missing")}
+                leadingIcon={Trash2}
+                disabled={h.total === 0 && !filtered}
+                onClick={() => setConfirm("all")}
               >
-                {t("catalog.clearMissing", { count: h.missing })}
+                {t("catalog.clearAll")}
               </Button>
-            )}
-            <Button
-              variant="ghost"
-              leadingIcon={Trash2}
-              disabled={h.total === 0 && !filtered}
-              onClick={() => setConfirm("all")}
-            >
-              {t("catalog.clearAll")}
-            </Button>
-            {!isEmpty && addButton}
-          </>
+              {!isEmpty && addButton}
+            </>
+          )
         }
       />
 
@@ -203,13 +277,29 @@ export function CatalogScreen() {
             { value: "audio", label: t("receive.audio"), icon: AudioLines },
           ]}
         />
+        {albums?.length === 0 && newAlbum}
       </div>
+
+      {albums && albums.length > 0 && (
+        <AlbumStrip albums={albums} open={h.album} onOpen={h.setAlbum}>
+          {newAlbum}
+        </AlbumStrip>
+      )}
 
       {h.status === "error" && h.error && (
         <ErrorNotice
           code={h.error.code}
           detail={h.error.detail}
-          actions={[{ label: t("common.retry"), primary: true, onClick: () => void h.refresh() }]}
+          actions={[
+            {
+              label: t("common.retry"),
+              primary: true,
+              onClick: () => {
+                void h.refresh();
+                void useAlbums.getState().load();
+              },
+            },
+          ]}
         />
       )}
 
@@ -219,6 +309,18 @@ export function CatalogScreen() {
         filtered ? (
           <EmptyState icon={SearchX} title={t("catalog.noResults.title")}>
             <p>{t("catalog.noResults.body")}</p>
+          </EmptyState>
+        ) : h.album !== null ? (
+          <EmptyState
+            icon={AlbumIcon}
+            title={t("catalog.album.empty.title")}
+            actions={
+              <Button variant="secondary" onClick={leave}>
+                {t("catalog.album.back")}
+              </Button>
+            }
+          >
+            <p>{t("catalog.album.empty.body")}</p>
           </EmptyState>
         ) : (
           <EmptyState
@@ -245,7 +347,7 @@ export function CatalogScreen() {
       ) : (
         h.items.length > 0 && (
           <>
-            <Ledger caption={t("nav.catalog")} data-testid="catalog-ledger">
+            <Ledger caption={album?.name ?? t("nav.catalog")} data-testid="catalog-ledger">
               <LedgerHead>
                 <tr>
                   <LedgerHeaderCell>{t("catalog.col.title")}</LedgerHeaderCell>
@@ -264,7 +366,7 @@ export function CatalogScreen() {
               </LedgerHead>
               <LedgerBody>
                 {h.items.map((item) => (
-                  <CatalogRow key={item.id} item={item} />
+                  <CatalogRow key={item.id} item={item} album={h.album} />
                 ))}
               </LedgerBody>
             </Ledger>
@@ -324,6 +426,25 @@ export function CatalogScreen() {
             : t("catalog.confirm.body")}
         </p>
       </Dialog>
+      {(asking === "create" || (asking === "rename" && album)) && (
+        <AlbumNameDialog
+          album={asking === "rename" ? album : undefined}
+          onClose={() => {
+            focusOn.current = "new";
+            setAsking(null);
+          }}
+        />
+      )}
+      {asking === "delete" && album && (
+        <DeleteAlbumDialog
+          album={album}
+          onClose={() => setAsking(null)}
+          onDeleted={() => {
+            setAsking(null);
+            leave();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -658,12 +779,26 @@ const isStopped = <T extends { stage: string }>(
 ): run is T & { stage: "error" | "conflict" } =>
   run?.stage === "error" || run?.stage === "conflict";
 
-function CatalogRow({ item }: { item: HistoryItem }) {
+/** Gives the focus of a row that goes, out of its album or of the catalog, to the one next to it. */
+function useFocusAfter(menu: RefObject<HTMLButtonElement | null>) {
+  useLayoutEffect(() => {
+    const button = menu.current;
+    return () => {
+      if (!button || document.activeElement !== button) return;
+      const all = [...document.querySelectorAll<HTMLElement>("tbody [aria-haspopup=menu]")];
+      const at = all.indexOf(button);
+      (all[at + 1] ?? all[at - 1] ?? document.querySelector("h1"))?.focus();
+    };
+  }, [menu]);
+}
+
+function CatalogRow({ item, album }: { item: HistoryItem; album: number | null }) {
   const { t } = useTranslation();
   const locale = currentLocale();
   const columns = useColumns();
   const menu = useRef<HTMLButtonElement>(null);
   const backToRow = () => menu.current?.focus();
+  useFocusAfter(menu);
   // Without the add-on nothing of it shows.
   const separator = useDeps((st) => isPresent(depById(st.report, "separator")));
   const transcript = useTranscripts((st) => st.byItem[item.id]);
@@ -679,7 +814,9 @@ function CatalogRow({ item }: { item: HistoryItem }) {
   const karaoke = useDeps((st) => hasKaraoke(st.report));
   const song = useKaraoke((st) => st.songs?.find((one) => one.itemId === item.id));
   const prep = useKaraoke((st) => st.byItem[item.id]);
-  const [asking, setAsking] = useState<"transcript" | "separation" | "karaoke" | null>(null);
+  const [asking, setAsking] = useState<"transcript" | "separation" | "karaoke" | "albums" | null>(
+    null,
+  );
   const transcribing = transcript && !isStopped(transcript) ? transcript : null;
   const separating = separation && !isStopped(separation) ? separation : null;
   const sending = send && !isStopped(send) ? send : null;
@@ -713,6 +850,15 @@ function CatalogRow({ item }: { item: HistoryItem }) {
   const sing = () => {
     if (song) useNav.getState().openSong(toReview(song) ? "lyrics" : "before", item.id);
     else setAsking("karaoke");
+  };
+  const takeOut = async (id: number) => {
+    try {
+      await useAlbums.getState().change({ itemIds: [item.id], add: [], remove: [id] });
+      await useHistory.getState().refresh();
+    } catch (e) {
+      const { code, detail } = toCommandError(e);
+      useToasts.getState().push({ tone: "error", title: t(`error.${code}.title`), body: detail });
+    }
   };
   const { title } = item;
   const tooLarge = telegram && item.size !== null && item.size > telegram.fileLimit;
@@ -767,6 +913,12 @@ function CatalogRow({ item }: { item: HistoryItem }) {
               .send(item.id)
               .catch(() => {}),
         },
+    { label: t("catalog.album.add"), icon: ListPlus, onSelect: () => setAsking("albums") },
+    album !== null && {
+      label: t("catalog.album.remove"),
+      icon: ListMinus,
+      onSelect: () => void takeOut(album),
+    },
     url !== null && {
       label: t("catalog.redownload"),
       icon: Download,
@@ -882,6 +1034,7 @@ function CatalogRow({ item }: { item: HistoryItem }) {
           onClose={() => setAsking(null)}
         />
         <PrepareDialog item={asking === "karaoke" ? item : null} onClose={() => setAsking(null)} />
+        {asking === "albums" && <ItemAlbumsDialog item={item} onClose={() => setAsking(null)} />}
       </LedgerCell>
     </LedgerRow>
   );

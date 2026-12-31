@@ -320,6 +320,14 @@ export type ErrorCode =
   | "too_many_files"
   /** the disk of the file, or that of one before it, does not answer */
   | "disk_unreachable"
+  /** there is nothing to read in the name of an album */
+  | "album_name_invalid"
+  /** another album has that name */
+  | "album_name_taken"
+  /** the album was deleted */
+  | "album_gone"
+  /** there are as many albums as there can be */
+  | "too_many_albums"
   /** no captions that can be used, and the transcriber is not installed */
   | "transcriber_missing"
   /** the transcriber does not know the language that is spoken */
@@ -485,11 +493,15 @@ export interface HistoryItem {
   exists: boolean;
   /** it has a transcript, and the text file is still there */
   transcript: boolean;
+  /** the albums it is in, by their `Album.id` */
+  albums: number[];
 }
 
 export interface HistoryQuery {
   search: string | null;
   kind: MediaKind | null;
+  /** only what is in this album; one that was deleted has nothing */
+  album: number | null;
   limit: number;
   offset: number;
 }
@@ -497,6 +509,24 @@ export interface HistoryQuery {
 export interface HistoryPage {
   items: HistoryItem[];
   total: number;
+}
+
+/** Some entries of the catalog with a name. It is only a note: their files stay where they are, and
+ * one can be in several. */
+export interface Album {
+  id: number;
+  name: string;
+  count: number;
+  /** the thumbnail of the newest of its entries that has one */
+  cover: string | null;
+}
+
+/** Which albums some entries go in, and which ones they leave: all of it, or nothing. */
+export interface AlbumItemsChange {
+  /** `HistoryItem.id`; one that is no longer there is left out */
+  itemIds: number[];
+  add: number[];
+  remove: number[];
 }
 
 /** What became of the files that the person chose to add to the catalog. */

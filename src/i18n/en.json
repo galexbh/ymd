@@ -153,6 +153,22 @@
       "title": "The file’s drive doesn’t respond",
       "action": "Check that it is connected and try again."
     },
+    "album_name_invalid": {
+      "title": "Type a name",
+      "action": "The name of an album has between 1 and 60 characters."
+    },
+    "album_name_taken": {
+      "title": "There is already an album with that name",
+      "action": "Choose another name."
+    },
+    "album_gone": {
+      "title": "That album no longer exists",
+      "action": "Choose another album."
+    },
+    "too_many_albums": {
+      "title": "There is no room for more albums",
+      "action": "Delete one to create another."
+    },
     "transcriber_missing": {
       "title": "The Transcriber is missing",
       "action": "Install it in Add-ons and transcribe the file again."
@@ -690,6 +706,38 @@
         "disk_unreachable_other": "The drive doesn’t respond: {{names}} couldn’t be read.",
         "unknown_one": "{{names}} couldn’t be read.",
         "unknown_other": "{{names}} couldn’t be read."
+      }
+    },
+    "album": {
+      "list": "Albums",
+      "new": "New album",
+      "all": "View all",
+      "allNamed": "View all albums",
+      "search": "Search for an album",
+      "none": "No album matches.",
+      "back": "Whole catalog",
+      "files_one": "{{count}} file",
+      "files_other": "{{count}} files",
+      "about_one": "{{count}} file. It stays in its folder.",
+      "about_other": "{{count}} files. They stay in their folder.",
+      "aboutEmpty": "It has no files yet.",
+      "name": "Name",
+      "create": "Create",
+      "save": "Save",
+      "created": "Album created: {{name}}",
+      "how": "Add files from the ⋯ menu of their row.",
+      "rename": "Rename",
+      "delete": "Delete album",
+      "add": "Add to an album",
+      "remove": "Remove from this album",
+      "stays": "The file stays in its folder.",
+      "confirm": {
+        "title": "Delete “{{name}}”?",
+        "body": "Its files stay in the catalog and in your folders."
+      },
+      "empty": {
+        "title": "This album is empty",
+        "body": "Add files from the ⋯ menu of their row in the catalog."
       }
     },
     "pages": "Catalog pages",

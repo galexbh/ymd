@@ -4,6 +4,7 @@ import { setupI18n } from "../../i18n";
 import { events } from "../../ipc/events";
 import { installMockBackend } from "../../ipc/mock";
 import type { Job } from "../../ipc/types";
+import { useAlbums } from "../../store/albums";
 import { useHistory } from "../../store/history";
 import { useNav } from "../../store/nav";
 import { useToasts } from "../../ui";
@@ -43,18 +44,40 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("announce (a download was filed)", () => {
   it("re-queries the catalog only while it is on screen", () => {
-    useHistory.setState({ status: "ready" });
     const refresh = vi.fn(async () => {});
-    useHistory.setState({ refresh });
+    const load = vi.fn(async () => {});
+    useHistory.setState({ status: "ready", refresh });
+    useAlbums.setState({ load });
 
     useNav.getState().navigate("receive");
     announce(job("done"), job("downloading"));
     expect(refresh).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
     expect(useToasts.getState().toasts).toHaveLength(1);
 
     useNav.getState().navigate("catalog");
     announce({ ...job("done"), id: "k" }, { ...job("downloading"), id: "k" });
     expect(refresh).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  // A list that stops may have filed some, and what is on its way has not.
+  it.each([
+    ["error", 1],
+    ["paused", 1],
+    ["canceled", 1],
+    ["merging", 0],
+    ["downloading", 0],
+  ] as const)("asks for the catalog and the albums again: %s", (stage, times) => {
+    const refresh = vi.fn(async () => {});
+    const load = vi.fn(async () => {});
+    useHistory.setState({ status: "ready", refresh });
+    useAlbums.setState({ load });
+    useNav.getState().navigate("catalog");
+    announce(job(stage), job("downloading"));
+    expect(refresh).toHaveBeenCalledTimes(times);
+    expect(load).toHaveBeenCalledTimes(times);
+    expect(useToasts.getState().toasts).toEqual([]);
   });
 });
 

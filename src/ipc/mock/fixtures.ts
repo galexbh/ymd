@@ -788,6 +788,7 @@ export function seedHistory(now: number, platform: MockPlatform): HistoryItem[] 
       completedAt: new Date(t).toISOString(),
       exists: ![3, 9, 16, 21].includes(i),
       transcript: i === 2,
+      albums: [],
     };
   });
 }
@@ -967,6 +968,7 @@ export function ownEntry(
     completedAt: new Date(when).toISOString(),
     exists: true,
     transcript: false,
+    albums: [],
   };
 }
 
@@ -984,6 +986,51 @@ export function seedOwnFiles(now: number, platform: MockPlatform, count: number)
     ownEntry(file, count + files.length - i, now - (i + 1) * 60_000, platform),
   );
 }
+
+/** The albums of `albums: "some"`, and what is in each one: titles of the catalog. One that is not
+ * there is left out, as the files of the person without `ownFiles`. */
+export const ALBUM_SEED: { name: string; titles: string[] }[] = [
+  {
+    name: "Para cantar",
+    titles: [
+      "Rainy Lo-Fi Beats to Study To",
+      "Live at the Blue Room (Full Set)",
+      "Morning Jazz Café",
+      "Canciones de cuna para dormir",
+      "Synthwave Night Drive Mix",
+      "Marimba tradicional — en vivo",
+    ],
+  },
+  {
+    name: "Documentales",
+    titles: [
+      "Conferencia: El futuro de la banca digital",
+      "Volcanes de Centroamérica desde el aire",
+      "Building a Tiny Cabin in the Woods",
+      "Drone Footage: Roatán Reef 4K",
+      "Documental: la ruta del café",
+    ],
+  },
+  {
+    name: "Curso de cocina",
+    titles: ["Cómo hacer pan de masa madre en casa", "Receta: baleadas hondureñas auténticas"],
+  },
+  { name: "Familia", titles: ["Cumpleaños de Ana"] },
+];
+
+/** With `albums: "many"` there are these too: more than fit in the strip. */
+export const MORE_ALBUMS = [
+  "Árboles y jardín",
+  "Boda de Ana y Luis",
+  "Charlas",
+  "Ejercicio",
+  "Inglés",
+  "Los viajes de la familia por Centroamérica en bicicleta",
+  "Música para trabajar",
+  "Programación",
+  "Recetas",
+  "Zumba",
+];
 
 /** The catalog entry `n` of a song that was downloaded then. */
 export function songEntry(
@@ -1011,5 +1058,6 @@ export function songEntry(
     completedAt: new Date(when).toISOString(),
     exists: !gone,
     transcript: false,
+    albums: [],
   };
 }

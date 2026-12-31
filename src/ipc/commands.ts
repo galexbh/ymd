@@ -1,6 +1,8 @@
 // Typed wrappers for every Tauri command. The only place `invoke` is called.
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  Album,
+  AlbumItemsChange,
   Browser,
   BrowserInfo,
   CharacterTrial,
@@ -117,6 +119,14 @@ export const api = {
   historyClearMissing: () => invoke<void>("history_clear_missing"),
   /** the newest entry of each kind that holds each video whole, with its file still there */
   historyOwned: (videos: MediaRef[]) => invoke<OwnedItem[]>("history_owned", { videos }),
+  /** in no order that means something: `store/albums.ts` puts them in the one of the language */
+  albumsList: () => invoke<Album[]>("albums_list"),
+  /** the name comes back clean: in one line, without what cannot be seen and with its limit */
+  albumCreate: (name: string) => invoke<Album>("album_create", { name }),
+  albumRename: (id: number, name: string) => invoke<void>("album_rename", { id, name }),
+  /** its entries stay in the catalog */
+  albumDelete: (id: number) => invoke<void>("album_delete", { id }),
+  albumItemsChange: (change: AlbumItemsChange) => invoke<void>("album_items_change", { change }),
   /** asks for sounds and videos of the person and adds them; null when the dialog is cancelled. Which
    * ones, only the dialog says */
   filesAdd: () => invoke<FilesAdded | null>("files_add"),
