@@ -592,6 +592,8 @@ pub enum ErrorCode {
     FileChanged,
     /// The folder of the file does not accept new files.
     FolderNotWritable,
+    /// What it makes would take the place of a file of the catalog: `conflicts` of the run says which.
+    InCatalog,
     /// The file has no captions that can be used and the transcriber is not installed.
     TranscriberMissing,
     /// The transcriber does not know the language that is spoken.
@@ -796,7 +798,8 @@ pub struct HistoryItem {
     pub seq: Option<u64>,
     /// Preset id, so builtin presets can be shown translated; `None` before v2.
     pub preset_id: Option<String>,
-    pub url: String,
+    /// Page it was downloaded from; `None` for a file of the person, that no site has.
+    pub url: Option<String>,
     pub title: String,
     pub filepath: String,
     pub kind: MediaKind,
@@ -934,7 +937,7 @@ pub struct TranscriptJob {
     pub only_video: bool,
     /// With `TranslatorMissing`: `translator_install` gets it.
     pub missing: Option<MissingModels>,
-    /// Names (never paths) of the files in the way, in `Conflict`.
+    /// Names (never paths) of the files in the way, in `Conflict` or with `InCatalog`.
     pub conflicts: Vec<String>,
     pub error: Option<JobError>,
 }
@@ -1003,7 +1006,7 @@ pub struct SeparationJob {
     pub eta: Option<u64>,
     /// With `SeparatorMissing`, bytes to download: `separator_install` gets it.
     pub missing: Option<u64>,
-    /// Names (never paths) of the files in the way, in `Conflict`.
+    /// Names (never paths) of the files in the way, in `Conflict` or with `InCatalog`.
     pub conflicts: Vec<String>,
     pub error: Option<JobError>,
 }
@@ -1104,6 +1107,8 @@ pub struct SongMark {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KaraokeOptions {
+    /// Whether there is a site to ask: there is none for a section, nor for a file without a link.
+    pub site: bool,
     /// Language ("es") of the captions a person wrote, if the site has them.
     pub written: Option<String>,
     /// Whether there is something to make a draft with.

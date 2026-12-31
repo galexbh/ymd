@@ -1,5 +1,6 @@
 //! Singing by turns: who sings, who hears them and what goes from one to the others.
 
+use super::own::own;
 use super::server::Server;
 use super::ymd::{chooses, done, notes, plays, together, Told, Ymd};
 use pretty_assertions::assert_eq;
@@ -7,8 +8,8 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 use ymd_core::karaoke::share::Beat;
 use ymd_core::model::{
-    Room, RoomCopy, RoomPhase, RoomTurnState as Turn, SingDifficulty, SingOrder, SingPause,
-    SingPhase, SingState, SoundCheckKind, SoundCheckRequest,
+    ErrorCode, Room, RoomCopy, RoomPhase, RoomTurnState as Turn, SingDifficulty, SingOrder,
+    SingPause, SingPhase, SingState, SoundCheckKind, SoundCheckRequest,
 };
 use ymd_core::rooms::beat;
 use ymd_core::rooms::invite::Invitation;
@@ -349,6 +350,19 @@ async fn the_voice_stops_at_once() {
     ana.sees(is).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(voices(next).iter().sum::<usize>(), 0);
+}
+
+/// A file of the host is of no use for the others: nobody could download it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_song_without_a_link_is_not_for_a_room() {
+    let server = Server::new().await;
+    let ana = Ymd::new("Ana", &server);
+    let item = ana.has(1, 0);
+    together(&[&ana]).await;
+    own(&ana.env.root.join("history.sqlite3"), item);
+    let refused = ana.rooms.song(Some(item)).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::UnsupportedUrl);
+    assert!(ana.room().song.is_none());
 }
 
 /// F4. Whoever comes in with the invitation has the key of the room, and that is not enough.

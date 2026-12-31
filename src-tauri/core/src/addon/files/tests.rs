@@ -22,6 +22,22 @@ fn names(dir: &Path) -> Vec<String> {
 const SRT: &str = "Vídeo – 1.5 [id].es.srt";
 const TXT: &str = "Vídeo – 1.5 [id].es.txt";
 
+/// A catalog without any file.
+fn empty() -> History {
+    History::open_in_memory().unwrap()
+}
+
+/// One with `file`, kept in `dir`.
+fn with_entry(dir: &Path, file: &Path) -> History {
+    let db = dir.join("history.sqlite3");
+    let history = History::open(&db).unwrap();
+    let row = "INSERT INTO downloads (url, title, filepath, kind, preset_name, completed_at)
+        VALUES ('', '', ?1, 'video', '', '')";
+    let db = rusqlite::Connection::open(&db).unwrap();
+    db.execute(row, [file.to_string_lossy()]).unwrap();
+    history
+}
+
 /// The names a person said yes to.
 fn agreed(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| name.to_string()).collect()
@@ -55,9 +71,13 @@ fn a_link_is_never_followed() {
     ));
     // Replacing changes the link, not what it points to.
     std::fs::write(&outside, "ajeno").unwrap();
-    replace(&drafts_in(dir.path()), &agreed(&[SRT, TXT]), "run", &|| {
-        true
-    })
+    replace(
+        &drafts_in(dir.path()),
+        &agreed(&[SRT, TXT]),
+        "run",
+        &|| true,
+        &empty(),
+    )
     .unwrap();
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), "ajeno");
     assert!(!dir.path().join(TXT).is_symlink());
@@ -67,9 +87,13 @@ fn a_link_is_never_followed() {
 fn replacing_leaves_only_the_new_files() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join(SRT), "viejo").unwrap();
-    replace(&drafts_in(dir.path()), &agreed(&[SRT, TXT]), "run", &|| {
-        true
-    })
+    replace(
+        &drafts_in(dir.path()),
+        &agreed(&[SRT, TXT]),
+        "run",
+        &|| true,
+        &empty(),
+    )
     .unwrap();
     assert_eq!(names(dir.path()), [SRT, TXT]);
     assert_eq!(
@@ -84,9 +108,13 @@ fn a_failed_replacement_says_what_changed_and_cleans_up() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(TXT)).unwrap();
     std::fs::write(dir.path().join(TXT).join("algo"), "x").unwrap();
-    let failed = replace(&drafts_in(dir.path()), &agreed(&[SRT, TXT]), "run", &|| {
-        true
-    });
+    let failed = replace(
+        &drafts_in(dir.path()),
+        &agreed(&[SRT, TXT]),
+        "run",
+        &|| true,
+        &empty(),
+    );
     let Err(Failure::Error(e)) = failed else {
         panic!("{failed:?}")
     };
@@ -104,7 +132,14 @@ fn both_languages_are_replaced_at_once() {
         std::fs::write(&draft.path, "mío").unwrap();
     }
     let names_of = both.iter().map(|draft| name(&draft.path));
-    replace(&both, &names_of.collect::<Vec<_>>(), "run", &|| true).unwrap();
+    replace(
+        &both,
+        &names_of.collect::<Vec<_>>(),
+        "run",
+        &|| true,
+        &empty(),
+    )
+    .unwrap();
     assert_eq!(names(dir.path()).len(), 4);
     for draft in &both {
         let body = std::fs::read_to_string(&draft.path).unwrap();
@@ -119,7 +154,13 @@ fn a_file_nobody_was_asked_about_is_not_replaced() {
     for name in [SRT, TXT] {
         std::fs::write(dir.path().join(name), "mío").unwrap();
     }
-    match put(&drafts_in(dir.path()), &agreed(&[SRT]), "run", &|| true) {
+    match put(
+        &drafts_in(dir.path()),
+        &agreed(&[SRT]),
+        "run",
+        &|| true,
+        &empty(),
+    ) {
         // The question names them all again.
         Err(Failure::Taken(taken)) => assert_eq!(taken, [SRT, TXT]),
         other => panic!("{other:?}"),
@@ -129,9 +170,13 @@ fn a_file_nobody_was_asked_about_is_not_replaced() {
         let body = std::fs::read_to_string(dir.path().join(name)).unwrap();
         assert_eq!(body, "mío", "{name}");
     }
-    put(&drafts_in(dir.path()), &agreed(&[SRT, TXT]), "run", &|| {
-        true
-    })
+    put(
+        &drafts_in(dir.path()),
+        &agreed(&[SRT, TXT]),
+        "run",
+        &|| true,
+        &empty(),
+    )
     .unwrap();
     let body = std::fs::read_to_string(dir.path().join(SRT)).unwrap();
     assert_eq!(body, "srt");
@@ -150,7 +195,7 @@ fn what_is_not_wanted_any_more_replaces_nothing() {
         body: Body::File(made),
     };
     let yes = agreed(&["a (voz).mp3"]);
-    assert!(put(&[draft], &yes, "run", &|| false).is_err());
+    assert!(put(&[draft], &yes, "run", &|| false, &empty()).is_err());
     assert_eq!(std::fs::read_to_string(&song).unwrap(), "mío");
     assert_eq!(names(dir.path()), ["a (voz).mp3", "hecho"]);
 }
@@ -161,12 +206,14 @@ fn a_temporary_name_that_is_taken_is_left_alone() {
     for name in [SRT, TXT, ".ymd-run-1"] {
         std::fs::write(dir.path().join(name), "mío").unwrap();
     }
-    assert!(
-        replace(&drafts_in(dir.path()), &agreed(&[SRT, TXT]), "run", &|| {
-            true
-        })
-        .is_err()
-    );
+    assert!(replace(
+        &drafts_in(dir.path()),
+        &agreed(&[SRT, TXT]),
+        "run",
+        &|| true,
+        &empty()
+    )
+    .is_err());
     assert_eq!(names(dir.path()), [".ymd-run-1", SRT, TXT]);
     for name in [SRT, TXT, ".ymd-run-1"] {
         let body = std::fs::read_to_string(dir.path().join(name)).unwrap();
@@ -230,8 +277,10 @@ fn a_file_that_is_made_already_gets_its_place() {
     let drafts = [made("voz"), made("música")];
     std::fs::write(&drafts[1].path, "mío").unwrap();
     let yes = agreed(&["música.m4a"]);
-    assert!(matches!(put(&drafts, &[], "run", &|| true), Err(Failure::Taken(t)) if t == yes));
-    put(&drafts, &yes, "run", &|| true).unwrap();
+    assert!(
+        matches!(put(&drafts, &[], "run", &|| true, &empty()), Err(Failure::Taken(t)) if t == yes)
+    );
+    put(&drafts, &yes, "run", &|| true, &empty()).unwrap();
     std::fs::remove_dir_all(&work).unwrap();
     let read = |draft: &Draft| std::fs::read_to_string(&draft.path).unwrap();
     assert_eq!(drafts.each_ref().map(read), ["voz", "música"]);
@@ -272,4 +321,117 @@ fn a_copy_stops_when_nobody_wants_it() {
     // Somebody else's.
     assert!(write_all(&to, &mut long.as_slice(), &|| true).is_err());
     assert!(to.exists());
+}
+
+/// With a yes to one of them, the others are new: one that appears while they are written is of
+/// somebody who was asked nothing. It can be at any moment, so all of them are tried.
+#[test]
+fn what_arrives_at_the_last_moment_stays() {
+    const FILM: &str = "a.mp4";
+    let mut moments = 0;
+    for moment in 0.. {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
+        std::fs::write(folder.join(SRT), "mío").unwrap();
+        let made = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(&made, "nuevo").unwrap();
+        let film = Draft {
+            path: folder.join(FILM),
+            body: Body::File(made.path().to_path_buf()),
+        };
+        let drafts = [text(folder.join(SRT), "srt"), film];
+        let (calls, theirs) = (std::cell::Cell::new(0), std::cell::Cell::new(false));
+        let arrives = || {
+            if calls.replace(calls.get() + 1) == moment {
+                let theirs_now = File::create_new(folder.join(FILM))
+                    .and_then(|mut file| std::io::Write::write_all(&mut file, b"ajeno"));
+                theirs.set(theirs_now.is_ok());
+            }
+            true
+        };
+        let put = put(&drafts, &agreed(&[SRT]), "run", &arrives, &empty());
+        if calls.get() <= moment {
+            break;
+        }
+        assert_eq!(names(folder), [SRT, FILM], "{moment}");
+        if theirs.get() {
+            moments += 1;
+            assert!(
+                matches!(&put, Err(Failure::Taken(taken)) if *taken == [SRT, FILM]),
+                "{moment}: {put:?}"
+            );
+            assert_eq!([read(SRT), read(FILM)], ["mío", "ajeno"], "{moment}");
+        } else {
+            assert!(put.is_ok(), "{moment}: {put:?}");
+            assert_eq!([read(SRT), read(FILM)], ["srt", "nuevo"], "{moment}");
+        }
+    }
+    assert!(moments > 0, "it never arrived");
+}
+
+/// Not even with a yes, which can be of before it was one.
+#[test]
+fn the_file_of_an_entry_is_never_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let own = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(TXT), "mío").unwrap();
+    // The disk says that they are the same file: a name in capitals only where it is.
+    let capitals = dir.path().join(TXT.to_uppercase());
+    let same = if capitals.exists() {
+        &capitals
+    } else {
+        &dir.path().join(TXT)
+    };
+    let history = with_entry(own.path(), same);
+    for yes in [agreed(&[]), agreed(&[TXT]), agreed(&[SRT, TXT])] {
+        match put(&drafts_in(dir.path()), &yes, "run", &|| true, &history) {
+            Err(Failure::Listed(names)) => assert_eq!(names, [TXT]),
+            other => panic!("{yes:?}: {other:?}"),
+        }
+        assert_eq!(names(dir.path()), [TXT]);
+    }
+    let body = std::fs::read_to_string(dir.path().join(TXT)).unwrap();
+    assert_eq!(body, "mío");
+
+    // An entry whose file is gone keeps nobody away.
+    std::fs::remove_file(dir.path().join(TXT)).unwrap();
+    put(&drafts_in(dir.path()), &[], "run", &|| true, &history).unwrap();
+    assert_eq!(names(dir.path()), [SRT, TXT]);
+}
+
+/// It enters the catalog while the files are written.
+#[test]
+fn an_entry_that_arrives_meanwhile_is_not_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let own = tempfile::tempdir().unwrap();
+    let old = dir.path().join(TXT);
+    std::fs::write(&old, "mío").unwrap();
+    let history = with_entry(own.path(), &dir.path().join("otro.mp4"));
+    let db = rusqlite::Connection::open(own.path().join("history.sqlite3")).unwrap();
+    let enters = || {
+        let row = "UPDATE downloads SET filepath = ?1";
+        db.execute(row, [old.to_string_lossy()]).is_ok()
+    };
+    match put(
+        &drafts_in(dir.path()),
+        &agreed(&[TXT]),
+        "run",
+        &enters,
+        &history,
+    ) {
+        Err(Failure::Listed(names)) => assert_eq!(names, [TXT]),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(names(dir.path()), [TXT], "nothing new stays either");
+    assert_eq!(std::fs::read_to_string(&old).unwrap(), "mío");
+}
+
+#[test]
+fn looking_at_a_folder_leaves_nothing_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    accepts(dir.path()).unwrap();
+    assert_eq!(names(dir.path()), [""; 0]);
+    let gone = accepts(&dir.path().join("gone")).unwrap_err();
+    assert_eq!(gone.code, ErrorCode::FileChanged);
 }

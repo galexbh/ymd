@@ -930,6 +930,32 @@ export function seedSongs(now: number, platform: MockPlatform, count: number): H
   );
 }
 
+/** Files of the person: no site has them, and one has the name of the voice of another. */
+export function seedOwnFiles(now: number, platform: MockPlatform, count: number): HistoryItem[] {
+  const p = platformPaths(platform);
+  const files = [
+    ["Cumpleaños de Ana", "video", "mp4"],
+    ["Ensayo de la banda", "audio", "mp3"],
+    ["Ensayo de la banda (voz)", "audio", "mp3"],
+  ] as const;
+  return files.map(([title, kind, ext], i) => ({
+    id: count + files.length - i,
+    seq: null,
+    presetId: null,
+    url: null,
+    title,
+    filepath: joinPath(p.sep, kind === "audio" ? p.audioDir : p.videoDir, `${title}.${ext}`),
+    kind,
+    presetName: "",
+    size: kind === "audio" ? 9_400_000 : 38_000_000,
+    thumbnail: null,
+    extractor: null,
+    completedAt: new Date(now - (i + 1) * 60_000).toISOString(),
+    exists: true,
+    transcript: false,
+  }));
+}
+
 /** The catalog entry `n` of a song that was downloaded then. */
 export function songEntry(
   { title, kind, gone }: Pick<SongSeed, "title" | "kind" | "gone">,

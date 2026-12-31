@@ -39,6 +39,7 @@ const ERROR_CODES = {
   no_captions: true,
   file_changed: true,
   folder_not_writable: true,
+  in_catalog: true,
   transcriber_missing: true,
   language_unsupported: true,
   no_speech: true,

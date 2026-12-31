@@ -2,10 +2,12 @@
 //!
 //! A name that is taken is never touched without asking: new files are created with
 //! `create_new`, which fails if anything is there, a link included. Replacing writes all of them
-//! beside the old ones first and then renames them, so a full disk leaves the old ones alone. It
-//! is only for the files the question named: with another one in the way, it is asked again.
+//! first, those that replace another beside it, and then renames these, so a full disk leaves the
+//! old ones alone. It is only for the files the question named: with another one in the way, it is
+//! asked again. The file of an entry of the catalog stays whatever the answer is.
 
-use crate::model::{CommandError, ErrorCode};
+use crate::history::History;
+use crate::model::{CmdResult, CommandError, ErrorCode};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -36,6 +38,8 @@ pub enum Body {
 pub enum Failure {
     /// Names of the files already there.
     Taken(Vec<String>),
+    /// Names of those of them that are of an entry of the catalog.
+    Listed(Vec<String>),
     Error(CommandError),
 }
 
@@ -61,12 +65,24 @@ impl Stamp {
     }
 }
 
+fn is_there(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
 /// Names of those of `files` that are there.
 pub fn taken<'a>(files: impl Iterator<Item = &'a Path>) -> Vec<String> {
-    files
-        .filter(|path| path.symlink_metadata().is_ok())
-        .map(name)
-        .collect()
+    files.filter(|path| is_there(path)).map(name).collect()
+}
+
+/// Names of those of `files` that are there and are of an entry of the catalog. Nothing takes their
+/// place, whatever somebody says. May block (disk, SQLite).
+pub fn listed<'a>(
+    files: impl Iterator<Item = &'a Path>,
+    history: &History,
+) -> CmdResult<Vec<String>> {
+    let there: Vec<_> = files.filter(|path| is_there(path)).collect();
+    let listed = history.entries_among(&there)?;
+    Ok(listed.into_iter().map(name).collect())
 }
 
 /// The files in the way of `files`, all of them, if there is one that is not `agreed` yet.
@@ -78,23 +94,43 @@ pub fn in_the_way<'a>(files: impl Iterator<Item = &'a Path>, agreed: &[String]) 
     taken
 }
 
-/// Writes every file, or none: over those whose names are `agreed`, and over no other. `tag` makes
-/// the temporary names unique. A large file takes a while: once it is not `wanted` any more, it
-/// stops with an error.
+/// Why a result is not saved where [`listed`] says that there is something.
+pub fn in_catalog() -> CommandError {
+    let why = "a file of the catalog has the name of the result";
+    CommandError::new(ErrorCode::InCatalog, why)
+}
+
+/// Writes every file, or none: over those whose names are `agreed`, and over no other nor over one of
+/// the catalog. `tag` makes the temporary names unique. A large file takes a while: once it is not
+/// `wanted` any more, it stops with an error.
 pub fn put(
     drafts: &[Draft],
     agreed: &[String],
     tag: &str,
     wanted: &dyn Fn() -> bool,
+    history: &History,
 ) -> Result<(), Failure> {
+    spare(paths(drafts), history)?;
     if agreed.is_empty() {
         return create(drafts, wanted);
     }
-    replace(drafts, agreed, tag, wanted)
+    replace(drafts, agreed, tag, wanted, history)
+}
+
+fn paths(drafts: &[Draft]) -> impl Iterator<Item = &Path> {
+    drafts.iter().map(|draft| draft.path.as_path())
+}
+
+fn spare<'a>(files: impl Iterator<Item = &'a Path>, history: &History) -> Result<(), Failure> {
+    match listed(files, history) {
+        Ok(names) if names.is_empty() => Ok(()),
+        Ok(names) => Err(Failure::Listed(names)),
+        Err(e) => Err(Failure::Error(e)),
+    }
 }
 
 fn create(drafts: &[Draft], wanted: &dyn Fn() -> bool) -> Result<(), Failure> {
-    let taken = taken(drafts.iter().map(|draft| draft.path.as_path()));
+    let taken = taken(paths(drafts));
     if !taken.is_empty() {
         return Err(Failure::Taken(taken));
     }
@@ -118,40 +154,68 @@ pub fn take_back(drafts: &[Draft]) {
     drafts.iter().for_each(|draft| discard(&draft.path));
 }
 
+/// A file on its way to its place.
+struct Step<'a> {
+    draft: &'a Draft,
+    /// Where it waits to replace the one that is there. Without a yes there is nothing to replace: it
+    /// is written in its place, and that fails if anything is there by then.
+    beside: Option<PathBuf>,
+}
+
+impl Step<'_> {
+    fn written(&self) -> &Path {
+        self.beside.as_deref().unwrap_or(&self.draft.path)
+    }
+}
+
 fn replace(
     drafts: &[Draft],
     agreed: &[String],
     tag: &str,
     wanted: &dyn Fn() -> bool,
+    history: &History,
 ) -> Result<(), Failure> {
-    let beside: Vec<PathBuf> = drafts
-        .iter()
-        .enumerate()
-        .map(|(i, draft)| draft.path.with_file_name(format!(".ymd-{tag}-{i}")))
-        .collect();
+    let in_the_way = in_the_way(paths(drafts), agreed);
+    if !in_the_way.is_empty() {
+        return Err(Failure::Taken(in_the_way));
+    }
+    let steps = drafts.iter().enumerate().map(|(i, draft)| {
+        let replaces = agreed.contains(&name(&draft.path));
+        let beside = || draft.path.with_file_name(format!(".ymd-{tag}-{i}"));
+        let beside = replaces.then(beside);
+        Step { draft, beside }
+    });
+    let steps: Vec<_> = steps.collect();
     // Only what this call made: a name that was taken is somebody else's file.
-    let undo = |made: &[PathBuf]| made.iter().for_each(|path| discard(path));
-    for (i, (draft, beside_it)) in drafts.iter().zip(&beside).enumerate() {
-        write_new(beside_it, &draft.body, wanted).map_err(|e| {
-            undo(&beside[..i]);
-            Failure::Error(error(&draft.path, &e))
+    let undo = |made: &[Step]| made.iter().for_each(|step| discard(step.written()));
+    for (i, step) in steps.iter().enumerate() {
+        write_new(step.written(), &step.draft.body, wanted).map_err(|e| {
+            undo(&steps[..i]);
+            if step.beside.is_none() && e.kind() == ErrorKind::AlreadyExists {
+                // One that arrived meanwhile. The question is for all of them.
+                return Failure::Taken(taken(paths(drafts)));
+            }
+            Failure::Error(error(&step.draft.path, &e))
         })?;
     }
     // From here on there is no way back, and writing them may have taken long.
     if !wanted() {
-        undo(&beside);
+        undo(&steps);
         return Err(Failure::Error(CommandError::unknown(UNWANTED)));
     }
-    let taken = in_the_way(drafts.iter().map(|draft| draft.path.as_path()), agreed);
-    if !taken.is_empty() {
-        undo(&beside);
-        return Err(Failure::Taken(taken));
-    }
-    for (i, (draft, beside_it)) in drafts.iter().zip(&beside).enumerate() {
-        std::fs::rename(beside_it, &draft.path).map_err(|e| {
-            undo(&beside[i..]);
-            let mut failed = error(&draft.path, &e);
-            let done: Vec<_> = drafts[..i].iter().map(|d| name(&d.path)).collect();
+    let (replacing, new): (Vec<_>, Vec<_>) = steps.into_iter().partition(|s| s.beside.is_some());
+    let undo_all = |left: &[Step]| {
+        undo(left);
+        undo(&new);
+    };
+    let old = replacing.iter().map(|step| step.draft.path.as_path());
+    spare(old, history).inspect_err(|_| undo_all(&replacing))?;
+    for (i, step) in replacing.iter().enumerate() {
+        std::fs::rename(step.written(), &step.draft.path).map_err(|e| {
+            undo_all(&replacing[i..]);
+            let mut failed = error(&step.draft.path, &e);
+            let done = replacing[..i].iter().map(|step| name(&step.draft.path));
+            let done: Vec<_> = done.collect();
             if !done.is_empty() {
                 failed.detail += &format!(" (replaced: {})", done.join(", "));
             }
@@ -249,6 +313,25 @@ fn error(path: &Path, e: &io::Error) -> CommandError {
         _ => ErrorCode::Unknown,
     };
     CommandError::new(code, format!("{}: {e}", name(path)))
+}
+
+/// An error when the folder `dir` doesn't take new files, before working for something that could not
+/// be saved in it. Only what is sure stops it: saving finds out about the rest. May block (disk).
+pub fn accepts(dir: &Path) -> CmdResult<()> {
+    let trial = dir.join(format!(".ymd-trial-{}", uuid::Uuid::new_v4().simple()));
+    let e = match File::create_new(&trial) {
+        Ok(file) => {
+            drop(file);
+            discard(&trial);
+            return Ok(());
+        }
+        Err(e) => error(dir, &e),
+    };
+    if e.code == ErrorCode::Unknown {
+        log::warn!("add-on: a folder does not say whether it takes files");
+        return Ok(());
+    }
+    Err(e)
 }
 
 /// Whether `bytes` more fit in the disk of `dir`. A disk that doesn't tell counts as if they did:

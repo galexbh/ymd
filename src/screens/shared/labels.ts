@@ -1,6 +1,6 @@
 // Display names for presets and tools, shared by every screen.
 import type { TFunction } from "i18next";
-import type { DepId, Preset } from "../../ipc/types";
+import type { DepId, HistoryItem, Preset } from "../../ipc/types";
 import { isAddon, type AddonId } from "../../store/deps";
 import { isBuiltinId } from "../../store/settings";
 
@@ -25,11 +25,12 @@ export function presetOf(
 const ownId = (id: string) => id.replace(/^other-/, "");
 
 /** A history row's preset: builtins translated by id, custom presets and old rows by the
- * name stored when the file was archived. */
+ * name stored when the file was archived. ymd made none of the files without a link. */
 export function historyPresetName(
   t: TFunction,
-  item: { presetId: string | null; presetName: string },
+  item: Pick<HistoryItem, "url" | "presetId" | "presetName">,
 ): string {
+  if (item.url === null) return t("catalog.own");
   return presetName(t, { id: ownId(item.presetId ?? ""), name: item.presetName });
 }
 

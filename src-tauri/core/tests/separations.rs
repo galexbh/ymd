@@ -30,6 +30,10 @@ mod fake;
 mod limits;
 use limits::{limits_of, quits_with, CALM, TOO_LONG};
 
+#[path = "support/closed.rs"]
+mod closed;
+use closed::Closed;
+
 #[path = "support/running.rs"]
 mod running;
 use running::is_running;
@@ -446,6 +450,64 @@ async fn a_file_that_appears_meanwhile_is_asked_about_at_the_end() {
         assert_eq!(h.names(), ["a (voz).mp3", "a.mp3"]);
         h.is_idle().await;
     }
+}
+
+/// F10. Before asking for the Separator too: it is large, and of no use there.
+#[tokio::test]
+async fn a_folder_that_takes_no_files_is_told_first() {
+    let h = harness();
+    let item = h.save("a.mp3", &well());
+    let ready = h.env.separator.lock().unwrap().clone();
+    *h.env.separator.lock().unwrap() = Separator::Missing;
+    let held = h.turn.acquire().await.unwrap();
+    let closed = Closed::new(&h.root.join("Música"));
+    let job = h.start(item, &[Vocals]).await;
+    let (code, why) = h.error(&job).await;
+    assert_eq!(code, ErrorCode::FolderNotWritable);
+    assert!(why.starts_with("Música: "), "{why}");
+    let stages: Vec<_> = h.events_of(&job).iter().map(|job| job.stage).collect();
+    assert_eq!(stages, [Stage::Queued, Stage::Error]);
+    assert_eq!(h.names(), ["a.mp3"]);
+    drop(held);
+
+    drop(closed);
+    *h.env.separator.lock().unwrap() = ready;
+    h.until(&h.start(item, &[Vocals]).await, Stage::Done).await;
+    assert_eq!(h.names(), ["a (voz).mp3", "a.mp3"]);
+    h.is_idle().await;
+}
+
+/// F11. There is no question: a yes would leave the entry with another file.
+#[tokio::test]
+async fn a_result_never_takes_the_place_of_an_entry() {
+    let h = harness();
+    let go = h.root.join("go");
+    let item = h.save("a.mp3", &format!("wait {}\n{}", go.display(), well()));
+    let voice = "a (voz).mp3";
+    let theirs = h.save(voice, "");
+    let body = std::fs::read_to_string(h.song(voice)).unwrap();
+    let refused = async |job: &SeparationJob| {
+        let failed = h.until(job, Stage::Error).await;
+        assert_eq!(failed.error.unwrap().code, ErrorCode::InCatalog);
+        assert_eq!(failed.conflicts, [voice]);
+        assert_eq!(h.names(), [voice, "a.mp3"]);
+        assert_eq!(std::fs::read_to_string(h.song(voice)).unwrap(), body);
+    };
+    let job = h.start(item, &[Instrumental, Vocals]).await;
+    refused(&job).await;
+    let stages: Vec<_> = h.events_of(&job).iter().map(|job| job.stage).collect();
+    assert_eq!(stages, [Stage::Queued, Stage::Error], "before working");
+
+    // It gets in the catalog later than the yes.
+    h.env.history.delete(theirs).unwrap();
+    let job = h.start(item, &[Instrumental, Vocals]).await;
+    h.until(&job, Stage::Conflict).await;
+    h.separations.resolve(&job.run_id, true).await.unwrap();
+    h.until(&job, Stage::Separating).await;
+    h.save(voice, "");
+    std::fs::write(go, "").unwrap();
+    refused(&job).await;
+    h.is_idle().await;
 }
 
 #[tokio::test]

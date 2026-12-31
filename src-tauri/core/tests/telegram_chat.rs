@@ -2,6 +2,10 @@
 //! a fake Telegram and `fake-ytdlp`. Only the keychain and the window are of the test.
 #![cfg(feature = "test-support")]
 
+#[path = "support/own.rs"]
+mod own;
+use own::own;
+
 #[path = "support/process.rs"]
 #[allow(dead_code)] // It only ends some.
 mod process;
@@ -2015,6 +2019,44 @@ async fn only_what_can_be_done_is_offered() {
     pc.asks_for(&song, "Letra").await;
     eventually("it says it again", || pc.said().len() > said).await;
     assert_eq!(pc.said()[said].1[0]["text"], "Traducir");
+    pc.has_no_errands().await;
+    close(app).await;
+}
+
+/// F9. No site has it in another format, so only what is made from it is left.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_own_file_has_only_other_formats() {
+    let pc = Pc::new();
+    let app = pc.linked().await;
+    let song = pc.shares(&app, "a.m4a", Some("es"), "").await;
+    own(&pc.root.join("data/history.sqlite3"), song.item);
+    app.telegram.send(song.item).await.unwrap();
+    pc.gets(2).await;
+    let home = pc.under(1);
+    assert_eq!(texts(&home), [["Otros formatos"]]);
+    let menu = pc.opens(FILE, named(&home, "Otros formatos")).await;
+    assert_eq!(texts(&menu), [["Letra"], ["‹ Volver"]]);
+    assert_eq!(pc.opens(FILE, named(&menu, "‹ Volver")).await, home);
+
+    // Those of before it was so, or made up.
+    let data = home[0][0]["callback_data"].as_str().unwrap();
+    let number = data.split(':').nth(1).unwrap();
+    let changes = pc.server.asked_for("editMessageReplyMarkup").len();
+    for what in ["video", "music", "as:m4a", "here", "always"] {
+        let note = pc.notes_of(FILE, &format!("file:{number}:{what}")).await;
+        assert_eq!(note, "Eso ya terminó.", "{what}");
+    }
+    pc.quiet().await;
+    let after = pc.server.asked_for("editMessageReplyMarkup").len();
+    assert_eq!(after, changes);
+    assert!(app.jobs.list().is_empty());
+
+    // The site has its words, and nobody asks for them.
+    assert_eq!(pc.opens(FILE, named(&menu, "Letra")).await, home);
+    let (text, _) = pc.hears("Letra · Fallido\nFalta el Transcriptor.").await;
+    assert!(text.contains("Instálalo en tu PC"), "{text}");
+    let told = std::fs::read_to_string(pc.root.join("bin/yt-dlp.argv"));
+    assert_eq!(told.unwrap(), "", "yt-dlp was asked something");
     pc.has_no_errands().await;
     close(app).await;
 }

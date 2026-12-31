@@ -8,6 +8,10 @@ use ymd_core::model::*;
 use ymd_core::settings::builtin_presets;
 use ymd_core::ytdlp::progress::SavedFile;
 
+#[path = "support/own.rs"]
+mod own;
+use own::own;
+
 fn job(n: u64, title: Option<&str>, filepath: Option<&str>, kind: MediaKind) -> Job {
     Job {
         id: JobId::from_u128(n.into()),
@@ -98,7 +102,7 @@ fn record_returns_item_and_query_lists_newest_first() {
         ]
     );
     let it = &page.items[6];
-    assert_eq!(it.url, "https://example.com/watch?v=1");
+    assert_eq!(it.url.as_deref(), Some("https://example.com/watch?v=1"));
     assert_eq!(it.preset_name, "Mejor calidad");
     assert_eq!(it.kind, MediaKind::Video);
     assert_eq!(
@@ -730,7 +734,10 @@ fn each_file_of_a_playlist_has_its_own_entry() {
     let page = h.query(&q(Some("000007"), None, 10, 0)).unwrap();
     assert_eq!(titles(&page), ["Title bbbbbbbbbbb", "Title aaaaaaaaaaa"]);
     let first = &page.items[1];
-    assert_eq!(first.url, "https://www.youtube.com/watch?v=aaaaaaaaaaa");
+    assert_eq!(
+        first.url.as_deref(),
+        Some("https://www.youtube.com/watch?v=aaaaaaaaaaa")
+    );
     assert_eq!(
         first.thumbnail.as_deref(),
         Some("https://i.ytimg.com/vi/aaaaaaaaaaa/default.jpg")
@@ -747,7 +754,7 @@ fn each_file_of_a_playlist_has_its_own_entry() {
     )
     .unwrap();
     let newest = &h.query(&q(Some("000008"), None, 1, 0)).unwrap().items[0];
-    assert_eq!(newest.url, "https://youtu.be/ccccccccccc");
+    assert_eq!(newest.url.as_deref(), Some("https://youtu.be/ccccccccccc"));
 }
 
 #[test]
@@ -833,6 +840,64 @@ fn owned_finds_whole_videos_whose_file_is_there() {
     assert_eq!(number(&h), Some(5));
     std::fs::remove_file(at("newer.mp4")).unwrap();
     assert_eq!(number(&h), Some(2));
+}
+
+/// Nothing that is for a link finds it, not even by the id that its name has, as the one of a file
+/// that yt-dlp downloaded.
+#[test]
+fn a_file_of_the_person_is_no_download() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("h.sqlite3");
+    let h = History::open(&db).unwrap();
+    let file = dir.path().join("Mía [aaaaaaaaaaa].mp4");
+    std::fs::write(&file, b"x").unwrap();
+    h.record(
+        &job(7, None, None, MediaKind::Video),
+        &preset(),
+        &saved(&file, "aaaaaaaaaaa"),
+    )
+    .unwrap();
+    let id = h.saved_by(7).unwrap().unwrap();
+    let wanted = [video(Some("Youtube"), "aaaaaaaaaaa")];
+    assert!(h.save_song(id, &song()).unwrap());
+    assert_eq!(owned(&h, &wanted).len(), 1);
+    assert!(h.origin(id).unwrap().is_some());
+    own(&db, id);
+
+    let item = &h.query(&q(Some("mía"), None, 10, 0)).unwrap().items[0];
+    assert_eq!((item.id, &item.url, item.seq), (id, &None, None));
+    let recording = h.recording(id).unwrap().unwrap();
+    assert_eq!((&recording.url, recording.site()), (&None, None));
+    assert_eq!(owned(&h, &wanted), []);
+    assert_eq!(h.made_as(id, ["best", "best"]).unwrap(), None);
+    assert!(h.origin(id).unwrap().is_none());
+    assert_eq!(h.songs_from("Youtube", "aaaaaaaaaaa").unwrap(), [0; 0]);
+    assert!(h.has_song(id).unwrap(), "it is still a song");
+}
+
+/// F11. It is the same file with another path, or in capitals where the disk doesn't tell.
+#[test]
+fn it_knows_which_files_are_of_an_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = History::open_in_memory().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    for (n, name) in [(1, "a.mp4"), (2, "gone.mp4")] {
+        std::fs::write(at(name), b"x").unwrap();
+        let job = job(n, None, None, MediaKind::Video);
+        h.record(&job, &preset(), &saved(&at(name), "x")).unwrap();
+    }
+    std::fs::write(at("b.mp4"), b"x").unwrap();
+    std::fs::create_dir(at("sub")).unwrap();
+    let around = at("sub").join("..").join("a.mp4");
+    let capitals = at("A.MP4");
+    let files = [at("a.mp4"), at("b.mp4"), around.clone(), capitals.clone()];
+    let files: Vec<_> = files.iter().map(|file| file.as_path()).collect();
+    let mut entries = vec![at("a.mp4"), around];
+    if capitals.exists() {
+        entries.push(capitals.clone());
+    }
+    assert_eq!(h.entries_among(&files).unwrap(), entries);
+    assert!(h.entries_among(&[]).unwrap().is_empty());
 }
 
 #[test]
@@ -954,7 +1019,7 @@ fn the_text_of_a_download_counts_only_while_it_is_there() {
     assert!(!first.transcript);
     assert_eq!(h.transcript_of(first.id).unwrap(), None);
     let recording = h.recording(first.id).unwrap().unwrap();
-    assert_eq!(recording.url, j.url);
+    assert_eq!(recording.url.as_ref(), Some(&j.url));
     assert_eq!(recording.filepath, media.to_str().unwrap());
     assert_eq!(recording.video_id.as_deref(), Some("YE7VzlLtp-4"));
     assert!(!recording.clip);

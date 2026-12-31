@@ -16,7 +16,9 @@ use super::fit::{self, Fit};
 use super::{Action, Chat};
 use crate::addon::blocking;
 use crate::history::Recording;
-use crate::model::{CmdResult, MediaKind, Preset, Settings, VideoContainer};
+use crate::model::{
+    CmdResult, CommandError, ErrorCode, MediaKind, Preset, Settings, VideoContainer,
+};
 use crate::settings;
 use crate::telegram::api::Button;
 use crate::telegram::Telegram;
@@ -219,19 +221,24 @@ impl Telegram {
             return Rows::new();
         }
         let number = self.note(|chat| chat.files.keep(item.id, usual)).await;
-        number.map_or_else(Rows::new, |number| self.home(number, usual))
+        number.map_or_else(Rows::new, |number| self.home(item, number, usual))
     }
 
     /// The first buttons of a file.
-    fn home(&self, number: u64, usual: Option<&str>) -> Rows {
+    fn home(&self, item: &Recording, number: u64, usual: Option<&str>) -> Rows {
         let words = self.words();
         let button = |act, text: &str| Action::File(number, act).button(text.to_owned());
+        let more = button(Act::More, words.more()).map(|button| vec![button]);
+        // No site has a file of the person in another format.
+        if item.url.is_none() {
+            return more.into_iter().collect();
+        }
         let kinds = [
             button(Act::Video, words.video()),
             button(Act::Music, words.music()),
         ];
         let mut rows: Rows = vec![kinds.into_iter().flatten().collect()];
-        rows.extend(button(Act::More, words.more()).map(|button| vec![button]));
+        rows.extend(more);
         let now = self.usual_preset(&self.env.settings());
         if usual.is_some_and(|usual| usual != now) {
             rows.extend(button(Act::Always, words.always()).map(|button| vec![button]));
@@ -291,8 +298,7 @@ impl Chat {
         };
         let usual = filed.usual.as_deref();
         match act {
-            Act::Home => self.put_buttons(message, telegram.home(number, usual)),
-            Act::Music => self.put_buttons(message, self.music(number, &item)),
+            Act::Home => self.put_buttons(message, telegram.home(&item, number, usual)),
             Act::More => {
                 let more = self.more(number, item.kind).await;
                 self.put_buttons(message, more);
@@ -300,13 +306,16 @@ impl Chat {
             Act::Make(what) => {
                 // It chose already. The one that translates is under another message.
                 if what != What::Translation {
-                    self.put_buttons(message, telegram.home(number, usual));
+                    self.put_buttons(message, telegram.home(&item, number, usual));
                 }
                 return self.make(item.id, what).await;
             }
+            // The rest is about its other formats, and those are of its site.
+            _ if item.url.is_none() => return Some(words.over().into()),
+            Act::Music => self.put_buttons(message, self.music(number, &item)),
             Act::Video => return self.video(message, number, item),
             Act::Here => return Some(words.here().into()),
-            Act::Always => return Some(self.always(message, number, usual)),
+            Act::Always => return Some(self.always(message, number, usual, &item)),
             Act::As(id) => return self.ask_as(message, number, usual, item, id).await,
         }
         None
@@ -358,7 +367,7 @@ impl Chat {
             Known::Ask => {
                 let me = self.clone();
                 self.telegram.while_in_use(async move {
-                    let said = me.qualities_of(&item.url).await;
+                    let said = me.qualities_of(&item).await;
                     let told = |chat: &mut super::Memory| {
                         let said = said.as_deref().ok();
                         chat.qualities.told(number, said)
@@ -382,7 +391,9 @@ impl Chat {
         Some(words.looking().into())
     }
 
-    async fn qualities_of(&self, url: &str) -> CmdResult<Vec<Fit>> {
+    async fn qualities_of(&self, item: &Recording) -> CmdResult<Vec<Fit>> {
+        let no_link = || CommandError::new(ErrorCode::UnsupportedUrl, "it has no link");
+        let url = item.url.as_deref().ok_or_else(no_link)?;
         // Each one is a yt-dlp: with many buttons at once, they wait for each other.
         let _turn = self.telegram.asks.acquire().await;
         let probe = self.telegram.env.probe(url).await?;
@@ -447,12 +458,12 @@ impl Chat {
         id: &str,
     ) -> Option<String> {
         let (words, settings) = (self.words(), self.telegram.env.settings());
-        let Some(other) = settings::other_id(&settings, id).filter(|_| !item.clip) else {
+        let Some((other, url)) = settings::other_id(&settings, id).zip(item.site()) else {
             return Some(words.over().into());
         };
         // It chose already.
-        self.put_buttons(message, self.telegram.home(number, usual));
-        if self.is_at(&item.url, &other) {
+        self.put_buttons(message, self.telegram.home(&item, number, usual));
+        if self.is_at(url, &other) {
             return Some(words.at_it().into());
         }
         match self
@@ -460,9 +471,9 @@ impl Chat {
             .await
         {
             Some((made, _)) if made == item.id => return Some(words.here().into()),
-            Some((made, seq)) => self.order_made(item.url, other, made, seq).await,
+            Some((made, seq)) => self.order_made(url.to_owned(), other, made, seq).await,
             None => {
-                self.order(item.url, other, None).await;
+                self.order(url.to_owned(), other, None).await;
             }
         }
         None
@@ -481,7 +492,7 @@ impl Chat {
     }
 
     /// From now on, what is asked for comes in the format of this file.
-    fn always(&self, message: i64, number: u64, usual: Option<&str>) -> String {
+    fn always(&self, message: i64, number: u64, usual: Option<&str>, item: &Recording) -> String {
         let (telegram, words) = (&self.telegram, self.words());
         let settings = telegram.env.settings();
         let preset = usual.and_then(|id| settings::preset(&settings, id));
@@ -490,7 +501,7 @@ impl Chat {
         };
         // Written down with the number of this message.
         telegram.memory(|chat| chat.preset = Some(preset.id.clone()));
-        self.put_buttons(message, telegram.home(number, usual));
+        self.put_buttons(message, telegram.home(item, number, usual));
         words.format_chosen(words.preset(&preset))
     }
 }

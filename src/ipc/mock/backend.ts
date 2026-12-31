@@ -97,6 +97,7 @@ import {
   safeFileName,
   clipNameSuffix,
   seedHistory,
+  seedOwnFiles,
   seedSongs,
   songEntry,
   siteFor,
@@ -151,6 +152,8 @@ export interface MockBackendOptions {
   noGraphics?: boolean;
   /** With songs, the add-on and the separator are installed too. Default "empty". */
   karaoke?: "empty" | "songs";
+  /** Three files of the person, without a link, first in the catalog. Default false. */
+  ownFiles?: boolean;
   /** The server of the rooms at the start, and whether others do things by themselves in one.
    * Default: no server, and nobody does. */
   rooms?: RoomsOptions;
@@ -470,6 +473,7 @@ export class MockBackend {
   private separations: SeparationJob[] = [];
   /** the large model of the separator is there */
   private bestModel = false;
+  private folderReadOnly = false;
   /** what each catalog entry has separated, as `id.output` */
   private readonly separated = new Set<string>();
   readonly karaoke: MockKaraoke;
@@ -591,6 +595,9 @@ export class MockBackend {
         const songs = seedSongs(this.clock.now(), this.platform, this.history.length);
         this.history.unshift(...songs);
         this.karaoke.seed(songs);
+      }
+      if (options.ownFiles) {
+        this.history.unshift(...seedOwnFiles(this.clock.now(), this.platform, this.history.length));
       }
       this.nextHistoryId = this.history.length + 1;
       // accession numbers continue from the archive, like the real backend
@@ -782,11 +789,29 @@ export class MockBackend {
     else this.failDeps.delete(id);
   }
 
+  /** Whether nothing can be saved in the folders of the catalog. */
+  setFolderReadOnly(on: boolean): void {
+    this.folderReadOnly = on;
+  }
+
+  /** A catalog entry has its text already, in Spanish. */
+  addTranscript(itemId: number): void {
+    this.keepText(
+      this.history.find((h) => h.id === itemId)!,
+      "es",
+    );
+  }
+
   /** Ends the transcript of a catalog entry with an error, whatever it was doing. */
-  failTranscript(itemId: number, code: ErrorCode, detail = ""): void {
+  failTranscript(
+    itemId: number,
+    code: ErrorCode,
+    detail = "",
+    more: Partial<TranscriptJob> = {},
+  ): void {
     const run = this.transcripts.find((r) => r.itemId === itemId);
     if (!run) throw new Error(`item ${itemId} has no transcript under way`);
-    this.setTranscript(run, { stage: "error", error: { code, detail } });
+    this.setTranscript(run, { ...more, stage: "error", error: { code, detail } });
   }
 
   /** The same with a separation. */
@@ -1819,7 +1844,7 @@ export class MockBackend {
           !search ||
           (/^\d+$/.test(search) && h.seq === Number(search)) ||
           h.title.toLowerCase().includes(search) ||
-          h.url.toLowerCase().includes(search) ||
+          h.url?.toLowerCase().includes(search) ||
           h.filepath.toLowerCase().includes(search),
       )
       .sort((a, b) => b.completedAt.localeCompare(a.completedAt) || b.id - a.id);
@@ -1835,6 +1860,7 @@ export class MockBackend {
         const item = newest.find(
           (h) =>
             h.exists &&
+            h.url !== null &&
             h.kind === kind &&
             (!site || h.extractor?.toLowerCase() === site.toLowerCase()) &&
             // a section is not the whole video
@@ -1887,13 +1913,14 @@ export class MockBackend {
     const left = this.transcripts.find((r) => r.itemId === item.id && r.onlyVideo);
     this.transcripts = this.transcripts.filter((r) => r.itemId !== item.id);
     const video = req.video && item.kind === "video";
+    const useCaptions = req.useCaptions && item.url !== null;
     const run: TranscriptJob = {
       runId: `run-${this.nextRun++}`,
       itemId: item.id,
       title: item.title,
       stage: "queued",
       progress: null,
-      source: req.useCaptions ? null : "local",
+      source: useCaptions ? null : "local",
       skipped: null,
       language: req.language,
       translateTo: req.translateTo,
@@ -1905,10 +1932,16 @@ export class MockBackend {
       conflicts: [],
       error: null,
     };
-    if (!req.useCaptions) this.withoutCaptions.add(run.runId);
+    if (!useCaptions) this.withoutCaptions.add(run.runId);
     this.transcripts.push(run);
     this.setTranscript(run, {});
-    this.clock.setTimeout(() => this.nextTranscript(), 0);
+    this.clock.setTimeout(() => {
+      if (this.folderReadOnly && run.stage === "queued") {
+        const error = commandError("folder_not_writable", "it takes no files");
+        this.setTranscript(run, { stage: "error", error });
+      }
+      this.nextTranscript();
+    }, 0);
     return clone(run);
   }
 
@@ -2192,6 +2225,15 @@ export class MockBackend {
   /** What can stop a run is looked at before its turn: what is missing, and the names. */
   private lookFirst(run: SeparationJob): void {
     if (run.stage !== "queued" || !this.separations.includes(run)) return;
+    if (this.folderReadOnly) {
+      return this.failRun(run, "folder_not_writable", "it takes no files");
+    }
+    const wanted = run.outputs.map((output) => this.separationName(run.itemId, output));
+    const listed = wanted.filter((name) => this.isListed(run.itemId, name));
+    if (listed.length > 0) {
+      run.conflicts = listed;
+      return this.failRun(run, "in_catalog", "a file of the catalog has the name of the result");
+    }
     const there = this.deps.get("separator")!.state === "installed";
     const best = run.quality === "best" && !this.bestModel ? BEST_BYTES : 0;
     if (!there || best > 0) {
@@ -2204,6 +2246,17 @@ export class MockBackend {
       this.setSeparation(run, { stage: "conflict", conflicts: names });
     }
     this.nextTranscript();
+  }
+
+  /** Whether the file `name`, next to the one of an entry, is of another entry. */
+  private isListed(itemId: number, name: string): boolean {
+    const { sep } = this.paths;
+    const next = this.history
+      .find((h) => h.id === itemId)!
+      .filepath.split(sep)
+      .slice(0, -1);
+    const path = [...next, name].join(sep);
+    return this.history.some((h) => h.exists && h.filepath === path);
   }
 
   private separationName(itemId: number, output: SeparationOutput): string {

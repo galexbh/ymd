@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
+  DepId,
   HistoryItem,
   KaraokePrep,
   KaraokePrepStage,
@@ -82,7 +83,7 @@ import screen from "../shared/screen.module.css";
 import { PrepareDialog } from "../karaoke/PrepareDialog";
 import { PrepNotice } from "../karaoke/PrepNotice";
 import { focusUrlField } from "../receive/ingest";
-import { AddonNotice, ConflictNotice } from "./Notices";
+import { AddonNotice, ConflictNotice, InCatalogNotice } from "./Notices";
 import { SeparateDialog } from "./SeparateDialog";
 import { SeparationNotice } from "./SeparationNotice";
 import { TelegramNotice } from "./TelegramNotice";
@@ -402,6 +403,13 @@ function TranscriptNotice({
     backToRow();
     void retry(run).catch(() => {});
   };
+  if (code === "in_catalog") {
+    return (
+      <InCatalogNotice about={item.title} names={run.conflicts} onRetry={again} onDismiss={dismiss}>
+        {run.onlyVideo && <p>{t("transcript.captioned.saved")}</p>}
+      </InCatalogNotice>
+    );
+  }
   const retries = code === "file_changed" || code === "no_speech" ? undefined : again;
   const folder = {
     label: t("common.openFolder"),
@@ -458,7 +466,7 @@ function TranscriptNotice({
   const actions =
     code === "no_captions" || code === "language_unsupported"
       ? [{ ...choose, primary: true }]
-      : fixes(code, retries, item.url);
+      : fixes(code, retries, item.url ?? undefined);
   if (code === "translate_failed") actions.push(choose);
   if (code === "folder_not_writable") {
     actions.forEach((a) => (a.primary = false));
@@ -621,6 +629,12 @@ function CatalogRow({ item }: { item: HistoryItem }) {
   const separation = useSeparations((st) => st.byItem[item.id]);
   const send = useTelegram((st) => st.byItem[item.id]);
   const telegram = useTelegram((st) => (st.status?.stage === "on" ? st.status : null));
+  // Without a site there have to be programs for it, and not every system has them.
+  const writes = useDeps((st) => {
+    const has = (id: DepId) => !!depById(st.report, id)?.canInstall;
+    const fromText = item.transcript && (item.kind === "video" || has("translator"));
+    return item.url !== null || has("transcriber") || fromText;
+  });
   const karaoke = useDeps((st) => hasKaraoke(st.report));
   const song = useKaraoke((st) => st.songs?.find((one) => one.itemId === item.id));
   const prep = useKaraoke((st) => st.byItem[item.id]);
@@ -647,12 +661,13 @@ function CatalogRow({ item }: { item: HistoryItem }) {
   ].filter((work) => !!work);
   const atWork: (typeof underWay)[number] | undefined =
     underWay.find(({ run }) => run.stage !== "queued") ?? underWay[0];
-  const redownload = () => {
+  const { url } = item;
+  const redownload = (link: string) => () => {
     useNav.getState().navigate("receive");
     const rx = useReceive.getState();
     rx.setKind(item.kind);
-    rx.setUrl(item.url);
-    void rx.runProbe(item.url);
+    rx.setUrl(link);
+    void rx.runProbe(link);
   };
   const sing = () => {
     if (song) useNav.getState().openSong(toReview(song) ? "lyrics" : "before", item.id);
@@ -668,7 +683,8 @@ function CatalogRow({ item }: { item: HistoryItem }) {
     },
     transcribing
       ? { label: t(`${transcriptName}.cancel`), icon: X, onSelect: stopTranscript }
-      : item.exists && {
+      : item.exists &&
+        writes && {
           label: t("transcript.action"),
           icon: Captions,
           onSelect: () => setAsking("transcript"),
@@ -710,7 +726,11 @@ function CatalogRow({ item }: { item: HistoryItem }) {
               .send(item.id)
               .catch(() => {}),
         },
-    { label: t("catalog.redownload"), icon: Download, onSelect: redownload },
+    url !== null && {
+      label: t("catalog.redownload"),
+      icon: Download,
+      onSelect: redownload(url),
+    },
     {
       label: t("catalog.delete"),
       icon: Trash2,
@@ -869,7 +889,7 @@ function CatalogRow({ item }: { item: HistoryItem }) {
           <LedgerCell colSpan={columns} className={s.noticeCell}>
             <PrepNotice
               run={prep}
-              url={item.url}
+              url={item.url ?? undefined}
               onChooseLyrics={() => setAsking("karaoke")}
               backToRow={backToRow}
             />

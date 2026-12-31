@@ -12,6 +12,7 @@
 // `?theme=light|dark` and `?lang=es|en` start with those settings instead of the system's; the demo
 // of the website uses them. Read from the URL only.
 // `?karaoke=songs` starts with the add-on installed and some songs that are ready.
+// `?own=files` puts in the catalog some files of the person, without a link.
 // `?rooms=ready|outdated` starts with a server for the online rooms (default `none`), and
 // `?cloudflare=button` with a ymd that Cloudflare knows, so nobody has to copy a permission. In a
 // room the others do things by themselves; with `?people=quiet`, only what they are told.
@@ -91,6 +92,7 @@ export function bootMock(): MockBackend {
     delays: { command: 40, probe: 900, auth: 700 },
     clipboard: url.get("clipboard"),
     karaoke: readParam("karaoke") === "songs" ? "songs" : "empty",
+    ownFiles: readParam("own") === "files",
     rooms: {
       server: SERVERS.find((server) => server === readParam("rooms")),
       signsIn: readParam("cloudflare") === "button",

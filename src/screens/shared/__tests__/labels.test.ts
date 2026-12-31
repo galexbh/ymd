@@ -11,5 +11,12 @@ it.each([
   [null, "MP3", "MP3"],
 ])("a row of the catalog names the format of %s", (presetId, presetName, shown) => {
   const t = ((key: string) => key) as TFunction;
-  expect(historyPresetName(t, { presetId, presetName })).toBe(shown);
+  const url = "https://example.com/";
+  expect(historyPresetName(t, { url, presetId, presetName })).toBe(shown);
+});
+
+it("a file without a link has the format of nobody", () => {
+  const t = ((key: string) => key) as TFunction;
+  const own = { url: null, presetId: null, presetName: "" };
+  expect(historyPresetName(t, own)).toBe("catalog.own");
 });
