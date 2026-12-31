@@ -2038,6 +2038,7 @@ export class MockBackend {
       if ((file?.seconds ?? 0) > SONG_MAX_SECONDS) this.karaoke.setTooLong(item.id);
       this.history.unshift(item);
     }
+    if (album !== null && added.already.length > 0) this.karaoke.albumsChanged();
     return clone(added);
   }
 

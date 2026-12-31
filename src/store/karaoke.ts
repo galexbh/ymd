@@ -88,8 +88,8 @@ export const songsIn = (songs: KaraokeSong[], album: number | null) =>
 const chosen = (songs: KaraokeSong[], album: number | null) =>
   songsIn(songs, album).length > 0 ? album : null;
 
-/** The song after `itemId` in the album that is chosen, without those that are not ready: their file
- * is not there, or they are being prepared again. Without an album there is no next one. */
+/** The song after `itemId` in the album that is chosen, without those that are being prepared again.
+ * One whose original file is gone is sung all the same. Without an album there is no next one. */
 export const nextAfter =
   (itemId: number) =>
   ({ songs, album, byItem }: Pick<KaraokeState, "songs" | "album" | "byItem">) => {
@@ -97,7 +97,7 @@ export const nextAfter =
     const list = songsIn(songs, album);
     const at = list.findIndex((song) => song.itemId === itemId);
     if (at < 0) return undefined;
-    return list.slice(at + 1).find((song) => !song.missing && !isAtWork(byItem[song.itemId]));
+    return list.slice(at + 1).find((song) => !isAtWork(byItem[song.itemId]));
   };
 
 /** Catalog entries whose add-ons are installed without asking again. */

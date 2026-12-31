@@ -227,20 +227,21 @@ describe("the next song", () => {
     expect(next()).toHaveFocus();
   });
 
-  it("leaves out those that are not ready", async () => {
+  it("leaves out those that are being prepared again", async () => {
     const { be } = await open();
     const album = await albumOf("Para cantar");
     act(() => useKaraoke.getState().setAlbum(album));
     const after = (title: string) => nextAfter(idOf(title))(useKaraoke.getState())?.title;
     expect(after(PAPER)).toBe(KITE);
-    // The file of the one between them is gone.
-    expect(after(KITE)).toBe(LIVE);
+    // Its original file is gone, and it can be sung all the same.
+    expect(after(KITE)).toBe(GONE);
+    expect(after(GONE)).toBe(LIVE);
     expect(after(LIVE)).toBeUndefined();
     expect(after(CAT)).toBeUndefined();
     const lyrics = { kind: "pasted", text: "Una línea\nOtra" } as const;
     await quietly(api.karaokePrepare({ itemId: idOf(LIVE), lyrics }));
-    expect(after(KITE)).toBeUndefined();
+    expect(after(GONE)).toBeUndefined();
     await quietly(api.karaokeCancel(be.snapshot().karaoke.preps[0].runId));
-    expect(after(KITE)).toBe(LIVE);
+    expect(after(GONE)).toBe(LIVE);
   });
 });

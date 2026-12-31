@@ -77,13 +77,18 @@ describe("mock backend — albums", () => {
   });
 
   it("puts the files of the person in an album, if it is there", async () => {
-    installMockBackend({ albums: "some" });
+    const be = installMockBackend({ albums: "some" });
+    const heard = vi.fn();
+    be.setEmitter((event) => event === EVT_KARAOKE_SONGS && heard());
     const [album] = await api.albumsList();
     const added = await api.filesAdd(album.id);
     expect(added?.album).toBe(album.id);
     expect(added?.items.map((h) => h.albums)).toEqual([[album.id], [album.id]]);
     const other = await api.albumCreate("Otro");
+    // What is new can't be a song yet.
+    expect(heard).not.toHaveBeenCalled();
     const again = await api.filesAdd(other.id);
+    expect(heard).toHaveBeenCalledTimes(1);
     expect(again?.already.map((h) => h.albums)).toEqual([
       [album.id, other.id],
       [album.id, other.id],

@@ -154,11 +154,11 @@ La maqueta no lo dibuja. El selector es el mismo de la ficha del enlace, con su 
 
 - **La lista.** El selector ofrece solo los álbumes que tienen alguna canción. El elegido dura mientras ymd está abierto y no se guarda. Si se borra, o si su última canción sale de él, vuelve a **Todas las canciones**. Lo que se está preparando, y lo que falló, sale con cualquier álbum: ahí es donde se sigue y se cancela.
 - **Con varias personas,** «siguiente» es primero el turno de quien falta. La canción siguiente solo se ofrece cuando ya cantaron todos, y los nombres se quedan puestos para ella.
-- **Cuál es la siguiente.** El orden es el de la pantalla. Se saltan las que no están listas: su archivo no está en el disco, o se están preparando otra vez. Una que todavía no tiene la letra revisada sí se ofrece, porque también se puede cantar.
+- **Cuál es la siguiente.** El orden es el de la pantalla. Se saltan las que se están preparando otra vez. Las que no tienen la letra revisada, o ya no tienen su archivo original en el disco, sí se ofrecen, porque también se pueden cantar.
 - **Sin micrófono y sin puntos** no hay **Resultados**, y el botón sale igual en **Se acabó la canción**.
 - **Si la canción no es del álbum elegido,** porque se abrió desde el Catálogo, no se ofrece ninguna.
 - **En las salas en línea** no cambia nada: ahí se elige entre todas.
-- **Al cambiar un álbum en el Catálogo,** el núcleo manda `karaoke://songs` y la ventana vuelve a pedir las canciones. Al crearlo o cambiarle el nombre no hace falta: las canciones solo llevan su `id`. Los álbumes de todas salen de una sola consulta. Lo comprueban `a_song_says_which_albums_it_is_in` y `karaoke_hears_that_the_albums_change`.
+- **Al cambiar un álbum en el Catálogo,** el núcleo manda `karaoke://songs` y la ventana vuelve a pedir las canciones. Al crearlo o cambiarle el nombre no hace falta: las canciones solo llevan su `id`. También lo manda **Agregar archivos** con un álbum abierto, si alguno ya estaba en el Catálogo: puede ser una canción. Los álbumes de todas salen de una sola consulta. Lo comprueban `a_song_says_which_albums_it_is_in`, `karaoke_hears_that_the_albums_change` y `karaoke_hears_of_a_song_that_is_added_to_an_album`.
 - **Los nombres** (S4) tampoco llegan al programa que suena y escucha, ni a sus registros: `nothing_of_who_sings_is_logged`.
 
 ## Orden de trabajo

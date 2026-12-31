@@ -703,6 +703,27 @@ async fn karaoke_hears_that_the_albums_change() {
     assert_eq!((told(), albums().await), (2, vec![]));
 }
 
+/// Adding to an album what was already in the catalog changes the albums of a song, too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn karaoke_hears_of_a_song_that_is_added_to_an_album() {
+    let home = home_with_ffmpeg();
+    let (app, shell) = home.open();
+    let file = theirs(&home, "tema.mp3", "60.0");
+    let name = AlbumName::new("Para cantar").unwrap();
+    let album = app.core.history.create_album(&name).unwrap().id;
+    let add = |album: Option<i64>| app.add_files(vec![file.clone()], album);
+    let told = || shell.payloads("karaoke://songs").len();
+
+    let item_id = add(None).await.unwrap().items[0].id;
+    let song = song_in(JobId::new_v4());
+    assert!(app.core.history.save_song(item_id, &song).unwrap());
+    assert_eq!(add(None).await.unwrap().already.len(), 1);
+    assert_eq!(told(), 0);
+    assert_eq!(add(Some(album)).await.unwrap().already.len(), 1);
+    assert_eq!(told(), 1);
+    assert_eq!(app.karaoke.songs().await.unwrap()[0].albums, [album]);
+}
+
 /// The files of the add-on go; what was prepared with it stays for when it is installed again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn removing_karaoke_leaves_the_songs() {

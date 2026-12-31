@@ -132,6 +132,10 @@ impl App {
                 Noted::Already(item) => already.push(item),
             }
         }
+        // One that was there can be a song, and those say which albums they are in.
+        if album.is_some() && !already.is_empty() {
+            self.core.shell.emit(Event::KaraokeSongs);
+        }
         // Nothing of which files they are.
         let codes: Vec<_> = refused.iter().map(|file| file.error.code).collect();
         log::info!(

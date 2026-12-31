@@ -120,8 +120,9 @@ for (const language of ["es", "en"] as const) {
         expect(Math.abs(label!.y + label!.height / 2 - list!.y - list!.height / 2)).toBeLessThan(3);
       }
 
-      // Four people, so that the results are as tall as they can be.
-      await page.getByRole("button", { name: /^Los de Abril/ }).click();
+      // Four people, so that the results are as tall as they can be. The original file of this song
+      // is gone, and it is sung all the same.
+      await page.getByRole("button", { name: /^Lado B/ }).click();
       for (let i = 0; i < 3; i++) await page.getByRole("button", { name: text.add }).click();
       await page.getByRole("button", { name: text.start, exact: true }).click();
       for (let i = 0; i < 4; i++) {
