@@ -7,8 +7,8 @@ use tauri_plugin_dialog::DialogExt;
 use ymd_core::model::{
     CharacterTrial, CmdResult, CommandError, DepsReport, GalleryCharacter, JobId, KaraokeCharacter,
     KaraokeFound, KaraokeLyrics, KaraokeNote, KaraokeOptions, KaraokePrep, KaraokePrepRequest,
-    KaraokePulse, KaraokeSong, LyricLineEdit, SingOrder, SingRequest, SingState, SoundCheck,
-    SoundCheckRequest, SoundDevices,
+    KaraokePulse, KaraokeSong, LyricLineEdit, SingOrder, SingRequest, SingState, SongKey,
+    SoundCheck, SoundCheckRequest, SoundDevices,
 };
 
 /// The songs that can be sung, from the last one that was prepared.
@@ -90,6 +90,12 @@ pub async fn karaoke_paste_lyrics(
 #[tauri::command]
 pub async fn karaoke_remove(state: State<'_>, item_id: i64) -> CmdResult<()> {
     state.karaoke.remove(item_id).await
+}
+
+/// Leaves a song that much lower or higher than the original, also while it is being sung here.
+#[tauri::command]
+pub async fn karaoke_set_key(state: State<'_>, item_id: i64, key: SongKey) -> CmdResult<()> {
+    state.karaoke.set_key(item_id, key).await
 }
 
 /// The notes of a song, to be drawn.

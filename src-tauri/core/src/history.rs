@@ -126,6 +126,9 @@ const MIGRATIONS: &[&str] = &[
         BEGIN DELETE FROM album_items WHERE album_id = OLD.id; END;
     ALTER TABLE pending_jobs ADD COLUMN album_id INTEGER;
     ALTER TABLE pending_jobs ADD COLUMN album_name TEXT;",
+    // v11: how many semitones lower or higher than the original a song sounds. It stays when the
+    // song is prepared again.
+    "ALTER TABLE songs ADD COLUMN key INTEGER NOT NULL DEFAULT 0;",
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;

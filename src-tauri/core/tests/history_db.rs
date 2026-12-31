@@ -1189,12 +1189,12 @@ fn a_song_stays_when_its_file_is_downloaded_again() {
     assert!(!h.has_song(section).unwrap() && h.songs().unwrap().is_empty());
 }
 
-/// A catalog of ymd 0.19 and earlier has everything but the songs.
 /// Leaves a new database without what v10 added.
 const BEFORE_ALBUMS: &str = "DROP TRIGGER entries_leave_their_albums; DROP TABLE album_items;
     DROP TABLE albums; ALTER TABLE pending_jobs DROP COLUMN album_id;
     ALTER TABLE pending_jobs DROP COLUMN album_name;";
 
+/// A catalog of ymd 0.19 and earlier has everything but the songs.
 #[test]
 fn migrates_a_v6_database_and_keeps_its_entries() {
     let dir = tempfile::tempdir().unwrap();
@@ -1236,7 +1236,7 @@ fn migrates_a_v7_database_and_keeps_its_songs() {
     drop(h);
     let conn = rusqlite::Connection::open(&path).unwrap();
     let back = "ALTER TABLE songs DROP COLUMN best; ALTER TABLE songs DROP COLUMN has_voice;
-                PRAGMA user_version = 7;";
+                ALTER TABLE songs DROP COLUMN key; PRAGMA user_version = 7;";
     conn.execute_batch(BEFORE_ALBUMS).unwrap();
     conn.execute_batch(back).unwrap();
     drop(conn);
@@ -1254,6 +1254,165 @@ fn migrates_a_v7_database_and_keeps_its_songs() {
     let lines = &song.lyrics.lines;
     assert!(h.save_mark(id, &song.folder, lines, mark.clone()).unwrap());
     assert_eq!(h.songs().unwrap()[0].best, [mark]);
+}
+
+/// The songs of ymd 0.23 sound as they were recorded, and keep everything that they had.
+#[test]
+fn migrates_a_v9_database_and_its_songs_have_the_original_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.sqlite3");
+    let song = song();
+    {
+        // What `sqlite_schema` says of a catalog of ymd 0.23, with one song that somebody sang.
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE downloads (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                url          TEXT NOT NULL,
+                title        TEXT NOT NULL,
+                filepath     TEXT NOT NULL,
+                kind         TEXT NOT NULL,
+                preset_name  TEXT NOT NULL,
+                size         INTEGER,
+                thumbnail    TEXT,
+                extractor    TEXT,
+                completed_at TEXT NOT NULL,
+                haystack     TEXT NOT NULL DEFAULT ''
+            , seq INTEGER, preset_id TEXT, video_id TEXT, clip INTEGER NOT NULL DEFAULT 0,
+              transcript TEXT);
+            CREATE INDEX idx_downloads_completed_at ON downloads(completed_at);
+            CREATE INDEX idx_downloads_seq ON downloads(seq);
+            CREATE INDEX idx_downloads_filepath ON downloads(filepath);
+            CREATE TABLE pending_jobs (
+                id             TEXT PRIMARY KEY,
+                seq            INTEGER NOT NULL,
+                url            TEXT NOT NULL,
+                preset_id      TEXT NOT NULL,
+                playlist_items TEXT,
+                output_dir     TEXT NOT NULL,
+                title          TEXT,
+                thumbnail      TEXT,
+                kind           TEXT NOT NULL,
+                created_at     TEXT NOT NULL,
+                needs_secret   INTEGER NOT NULL DEFAULT 0
+            , clip_start REAL, clip_end REAL);
+            CREATE TABLE last_number (seq INTEGER NOT NULL);
+            CREATE TABLE songs (
+                item_id     INTEGER PRIMARY KEY,
+                folder      TEXT NOT NULL,
+                ms          INTEGER NOT NULL,
+                source      TEXT NOT NULL,
+                marks       TEXT NOT NULL,
+                reviewed    INTEGER NOT NULL DEFAULT 0,
+                lines       TEXT NOT NULL,
+                prepared_at TEXT NOT NULL
+            , best TEXT NOT NULL DEFAULT '{}', has_voice INTEGER NOT NULL DEFAULT 1);
+            CREATE TRIGGER songs_leave_with_their_entry AFTER DELETE ON downloads
+                BEGIN DELETE FROM songs WHERE item_id = OLD.id; END;
+            INSERT INTO last_number VALUES (7);
+            INSERT INTO downloads
+                (id, url, title, filepath, kind, preset_name, completed_at, seq, extractor, video_id)
+                VALUES (3, 'https://example.com/a', 'Una', '/m/a.mp3', 'audio', 'MP3',
+                        '2026-12-30T10:00:00.000Z', 7, 'Youtube', 'aaaaaaaaaaa');
+            PRAGMA user_version = 9;",
+        )
+        .unwrap();
+        conn.execute(
+            r#"INSERT INTO songs VALUES (3, ?1, 241300, 'pasted', 'lines', 0, ?2,
+                '2026-12-30T10:05:00.000Z', '{"hard":{"points":8169,"name":"Ana"}}', 1)"#,
+            [
+                song.folder.to_string(),
+                serde_json::to_string(&song.lyrics.lines).unwrap(),
+            ],
+        )
+        .unwrap();
+    }
+    let h = History::open(&path).unwrap();
+    assert_eq!(h.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(h.song(3).unwrap().unwrap(), song);
+    let listed = h.songs().unwrap().remove(0);
+    assert_eq!(
+        (listed.key, listed.best[0].points),
+        (SongKey::ORIGINAL, 8169)
+    );
+    assert_eq!(h.song_key(3).unwrap(), Some(SongKey::ORIGINAL));
+    assert!(h.set_song_key(3, key(-2)).unwrap());
+    drop(h);
+    // It is there the next time, and nothing is done twice.
+    let h = History::open(&path).unwrap();
+    assert_eq!(h.songs().unwrap()[0].key, key(-2));
+}
+
+fn key(semitones: i64) -> SongKey {
+    SongKey::try_from(semitones).unwrap()
+}
+
+/// F4 of the key: only who sings changes it.
+#[test]
+fn a_song_keeps_its_key_whatever_is_done_with_it() {
+    let h = History::open_in_memory().unwrap();
+    let path = Path::new("/m/a.mp3");
+    let download = || {
+        let job = job(1, None, None, MediaKind::Audio);
+        h.record(&job, &preset(), &saved(path, "aaaaaaaaaaa"))
+            .unwrap();
+        h.query(&q(None, None, 1, 0)).unwrap().items[0].id
+    };
+    let first = download();
+    assert!(!h.set_song_key(first, key(3)).unwrap(), "it is no song yet");
+    assert_eq!(h.song_key(first).unwrap(), None);
+    let before = song();
+    assert!(h.save_song(first, &before).unwrap());
+    assert_eq!(h.song_key(first).unwrap(), Some(SongKey::ORIGINAL));
+    assert!(h.set_song_key(first, key(3)).unwrap());
+
+    let mark = SongMark {
+        difficulty: SingDifficulty::Easy,
+        points: 1,
+        name: "Ana".into(),
+    };
+    let lines = &before.lyrics.lines;
+    assert!(h.save_mark(first, &before.folder, lines, mark).unwrap());
+    let corrected = Lyrics {
+        reviewed: true,
+        lines: vec![],
+        ..before.lyrics
+    };
+    assert!(h.save_lyrics(first, &before.folder, &corrected).unwrap());
+    assert_eq!(h.song_key(first).unwrap(), Some(key(3)));
+    // Prepared again it is another song, but for that.
+    assert!(h.save_song(first, &song()).unwrap());
+    let listed = h.songs().unwrap().remove(0);
+    assert_eq!((listed.key, listed.best), (key(3), vec![]));
+    // And it is still there when the file is downloaded again.
+    let again = download();
+    assert_ne!(again, first);
+    assert_eq!(h.song_key(again).unwrap(), Some(key(3)));
+    // Out of Karaoke, it is forgotten.
+    h.remove_song(again).unwrap();
+    assert!(h.save_song(again, &song()).unwrap());
+    assert_eq!(h.song_key(again).unwrap(), Some(SongKey::ORIGINAL));
+}
+
+/// What the file says is not trusted, and no song is lost for it.
+#[test]
+fn a_key_that_makes_no_sense_is_the_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.sqlite3");
+    let h = History::open(&path).unwrap();
+    let audio = job(1, Some("Una"), Some("/m/a.mp3"), MediaKind::Audio);
+    record(&h, &audio, &preset()).unwrap();
+    let id = h.query(&q(None, None, 1, 0)).unwrap().items[0].id;
+    assert!(h.save_song(id, &song()).unwrap());
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    for wrong in ["7", "-7", "4000000000", "2.5", "'high'", "''", "x'02'"] {
+        let sql = format!("UPDATE songs SET key = {wrong}");
+        conn.execute(&sql, []).unwrap();
+        assert_eq!(h.songs().unwrap()[0].key, SongKey::ORIGINAL, "{wrong}");
+        assert_eq!(h.song_key(id).unwrap(), Some(SongKey::ORIGINAL), "{wrong}");
+        assert!(h.set_song_key(id, key(-6)).unwrap());
+        assert_eq!(h.songs().unwrap()[0].key, key(-6));
+    }
 }
 
 /// The lyrics can change while somebody sings: what they did is not of the new ones.

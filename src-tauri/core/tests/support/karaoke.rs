@@ -18,7 +18,8 @@
 //! - `performs <ms>` is somebody who sings the song well, for others too, and `performs <ms> <alone>`
 //!   closes after a pause of those milliseconds. `follows` plays what comes of them: see [`live`]. They note what they are told in `orders` and in `heard`.
 //!
-//! With a file `loudness` next to it, every song that it prepares is that loud.
+//! With a file `loudness` next to it, every song that it prepares is that loud. A song that is sung for
+//! others has no key of its own, and one that nobody can sing in is an error: see [`Key`].
 
 #[path = "karaoke_live.rs"]
 mod live;
@@ -96,7 +97,7 @@ pub fn karaoke(me: Option<&Path>, argv: &[String]) -> i32 {
                 }
             },
             ("orders", _) => {
-                answer(&orders);
+                answer(&orders, Key::of(argv));
                 return 0;
             }
             ("voice", what) => sing(what),
@@ -215,6 +216,37 @@ fn sing(what: &str) {
     }
 }
 
+/// How much lower or higher it sounds, as `--key` and the order `key` say.
+struct Key {
+    semitones: i64,
+    shared: bool,
+}
+
+impl Key {
+    fn of(argv: &[String]) -> Self {
+        let mut key = Self {
+            semitones: 0,
+            shared: arg_value(argv, "--share").is_some(),
+        };
+        if let Some(semitones) = arg_value(argv, "--key") {
+            let semitones = semitones.parse().expect("a whole number");
+            assert!(key.changes(semitones), "the original one is not said");
+        }
+        key
+    }
+
+    /// Whether it sounds different now.
+    fn changes(&mut self, semitones: i64) -> bool {
+        assert!(!self.shared, "it is sung for others");
+        assert!((-6..=6).contains(&semitones), "{semitones} is not a key");
+        std::mem::replace(&mut self.semitones, semitones) != semitones
+    }
+
+    fn is_ordered(&mut self, order: &Value) -> bool {
+        self.changes(order["semitones"].as_i64().expect("a whole number"))
+    }
+}
+
 /// The next order, once it is noted.
 fn order(orders: &str) -> Option<Value> {
     let line = std::io::stdin()
@@ -226,7 +258,7 @@ fn order(orders: &str) -> Option<Value> {
     Some(serde_json::from_str(&line).expect("an order is JSON"))
 }
 
-fn answer(orders: &str) {
+fn answer(orders: &str, mut key: Key) {
     let (mut playing, mut microphone, mut ms) = (false, false, 0);
     while let Some(order) = order(orders) {
         match order["do"].as_str().expect("what to do") {
@@ -236,7 +268,9 @@ fn answer(orders: &str) {
             "pause" if !playing => continue,
             "pause" => playing = false,
             "seek" => ms = order["ms"].as_u64().expect("where to"),
-            "volume" | "alive" | "delay" => continue,
+            // It goes on in the same place, and says so. In pause there is nothing to say.
+            "key" if key.is_ordered(&order) && playing => {}
+            "key" | "volume" | "alive" | "delay" => continue,
             other => panic!("{other} is not an order"),
         }
         let line = if playing {

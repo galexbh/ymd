@@ -71,6 +71,7 @@ impl Karaoke {
             voice,
             microphone,
             delay,
+            key: None,
             out: Some(out),
         })
     }

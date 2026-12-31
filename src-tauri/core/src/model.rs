@@ -1122,6 +1122,46 @@ pub enum LyricsMarks {
     Lines,
 }
 
+/// How many semitones lower or higher than the original a song sounds. It has no other value than
+/// those that a song can have.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "i64", into = "i64")]
+pub struct SongKey(i8);
+
+/// It is lower or higher than a song can go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a song goes from -{max} to {max} semitones, not {0}", max = SongKey::MOST)]
+pub struct KeyOutOfRange(i64);
+
+impl SongKey {
+    /// As it was recorded.
+    pub const ORIGINAL: Self = Self(0);
+    /// The furthest from the original, to each side.
+    pub const MOST: i8 = 6;
+
+    pub fn semitones(self) -> i8 {
+        self.0
+    }
+}
+
+impl TryFrom<i64> for SongKey {
+    type Error = KeyOutOfRange;
+
+    fn try_from(semitones: i64) -> Result<Self, Self::Error> {
+        i8::try_from(semitones)
+            .ok()
+            .filter(|key| (-Self::MOST..=Self::MOST).contains(key))
+            .map(Self)
+            .ok_or(KeyOutOfRange(semitones))
+    }
+}
+
+impl From<SongKey> for i64 {
+    fn from(key: SongKey) -> Self {
+        key.0.into()
+    }
+}
+
 /// A song that can be sung.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1143,6 +1183,8 @@ pub struct KaraokeSong {
     /// The original has somebody singing. One that is already a karaoke does not, so there is
     /// nothing to compare who sings with, and it has no points.
     pub has_voice: bool,
+    /// The one it sounds in when it is sung here. In an online room it always is the original.
+    pub key: SongKey,
 }
 
 /// How far from the melody a note can be.
@@ -2290,6 +2332,30 @@ mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
     use serde_json::json;
+
+    /// S1 of the key: neither the window nor anybody else can say another one.
+    #[test]
+    fn the_key_of_a_song_is_one_of_thirteen() {
+        let read = |text: &str| serde_json::from_str::<SongKey>(text);
+        for semitones in -6..=6 {
+            let key = SongKey::try_from(semitones).unwrap();
+            assert_eq!(i64::from(key.semitones()), semitones);
+            let text = serde_json::to_string(&key).unwrap();
+            assert_eq!(
+                (&*text, read(&text).unwrap()),
+                (&*semitones.to_string(), key)
+            );
+        }
+        assert_eq!(SongKey::default(), SongKey::ORIGINAL);
+        for semitones in [-7, 7, 256, i64::MIN, i64::MAX] {
+            assert!(SongKey::try_from(semitones).is_err(), "{semitones}");
+        }
+        for text in ["7", "-7", "258", "2.5", "\"2\"", "null", "true", "1e3"] {
+            assert!(read(text).is_err(), "{text}");
+        }
+        let why = read("-7").unwrap_err().to_string();
+        assert_eq!(why, "a song goes from -6 to 6 semitones, not -7");
+    }
 
     #[test]
     fn the_detail_of_an_error_does_not_say_whose_it_is() {

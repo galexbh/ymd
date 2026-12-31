@@ -1,6 +1,7 @@
 //! `ymd-karaoke` when somebody sings for others or is heard, in time and without a sound: part of the
 //! fake of `karaoke.rs`. What it says follows the clock and the orders, so it is not a script.
 
+use super::Key;
 use crate::{append, arg_value, say};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -50,6 +51,7 @@ pub fn performs(argv: &[String], step: u64, alone: Option<Duration>, notes: &str
         all.clone().find(is).map(|note| note[2].clone())
     };
     let mut share = arg_value(argv, "--share").map(|share| share == "1");
+    let mut key = Key::of(argv);
     let (mut playing, mut microphone, mut ms) = (false, false, 0);
     let orders = orders();
     say(&json!({ "type": "ready", "protocol": 1, "ms": total }).to_string());
@@ -73,6 +75,13 @@ pub fn performs(argv: &[String], step: u64, alone: Option<Duration>, notes: &str
                     "share" => {
                         assert!(share.is_some(), "nobody asked it to share");
                         share = order["on"].as_bool();
+                    }
+                    "key" => {
+                        if key.is_ordered(&order) && playing {
+                            let says =
+                                json!({ "type": "playing", "ms": ms, "microphone": microphone });
+                            say(&says.to_string());
+                        }
                     }
                     "volume" | "alive" | "delay" => {}
                     other => panic!("{other} is not an order"),

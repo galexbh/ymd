@@ -29,7 +29,7 @@ use ymd_core::model::{
     KaraokePrep, KaraokePrepRequest, KaraokeSong, KaraokeStage as Stage, LineVerdict, LyricLine,
     LyricLineEdit, LyricWord, LyricsMarks, LyricsSource, Settings, SingDifficulty, SingOrder,
     SingPause, SingPhase, SingRequest, SingScore, SingState, SingTurn, SingVerdict, SingVoice,
-    SongMark, SoundCheck, SoundCheckKind, SoundCheckPhase, SoundCheckRequest,
+    SongKey, SongMark, SoundCheck, SoundCheckKind, SoundCheckPhase, SoundCheckRequest,
 };
 use ymd_core::paths::exe_name;
 use ymd_core::ytdlp::progress::SavedFile;
@@ -515,6 +515,48 @@ impl Harness {
 
     async fn songs(&self) -> Vec<KaraokeSong> {
         self.karaoke.songs().await.unwrap()
+    }
+
+    /// The program notes what it is called with, and answers every order.
+    fn notes_its_key(&self) {
+        let argv = self.path("argv");
+        self.does("sing", &format!("argv {argv}\n{OPENS}\norders"));
+    }
+
+    async fn set_key(&self, item_id: i64, semitones: i64) {
+        let key = SongKey::try_from(semitones).unwrap();
+        self.karaoke.set_key(item_id, key).await.unwrap();
+    }
+
+    /// The key that the last song was opened with, if it was given one.
+    fn opened_in(&self) -> Option<String> {
+        let argv = self.lines("argv").pop().expect("it was opened");
+        let argv: Vec<String> = serde_json::from_str(&argv).unwrap();
+        let given = argv.iter().any(|arg| arg == "--key");
+        given.then(|| after(&argv, "--key").to_owned())
+    }
+
+    /// The keys that were ordered since the program was asked to note them.
+    fn keys(&self) -> Vec<i64> {
+        let orders = self.lines("bin/orders").into_iter();
+        let orders = orders.map(|order| serde_json::from_str::<Value>(&order).unwrap());
+        let keys = orders.filter(|order| order["do"] == "key");
+        keys.map(|key| key["semitones"].as_i64().unwrap()).collect()
+    }
+
+    /// Waits until the song that is open sounds in that key.
+    async fn sounds_in(&self, semitones: i64) {
+        let started = Instant::now();
+        loop {
+            let is_open = !self.lines("argv").is_empty();
+            let opened = || self.opened_in().map_or(0, |key| key.parse().unwrap());
+            let now = is_open.then(|| self.keys().last().copied().unwrap_or_else(opened));
+            if now == Some(semitones) {
+                return;
+            }
+            assert!(started.elapsed() < TOO_LONG, "in {now:?}, not {semitones}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
     }
 
     fn folders(&self) -> Vec<String> {
@@ -1897,6 +1939,149 @@ async fn the_answer_to_one_order_is_not_that_of_the_next_one() {
     assert!(failed.detail.contains("stopped answering"), "{failed:?}");
 }
 
+/// F1, F2 and F4 of the key: a song is opened in the one it has, and it changes while it goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_song_sounds_in_its_key() {
+    let mut h = harness();
+    let (item, other) = (h.ready("a.mp3").await, h.ready("b.mp3").await);
+    h.notes_its_key();
+    let song = h.sing(item).await;
+    h.sings(&song, SingPhase::Paused).await;
+    // As it was recorded, the program is told nothing.
+    assert_eq!(h.opened_in(), None);
+    h.order(&song, SingOrder::Stop);
+    h.is_free().await;
+
+    h.set_key(item, -2).await;
+    let keys = h.songs().await.into_iter().map(|song| song.key.semitones());
+    assert_eq!(keys.collect::<Vec<_>>(), [0, -2]);
+    let song = h.karaoke.sing(turn(item, "Ana")).await.unwrap();
+    h.sings(&song, SingPhase::Paused).await;
+    assert_eq!(h.opened_in().as_deref(), Some("-2"));
+    h.order(&song, SingOrder::Seek { ms: 5000 });
+    h.order(&song, SING);
+    h.sings(&song, SingPhase::Playing).await;
+
+    // It goes on in the same place, with the microphone open, and it is no jump.
+    let before = h.states(&song).len();
+    h.set_key(item, 6).await;
+    h.sounds_in(6).await;
+    let started = Instant::now();
+    while h.states(&song).len() == before {
+        assert!(
+            started.elapsed() < TOO_LONG,
+            "it does not say that it plays"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let states = h.states(&song);
+    let after: Vec<_> = states[before..]
+        .iter()
+        .map(|state| (state.phase, state.ms, state.microphone))
+        .collect();
+    assert_eq!(after, [(SingPhase::Playing, 5000, true)]);
+    // That of another song is saved, and this one does not hear of it. The same one is not said.
+    h.set_key(other, 1).await;
+    h.set_key(item, 6).await;
+    h.set_key(item, 5).await;
+    h.sounds_in(5).await;
+    assert_eq!(h.keys(), [6, 5]);
+    h.order(&song, SingOrder::Stop);
+    h.is_free().await;
+
+    // In pause it says nothing, and nobody waits for it: that is longer than it may be quiet.
+    h.waits(Limits {
+        quiet: Duration::from_secs(1),
+        ..CALM
+    });
+    let song = h.sing(other).await;
+    h.sings(&song, SingPhase::Paused).await;
+    assert_eq!(h.opened_in().as_deref(), Some("1"));
+    let told = h.states(&song).len();
+    h.set_key(other, 0).await;
+    h.sounds_in(0).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let states = h.states(&song);
+    assert_eq!(
+        (states.len(), states[told - 1].phase),
+        (told, SingPhase::Paused)
+    );
+    h.order(&song, SingOrder::Stop);
+    h.is_free().await;
+
+    // What is not in Karaoke has none.
+    h.karaoke.remove(item).await.unwrap();
+    let key = SongKey::try_from(1).unwrap();
+    let e = h.karaoke.set_key(item, key).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::SongDamaged);
+}
+
+/// F4 of the key: what is done with a song leaves it as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_song_that_is_prepared_or_corrected_keeps_its_key() {
+    let h = harness();
+    let item = h.ready("a.mp3").await;
+    h.notes_its_key();
+    h.set_key(item, -5).await;
+    let lyrics = h.karaoke.lyrics(item).await.unwrap();
+    let mut lines = as_they_are(&lyrics);
+    lines[0].text = "Otra cosa".into();
+    h.karaoke.save_lyrics(item, lines).await.unwrap();
+    assert_eq!(h.songs().await[0].key.semitones(), -5);
+    h.karaoke
+        .paste_lyrics(item, "Otra letra".into())
+        .await
+        .unwrap();
+    let prep = h.pasted(item).await;
+    h.until(&prep, Stage::Done).await;
+    let song = h.sing(item).await;
+    h.sings(&song, SingPhase::Paused).await;
+    assert_eq!(h.opened_in().as_deref(), Some("-5"));
+}
+
+/// Whatever comes first, a song ends up in the last key that it was given.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_last_key_is_the_one_that_sounds() {
+    let h = harness();
+    let item = h.ready("a.mp3").await;
+    h.notes_its_key();
+    // It can change while the song is being opened, and before the program is there to hear it.
+    for n in 0..20 {
+        let last = i64::from(n) % 13 - 6;
+        let key = SongKey::try_from(last).unwrap();
+        let karaoke = Arc::clone(&h.karaoke);
+        let song = tokio::spawn(async move { karaoke.sing(turn(item, "Ana")).await });
+        // A little later each time, so that it falls in every moment of that.
+        let since = Instant::now();
+        while since.elapsed() < Duration::from_micros(250) * n {
+            std::hint::spin_loop();
+        }
+        h.karaoke.set_key(item, key).await.unwrap();
+        h.sounds_in(last).await;
+        h.order(&song.await.unwrap().unwrap(), SingOrder::Stop);
+        h.is_free().await;
+        for notes in ["argv", "bin/orders"] {
+            std::fs::write(h.root.join(notes), "").unwrap();
+        }
+    }
+
+    // Many in a row while it plays: the program can get only some of them, and always the last one.
+    let song = h.sing(item).await;
+    h.sings(&song, SingPhase::Paused).await;
+    h.order(&song, PLAY);
+    h.sings(&song, SingPhase::Playing).await;
+    for semitones in [-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4] {
+        h.set_key(item, semitones).await;
+    }
+    h.sounds_in(4).await;
+    let keys = h.keys();
+    assert!(keys.is_sorted(), "{keys:?}");
+    assert_eq!(h.songs().await[0].key.semitones(), 4);
+    // It still answers.
+    h.order(&song, SingOrder::Pause);
+    h.sings(&song, SingPhase::Paused).await;
+}
+
 /// S2: of a voice there are some numbers, and nothing of it stays.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_numbers_come_out() {
@@ -2105,9 +2290,13 @@ async fn a_long_pause_keeps_the_points() {
     let points = before.score.unwrap().points;
     assert!((4000..6000).contains(&points), "{points}");
 
+    // The key can change meanwhile, and it goes on in the new one with the same points.
+    h.set_key(item, -4).await;
     let there = r#"{"type":"paused","ms":12500,"why":"asked"}"#;
     let plays = r#"{"type":"playing","ms":12500,"microphone":true}"#;
+    let argv = format!("argv {}", h.path("argv"));
     let goes_on = [
+        &argv,
         OPENS,
         "until seek",
         there,
@@ -2127,6 +2316,7 @@ async fn a_long_pause_keeps_the_points() {
     assert_eq!((paused.ms, paused.score.unwrap().points), (12_500, points));
     // It was not in pause anywhere else.
     assert_eq!(h.states(&song).len(), 2);
+    assert_eq!(h.opened_in().as_deref(), Some("-4"));
     h.order(&song, SING);
     let ended = h.sings(&song, SingPhase::Ended).await.score.unwrap();
     assert_eq!((ended.points, ended.record), (10_000, true));

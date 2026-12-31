@@ -6,6 +6,7 @@ import {
   EVT_KARAOKE_SING,
   EVT_KARAOKE_SONGS,
   EVT_KARAOKE_VOICE,
+  KEY_MAX,
   LYRICS_MAX,
   type CommandError,
   type DepId,
@@ -78,6 +79,8 @@ type AddonOfSong = "separator" | "karaoke" | "transcriber";
 const TIMING_MS = 800;
 const OPEN_MS = 300;
 const POSITION_MS = 100;
+/** What the catalog takes to have something written. */
+const SAVE_MS = 20;
 /** Without orders: what it goes on for, and what it stays open for. */
 const SILENCE_MS = 2000;
 const CLOSE_MS = 30_000;
@@ -159,6 +162,9 @@ export class MockKaraoke {
   private broken: "microphone" | "permission" | null = null;
   /** what the tones say; null when they are not heard */
   private late: number | null = 137;
+  /** The key that the song that is open sounds in. */
+  private sounds = 0;
+  private noKey: ErrorCode | null = null;
   private lastOrder = 0;
   private ticking: TimerId | null = null;
   private refuses: ErrorCode | null = null;
@@ -198,6 +204,11 @@ export class MockKaraoke {
   /** What opening a song fails with from now on; null = it works. */
   setSingFails(code: ErrorCode | null): void {
     this.refuses = code;
+  }
+
+  /** What saving the key of a song fails with from now on; null = it works. */
+  setKeyFails(code: ErrorCode | null): void {
+    this.noKey = code;
   }
 
   /** What looking for lyrics fails with from now on; null = it works. */
@@ -245,7 +256,8 @@ export class MockKaraoke {
   }
 
   snapshot() {
-    return copy({ songs: this.list(), preps: this.runs, sing: this.sing, check: this.check });
+    const { runs: preps, sing, check, sounds } = this;
+    return copy({ songs: this.list(), preps, sing, check, sounds });
   }
 
   // ───────────── the turn ─────────────
@@ -317,6 +329,7 @@ export class MockKaraoke {
     this.clear();
     const turn = { name: "", difficulty: "normal", microphone: null, delay: 0 } as const;
     this.turn = { ...turn, ...FRESH, sings, shared: true };
+    this.sounds = 0;
     this.sing = { ...this.fresh(itemId), remote: true };
     this.host.emit(EVT_KARAOKE_SING, copy(this.sing));
     return this.sing.runId;
@@ -388,6 +401,8 @@ export class MockKaraoke {
       case "karaoke_remove":
         this.remove((p) => p.song.itemId === a.itemId);
         return null;
+      case "karaoke_set_key":
+        return this.setKey(Number(a.itemId), a.key);
       case "karaoke_notes": {
         const { song, lines } = this.find(Number(a.itemId));
         return song.hasVoice ? notesFor(lines) : [];
@@ -553,6 +568,8 @@ export class MockKaraoke {
     const marks = voiceless ? "lines" : "words";
     const made = this.prepared(item, lyrics.kind, { marks, voiceless });
     if (lyrics.kind === "pasted") made.lines = timed(lyrics.text);
+    const before = this.songs.find((p) => p.song.itemId === run.itemId);
+    if (before) made.song.key = before.song.key;
     this.songs = [made, ...this.songs.filter((p) => p.song.itemId !== run.itemId)];
     this.host.emit(EVT_KARAOKE_SONGS, null);
     this.set(run, { stage: "done", progress: null, eta: null });
@@ -569,7 +586,10 @@ export class MockKaraoke {
     const best = copy(seed.best ?? []);
     const hasVoice = !seed.voiceless;
     const about = { itemId, title, thumbnail, ms: SONG_MS, source };
-    return { song: { ...about, marks, reviewed, best, hasVoice }, lines } satisfies Prepared;
+    return {
+      song: { ...about, marks, reviewed, best, hasVoice, key: 0 },
+      lines,
+    } satisfies Prepared;
   }
 
   private end(run: KaraokePrep, code: ErrorCode, detail: string): void {
@@ -635,6 +655,22 @@ export class MockKaraoke {
 
   // ───────────── singing ─────────────
 
+  /** The song that is open hears of it, unless it is of a room. */
+  private async setKey(itemId: number, key: unknown): Promise<null> {
+    if (!Number.isInteger(key) || Math.abs(Number(key)) > KEY_MAX) {
+      throw commandError("unknown", `a song goes from -6 to 6 semitones, not ${String(key)}`);
+    }
+    await new Promise<void>((resolve) => this.host.clock.setTimeout(resolve, SAVE_MS));
+    if (this.noKey) throw commandError(this.noKey, "the catalog could not be written");
+    this.find(itemId).song.key = Number(key);
+    const here = this.isPlaying && !this.turn?.shared && this.sing!.itemId === itemId;
+    if (!here || this.sounds === key) return null;
+    this.sounds = Number(key);
+    // Where it was. In pause there is nothing to say.
+    if (this.sing!.phase === "playing") this.setSing({});
+    return null;
+  }
+
   private async open({ itemId, turn, after }: SingRequest): Promise<SingState> {
     if (this.refuses) throw commandError(this.refuses, "it could not be opened");
     const { hasVoice } = this.find(itemId).song;
@@ -653,6 +689,7 @@ export class MockKaraoke {
     this.endCheck();
     this.left = null;
     this.turn = turn;
+    this.sounds = turn?.shared ? 0 : this.find(itemId).song.key;
     this.sing = { ...this.fresh(itemId), score: turn && NOTHING, ...from };
     const { runId } = this.sing;
     this.lastOrder = this.host.clock.now();

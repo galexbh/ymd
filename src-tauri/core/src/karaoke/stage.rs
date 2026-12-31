@@ -33,8 +33,8 @@ use crate::addon::{runs, Gone, Stop};
 use crate::history::songs::same_lines;
 use crate::model::{
     CmdResult, CommandError, ErrorCode, JobId, LineVerdict, LyricLine, SingDifficulty, SingOrder,
-    SingPause, SingPhase, SingScore, SingState, SingVoice, SongMark, SoundCheck, SoundCheckKind,
-    SoundCheckPhase,
+    SingPause, SingPhase, SingScore, SingState, SingVoice, SongKey, SongMark, SoundCheck,
+    SoundCheckKind, SoundCheckPhase,
 };
 use heard::{Heard, Volume};
 use sharing::Sharing;
@@ -111,6 +111,8 @@ struct Song {
     singer: Option<Singer>,
     /// It is sung for others.
     sharing: Option<Sharing>,
+    /// What its key is changed with. One that is sung for others has none.
+    key: Option<watch::Sender<SongKey>>,
     orders: mpsc::Sender<SingOrder>,
     _alive: watch::Sender<()>,
 }
@@ -326,8 +328,8 @@ impl Stage {
     /// where it was: its state says where. Nothing when ymd is closing.
     pub fn open(
         &self,
-        item_id: i64,
-        folder: JobId,
+        (item_id, folder): (i64, JobId),
+        key: Option<watch::Sender<SongKey>>,
         singer: Option<Singer>,
         after: Option<JobId>,
         out: Option<Out>,
@@ -375,6 +377,7 @@ impl Stage {
             folder,
             singer,
             sharing: out.map(Sharing::new),
+            key,
             orders,
             _alive: alive,
         };
@@ -478,6 +481,21 @@ impl Stage {
         let place = self.lock();
         let kept = place.kept.as_ref().filter(|kept| kept.shared);
         kept.is_some_and(|kept| kept.run_id == *run_id && kept.folder == *folder)
+    }
+
+    /// The song of an entry has another key: if it is the one that is being sung here, and not for
+    /// others, it sounds in it.
+    pub fn set_key(&self, item_id: i64, key: SongKey) {
+        let place = self.lock();
+        let Some(On::Song(song)) = &place.on else {
+            return;
+        };
+        if song.state.item_id != item_id {
+            return;
+        }
+        if let Some(sounds) = &song.key {
+            sounds.send_if_modified(|now| std::mem::replace(now, key) != key);
+        }
     }
 
     /// The folder of the song.
@@ -778,7 +796,8 @@ mod tests {
                 hears.lock().unwrap().push(state.phase);
             }
         });
-        let song = stage.open(1, JobId::new_v4(), None, None, None).unwrap();
+        let song = stage.open((1, JobId::new_v4()), None, None, None, None);
+        let song = song.unwrap();
         for _ in 0..ORDERS {
             stage.order(&song.state.run_id, SingOrder::Pause).unwrap();
         }
