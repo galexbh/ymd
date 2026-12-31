@@ -15,16 +15,27 @@ fn whose(state: &State) -> Vec<(u16, &str)> {
 }
 
 /// Somebody calls with this card, and the host lets them in. Gives what they see.
-fn comes_in(host: &mut State, id: u8, card: &Card) -> State {
-    let call = u32::from(id) + 40;
+pub fn comes_in(host: &mut State, id: u8, card: &Card) -> State {
+    let (call, now) = (u32::from(id) + 40, host.now);
     host.knock(call, Some(card.clone()));
     host.answer(call, true).unwrap();
-    let to_do = host.server(FromServer::Joined { id, call }, None, 0);
+    let to_do = host.server(FromServer::Joined { id, call }, None, now);
     let mut guest = State::new("s".into(), None, card);
-    guest.server(comes(id, &[0, id], &[]), None, 0);
-    for one in to_do {
-        if let Do::Tell(_, order) = one {
-            guest.ordered(HOST, order);
+    guest.server(comes(id, &[0, id], &[]), None, now);
+    let orders = to_do.into_iter().flat_map(|one| match one {
+        Do::Tell(_, order) => vec![order],
+        Do::Hand(_, song, texts) => {
+            let parts = (0..).zip(texts.iter().cloned());
+            let order = |(part, data)| Order::Part { song, part, data };
+            parts.map(order).collect()
+        }
+        _ => Vec::new(),
+    });
+    for order in orders {
+        for one in guest.ordered(HOST, order) {
+            if let Do::Unpack(number, parts, ms) = one {
+                guest.unpacked(number, Sheet::read(&parts.whole().unwrap(), ms));
+            }
         }
     }
     guest
@@ -68,7 +79,8 @@ fn nobody_sees_as_theirs_the_turn_of_who_left() {
         assert_eq!(whose(state), [(256, "Beto"), (0, "Ana"), (257, "Guest 2")]);
         let turn = &state.room().turns[0];
         assert_eq!((turn.state, &turn.character), (Done, &beto().character));
-        assert_eq!(state.room().people[1].name, "Eva María");
+        let mut people = state.room().people.iter();
+        assert_eq!(people.find(|one| one.id == 1).unwrap().name, "Eva María");
     }
 }
 
@@ -119,6 +131,12 @@ fn who_left_is_told_by_the_host_and_looked_at() {
             id: character.into(),
             version: 1,
         }),
+        left: None,
+    };
+    // Nobody is waited for longer than a place waits.
+    let waited = |id, left| Gone {
+        left: Some(left),
+        ..gone(id, "Caro", "xolo-1")
     };
     let long = "a".repeat(300);
     let said = [
@@ -127,19 +145,27 @@ fn who_left_is_told_by_the_host_and_looked_at() {
         gone(5, "Eva", "xolo-1"),
         gone(300, "Be\u{202e}to\n", "../../a"),
         gone(301, &long, "xolo-1"),
+        waited(302, i64::MAX),
+        waited(303, i64::MIN),
+        waited(304, 92),
+        // They have nothing to sing.
+        waited(305, 92),
     ];
-    let more = (302..400).map(|id| gone(id, "Eva", "xolo-1"));
+    let more = (306..400).map(|id| gone(id, "Eva", "xolo-1"));
     let gone: Vec<_> = said.into_iter().chain(more).collect();
-    let turns = [1, 5, 300, 301, 399].map(|who| Turn {
+    let turns = [1, 5, 300, 301, 302, 303, 304, 305, 399].map(|who| Turn {
         turn: who.into(),
         who,
-        state: TurnState::Done,
+        state: match who {
+            302..=304 => TurnState::Next,
+            _ => TurnState::Done,
+        },
         points: None,
     });
     let table = Order::Turns {
         turns: turns.into(),
         difficulty: SingDifficulty::Normal,
-        playing: false,
+        playing: true,
     };
     let mut party = Party::of(3);
     let guest = &mut party.all[2];
@@ -153,12 +179,22 @@ fn who_left_is_told_by_the_host_and_looked_at() {
         (5, ""),
         (300, "Beto"),
         (301, &long[..40]),
+        (302, "Caro"),
+        (303, "Caro"),
+        (304, "Caro"),
+        (305, "Caro"),
         (399, ""),
     ];
     assert_eq!(whose(guest), names);
     let turns = guest.room().turns.iter();
     let has: Vec<_> = turns.map(|turn| turn.character.is_some()).collect();
-    assert_eq!(has, [false, false, false, true, false]);
+    let yes = true;
+    assert_eq!(has, [false, false, false, yes, yes, yes, yes, yes, false]);
+    let people = guest.room().people.iter();
+    let waits: Vec<_> = people
+        .filter_map(|one| Some((one.id, one.away_until?)))
+        .collect();
+    assert_eq!(waits, [(302, 120_000), (303, 0), (304, 92_000)]);
 }
 
 /// S7: whatever they are called, each one fits in a message. Both in one would not.
@@ -191,6 +227,17 @@ fn the_longest_table_fits() {
         }),
     });
     host.room.turns = turns.collect();
+    // All of them could be waited for.
+    let people = host.room.turns.iter().map(|turn| crate::model::RoomPerson {
+        id: turn.who,
+        name: name.clone(),
+        character: None,
+        away_until: Some(120_000),
+        listens: false,
+        muted: false,
+        copy: RoomCopy::Ready,
+    });
+    host.room.people.extend(people);
     let told: Vec<_> = host.tells_turns(ALL).into_iter().collect();
     let sizes: Vec<_> = told
         .iter()
@@ -237,11 +284,10 @@ fn whoever_came_back_sings_again() {
         whose(&host),
         [(2, "Guest 1"), (2, "Guest 1"), (0, "Ana"), (4, "Guest 3")]
     );
-    // Who is in the table already has their turns, and not those of somebody else with their name.
+    // Nor is it for somebody with their name who was here already.
     host.stop().unwrap();
     host.server(FromServer::Left { id: 2 }, None, 0);
     comes_in(&mut host, 5, &card("Ana"));
     host.start().unwrap();
-    let guest = (3, "Guest 1");
-    assert_eq!(whose(&host), [guest, guest, (0, "Ana"), (4, "Guest 3")]);
+    assert_eq!(whose(&host), [(0, "Ana"), (4, "Guest 3")]);
 }

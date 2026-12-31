@@ -1,6 +1,6 @@
 //! Who is in the room and who is at its door.
 
-use super::{turns, wrong, Do, State};
+use super::{gone, turns, wrong, Do, State};
 use crate::model::{CmdResult, CommandError, ErrorCode, RoomCopy, RoomKnock, RoomPerson, RoomTurn};
 use crate::rooms::invite::Door;
 use crate::rooms::say::{Card, Order, Person, Said};
@@ -30,7 +30,7 @@ pub(super) struct Told {
 
 pub(super) fn person(id: u8, card: &Card, copy: RoomCopy) -> RoomPerson {
     RoomPerson {
-        id,
+        id: id.into(),
         name: card.name.clone(),
         character: card.character.clone(),
         away_until: None,
@@ -61,10 +61,12 @@ impl State {
     }
 
     pub(super) fn people(&self) -> Order {
-        let people = self.room.people.iter().map(|person| Person {
-            id: person.id,
-            name: person.name.clone(),
-            character: person.character.clone(),
+        let people = self.room.people.iter().filter_map(|person| {
+            Some(Person {
+                id: u8::try_from(person.id).ok()?,
+                name: person.name.clone(),
+                character: person.character.clone(),
+            })
         });
         Order::People {
             people: people.collect(),
@@ -120,11 +122,18 @@ impl State {
     }
 
     /// Puts somebody out. `door` and `invitation` are the new ones: theirs is no longer good.
-    pub fn put_out(&mut self, id: u8, door: &Door, invitation: String) -> CmdResult<Vec<Do>> {
+    pub fn put_out(&mut self, id: u16, door: &Door, invitation: String) -> CmdResult<Vec<Do>> {
         self.commands()?;
-        if id == HOST || self.person(id).is_none() {
+        if id == u16::from(HOST) || self.person(id).is_none() {
             return Err(wrong("they are not in the room"));
         }
+        let Ok(id) = u8::try_from(id) else {
+            // The server does not have them: it is enough with another door, and nobody waits for them.
+            let mut to_do = self.renew_invitation(door, invitation)?;
+            self.leaves(id);
+            to_do.extend(self.leaves_table());
+            return Ok(to_do);
+        };
         self.room.invitation = Some(invitation);
         let mut to_do = vec![turns_away(id, door)];
         to_do.extend(self.left(id));
@@ -154,7 +163,7 @@ impl State {
         let copy = self.copy_of(id);
         self.room.people.push(person(id, &card, copy));
         let mut to_do = vec![Do::Tell(ALL, self.people())];
-        if self.gives_back(id, &card) {
+        if self.knows_again(id, &card) {
             to_do.extend(self.tells_table());
         }
         to_do.extend(self.catch_up(id));
@@ -251,7 +260,7 @@ impl State {
     /// Takes somebody out of the people, and what they had to sing. What they did stays.
     pub(super) fn forget(&mut self, id: u8) {
         self.told.remove(&id);
-        self.room.people.retain(|person| person.id != id);
+        self.room.people.retain(|person| person.id != u16::from(id));
         self.leaves(id);
         self.keeps_turns(id);
     }
@@ -268,14 +277,14 @@ impl State {
     pub(super) fn meets(&mut self, people: &[Person]) {
         let mut met: Vec<RoomPerson> = Vec::new();
         for other in people.iter().take(PEOPLE_MAX).map(trust::person) {
-            if met.iter().any(|person| person.id == other.id) {
+            if met.iter().any(|person| person.id == u16::from(other.id)) {
                 continue;
             }
             let told = self.told.get(&other.id);
             let (listens, muted) = told.map_or((false, false), |told| (told.listens, told.muted));
             let copy = self.copy_of(other.id);
             met.push(RoomPerson {
-                id: other.id,
+                id: other.id.into(),
                 name: other.name,
                 character: other.character,
                 away_until: self.away_until(other.id),
@@ -293,6 +302,9 @@ impl State {
                 }
             }
         });
-        self.room.people = met;
+        // Of those who the server lost, the host says it with the table.
+        let people = std::mem::replace(&mut self.room.people, met).into_iter();
+        let lost = people.filter(|person| !gone::is_known(person));
+        self.room.people.extend(lost);
     }
 }

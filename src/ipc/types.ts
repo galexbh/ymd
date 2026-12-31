@@ -1137,7 +1137,8 @@ export type RoomCopy =
   | { kind: "ready" };
 
 export interface RoomPerson {
-  /** the host is always 0 */
+  /** The host is always 0. From 256 on, the server lost the room, and they are waited for because they
+   * still have to sing. */
   id: number;
   name: string;
   character: RoomCharacter | null;
@@ -1186,8 +1187,9 @@ export interface RoomTurn {
   name: string;
   character: RoomCharacter | null;
   state: RoomTurnState;
-  /** While they sing, only whoever cannot hear them gets it here: the others have it in the
-   * `SingState` of what they hear. */
+  /** While they sing, it is only of now for whoever cannot hear them: the others have it in the
+   * `SingState` of what they hear. With `next`, they lost the connection in the middle and had that:
+   * they go on from there. */
   score: SingScore | null;
 }
 

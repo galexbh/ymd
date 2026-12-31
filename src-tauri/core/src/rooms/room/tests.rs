@@ -268,17 +268,18 @@ fn whoever_cannot_hear_sees_the_points() {
         (points(&party.all[0]), points(&party.all[2])),
         (None, Some(700))
     );
-    // If they have to start again, those of the first time are of no use.
+    // They go on from there if they lose the connection.
     let to_do = party.all[0].copy(1, RoomCopy::Other, None, None);
     party.does(0, to_do);
     party.all[0].beat(1, go, beat);
     assert_eq!(points(&party.all[0]), Some(700));
     party.server(0, FromServer::Away { id: 1 });
-    assert_eq!((points(&party.all[0]), points(&party.all[2])), (None, None));
+    let had = Some(700);
+    assert_eq!((points(&party.all[0]), points(&party.all[2])), (had, had));
 }
 
 /// The server forgot the room, and it is another one with the same name: the host keeps the song and
-/// what was sung, and the others knock again.
+/// what was sung, and the others knock again. It waits for whoever has to sing.
 #[test]
 fn a_room_that_started_over_has_nobody_else() {
     let mut party = Party::of(3);
@@ -290,11 +291,12 @@ fn a_room_that_started_over_has_nobody_else() {
     party.cut(0);
     party.server(0, again(0, &[0]));
     let host = party.all[0].room();
-    assert_eq!(host.people.len(), 1);
+    let people: Vec<_> = host.people.iter().map(|person| person.id).collect();
+    assert_eq!(people, [0, 257]);
     assert!(host.song.is_some());
     let states: Vec<_> = host.turns.iter().map(|turn| turn.state).collect();
-    assert_eq!(states, [Done, Left, Next]);
-    assert_eq!(party.singer, Some(0));
+    assert_eq!(states, [Done, Next, Next]);
+    assert_eq!(party.singer, None);
 
     party.server(2, again(1, &[0, 1]));
     let guest = party.all[2].room();
@@ -361,16 +363,16 @@ fn whoever_was_singing_goes_on() {
 
     party.comes_back(1);
     assert_eq!(party.all[2].room().people[1].away_until, None);
-    assert_eq!(party.table(), [(1, Next, None), (2, Next, None)]);
+    assert_eq!(party.table(), [(1, Next, Some(10)), (2, Next, None)]);
     party.heard.clear();
     party.resumes(1, go);
     party.sings(1, go);
     assert_eq!(party.heard, [(0, Some(go.turn)), (2, Some(go.turn))]);
-    assert_eq!(party.table(), [(1, Singing, None), (2, Next, None)]);
+    assert_eq!(party.table(), [(1, Singing, Some(10)), (2, Next, None)]);
     // A cut that nobody noticed is the same.
     party.cut(1);
     party.comes_back(1);
-    assert_eq!(party.table()[0], (1, Next, None));
+    assert_eq!(party.table()[0], (1, Next, Some(10)));
     // If what they sang does not wait any more, they start again.
     let new = party.begin(1);
     assert!(new.turn == go.turn && new.time > go.time);

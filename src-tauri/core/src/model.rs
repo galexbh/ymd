@@ -1702,8 +1702,9 @@ pub enum RoomCopy {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomPerson {
-    /// The host is always 0.
-    pub id: u8,
+    /// The host is always 0. From 256 on, the server lost the room, and they are waited for because they
+    /// still have to sing.
+    pub id: u16,
     pub name: String,
     pub character: Option<RoomCharacter>,
     /// They lost the connection, and their place waits for them until then: milliseconds since 1970.
@@ -1760,8 +1761,9 @@ pub struct RoomTurn {
     pub name: String,
     pub character: Option<RoomCharacter>,
     pub state: RoomTurnState,
-    /// While they sing, only whoever cannot hear them gets it here: the others have it in the
-    /// `SingState` of what they hear.
+    /// While they sing, it is only of now for whoever cannot hear them: the others have it in the
+    /// `SingState` of what they hear. With [`RoomTurnState::Next`], they lost the connection in the middle
+    /// and had that: they go on from there.
     pub score: Option<SingScore>,
 }
 

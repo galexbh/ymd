@@ -226,7 +226,7 @@ async fn who_says_too_much_holds_nobody() {
     assert!((2..=8).contains(&told), "{told}");
     let asked = Instant::now();
     for id in &ids {
-        ana.rooms.put_out(*id).unwrap();
+        ana.rooms.put_out((*id).into()).unwrap();
     }
     for flood in floods {
         flood.await.unwrap();
@@ -436,7 +436,10 @@ async fn who_sings_does_not_open_the_song_again_and_again() {
     ana.rooms.song(Some(item)).await.unwrap();
     for ymd in [&ana, &beto] {
         let ready = |room: &Room| {
-            let me = room.people.iter().find(|person| person.id == room.me);
+            let me = room
+                .people
+                .iter()
+                .find(|person| person.id == u16::from(room.me));
             me.is_some_and(|me| me.copy == RoomCopy::Ready) && room.people.len() == 3
         };
         ymd.until("ready", ready).await;

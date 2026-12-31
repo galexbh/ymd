@@ -166,6 +166,7 @@ impl Live {
         what: impl FnOnce(&mut Inner) -> CmdResult<(T, Vec<Do>)>,
     ) -> CmdResult<T> {
         let before = inner.state.room().clone();
+        inner.state.at(now());
         let (gives, to_do) = what(inner)?;
         for one in to_do {
             self.does(inner, one);
@@ -273,7 +274,7 @@ impl Live {
     }
 
     /// Puts somebody out, and changes the invitation.
-    pub fn put_out(self: &Arc<Self>, id: u8) -> CmdResult<()> {
+    pub fn put_out(self: &Arc<Self>, id: u16) -> CmdResult<()> {
         self.changes_door(|state, new| state.put_out(id, &new.door, new.link()))
     }
 
@@ -310,6 +311,7 @@ impl Live {
         loop {
             let left = self.time_left();
             let shows = self.shows_at();
+            let gives_up = self.gives_up_in();
             tokio::select! {
                 biased;
                 () = &mut ended => break,
@@ -335,6 +337,9 @@ impl Live {
                     None => self.happens(|state| state.out(RoomOut::Lost, None)),
                 },
                 () = sleep(left) => self.happens(|state| state.out(RoomOut::Over, None)),
+                () = sleep(gives_up.unwrap_or_default()), if gives_up.is_some() => {
+                    self.happens(State::gives_up);
+                }
                 () = sleep_until(shows.unwrap_or_else(Instant::now)), if shows.is_some() => {
                     self.shows(&mut self.lock());
                 }
@@ -344,6 +349,13 @@ impl Live {
             return;
         };
         tracing::info!(outcome = ?why, "room over");
+    }
+
+    /// What is left of the time of who is waited for because the server lost the room.
+    fn gives_up_in(&self) -> Option<Duration> {
+        let until = self.lock().state.waits_until()?;
+        let left = u64::try_from(until.saturating_sub(now())).unwrap_or(0);
+        Some(Duration::from_millis(left))
     }
 
     /// What is left of the time of the room.

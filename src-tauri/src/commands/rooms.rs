@@ -97,7 +97,7 @@ pub async fn room_refuse(state: State<'_>, call: u32) -> CmdResult<()> {
 
 /// Puts somebody out. The invitation is another one from then on.
 #[tauri::command]
-pub async fn room_put_out(state: State<'_>, id: u8) -> CmdResult<()> {
+pub async fn room_put_out(state: State<'_>, id: u16) -> CmdResult<()> {
     state.rooms.put_out(id)
 }
 

@@ -87,8 +87,7 @@ impl State {
     }
 
     fn shows_copies(&mut self) {
-        let ids: Vec<_> = self.room.people.iter().map(|person| person.id).collect();
-        for id in ids {
+        for id in self.known() {
             self.shows_copy(id);
         }
     }

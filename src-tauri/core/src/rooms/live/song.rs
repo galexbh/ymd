@@ -344,7 +344,10 @@ impl Live {
 impl super::Inner {
     fn copy_now(&self) -> RoomCopy {
         let room = self.state.room();
-        let me = room.people.iter().find(|person| person.id == room.me);
+        let me = room
+            .people
+            .iter()
+            .find(|person| person.id == u16::from(room.me));
         me.map_or(RoomCopy::Missing, |me| me.copy)
     }
 }

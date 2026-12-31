@@ -83,7 +83,7 @@ pub struct Person {
     pub character: Option<RoomCharacter>,
 }
 
-/// Somebody who is no longer in the room, and is in its table.
+/// Somebody who the server does not have in the room, and is in its table.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Gone {
     /// The one of their turns: nobody in the room has it.
@@ -91,6 +91,9 @@ pub struct Gone {
     pub name: String,
     #[serde(default)]
     pub character: Option<RoomCharacter>,
+    /// The seconds that they are still waited for, if they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<i64>,
 }
 
 /// Which song it is, and how much there is to know of it.
@@ -141,7 +144,7 @@ pub enum Order {
         part: u16,
         data: String,
     },
-    /// Of those in the table, who is no longer here. It goes before it.
+    /// Of those in the table, who the server does not have. It goes before it.
     Gone {
         gone: Vec<Gone>,
     },
@@ -194,7 +197,8 @@ mod tests {
         let read: Order = serde_json::from_value(turns.clone()).unwrap();
         assert_eq!(to_value(read).unwrap(), turns);
         let gone = json!({"t": "gone", "gone": [
-            {"id": 256, "name": "Beto", "character": {"id": "xolo-1", "version": 2}}]});
+            {"id": 256, "name": "Beto", "character": {"id": "xolo-1", "version": 2}},
+            {"id": 257, "name": "Caro", "character": null, "left": 92}]});
         let read: Order = serde_json::from_value(gone.clone()).unwrap();
         assert_eq!(to_value(read).unwrap(), gone);
         // Something a later version says.

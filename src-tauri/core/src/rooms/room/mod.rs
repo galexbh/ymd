@@ -10,7 +10,6 @@
 //! - Nothing here is written in a log.
 
 mod gone;
-mod owed;
 mod people;
 mod song;
 mod turns;
@@ -30,6 +29,7 @@ use people::{person, turns_away, Call, Told};
 use song::{copy_of, Song};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 use turns::Begun;
 pub use turns::Ended;
 
@@ -86,12 +86,15 @@ pub struct State {
     go: Option<Go>,
     /// How the turn that is sung began, here or somewhere else.
     begun: Option<Begun>,
-    /// For the host, the turns that each one still had when the server lost the room.
-    owed: Vec<Vec<u32>>,
     /// For the host, the number of the next one who leaves and has something in the table.
     next_gone: u16,
-    /// For a guest, those of the table who are no longer here, as the host says.
-    gone: Vec<Gone>,
+    /// For a guest, those of the table who the server does not have, as the host says, and until when they
+    /// are waited for.
+    gone: Vec<(Option<i64>, Gone)>,
+    /// How long that is, in milliseconds.
+    waits: i64,
+    /// What time it is, in milliseconds since 1970.
+    now: i64,
     /// What was done in the last turn from here, until the table of the host has it.
     done: Option<(u32, Points)>,
     /// What everybody was told of the own copy.
@@ -153,12 +156,26 @@ impl State {
             singer: None,
             go: None,
             begun: None,
-            owed: Vec::new(),
             next_gone: gone::FIRST,
             gone: Vec::new(),
+            waits: waits_until(0, PLACE_WAITS),
+            now: 0,
             done: None,
             copy: None,
         }
+    }
+
+    /// The same, with as much time for whoever has to come back because the server lost the room.
+    #[must_use]
+    pub fn that_waits(mut self, waits: Duration) -> Self {
+        self.waits = i64::try_from(waits.as_millis()).unwrap_or(i64::MAX);
+        self
+    }
+
+    /// Whatever happens next, it is at `now`: milliseconds since 1970.
+    pub fn at(&mut self, now: i64) -> &mut Self {
+        self.now = now;
+        self
     }
 
     pub fn room(&self) -> &Room {
@@ -186,7 +203,8 @@ impl State {
         self.room.host
     }
 
-    fn person(&mut self, id: u8) -> Option<&mut RoomPerson> {
+    fn person(&mut self, id: impl Into<u16>) -> Option<&mut RoomPerson> {
+        let id = id.into();
         self.room.people.iter_mut().find(|person| person.id == id)
     }
 
@@ -195,6 +213,7 @@ impl State {
     /// What the server says. `door` is the one that the room has now, for the host, and `now` is in
     /// milliseconds since 1970.
     pub fn server(&mut self, said: FromServer, door: Option<&Door>, now: i64) -> Vec<Do> {
+        self.now = now;
         match said {
             FromServer::In {
                 you,
@@ -278,14 +297,14 @@ impl State {
     }
 
     /// The server lost the room, and this is another one with the same name: nobody is who they were.
-    /// The host keeps the song and what was sung, and tells it to whoever comes in again. Who still had to
-    /// sing can do it if they are back in time.
+    /// The host keeps the song and the table, and tells them to whoever comes in again.
     fn starts_over(&mut self) {
-        let others = self.room.people.iter().map(|person| person.id);
-        let others: Vec<_> = others.filter(|id| *id != HOST).collect();
-        self.owes(&others);
-        for id in others {
-            self.forget(id);
+        for id in self.known().into_iter().filter(|id| *id != HOST) {
+            if self.is_host() {
+                self.loses(id);
+            } else {
+                self.forget(id);
+            }
         }
         if !self.is_host() {
             self.room.people.clear();
@@ -304,12 +323,11 @@ impl State {
         if let Some(door) = door {
             let text = door.text().to_owned();
             to_do.push(Do::Ask(ToServer::Open { door: text }));
-            let known = |id: u8| id == me || self.room.people.iter().any(|p| p.id == id);
-            let strangers = people.iter().filter(|id| !known(**id));
+            let known = self.known();
+            let strangers = people.iter().filter(|id| **id != me && !known.contains(id));
             to_do.extend(strangers.map(|id| turns_away(*id, door)));
         }
-        let gone: Vec<_> = self.room.people.iter().map(|person| person.id).collect();
-        for id in gone.into_iter().filter(|id| !people.contains(id)) {
+        for id in self.known().into_iter().filter(|id| !people.contains(id)) {
             self.forget(id);
         }
         if self.person(me).is_none() {
@@ -334,10 +352,21 @@ impl State {
         to_do
     }
 
+    /// The numbers of those who the server has in the room.
+    fn known(&self) -> Vec<u8> {
+        let people = self.room.people.iter();
+        people.filter_map(|one| u8::try_from(one.id).ok()).collect()
+    }
+
     fn shows_away(&mut self) {
         let away = std::mem::take(&mut self.away);
-        for person in &mut self.room.people {
-            let theirs = away.iter().find(|(id, _)| *id == person.id);
+        for person in self
+            .room
+            .people
+            .iter_mut()
+            .filter(|one| gone::is_known(one))
+        {
+            let theirs = away.iter().find(|(id, _)| u16::from(*id) == person.id);
             person.away_until = theirs.map(|(_, until)| *until);
         }
         self.away = away;

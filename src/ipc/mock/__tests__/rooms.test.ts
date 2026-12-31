@@ -266,6 +266,8 @@ describe("mock backend: a room of this computer", () => {
     rooms.loses(luis);
     expect(now().people[1].awayUntil).toBeGreaterThan(Date.now());
     expect(statesOf(now())).toEqual(["Luis next", "Ana next"]);
+    // What they had is for whoever did not hear them.
+    expect(now().turns[0].score!.points).toBeGreaterThan(0);
     expect(heard[heard.length - 1].phase).toBe("ended");
     rooms.returns(luis);
     await tick(180_000);
@@ -281,6 +283,44 @@ describe("mock backend: a room of this computer", () => {
     await tick(121_000);
     expect(peopleOf(now())).toEqual(["Ana"]);
     expect(statesOf(now())).toEqual(["Luis left", "Ana next"]);
+  });
+
+  it("waits for whoever has to sing when the server loses the room", async () => {
+    const app = await host();
+    const { rooms, tick, now, luis } = app;
+    const sam = rooms.enter(ROOM_PEOPLE[2]);
+    const eva = rooms.enter(ROOM_PEOPLE[4]);
+    await choose(app);
+    await api.roomTurns([eva, luis, sam], "normal");
+    await api.roomStart();
+    rooms.finish();
+    rooms.begin();
+    await tick(5000);
+    const { turn } = now().turns[1];
+    rooms.forgets();
+    const awayOf = () => now().people.map((one) => [one.id, one.awayUntil !== null]);
+    // Who sang already is not waited for, and who was singing does it from the start.
+    expect(awayOf()).toEqual([
+      [0, false],
+      [256, true],
+      [257, true],
+    ]);
+    expect(now().playing).toBe(true);
+    expect(now().turns.map((one) => one.who)).toEqual([258, 256, 257]);
+    expect(now().turns[1]).toMatchObject({ state: "next", score: null });
+    expect(now().turns[1].turn).not.toBe(turn);
+    // They are who they were by their name, and not by their number.
+    rooms.enter(ROOM_PEOPLE[2]);
+    rooms.enter(ROOM_PEOPLE[4]);
+    expect(now().turns.map((one) => one.who)).toEqual([2, 256, 1]);
+    await tick(121_000);
+    expect(statesOf(now())).toEqual(["Eva done", "Luis left", "Sam next"]);
+    expect(peopleOf(now())).toEqual(["Ana", "Sam", "Eva"]);
+    // Nobody has to wait for them.
+    rooms.forgets();
+    await api.roomSkip(now().turns[2].turn);
+    expect(now()).toMatchObject({ playing: false, people: [{ id: 0 }] });
+    expect(now().turns[0].score!.points).toBeGreaterThan(0);
   });
 
   it("without a connection, what is sung here waits where it was", async () => {

@@ -8,14 +8,19 @@
 //! export YMD_TEST_KARAOKE=…/ymd-karaoke    # the program
 //! export YMD_TEST_SONG=…/song              # what its `prepare` left, of two minutes or more
 //! export YMD_TEST_VOICE=…/voice.pcm        # who sings it, as `prepare` takes it
-//! cargo test -p ymd-core --features test-support --test rooms -- --ignored --nocapture real
+//! export YMD_TEST_WORKERD=…/workerd        # to lose the room, on another port
+//! export YMD_TEST_CONFIG=…/rooms.capnp     # what it serves
+//! cargo test -p ymd-core --features test-support --test rooms -- --ignored --nocapture \
+//!   --test-threads 1 real
 //! ```
 
+use super::again::goes_on_without_the_room;
 use super::way::Way;
-use super::ymd::{together, Real, Told, Ymd};
+use super::ymd::{hurry, together, Real, Told, Ymd};
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -312,4 +317,49 @@ async fn the_real_server_and_the_real_program() {
         ymd.until("over", |room| room.phase == over).await;
     }
     since("the room is over");
+}
+
+/// Where this one is, while it is not the other test.
+const ALONE: &str = "127.0.0.1:8799";
+
+/// The server of the rooms, that keeps nothing once it is closed.
+struct Workerd(Child);
+
+impl Workerd {
+    async fn begins() -> Self {
+        let var = |name: &str| std::env::var_os(name).unwrap_or_else(|| panic!("it needs {name}"));
+        let mut command = Command::new(var("YMD_TEST_WORKERD"));
+        let command = command.arg("serve").arg(var("YMD_TEST_CONFIG"));
+        let child = command.arg(format!("--socket-addr=http={ALONE}")).spawn();
+        let begun = Self(child.unwrap());
+        while tokio::net::TcpStream::connect(ALONE).await.is_err() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        begun
+    }
+}
+
+impl Drop for Workerd {
+    fn drop(&mut self) {
+        self.0.kill().unwrap();
+        self.0.wait().unwrap();
+    }
+}
+
+/// The server begins again in the middle of a round, and knows nothing of the room.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs workerd and rooms/server.js"]
+async fn the_real_server_loses_the_room() {
+    let mut server = Some(Workerd::begins().await);
+    let patience = Patience {
+        lost: Duration::from_secs(20),
+        ..hurry()
+    };
+    let [ana, beto, caro] = ["Ana", "Beto", "Caro"]
+        .map(|name| Ymd::at(name, format!("http://{ALONE}"), None, patience));
+    let forget = async || {
+        drop(server.take());
+        server = Some(Workerd::begins().await);
+    };
+    goes_on_without_the_room([&ana, &beto, &caro], forget).await;
 }

@@ -94,7 +94,7 @@ export const ROOM_SONG = "La Retreta - Barrilete";
 const PEOPLE_MAX = 8;
 /** Of this computer, in the places that wait for somebody. */
 const MYSELF = -1;
-/** The first number of those who are no longer in the room, and are in its table. */
+/** The first number of those who the server does not have in the room, and are in its table. */
 const GONE = 256;
 const ROOM_MS = 4 * 3_600_000;
 const PLACE_MS = 120_000;
@@ -223,6 +223,7 @@ export class MockRooms {
     const { name, character } = guest;
     const person = { id, name, character, ...NEW_HERE, copy: how };
     this.set({ people: [...this.on().people, person] });
+    this.knowsAgain(person);
     return id;
   }
 
@@ -259,12 +260,13 @@ export class MockRooms {
     this.plays();
   }
 
-  /** They leave the room. */
+  /** They leave the room, or are no longer waited for. */
   leave(id: number): void {
     this.guests.delete(id);
     const people = this.on().people.filter((one) => one.id !== id);
     this.set({ people });
     this.leaves(id);
+    if (id >= GONE) return;
     // What they did is of a number that nobody in a room has.
     const { turns } = this.on();
     if (!turns.some((turn) => turn.who === id)) return;
@@ -339,10 +341,18 @@ export class MockRooms {
     this.plays();
   }
 
-  /** The server lost the room: whoever is in one of somebody else has to be let in again, and until
-   * then knows nothing of it. */
+  /** The server lost the room, and everybody has to be let in again. In one of this computer, those who
+   * still have to sing are waited for, and the others are gone. In one of somebody else, whoever is here
+   * knows nothing of it until then. */
   forgets(): void {
-    if (this.on().host) throw new Error("the host opens it again");
+    if (this.on().host) {
+      for (const id of [...this.guests.keys()]) this.forgotten(id);
+      this.set({ knocks: [] });
+      this.callers.clear();
+      // It gives the numbers again from the first one.
+      this.numbers.person = 0;
+      return this.calls(NEXT_CALL_MS);
+    }
     this.hushed();
     this.host.karaoke.hush();
     [this.mine, this.getting] = [null, false];
@@ -589,16 +599,56 @@ export class MockRooms {
     }
     this.later(ADMIT_MS, () => {
       this.callers.delete(call);
-      if (this.on().people.length >= PEOPLE_MAX) return;
+      if (this.on().people.filter(({ id }) => id < GONE).length >= PEOPLE_MAX) return;
       this.gets(this.enter(guest), GET_MS);
       this.calls(NEXT_CALL_MS);
     });
   }
 
   private putOut(id: number): void {
-    if (id === 0 || !this.guests.has(id)) throw wrong("they are not in the room");
+    const isHere = this.on().people.some((one) => one.id === id);
+    if (id === 0 || !isHere) throw wrong("they are not in the room");
     this.changeDoor();
     this.leave(id);
+  }
+
+  /** The server does not have them any more. If they were singing, it is from the start. */
+  private forgotten(id: number): void {
+    const { playing, turns, people } = this.on();
+    this.host.clock.clearTimeout(this.places.get(id)!);
+    if (!playing || !turns.some((turn) => turn.who === id && !isOver(turn))) return this.leave(id);
+    const now = this.current();
+    if (now?.who === id) this.hushed();
+    this.guests.delete(id);
+    const who = GONE + this.numbers.gone++;
+    const again = () => ({ turn: ++this.numbers.turn, state: "next", score: null }) as const;
+    const awayUntil = Date.now() + PLACE_MS;
+    this.set({
+      people: people.map((one) => (one.id === id ? { ...one, id: who, awayUntil } : one)),
+      turns: turns.map((turn) =>
+        turn.who === id ? { ...turn, who, ...(turn === now && again()) } : turn,
+      ),
+    });
+    this.places.set(
+      who,
+      this.later(PLACE_MS, () => this.leave(who)),
+    );
+  }
+
+  /** Whoever is known by their name and their character has again what was theirs in the table. */
+  private knowsAgain({ id, name, character }: RoomPerson): void {
+    const { turns, people } = this.on();
+    const isLike = (turn: RoomTurn) =>
+      turn.who >= GONE && turn.name === name && turn.character?.id === character?.id;
+    const theirs = turns.find((turn) => isLike(turn) && !isOver(turn)) ?? turns.find(isLike);
+    if (!theirs) return;
+    const { who } = theirs;
+    this.host.clock.clearTimeout(this.places.get(who)!);
+    this.set({
+      people: people.filter((one) => one.id !== who),
+      turns: turns.map((turn) => (turn.who === who ? { ...turn, who: id } : turn)),
+    });
+    this.plays();
   }
 
   /** Who was at the door has to call at the new one. */
@@ -820,7 +870,10 @@ export class MockRooms {
   /** The table is another one: what is no longer sung stops, and the next one can begin. */
   private table(turns: RoomTurn[]): void {
     const before = this.current()?.turn;
-    this.set({ turns, playing: turns.some((turn) => !isOver(turn)) });
+    const sings = (id: number) => turns.some((turn) => turn.who === id && !isOver(turn));
+    // Those who the server lost are only there for what they have to sing.
+    const people = this.on().people.filter(({ id }) => id < GONE || sings(id));
+    this.set({ turns, people, playing: turns.some((turn) => !isOver(turn)) });
     const stateOf = (number: number | undefined) =>
       turns.find((turn) => turn.turn === number)?.state ?? "left";
     // What is left to hear of somebody who is done goes on.
@@ -846,9 +899,12 @@ export class MockRooms {
   private rests(id: number): void {
     const now = this.current();
     if (now?.who !== id || now.state !== "singing") return;
-    if (this.going) this.rested = { turn: now.turn, ms: this.going.ms };
+    const { going } = this;
+    if (going) this.rested = { turn: now.turn, ms: going.ms };
+    // Whoever comes in meanwhile did not hear them.
+    const score = going && this.scoreAt(this.guests.get(id)!, going.ms);
     this.hushed();
-    this.turn(now.turn, { state: "next", score: null });
+    this.turn(now.turn, { state: "next", score });
   }
 
   /** What was sung here failed: they have to do it again, with another number. */

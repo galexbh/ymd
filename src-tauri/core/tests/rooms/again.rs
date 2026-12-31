@@ -31,11 +31,13 @@ async fn a_room_that_was_lost_while_they_sang_can_sing_again() {
     assert_eq!((door.me, door.playing, door.ends_at), (0, false, 0));
     assert!(door.people.is_empty() && door.turns.is_empty() && door.song.is_none());
     let room = ana.until("a knock", |room| !room.knocks.is_empty()).await;
-    assert!(!room.playing);
-    assert_eq!(room.turns[0].state, Turn::Left);
+    assert!(room.playing && room.people[1].away_until.is_some());
+    assert_eq!((room.turns[0].state, room.turns[0].who), (Turn::Next, 256));
 
-    // They can get tired of waiting, and come back.
+    // They can get tired of waiting, and come back too late.
     beto.rooms.leave().await;
+    let room = ana.until("it is over", |room| !room.playing).await;
+    assert_eq!((room.turns[0].state, room.people.len()), (Turn::Left, 1));
     ana.until("nobody", |room| room.knocks.is_empty()).await;
     let invitation = ana.room().invitation.unwrap();
     beto.rooms.join(&invitation, beto.me()).await.unwrap();
@@ -77,16 +79,8 @@ async fn whoever_waited_for_their_turn_still_has_it() {
     server.forgets().await;
     ana.sung(&song, SingPhase::Ended).await;
     // Caro comes first, so her number is the one that Beto had.
-    let comes_back = async |ymd: &Ymd| {
-        let is = |knock: &RoomKnock| knock.name == ymd.name;
-        let room = ana.until("a knock", |room| room.knocks.iter().any(is));
-        let room = room.await;
-        let call = room.knocks.iter().find(|knock| is(knock)).unwrap().call;
-        ana.rooms.answer(call, true).unwrap();
-        ymd.is_in().await
-    };
-    assert_eq!(comes_back(&caro).await.me, 1);
-    assert_eq!(comes_back(&beto).await.me, 2);
+    assert_eq!(lets_in(&ana, &caro).await.me, 1);
+    assert_eq!(lets_in(&ana, &beto).await.me, 2);
     for ymd in all {
         ymd.is_ready(3).await;
         let waits = |room: &Room| {
@@ -106,6 +100,84 @@ async fn whoever_waited_for_their_turn_still_has_it() {
     caro.sung(&song, SingPhase::Ended).await;
     done(&all, 1, Turn::Done).await;
     assert_eq!(server.cuts(), [""; 0]);
+}
+
+/// F6: Ana sang, and Beto and Caro have to. The server loses the room, and the round goes on until
+/// everybody sang or left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_round_goes_on_while_somebody_has_to_sing() {
+    let server = Server::new().await;
+    let (ana, beto, caro) = (
+        Ymd::new("Ana", &server),
+        Ymd::new("Beto", &server),
+        Ymd::new("Caro", &server),
+    );
+    goes_on_without_the_room([&ana, &beto, &caro], || server.forgets()).await;
+    assert_eq!(server.cuts(), [""; 0]);
+}
+
+/// The host lets in who has that name.
+async fn lets_in(host: &Ymd, guest: &Ymd) -> Room {
+    let is = |knock: &RoomKnock| knock.name == guest.name;
+    let room = host.until("a knock", |room| room.knocks.iter().any(is));
+    let room = room.await;
+    let call = room.knocks.iter().find(|knock| is(knock)).unwrap().call;
+    host.rooms.answer(call, true).unwrap();
+    guest.is_in().await
+}
+
+/// The same with any server that can `forget` the room.
+pub async fn goes_on_without_the_room(all: [&Ymd; 3], forget: impl AsyncFnOnce()) {
+    let [ana, beto, caro] = all;
+    let item = ana.has(1, 0);
+    beto.has(1, 0);
+    caro.has(1, 0);
+    together(&all).await;
+    chooses(&all, item).await;
+    plays(&all, &[0, 1, 2]).await;
+    ana.does("sing", "performs 4000");
+    let song = ana.sings().await;
+    ana.sung(&song, SingPhase::Ended).await;
+    done(&all, 0, Turn::Done).await;
+    let points = ana.room().turns[0].score.clone();
+    assert!(points.is_some());
+    beto.does("sing", "performs 200");
+    let song = beto.sings().await;
+    ana.hears().await;
+    forget().await;
+    beto.sung(&song, SingPhase::Ended).await;
+    let lost = |room: &Room| {
+        let lost = room.people.iter().filter(|one| one.away_until.is_some());
+        lost.count() == 2 && room.knocks.len() == 2
+    };
+    let room = ana.until("both are at the door", lost).await;
+    assert!(room.playing);
+
+    // Beto comes in, and sees how long Caro is still waited for.
+    lets_in(ana, beto).await;
+    let caro_of = |room: &Room| {
+        let mut people = room.people.iter();
+        people.find(|one| one.id > 255)?.away_until
+    };
+    let seen = beto.until("Caro is not here", |room| caro_of(room).is_some());
+    let (seen, told) = (caro_of(&seen.await), caro_of(&ana.room()));
+    assert!((seen.unwrap() - told.unwrap()).abs() < 1500);
+    lets_in(ana, caro).await;
+    for ymd in all {
+        ymd.is_ready(3).await;
+    }
+    // It is still the turn of Beto, from the start.
+    beto.does("sing", "performs 4000");
+    let song = beto.sings().await;
+    ana.hears().await;
+    beto.sung(&song, SingPhase::Ended).await;
+    done(&all, 1, Turn::Done).await;
+
+    // Now it is of nobody but Caro, who leaves.
+    caro.rooms.leave().await;
+    done(&[ana, beto], 2, Turn::Left).await;
+    let room = ana.until("it is over", |room| !room.playing).await;
+    assert!(room.turns[0].score == points && room.turns[1].score.is_some());
 }
 
 /// F6 and F11: Beto sang, and then the server lost the room. Whoever comes in with the number that Beto

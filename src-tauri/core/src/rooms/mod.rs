@@ -200,6 +200,7 @@ impl Rooms {
         let address = format!("{origin}/v1/rooms/{}", room.text());
         let link = key.is_some().then(|| invitation.link());
         let state = State::new(server.as_str().to_owned(), link, &card);
+        let state = state.that_waits(self.patience.lost);
         let sealed = RoomKey::new(room, secret);
         let (entry, own) = match key {
             Some(key) => (Entry::Host(key), Some(invitation.clone())),
@@ -269,7 +270,7 @@ impl Rooms {
     }
 
     /// Puts somebody out, and from then on there is another invitation.
-    pub fn put_out(&self, id: u8) -> CmdResult<()> {
+    pub fn put_out(&self, id: u16) -> CmdResult<()> {
         self.live()?.put_out(id)
     }
 

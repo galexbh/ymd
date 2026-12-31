@@ -1,6 +1,7 @@
 //! What others say, before it is used: what can be stays, and the rest is as if nobody said it.
 
 use super::say::{Card, Chosen, Gone, Person, Points};
+use super::wire::PLACE_WAITS;
 use crate::karaoke::{lyrics, name_of, share::Beat, talk, LONGEST};
 use crate::model::RoomCharacter;
 
@@ -48,6 +49,7 @@ pub fn gone(gone: &Gone) -> Gone {
         id: gone.id,
         name: name_of(&gone.name),
         character: character(gone.character.clone()),
+        left: gone.left.map(|left| left.clamp(0, PLACE_WAITS)),
     }
 }
 
