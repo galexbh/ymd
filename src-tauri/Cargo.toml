@@ -3,7 +3,7 @@
 members = ["core"]
 
 [workspace.package]
-version = "0.21.0"
+version = "0.22.0"
 authors = ["galexbh"]
 license = "MIT"
 repository = "https://github.com/Sakuori/ymd"

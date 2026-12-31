@@ -130,8 +130,8 @@ impl Home {
     /// Notes the program of Karaoke that is there as one that ymd installed.
     fn note_karaoke(&self) {
         let entry = Entry {
-            tag: "v0.1.0".into(),
-            revision: "v0.1.0".into(),
+            tag: karaoke::VERSION.into(),
+            revision: karaoke::VERSION.into(),
             asset: "program.tar.gz".into(),
             verified: true,
             installed_at: "2026-12-29T10:00:00Z".into(),

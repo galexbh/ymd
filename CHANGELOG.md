@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-30
+
 ### Novedades
 
 - **Karaoke**: ahora es un juego. Conecta un micrófono y canta por puntos, hasta 10 000 por canción. Las notas vienen como barras, tu voz es un trazo encima y cada línea dice cómo te fue: **Perfecto**, **Bien**, **Casi** o **Se fue**. La octava no cuenta, así que cualquier voz puede con cualquier canción.
@@ -525,7 +527,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/Sakuori/ymd/releases/tag/v0.22.0
 [0.21.0]: https://github.com/Sakuori/ymd/releases/tag/v0.21.0
 [0.20.1]: https://github.com/Sakuori/ymd/releases/tag/v0.20.1
 [0.20.0]: https://github.com/Sakuori/ymd/releases/tag/v0.20.0
