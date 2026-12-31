@@ -263,22 +263,27 @@ impl Cloudflare {
         let reply = self.change(|state| {
             state.asked.push(asked.clone());
             let next = state.replies.get_mut(&what).and_then(VecDeque::pop_front);
-            next.or_else(|| state.always.get(&what).cloned())
+            match next.or_else(|| state.always.get(&what).cloned()) {
+                // Now, and not later: who sees that it was asked also sees what came of it.
+                None => Ok(answer(state, &asked)),
+                Some(Reply::Silence) => {
+                    answer(state, &asked);
+                    Err(Reply::Silence)
+                }
+                Some(other) => Err(other),
+            }
         });
         let (status, answer) = match reply {
-            Some(Reply::Error(status, code, why)) => failed(status, code, why),
-            Some(Reply::Raw(status, body)) => (status, body.to_owned()),
-            Some(Reply::Hold) => {
+            Ok(done) => done,
+            Err(Reply::Error(status, code, why)) => failed(status, code, why),
+            Err(Reply::Raw(status, body)) => (status, body.to_owned()),
+            Err(Reply::Hold) => {
                 // Until it leaves.
                 writer.set_read_timeout(Some(Duration::from_secs(30)))?;
                 let _ = reader.read(&mut [0]);
                 return Ok(());
             }
-            Some(Reply::Silence) => {
-                self.change(|state| answer(state, &asked));
-                return Ok(());
-            }
-            None => self.change(|state| answer(state, &asked)),
+            Err(Reply::Silence) => return Ok(()),
         };
         write!(
             writer,
