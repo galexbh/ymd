@@ -1,0 +1,18 @@
+.bar {
+  position: sticky;
+  bottom: var(--space-4);
+  z-index: var(--z-sticky);
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: var(--space-4);
+  margin-top: auto;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
+  border-radius: var(--radius-full);
+  background: var(--glass-bar);
+}
+/* It is always in sight, inside the room that `.main` keeps for it: without this, the list would move
+   each time the focus gets here. */
+.bar :is(button, input) {
+  scroll-margin-block: 5rem -5rem;
+}

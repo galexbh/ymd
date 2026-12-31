@@ -1465,7 +1465,7 @@ fn downloading_again_keeps_the_albums() {
         kind: MediaKind::Video,
         size: 1,
     };
-    let noted = h.add_own(&[own]).unwrap().remove(0);
+    let noted = h.add_own(&[own], None).unwrap().0.remove(0);
     let Noted::Already(there) = noted else {
         panic!("{noted:?}")
     };

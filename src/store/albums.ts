@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { currentLocale } from "../i18n";
 import { api } from "../ipc/commands";
 import type { Album, AlbumItemsChange } from "../ipc/types";
+import { useSelection } from "./selection";
 
 /** Characters of a name: `NAME_CHARS` in Rust. */
 export const ALBUM_NAME_CHARS = 60;
@@ -29,7 +30,8 @@ async function read(set: (state: Pick<AlbumsState, "albums">) => void): Promise<
   try {
     do {
       stale = false;
-      const albums = await api.albumsList();
+      // What changes an album, or takes an entry away, changes what is selected too.
+      const [albums] = await Promise.all([api.albumsList(), useSelection.getState().check()]);
       if (mine !== life) return;
       const { compare } = new Intl.Collator(currentLocale(), { numeric: true });
       set({ albums: albums.sort((a, b) => compare(a.name, b.name)) });

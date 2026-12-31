@@ -529,12 +529,22 @@ export interface AlbumItemsChange {
   remove: number[];
 }
 
+/** The albums that an entry is in. */
+export interface ItemAlbums {
+  /** `HistoryItem.id` */
+  id: number;
+  albums: number[];
+}
+
 /** What became of the files that the person chose to add to the catalog. */
 export interface FilesAdded {
   items: HistoryItem[];
   /** those that were there: they stay as they were */
   already: HistoryItem[];
   refused: RefusedFile[];
+  /** the album that the first two are in now: null if none was asked for, or if it was deleted
+   * meanwhile */
+  album: number | null;
 }
 
 export interface RefusedFile {

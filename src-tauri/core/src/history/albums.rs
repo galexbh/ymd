@@ -5,7 +5,9 @@
 //! the person: it is here and in the window, never in a log, a path or an argument.
 
 use super::{normalize_time, History};
-use crate::model::{Album, AlbumItemsChange, CmdResult, CommandError, ErrorCode, HistoryItem};
+use crate::model::{
+    Album, AlbumItemsChange, CmdResult, CommandError, ErrorCode, HistoryItem, ItemAlbums,
+};
 use crate::text::plain;
 use anyhow::bail;
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
@@ -149,28 +151,57 @@ impl History {
         {
             let mut take =
                 tx.prepare("DELETE FROM album_items WHERE album_id = ?1 AND item_id = ?2")?;
-            let mut is_there = tx.prepare("SELECT EXISTS (SELECT 1 FROM albums WHERE id = ?1)")?;
-            let mut put = tx.prepare(
-                "INSERT OR IGNORE INTO album_items (album_id, item_id)
-                 SELECT ?1, id FROM downloads WHERE id = ?2",
-            )?;
             for album in remove {
                 for item in item_ids {
                     take.execute([album, item])?;
                 }
             }
-            for album in add {
-                if !is_there.query_row([album], |r| r.get(0))? {
-                    return Err(gone().into());
-                }
-                for item in item_ids {
-                    put.execute([album, item])?;
-                }
+        }
+        for album in add {
+            if !put(&tx, *album, item_ids)? {
+                return Err(gone().into());
             }
         }
         tx.commit()?;
         Ok(())
     }
+
+    /// The albums of some entries, for who has them selected. One that is gone is not in the answer.
+    pub fn albums_of(&self, item_ids: &[i64]) -> anyhow::Result<Vec<ItemAlbums>> {
+        if item_ids.len() > MOST {
+            bail!("at most {MOST} files are looked at once");
+        }
+        let conn = self.conn();
+        let mut is_there = conn.prepare("SELECT EXISTS (SELECT 1 FROM downloads WHERE id = ?1)")?;
+        let mut albums = conn.prepare(OF_ITEM)?;
+        let mut there = Vec::with_capacity(item_ids.len());
+        for &id in item_ids {
+            if is_there.query_row([id], |r| r.get(0))? {
+                let albums = albums.query_map([id], |r| r.get(0))?;
+                let albums = albums.collect::<Result<_, _>>()?;
+                there.push(ItemAlbums { id, albums });
+            }
+        }
+        Ok(there)
+    }
+}
+
+const OF_ITEM: &str = "SELECT album_id FROM album_items WHERE item_id = ?1 ORDER BY album_id";
+
+/// Puts entries in an album. Without the album there is nowhere to put them, and it says `false`.
+pub(super) fn put(tx: &Transaction<'_>, album: i64, items: &[i64]) -> rusqlite::Result<bool> {
+    let is_there = "SELECT EXISTS (SELECT 1 FROM albums WHERE id = ?1)";
+    if !tx.query_row(is_there, [album], |r| r.get(0))? {
+        return Ok(false);
+    }
+    let mut put = tx.prepare_cached(
+        "INSERT OR IGNORE INTO album_items (album_id, item_id)
+         SELECT ?1, id FROM downloads WHERE id = ?2",
+    )?;
+    for item in items {
+        put.execute([album, *item])?;
+    }
+    Ok(true)
 }
 
 /// Notes in each entry the albums it is in.
@@ -178,8 +209,7 @@ pub(super) fn fill<'i>(
     conn: &Connection,
     items: impl Iterator<Item = &'i mut HistoryItem>,
 ) -> rusqlite::Result<()> {
-    let mut stmt =
-        conn.prepare("SELECT album_id FROM album_items WHERE item_id = ?1 ORDER BY album_id")?;
+    let mut stmt = conn.prepare(OF_ITEM)?;
     for item in items {
         let albums = stmt.query_map([item.id], |r| r.get(0))?;
         item.albums = albums.collect::<Result<_, _>>()?;

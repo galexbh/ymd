@@ -27,6 +27,11 @@
   gap: var(--space-3);
   min-width: 0;
 }
+/* as high as the row has room for, so it is easy to press */
+.select {
+  align-items: center;
+  align-self: stretch;
+}
 .titleText {
   display: flex;
   flex-direction: column;

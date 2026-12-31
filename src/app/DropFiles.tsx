@@ -1,11 +1,13 @@
 // Files of the person that are dropped on the window: the same as «Agregar archivos», from any
-// screen. Which ones they are only ymd knows.
+// screen. With an album open in the Catálogo they go in it too. Which ones they are only ymd knows.
 import { useEffect, useEffectEvent, useState } from "react";
 import { FilePlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api } from "../ipc/commands";
 import { events } from "../ipc/events";
 import { useAddFiles } from "../screens/catalog/added";
+import { useAlbums } from "../store/albums";
+import { useHistory } from "../store/history";
 import { settleListeners } from "../store/listen";
 import { useNav } from "../store/nav";
 import { useSettings } from "../store/settings";
@@ -20,9 +22,18 @@ function isFree(): boolean {
   return settings.onboarded || useNav.getState().route !== "receive";
 }
 
+/** The album that is on screen. */
+function useAlbumOnScreen() {
+  const isOnScreen = useNav((n) => n.route === "catalog");
+  const id = useHistory((st) => st.album);
+  const album = useAlbums((st) => st.albums?.find((one) => one.id === id));
+  return isOnScreen ? album : undefined;
+}
+
 export function DropFiles({ singing }: { singing: boolean }) {
   const { t } = useTranslation();
   const add = useAddFiles();
+  const album = useAlbumOnScreen();
   const [over, setOver] = useState(false);
 
   const drag = useEffectEvent((some: boolean) => setOver(some && isFree()));
@@ -33,7 +44,7 @@ export function DropFiles({ singing }: { singing: boolean }) {
       return;
     }
     useNav.getState().navigate("catalog");
-    void add(api.filesAddDropped);
+    void add(api.filesAddDropped, album?.id ?? null);
   });
   useEffect(() => {
     let alive = true;
@@ -60,7 +71,9 @@ export function DropFiles({ singing }: { singing: boolean }) {
     <div className={s.drop} data-testid="drop-files">
       <p className={cx("glass", s.dropNote)}>
         <Icon icon={FilePlus} size={18} />
-        {t("catalog.add.drop")}
+        <span>
+          {album ? t("catalog.add.dropIn", { album: album.name }) : t("catalog.add.drop")}
+        </span>
       </p>
     </div>
   );

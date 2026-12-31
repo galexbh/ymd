@@ -447,8 +447,14 @@ impl History {
 
     /// Notes the files of the person, the first one as the newest of the catalog. One that is there,
     /// also as a download, stays as it is. Looking for them and noting them is one change, so a file
-    /// that is added twice at once has one entry. May block (disk).
-    pub fn add_own(&self, files: &[Own]) -> anyhow::Result<Vec<Noted>> {
+    /// that is added twice at once has one entry. All of them go in `album` in that same change, also
+    /// those that were there, and it comes back if they did: without it, they are only in the catalog.
+    /// May block (disk).
+    pub fn add_own(
+        &self,
+        files: &[Own],
+        album: Option<i64>,
+    ) -> anyhow::Result<(Vec<Noted>, Option<i64>)> {
         let now = normalize_time(None);
         let mut conn = self.conn();
         // Nobody else writes between looking and noting.
@@ -484,6 +490,13 @@ impl History {
             there.insert(path, id);
             noted.push((id, true));
         }
+        let album = match album {
+            Some(album) => {
+                let ids: Vec<_> = noted.iter().map(|(id, _)| *id).collect();
+                albums::put(&tx, album, &ids)?.then_some(album)
+            }
+            None => None,
+        };
         let sql = format!("SELECT {ITEM_COLUMNS} FROM downloads WHERE id = ?1");
         let items = noted.into_iter().rev().map(|(id, is_new)| {
             let (mut item, transcript) = tx.query_row(&sql, [id], history_item)?;
@@ -502,7 +515,7 @@ impl History {
             item.transcript = is_there(&transcript);
             Noted::Already(item)
         });
-        Ok(noted.collect())
+        Ok((noted.collect(), album))
     }
 
     /// Search title/url/filepath (case-insensitive), filter by kind and album, newest first; fills

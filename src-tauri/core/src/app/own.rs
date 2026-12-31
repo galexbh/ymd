@@ -52,9 +52,10 @@ impl App {
         }
     }
 
-    /// Adds what was dropped the last time to the catalog, once.
-    pub async fn add_dropped(&self) -> CmdResult<FilesAdded> {
-        self.add_files(self.dropped.replace(Vec::new())).await
+    /// Adds what was dropped the last time to the catalog, and to `album`, once.
+    pub async fn add_dropped(&self, album: Option<i64>) -> CmdResult<FilesAdded> {
+        let files = self.dropped.replace(Vec::new());
+        self.add_files(files, album).await
     }
 
     pub fn forget_dropped(&self) {
@@ -66,23 +67,34 @@ impl App {
     pub async fn add_picked(
         &self,
         ask: impl Future<Output = CmdResult<Option<Vec<PathBuf>>>>,
+        album: Option<i64>,
     ) -> CmdResult<Option<FilesAdded>> {
         if self.core.tools().await.ffmpeg_dir.is_none() {
             return Err(media::missing());
         }
         match ask.await? {
-            Some(files) => self.add_files(files).await.map(Some),
+            Some(files) => self.add_files(files, album).await.map(Some),
             None => Ok(None),
         }
     }
 
-    /// Adds `files` to the catalog. What is wrong with one says nothing of the others.
-    pub async fn add_files(&self, files: Vec<PathBuf>) -> CmdResult<FilesAdded> {
-        self.add_files_in(files, media::LIMIT).await
+    /// Adds `files` to the catalog, and to `album`. What is wrong with one says nothing of the
+    /// others, and an album that is gone says nothing of any.
+    pub async fn add_files(
+        &self,
+        files: Vec<PathBuf>,
+        album: Option<i64>,
+    ) -> CmdResult<FilesAdded> {
+        self.add_files_in(files, album, media::LIMIT).await
     }
 
     /// [`App::add_files`], waiting `each` for a file.
-    pub async fn add_files_in(&self, files: Vec<PathBuf>, each: Duration) -> CmdResult<FilesAdded> {
+    pub async fn add_files_in(
+        &self,
+        files: Vec<PathBuf>,
+        album: Option<i64>,
+        each: Duration,
+    ) -> CmdResult<FilesAdded> {
         let tools = self.core.tools().await;
         if tools.ffmpeg_dir.is_none() {
             return Err(media::missing());
@@ -112,7 +124,7 @@ impl App {
             }
         }
         let history = self.core.history.clone();
-        let noted = blocking(move || history.add_own(&own)).await?;
+        let (noted, album) = blocking(move || history.add_own(&own, album)).await?;
         let (mut items, mut already) = (Vec::new(), Vec::new());
         for noted in noted {
             match noted {
@@ -131,6 +143,7 @@ impl App {
             items,
             already,
             refused,
+            album,
         })
     }
 }

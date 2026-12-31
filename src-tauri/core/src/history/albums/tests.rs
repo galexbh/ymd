@@ -1,5 +1,5 @@
-use super::super::{HistoryPage, HistoryQuery, Newer, MIGRATIONS, SCHEMA_VERSION};
-use super::{Album, AlbumItemsChange, AlbumName, ErrorCode, History, MOST, NAME_CHARS};
+use super::super::{HistoryPage, HistoryQuery, Newer, Own, MIGRATIONS, SCHEMA_VERSION};
+use super::{Album, AlbumItemsChange, AlbumName, ErrorCode, History, ItemAlbums, MOST, NAME_CHARS};
 use crate::model::{JobId, MediaKind};
 use pretty_assertions::assert_eq;
 use rusqlite::{params, Connection};
@@ -138,7 +138,8 @@ fn a_change_is_whole_or_nothing() {
         counts(&h),
         [("Dos", 2), ("Una", 0)].map(|(n, c)| (n.into(), c))
     );
-    // Twice is the same as once.
+    // Twice is the same as once, also in the same change.
+    change(&[a, b, b, a], &[second, second], &[first, first]).unwrap();
     change(&[a, b], &[second], &[]).unwrap();
     let items = page(&h, second, None, 9).items;
     let albums: Vec<_> = items
@@ -151,6 +152,59 @@ fn a_change_is_whole_or_nothing() {
         ErrorCode::AlbumGone
     );
     h.delete_album(gone).unwrap();
+}
+
+/// S3: what is selected in the window can be gone.
+#[test]
+fn only_what_is_there_has_albums() {
+    let h = History::open_in_memory().unwrap();
+    let [a, b, c] = ["a", "b", "c"].map(|title| entry(&h.conn(), title, None));
+    let [first, second] = ["Una", "Dos"].map(|text| h.create_album(&name(text)).unwrap().id);
+    put(&h, second, &[a, c]);
+    put(&h, first, &[a]);
+    h.delete(c).unwrap();
+    let of = |id, albums: &[i64]| ItemAlbums {
+        id,
+        albums: albums.into(),
+    };
+    assert_eq!(
+        h.albums_of(&[b, c, a, 99, -1, b]).unwrap(),
+        [of(b, &[]), of(a, &[first, second]), of(b, &[])]
+    );
+    assert_eq!(h.albums_of(&[]).unwrap(), []);
+    let most: Vec<i64> = (0..500).collect();
+    assert_eq!(h.albums_of(&most).unwrap().len(), 2);
+    let many: Vec<i64> = (0..=500).collect();
+    assert_eq!(code(h.albums_of(&many)), ErrorCode::Unknown);
+}
+
+/// F11: a file of the person is never noted without the album that was asked for, unless it is gone.
+#[test]
+fn a_file_is_noted_with_its_album_or_not_at_all() {
+    let h = History::open_in_memory().unwrap();
+    let album = h.create_album(&name("Una")).unwrap().id;
+    let own = [Own {
+        filepath: "/m/mia.mp3".into(),
+        title: "Mía".into(),
+        kind: MediaKind::Audio,
+        size: 1,
+    }];
+    let fails = "CREATE TRIGGER fails BEFORE INSERT ON album_items
+        BEGIN SELECT RAISE(ABORT, 'no room'); END";
+    h.conn().execute_batch(fails).unwrap();
+    assert_eq!(code(h.add_own(&own, Some(album))), ErrorCode::Unknown);
+    let all = || {
+        let sql = "SELECT COUNT(*) FROM downloads";
+        h.conn().query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap()
+    };
+    assert_eq!(all(), 0);
+    let (noted, there) = h.add_own(&own, Some(album + 1)).unwrap();
+    assert_eq!((noted.len(), there, all()), (1, None, 1));
+    h.conn().execute_batch("DROP TRIGGER fails").unwrap();
+    // It was in the catalog: now it is in the album too.
+    assert_eq!(h.add_own(&own, Some(album)).unwrap().1, Some(album));
+    assert_eq!(counts(&h), [("Una".to_string(), 1)]);
+    assert_eq!(all(), 1);
 }
 
 #[test]
@@ -424,6 +478,9 @@ fn albums_answer_in_time() {
             remove,
         })
         .unwrap();
+    });
+    time("the albums of 500 that are selected", 10, &|| {
+        assert_eq!(h.albums_of(&items).unwrap().len(), 500);
     });
     // Nobody has a cover: they are all looked at. It is the catalog of who only adds files.
     batch("UPDATE downloads SET thumbnail = NULL");
