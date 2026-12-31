@@ -2007,8 +2007,11 @@ async fn real_ytdlp_makes_a_file_of_each_format() {
         let mut own = ymd_core::settings::builtin_presets().remove(3);
         (own.id, own.name, own.builtin) = ("custom-1".into(), "Ligera".into(), false);
         own.audio.quality = "96K".into();
+        let mut tele = ymd_core::settings::builtin_presets().remove(0);
+        (tele.id, tele.name, tele.builtin) = ("custom-2".into(), "Para la tele".into(), false);
+        (tele.video.max_height, tele.video.container) = (Some(144), VideoContainer::Mkv);
         settings.presets = ymd_core::settings::builtin_presets();
-        settings.presets.push(own);
+        settings.presets.extend([own, tele]);
     }
     let server = httpmock::MockServer::start_async().await;
     // A list of qualities, as the sites have them: with their height.
@@ -2070,6 +2073,7 @@ async fn real_ytdlp_makes_a_file_of_each_format() {
         ("other-custom-1", None, Some(96)),
         ("fit-240", Some(240), None),
         ("fit-144", Some(144), None),
+        ("other-custom-2", Some(144), None),
     ] {
         let id = h.jobs.enqueue(req(&url, preset)).await.unwrap().id;
         let job = h.wait_terminal(&id).await;
@@ -2094,6 +2098,8 @@ async fn real_ytdlp_makes_a_file_of_each_format() {
         " (Ligera, MP3 96k).mp3",
         " (240p).mp4",
         " (144p).mp4",
+        // This site has it whole, so it stays in MP4.
+        " (Para la tele, 144p).mp4",
     ];
     for (name, end) in names.iter().zip(ends) {
         assert!(name.ends_with(end), "{names:?}");

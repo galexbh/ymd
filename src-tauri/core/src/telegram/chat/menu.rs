@@ -389,7 +389,8 @@ impl Chat {
         Ok(fit::all(&probe))
     }
 
-    /// Opens the menu of the qualities. Without any to choose, says why.
+    /// Opens the menu of the qualities, with the presets of video of the person after them. Without
+    /// any to choose, says why.
     fn offer_qualities(
         &self,
         message: i64,
@@ -407,13 +408,19 @@ impl Chat {
         if shown.is_empty() {
             shown.extend(best);
         }
-        if shown.is_empty() {
+        // The built-in ones are those qualities.
+        let own = settings.presets.iter();
+        let own = own.filter(|p| p.kind == MediaKind::Video && !p.builtin);
+        let own: Vec<_> = own
+            .filter(|p| fit::gives(said, p.video.max_height, limit))
+            .collect();
+        if shown.is_empty() && own.is_empty() {
             return Some(match said.is_empty() {
                 true => words.no_qualities().into(),
                 false => words.none_fits(limit),
             });
         }
-        let buttons = shown.into_iter().filter_map(|quality| {
+        let qualities = shown.into_iter().filter_map(|quality| {
             let id = settings::fit_id(quality.height);
             let act = match has == Some(quality.height) {
                 true => Act::Here,
@@ -421,6 +428,11 @@ impl Chat {
             };
             Action::File(number, act).button(words.quality(quality.real, quality.size))
         });
+        let own = own.into_iter().filter_map(|preset| {
+            let act = Act::As(&preset.id);
+            Action::File(number, act).button(words.preset(preset).to_owned())
+        });
+        let buttons = qualities.chain(own).take(CHOICES_MAX);
         self.put_buttons(message, self.telegram.menu(number, buttons));
         None
     }
@@ -571,6 +583,7 @@ mod tests {
             height: 480,
             real: 480,
             size: None,
+            least: None,
         };
         assert!(matches!(qualities.of(1, 10, now), Known::Ask));
         assert!(matches!(qualities.of(1, 11, now), Known::Soon));

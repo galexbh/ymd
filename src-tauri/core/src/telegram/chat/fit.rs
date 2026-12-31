@@ -15,6 +15,8 @@ pub struct Fit {
     pub real: u32,
     /// Bytes, more or less. Nothing if the site doesn't say it.
     pub size: Option<u64>,
+    /// The ones of the lightest it could be in any format.
+    pub least: Option<u64>,
 }
 
 impl Fit {
@@ -29,17 +31,30 @@ impl Fit {
 pub fn all(probe: &ProbeResult) -> Vec<Fit> {
     let heights = FIT_HEIGHTS.into_iter();
     let fits = heights.filter_map(|height| {
-        let sized = size_of(&probe.formats, height);
-        let (real, size) = match sized {
-            Some((real, size)) => (real, Some(size)),
-            None => (tallest(&probe.formats, height)?, None),
+        let fit = match sized(&probe.formats, height) {
+            Some(fit) => fit,
+            None => Fit {
+                height,
+                real: tallest(&probe.formats, height)?,
+                size: None,
+                least: None,
+            },
         };
         // The next one is the same video, and says better what it is.
         let next = FIT_HEIGHTS.into_iter().find(|h| *h < height);
-        let same = next.is_some_and(|next| real <= next);
-        (!same).then_some(Fit { height, real, size })
+        let same = next.is_some_and(|next| fit.real <= next);
+        (!same).then_some(fit)
     });
     fits.collect()
+}
+
+/// Whether a preset of the person's, for videos of up to `most`, gets one of these that a bot that
+/// sends up to `limit` can send, as far as anybody knows. It takes whatever format it says, so only
+/// the lightest one counts.
+pub fn gives(fits: &[Fit], most: Option<u32>, limit: u64) -> bool {
+    let mut fits = fits.iter();
+    let fit = fits.find(|fit| most.is_none_or(|most| fit.real <= most));
+    fit.is_some_and(|fit| fit.least.is_none_or(|least| least <= limit))
 }
 
 /// The best one that takes less than `limit`, lower than `below`, and what it takes. Nothing if the
@@ -65,25 +80,36 @@ fn tallest(formats: &[FormatInfo], height: u32) -> Option<u32> {
 
 /// What yt-dlp downloads for a copy of `height` (`ytdlp::args`): of what says its size, the
 /// tallest video that is not taller, in MP4 if there is one, and the best sound in stereo. Of the
-/// ones it could choose, the largest. Returns its height too.
-fn size_of(formats: &[FormatInfo], height: u32) -> Option<(u32, u64)> {
+/// ones it could choose, the largest.
+fn sized(formats: &[FormatInfo], height: u32) -> Option<Fit> {
     let sized = || formats.iter().filter_map(|f| Some((f, f.filesize?)));
     let videos = || sized().filter(|(f, _)| f.vcodec.is_some());
     let tallest = videos().filter_map(|(f, _)| f.height);
-    let tallest = tallest.filter(|h| *h <= height).max()?;
+    let real = tallest.filter(|h| *h <= height).max()?;
 
     let is_sound = |f: &FormatInfo| f.vcodec.is_none() && f.acodec.is_some();
-    let sounds = sized().filter(|(f, _)| is_sound(f) && f.channels.is_none_or(|c| c <= 2));
+    let sounds = || sized().filter(|(f, _)| is_sound(f));
+    let stereo = sounds().filter(|(f, _)| f.channels.is_none_or(|c| c <= 2));
     let sound = match formats.iter().any(is_sound) {
-        true => largest(sounds.map(|(f, size)| (&*f.ext, size)), "m4a"),
+        true => largest(stereo.map(|(f, size)| (&*f.ext, size)), "m4a"),
         false => Some(0),
     };
-    let videos = videos().filter(|(f, _)| f.height == Some(tallest));
-    let whole = videos.filter_map(|(f, size)| match f.acodec {
+    let videos = || videos().filter(|(f, _)| f.height == Some(real));
+    let whole = videos().filter_map(|(f, size)| match f.acodec {
         Some(_) => Some((&*f.ext, size)),
         None => Some((&*f.ext, size.saturating_add(sound?))),
     });
-    Some((tallest, largest(whole, "mp4")?))
+    let lightest = sounds().map(|(_, size)| size).min().unwrap_or(0);
+    let least = videos().map(|(f, size)| match f.acodec {
+        Some(_) => size,
+        None => size.saturating_add(lightest),
+    });
+    Some(Fit {
+        height,
+        real,
+        size: Some(largest(whole, "mp4")?),
+        least: least.min(),
+    })
 }
 
 /// The size of the largest one with that extension, or of all of them if there is none.
@@ -213,9 +239,46 @@ mod tests {
             height: 480,
             real: 480,
             size,
+            least: size,
         };
         assert!(fit(None).goes_in(50 * MB) && fit(Some(47 * MB)).goes_in(50 * MB));
         assert!(!fit(Some(48 * MB)).goes_in(50 * MB));
+    }
+
+    /// The preset says which one it takes, and here only the site is known.
+    #[test]
+    fn a_preset_is_left_out_when_not_even_the_lightest_fits() {
+        let formats = [
+            audio("m4a", 4 * MB),
+            audio("webm", 2 * MB),
+            video(1080, "mp4", Some(90 * MB)),
+            video(1080, "webm", Some(60 * MB)),
+            video(720, "mp4", Some(70 * MB)),
+            video(720, "webm", Some(48 * MB)),
+            video(360, "mp4", Some(12 * MB)),
+        ];
+        let fits = all(&probe(&formats));
+        let gives = |most, limit| gives(&fits, most, limit * MB);
+        // The MP4 of 720p does not fit, and the WebM does.
+        assert_eq!(fits[1].size, Some(74 * MB));
+        assert!(gives(Some(720), 50) && !gives(Some(720), 49));
+        assert!(!gives(Some(1080), 50) && !gives(None, 50) && gives(None, 62));
+        // Between two qualities it gets the lower one, and below all of them, none.
+        assert!(gives(Some(480), 14) && !gives(Some(480), 13));
+        assert!(!gives(Some(240), 2000));
+    }
+
+    #[test]
+    fn a_preset_may_fit_when_nobody_knows() {
+        let unknown = all(&probe(&[video(720, "mp4", None), audio("m4a", MB)]));
+        assert!(gives(&unknown, None, MB) && gives(&unknown, Some(720), MB));
+        assert!(!gives(&[], None, 50 * MB));
+        // Of the sound it is not known: the video alone is too large, or not.
+        let mut silent = audio("m4a", 0);
+        silent["filesize"] = json!(null);
+        let formats = [video(720, "mp4", Some(48 * MB)), silent];
+        let fits = all(&probe(&formats));
+        assert!(gives(&fits, None, 50 * MB));
     }
 
     #[test]
