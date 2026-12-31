@@ -85,7 +85,9 @@
   font-size: var(--text-sm);
   text-wrap: pretty;
 }
+/* at the end also when they take a line of their own */
 .leadActions {
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   flex-wrap: wrap;

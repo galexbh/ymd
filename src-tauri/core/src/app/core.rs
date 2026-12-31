@@ -198,7 +198,7 @@ impl Core {
         found.unwrap_or(KaraokeProgram::Missing)
     }
     /// Whether ymd speaks English now.
-    fn english(&self) -> bool {
+    pub fn english(&self) -> bool {
         let system = self.shell.locale();
         self.settings().language.is_english(system.as_deref())
     }

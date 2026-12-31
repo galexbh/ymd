@@ -38,7 +38,7 @@ Conserva los números de la spec completa. Lo del escenario tiene los suyos, má
 | F14 | Quitar el add-on borra solo el programa. Las canciones y su letra siguen ahí al instalarlo otra vez. Mientras se canta o se prepara una canción no se puede quitar, como los demás add-ons                                                                                                                                                                                       | `removing_karaoke_leaves_the_songs`, `the_songs_wait_for_the_program_to_come_back`, `a_song_that_is_over_does_not_hold_the_program`                                                                                                                                                                       |
 | F15 | Karaoke y el Separador se instalan de una vez. El Transcriptor se pide después, y solo si el sitio no trae las palabras: pesa unos 750 MB                                                                                                                                                                                                                                        | `what_is_not_installed_is_said_all_together`                                                                                                                                                                                                                                                              |
 
-**Fuera de alcance:** buscar la letra sin que nadie lo pida, enviar letras a LRCLIB, archivos de UltraStar, canciones de más de 20 minutos y archivos que no estén en el Catálogo.
+**Fuera de alcance:** buscar la letra sin que nadie lo pida, enviar letras a LRCLIB, archivos de UltraStar y canciones de más de 20 minutos.
 
 ## Etapas
 

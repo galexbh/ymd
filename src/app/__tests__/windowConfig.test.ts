@@ -45,6 +45,12 @@ describe("window configuration", () => {
     ]);
   });
 
+  // The files of the person are chosen in a dialog that Rust opens: the window never says where one is.
+  it("lets the window ask for a folder and reads no file for it", () => {
+    const ids = permissions.map((p) => (typeof p === "string" ? p : p.identifier));
+    expect(ids.filter((id) => /^(dialog|fs):/.test(id))).toEqual(["dialog:allow-open"]);
+  });
+
   it("grants no bundled permission sets and no way to open a path", () => {
     const ids = permissions.map((p) => (typeof p === "string" ? p : p.identifier));
     expect(ids.filter((id) => id.endsWith(":default"))).toEqual([]);

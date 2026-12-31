@@ -310,6 +310,16 @@ export type ErrorCode =
   | "folder_not_writable"
   /** what it makes would take the place of a file of the catalog: `conflicts` of the run says which */
   | "in_catalog"
+  /** it is neither a sound nor a video */
+  | "not_media"
+  /** by its name it is one of them, but it cannot be read */
+  | "file_damaged"
+  /** the file is only in the cloud: reading it would download it */
+  | "file_in_cloud"
+  /** it came after as many files as can be added at once */
+  | "too_many_files"
+  /** the disk of the file, or that of one before it, does not answer */
+  | "disk_unreachable"
   /** no captions that can be used, and the transcriber is not installed */
   | "transcriber_missing"
   /** the transcriber does not know the language that is spoken */
@@ -487,6 +497,20 @@ export interface HistoryQuery {
 export interface HistoryPage {
   items: HistoryItem[];
   total: number;
+}
+
+/** What became of the files that the person chose to add to the catalog. */
+export interface FilesAdded {
+  items: HistoryItem[];
+  /** those that were there: they stay as they were */
+  already: HistoryItem[];
+  refused: RefusedFile[];
+}
+
+export interface RefusedFile {
+  /** without its folder */
+  name: string;
+  error: JobError;
 }
 
 /** A video as yt-dlp names it: its id is only unique within its site. */

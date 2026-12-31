@@ -11,7 +11,7 @@ use crate::model::{
 };
 use crate::ytdlp::progress::SavedFile;
 use anyhow::{bail, Context};
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -148,6 +148,23 @@ impl Recording {
     pub fn site(&self) -> Option<&str> {
         self.url.as_deref().filter(|_| !self.clip)
     }
+}
+
+/// A file of the person, to note where it is.
+#[derive(Debug, Clone)]
+pub struct Own {
+    pub filepath: String,
+    pub title: String,
+    pub kind: MediaKind,
+    pub size: u64,
+}
+
+/// What [`History::add_own`] did with a file.
+#[derive(Debug)]
+pub enum Noted {
+    New(HistoryItem),
+    /// Its entry is as it was.
+    Already(HistoryItem),
 }
 
 impl History {
@@ -396,6 +413,65 @@ impl History {
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Notes the files of the person, the first one as the newest of the catalog. One that is there,
+    /// also as a download, stays as it is. Looking for them and noting them is one change, so a file
+    /// that is added twice at once has one entry. May block (disk).
+    pub fn add_own(&self, files: &[Own]) -> anyhow::Result<Vec<Noted>> {
+        let now = normalize_time(None);
+        let mut conn = self.conn();
+        // Nobody else writes between looking and noting.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut there = {
+            let mut stmt = tx.prepare("SELECT filepath, id FROM downloads ORDER BY id")?;
+            let rows =
+                stmt.query_map([], |r| Ok((same_path(&r.get::<_, String>(0)?), r.get(1)?)))?;
+            rows.collect::<Result<HashMap<String, i64>, _>>()?
+        };
+        let mut noted = Vec::with_capacity(files.len());
+        // At the same time, the last one that is noted is the first of the list.
+        for file in files.iter().rev() {
+            let path = same_path(&file.filepath);
+            if let Some(id) = there.get(&path) {
+                noted.push((*id, false));
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO downloads
+                    (url, title, filepath, kind, preset_name, size, completed_at, haystack)
+                 VALUES ('', ?1, ?2, ?3, '', ?4, ?5, ?6)",
+                params![
+                    file.title,
+                    file.filepath,
+                    kind_str(file.kind),
+                    i64::try_from(file.size)?,
+                    now,
+                    haystack(&file.title, "", &file.filepath, None),
+                ],
+            )?;
+            let id = tx.last_insert_rowid();
+            there.insert(path, id);
+            noted.push((id, true));
+        }
+        let sql = format!("SELECT {ITEM_COLUMNS} FROM downloads WHERE id = ?1");
+        let items = noted.into_iter().rev().map(|(id, is_new)| {
+            let (mut item, transcript) = tx.query_row(&sql, [id], history_item)?;
+            // They were just read.
+            item.exists = true;
+            Ok((item, transcript, is_new))
+        });
+        let items = items.collect::<rusqlite::Result<Vec<_>>>()?;
+        tx.commit()?;
+        drop(conn);
+        let noted = items.into_iter().map(|(mut item, transcript, is_new)| {
+            if is_new {
+                return Noted::New(item);
+            }
+            item.transcript = is_there(&transcript);
+            Noted::Already(item)
+        });
+        Ok(noted.collect())
     }
 
     /// Search title/url/filepath (case-insensitive), filter by kind, newest first; fills `exists`.
@@ -697,6 +773,18 @@ fn history_item(r: &Row) -> rusqlite::Result<(HistoryItem, Option<String>)> {
         transcript: false,
     };
     Ok((item, r.get(12)?))
+}
+
+/// What two ways of writing the path of a file have in common. Two paths to it, as with a link, are
+/// not the same.
+fn same_path(path: &str) -> String {
+    let path: PathBuf = Path::new(path).components().collect();
+    let path = path.to_string_lossy();
+    if cfg!(windows) {
+        path.to_lowercase()
+    } else {
+        path.into_owned()
+    }
 }
 
 /// Whether both paths lead to the same file. Only the ones with the same name are looked for in the

@@ -1,9 +1,11 @@
-//! What FFmpeg says of a downloaded file, and its audio.
+//! What FFmpeg says of a file of the catalog, and its audio.
 
 use super::Stop;
 use crate::deps::Tools;
-use crate::model::{CommandError, ErrorCode};
+use crate::model::{CommandError, ErrorCode, MediaKind};
 use crate::process::run;
+use serde::Deserialize;
+use std::collections::HashMap;
 use std::future::Future;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -12,7 +14,16 @@ use std::time::Duration;
 /// A file on a sleeping or network drive takes a while to answer.
 pub const LIMIT: Duration = Duration::from_secs(30);
 
-/// What a downloaded file may be, whatever its name says. None of these is a list of other files:
+/// How the names of the sounds and videos that FFmpeg reads end. Not SWF: it can be one, but what
+/// opens it runs it.
+pub const EXTENSIONS: [&str; 47] = [
+    "3g2", "3gp", "aac", "ac3", "aif", "aiff", "amr", "ape", "asf", "au", "avi", "caf", "dts",
+    "eac3", "f4v", "flac", "flv", "m2ts", "m4a", "m4b", "m4v", "mka", "mkv", "mov", "mp2", "mp3",
+    "mp4", "mpeg", "mpg", "mts", "mxf", "oga", "ogg", "ogv", "opus", "rm", "rmvb", "shn", "ts",
+    "tta", "vob", "wav", "weba", "webm", "wma", "wmv", "wv",
+];
+
+/// What a file of the catalog may be, whatever its name says. None of these is a list of other files:
 /// FFmpeg opens the ones that a list names, and any file can be one inside.
 const FORMATS: &str = "mov,matroska,avi,asf,flv,mpegts,mpeg,mpegvideo,mxf,rm,swf,\
                        mp3,flac,ogg,wav,aiff,aac,ac3,eac3,dts,amr,caf,au,ape,wv,tta,shn";
@@ -74,7 +85,7 @@ fn made_in(said: &[u8]) -> Option<f64> {
     (time > 0.0).then_some(time / 1_000_000.0)
 }
 
-fn missing() -> CommandError {
+pub fn missing() -> CommandError {
     CommandError::new(ErrorCode::FfmpegMissing, "FFmpeg is not installed")
 }
 
@@ -119,6 +130,148 @@ pub async fn duration(
             Err(CommandError::unknown(format!("FFprobe could not read the file: {why}")).into())
         }
     }
+}
+
+/// What FFprobe knows of a file.
+#[derive(Debug, Default, PartialEq)]
+pub struct About {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    /// In seconds.
+    pub duration: Option<f64>,
+    /// Width and height of the video.
+    pub frame: Option<(u32, u32)>,
+    /// Whether it has any.
+    pub sound: bool,
+}
+
+impl About {
+    /// `None` if there is nothing to see nor to hear in it.
+    pub fn kind(&self) -> Option<MediaKind> {
+        let heard = self.sound.then_some(MediaKind::Audio);
+        self.frame.map(|_| MediaKind::Video).or(heard)
+    }
+}
+
+#[derive(Deserialize)]
+struct Probe {
+    #[serde(default)]
+    streams: Vec<Stream>,
+    format: Option<Format>,
+}
+
+type Tags = HashMap<String, String>;
+
+#[derive(Deserialize)]
+struct Stream {
+    codec_type: Option<String>,
+    width: Option<u32>,
+    height: Option<u32>,
+    #[serde(default)]
+    disposition: HashMap<String, i64>,
+    #[serde(default)]
+    tags: Tags,
+}
+
+impl Stream {
+    fn is(&self, kind: &str) -> bool {
+        self.codec_type.as_deref() == Some(kind)
+    }
+
+    fn is_cover(&self) -> bool {
+        self.disposition
+            .get("attached_pic")
+            .is_some_and(|on| *on != 0)
+    }
+}
+
+#[derive(Deserialize)]
+struct Format {
+    format_name: Option<String>,
+    duration: Option<String>,
+    probe_score: Option<i64>,
+    #[serde(default)]
+    tags: Tags,
+}
+
+/// How sure FFmpeg is of a file that it only knows by its name: anything can be called `.mp3`, and it
+/// finds a second of noise in most of it.
+const ONLY_THE_NAME: i64 = 1;
+
+/// Asks what `file` is, for at most `limit`. An error if it is nothing to see nor to hear.
+pub async fn look(
+    file: &Path,
+    limit: Duration,
+    tools: &Tools,
+    cancel: impl Future<Output = ()>,
+) -> Result<About, Stop> {
+    let entries = "format=format_name,duration,probe_score:format_tags=title,artist\
+                   :stream=codec_type,width,height:stream_disposition=attached_pic\
+                   :stream_tags=title,artist";
+    let args = ["-v", "error", "-show_entries", entries, "-of", "json"];
+    let mut args = args.map(String::from).to_vec();
+    args.extend(source(file));
+    let exe = exe_of("ffprobe", tools)?;
+    let done = run::output(&exe, &args, Vec::new(), limit, cancel).await;
+    let done = done.map_err(|failure| match failure {
+        run::Failure::Slow(..) => no_answer(&failure.to_string()).into(),
+        failure => why(failure),
+    })?;
+    Ok(about(&done.stdout, &done.stderr)?)
+}
+
+pub fn no_answer(why: &str) -> CommandError {
+    CommandError::new(ErrorCode::DiskUnreachable, why)
+}
+
+fn about(json: &[u8], said: &str) -> Result<About, CommandError> {
+    let refused = |code| {
+        let last = said.lines().last().unwrap_or("no reason given");
+        CommandError::new(code, format!("FFprobe: {last}"))
+    };
+    let probe = serde_json::from_slice::<Probe>(json).ok();
+    let (streams, format) = match probe {
+        Some(Probe {
+            streams,
+            format: Some(format),
+        }) => (streams, format),
+        // It knows what it is, and it is not one of `FORMATS`.
+        _ if said.contains("not on whitelist") => return Err(refused(ErrorCode::NotMedia)),
+        _ => return Err(refused(ErrorCode::FileDamaged)),
+    };
+    if format
+        .probe_score
+        .is_some_and(|score| score <= ONLY_THE_NAME)
+    {
+        return Err(refused(ErrorCode::NotMedia));
+    }
+    let film = streams.iter().find(|s| s.is("video") && !s.is_cover());
+    let sound = streams.iter().find(|s| s.is("audio"));
+    // Ogg keeps the tags in the sound. In others, those are the name of a track.
+    let is_ogg = format.format_name.as_deref() == Some("ogg");
+    let of_the_sound = sound.filter(|_| is_ogg).map(|s| &s.tags);
+    let tag = |name| {
+        let found = tag_in(&format.tags, name);
+        found.or_else(|| tag_in(of_the_sound?, name))
+    };
+    let secs = format.duration.as_deref().and_then(|d| d.parse().ok());
+    Ok(About {
+        title: tag("title"),
+        artist: tag("artist"),
+        duration: secs.filter(|s: &f64| s.is_finite() && *s > 0.0),
+        frame: film.and_then(|s| s.width.zip(s.height)),
+        sound: sound.is_some(),
+    })
+}
+
+/// Each format writes the names of the tags its way.
+fn tag_in(tags: &Tags, name: &str) -> Option<String> {
+    let mut named = tags
+        .iter()
+        .filter(|(key, _)| key.eq_ignore_ascii_case(name));
+    let (_, value) = named.next()?;
+    let value = value.trim();
+    (!value.is_empty()).then(|| value.to_owned())
 }
 
 /// The audio a program takes: samples of 16 bits without a header.
@@ -183,6 +336,76 @@ pub async fn samples(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pretty_assertions::assert_eq;
+
+    fn said(json: &str) -> About {
+        about(json.as_bytes(), "").unwrap()
+    }
+
+    #[test]
+    fn what_ffprobe_says() {
+        let found = said(
+            r#"{"streams":[
+            {"codec_type":"video","width":600,"height":600,"disposition":{"attached_pic":1}},
+            {"codec_type":"audio","disposition":{"attached_pic":0},"tags":{"title":"Estéreo"}},
+            {"codec_type":"video","width":1920,"height":1080,"disposition":{"attached_pic":0}}],
+            "format":{"format_name":"mov,mp4,m4a","duration":"61.500000","probe_score":100,
+            "tags":{"TITLE":" Una ","artist":"Ana","x":"y"}}}"#,
+        );
+        let expected = About {
+            title: Some("Una".into()),
+            artist: Some("Ana".into()),
+            duration: Some(61.5),
+            frame: Some((1920, 1080)),
+            sound: true,
+        };
+        assert_eq!(found, expected);
+        let silent = r#"{"streams":[],"format":{"duration":"N/A","tags":{"title":"  "}}}"#;
+        assert_eq!(said(silent), About::default());
+        assert_eq!(said(silent).kind(), None);
+    }
+
+    #[test]
+    fn only_ogg_keeps_the_title_in_the_sound() {
+        let of = |format: &str| {
+            let json = format!(
+                r#"{{"streams":[{{"codec_type":"audio","tags":{{"TITLE":"Una","ARTIST":"Ana"}}}}],
+                "format":{{"format_name":"{format}","duration":"3"}}}}"#
+            );
+            let found = said(&json);
+            (found.title, found.artist)
+        };
+        assert_eq!(of("ogg"), (Some("Una".into()), Some("Ana".into())));
+        assert_eq!(of("matroska,webm"), (None, None));
+    }
+
+    #[test]
+    fn a_cover_is_not_a_video() {
+        let of = |cover: u8| {
+            let json = format!(
+                r#"{{"streams":[{{"codec_type":"audio"}},{{"codec_type":"video","width":600,
+                "height":600,"disposition":{{"attached_pic":{cover}}}}}],"format":{{}}}}"#
+            );
+            said(&json).kind()
+        };
+        assert_eq!(of(1), Some(MediaKind::Audio));
+        assert_eq!(of(0), Some(MediaKind::Video));
+        let only = r#"{"streams":[{"codec_type":"video","width":6,"height":6,
+            "disposition":{"attached_pic":1}},{"codec_type":"subtitle"}],"format":{}}"#;
+        assert_eq!(said(only).kind(), None);
+    }
+
+    #[test]
+    fn why_a_file_is_refused() {
+        let why = |json: &str, said: &str| about(json.as_bytes(), said).unwrap_err().code;
+        let list = "[hls @ 0] Format not on whitelist 'mov,mp3'\nfile:a.mp3: Invalid argument";
+        assert_eq!(why("{}", list), ErrorCode::NotMedia);
+        assert_eq!(why("{}", "moov atom not found"), ErrorCode::FileDamaged);
+        assert_eq!(why("", ""), ErrorCode::FileDamaged);
+        let noise = r#"{"streams":[{"codec_type":"audio"}],
+            "format":{"duration":"21","probe_score":1}}"#;
+        assert_eq!(why(noise, "Header missing"), ErrorCode::NotMedia);
+    }
 
     #[test]
     fn what_ffmpeg_says_of_how_far_it_got() {
@@ -267,13 +490,15 @@ mod tests {
             args.push(file.to_string_lossy().into_owned());
             let made = ask("ffmpeg", &args, LIMIT, &tools, never()).await.unwrap();
             assert!(made.status.success(), "{kind}: {}", made.stderr);
-            let mut args = ["-v", "error", "-show_entries", "stream=codec_type"]
-                .map(String::from)
-                .to_vec();
-            args.extend(source(&file));
-            let read = ask("ffprobe", &args, LIMIT, &tools, never()).await.unwrap();
-            let said = String::from_utf8_lossy(&read.stdout);
-            assert!(said.contains("codec_type=audio"), "{kind}: {}", read.stderr);
+            let about = look(&file, LIMIT, &tools, never()).await;
+            let about = about.unwrap_or_else(|why| panic!("{kind}: {why:?}"));
+            assert!(about.sound, "{kind}: {about:?}");
+            assert_eq!(
+                about.frame.is_some(),
+                args.contains(&"0:v".into()),
+                "{kind}"
+            );
+            assert!(EXTENSIONS.contains(&kind) || kind == "swf", "{kind}");
         }
         let lists = [
             ("ffconcat", "ffconcat version 1.0\nfile one.wav\n"),
@@ -298,6 +523,8 @@ mod tests {
                 };
                 let why = refused(duration(&file, &tools, never()).await.unwrap_err());
                 assert!(!why.contains("no duration"), "{name}.{ext} was opened");
+                let look = look(&file, LIMIT, &tools, never()).await;
+                assert!(look.is_err(), "{name}.{ext} was opened");
                 let to = place("samples");
                 let read = samples(&file, &to, 1000, &kind, &tools, never()).await;
                 refused(read.unwrap_err());

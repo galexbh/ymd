@@ -46,6 +46,7 @@ export async function openApp(page: Page, opts: OpenOptions = {}): Promise<void>
 
 interface Mock {
   simulateWindowClose: () => boolean;
+  setPicked: (files: { name: string; kind?: string; refused?: string }[] | null) => void;
   snapshot: () => {
     karaoke: { sing: { runId: string } };
     rooms: { room: { people: { id: number; name: string }[] } };

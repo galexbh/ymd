@@ -12,6 +12,7 @@ import type {
   DepsReport,
   ExtensionStatus,
   EnqueueRequest,
+  FilesAdded,
   GalleryCharacter,
   HistoryPage,
   HistoryQuery,
@@ -116,6 +117,9 @@ export const api = {
   historyClearMissing: () => invoke<void>("history_clear_missing"),
   /** the newest entry of each kind that holds each video whole, with its file still there */
   historyOwned: (videos: MediaRef[]) => invoke<OwnedItem[]>("history_owned", { videos }),
+  /** asks for sounds and videos of the person and adds them; null when the dialog is cancelled. Which
+   * ones, only the dialog says */
+  filesAdd: () => invoke<FilesAdded | null>("files_add"),
 
   // transcripts
   /** asks for the captions and the text of a catalog entry; one already being worked on answers

@@ -1,7 +1,7 @@
 // Catalog store: one page of the download history at a time.
 import { create } from "zustand";
 import { api, toCommandError } from "../ipc/commands";
-import type { CommandError, HistoryItem, MediaKind } from "../ipc/types";
+import type { CommandError, FilesAdded, HistoryItem, MediaKind } from "../ipc/types";
 
 export const PAGE_SIZE = 20;
 
@@ -15,6 +15,8 @@ interface HistoryState {
   missing: number;
   status: "idle" | "loading" | "ready" | "error";
   error: CommandError | null;
+  /** the person is choosing files of theirs, or ymd is reading them */
+  adding: boolean;
   setSearch: (s: string) => void;
   setKind: (k: MediaKind | null) => void;
   setPage: (p: number) => void;
@@ -22,6 +24,8 @@ interface HistoryState {
   remove: (id: number) => Promise<void>;
   clearAll: () => Promise<void>;
   clearMissing: () => Promise<void>;
+  /** Asks for files of the person and adds them, and shows them: null when they choose none. */
+  addFiles: () => Promise<FilesAdded | null>;
 }
 
 let token = 0;
@@ -35,6 +39,7 @@ export const useHistory = create<HistoryState>((set, get) => ({
   missing: 0,
   status: "idle",
   error: null,
+  adding: false,
 
   setSearch: (search) => {
     set({ search, page: 0 });
@@ -92,6 +97,22 @@ export const useHistory = create<HistoryState>((set, get) => ({
     set({ page: 0 });
     await get().refresh();
   },
+
+  addFiles: async () => {
+    set({ adding: true });
+    try {
+      const added = await api.filesAdd();
+      if (!added) return null;
+      const { items, already } = added;
+      const [found, ...others] = already;
+      if (items.length > 0) set({ search: "", kind: null, page: 0 });
+      else if (found && others.length === 0) set({ search: found.title, kind: null, page: 0 });
+      void get().refresh();
+      return added;
+    } finally {
+      set({ adding: false });
+    }
+  },
 }));
 
 export function resetHistoryStore() {
@@ -105,5 +126,6 @@ export function resetHistoryStore() {
     missing: 0,
     status: "idle",
     error: null,
+    adding: false,
   });
 }

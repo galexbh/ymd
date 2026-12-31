@@ -20,6 +20,7 @@ use super::direct::Upload;
 use super::parcel::Parcel;
 use super::{error, media, InUse, Key, Lease, Telegram};
 use crate::addon::files::Stamp;
+use crate::addon::media::About;
 use crate::addon::runs::{self, Job, Started, Ticket};
 use crate::addon::{blocking, changed, Gone, Stop, SHUTDOWN_LIMIT};
 use crate::deps::Tools;
@@ -329,7 +330,7 @@ impl Telegram {
                 let picture = picture.await?;
                 (about, picture)
             }
-            None => (media::About::default(), None),
+            None => (About::default(), None),
         };
         let original = media::Original {
             path,
