@@ -6,7 +6,7 @@ import { api, toCommandError } from "../ipc/commands";
 import { events } from "../ipc/events";
 import type { CommandError, Room, RoomMe, RoomServer, RoomServerStep } from "../ipc/types";
 import { settleListeners } from "./listen";
-import { noteInside } from "./roomStage";
+import { noteInside, noteTurn } from "./roomStage";
 
 type RoomListener = (room: Room, prev: Room | null) => void;
 const listeners = new Set<RoomListener>();
@@ -85,10 +85,12 @@ const EMPTY = {
 
 function applyRoom(room: Room): void {
   if (room.roomId === left) return;
-  const prev = useRooms.getState().room;
+  const last = useRooms.getState().room;
+  const prev = last?.roomId === room.roomId ? last : null;
   noteInside(room);
+  noteTurn(room, prev);
   useRooms.setState({ room });
-  listeners.forEach((fn) => fn(room, prev?.roomId === room.roomId ? prev : null));
+  listeners.forEach((fn) => fn(room, prev));
 }
 
 function applyServer(server: RoomServer): void {
@@ -134,6 +136,7 @@ export const useRooms = create<RoomsState>((set, get) => {
         const room = await api.room();
         if (!room || get().room) return;
         noteInside(room);
+        noteTurn(room, null);
         set({ room });
       } catch (e) {
         console.error("ymd: could not read the room there is", toCommandError(e).detail);

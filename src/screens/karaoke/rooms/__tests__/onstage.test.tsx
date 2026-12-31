@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { calls } from "../../../../app/__tests__/harness";
 import { api } from "../../../../ipc/commands";
 import { ROOM_PEOPLE } from "../../../../ipc/mock/rooms";
-import type { SingOrder } from "../../../../ipc/types";
+import type { RoomTurn, SingOrder } from "../../../../ipc/types";
 import type { Performer } from "../../../../store/characters";
 import { useNav } from "../../../../store/nav";
 import { lagOf, useSinging } from "../../../../store/singing";
@@ -477,6 +477,96 @@ describe("somebody else's turn", () => {
     await wait(100);
     expect(room.be.snapshot().rooms.room).toBeNull();
     expect(screen.getByRole("navigation", { name: "Secciones" })).toBeVisible();
+  });
+});
+
+describe("whoever comes in later", () => {
+  const HAD = { points: 5200, hits: 4, best: null, last: null, record: false };
+  const time = () => screen.getByRole("banner").querySelector("h1 + p")!.textContent;
+  const said = () => within(stage()).getAllByRole("status")[0].textContent;
+  /** the stars and the lines in a row, that are drawn */
+  const feats = () =>
+    within(screen.getByRole("banner"))
+      .queryAllByRole("img")
+      .map((one) => one.getAttribute("aria-label"));
+  const turnOf = (who: number, name: string, more: Partial<RoomTurn> = {}): RoomTurn => ({
+    ...{ turn: 10 + who, who, name, character: null, state: "next", score: null },
+    ...more,
+  });
+  /** Luis is let into the room of Ana, where Sam is too, and this is the first table that comes. */
+  async function late(turns: RoomTurn[], before = (_: InRoom["be"]["rooms"]) => {}) {
+    const room = await enterRoom({ host: false });
+    await room.others((rooms) => rooms.hostSong("Taller Kirie - Noche de papel"));
+    await wait(500);
+    await room.others((rooms) => [before(rooms), rooms.finds({ turns, playing: true })]);
+    await wait(300);
+    return room;
+  }
+  const goesOn = async (room: InRoom, who: string) => {
+    await room.others((rooms) => [rooms.begin(), rooms.setStuck(true)]);
+    await wait(500);
+    expect(phase()).toBe("coming");
+    expect(said()).toBe(`Canta ${who}`);
+    expect(screen.queryByText(`${who} está por empezar`)).toBeNull();
+    expect(time()).toBe("1:02");
+    await room.others((rooms) => rooms.setStuck(false));
+    await wait(1500);
+    expect(phase()).toBe("playing");
+    expect(time()).toMatch(/^0:0\d de 1:02$/);
+  };
+
+  it("knows that whoever has the turn lost the connection while they sang", async () => {
+    const turns = [turnOf(2, "Sam", { score: HAD }), turnOf(1, "Luis")];
+    const room = await late(turns, (rooms) => rooms.loses(2));
+    expect(sheet()).toHaveAccessibleName("Sam perdió la conexión");
+    expect(sheet()).toHaveTextContent("Tiene 2:00 para volver a su turno.");
+    // What they had is told, and not where their song is nor how many lines in a row went well.
+    expect([points(), time()]).toEqual([5200, "1:02"]);
+    expect(feats()).toEqual(["2 de 5 estrellas"]);
+    await room.others((rooms) => rooms.returns(2));
+    expect(sheet()).toHaveAccessibleName("Le toca a Sam");
+    expect(sheet()).toHaveTextContent("Sam ya volvió. La canción sigue cuando quiera.");
+    expect(sheet()).not.toHaveTextContent("Empezar");
+    expect([points(), time()]).toEqual([5200, "1:02"]);
+    await goesOn(room, "Sam");
+  });
+
+  it("says nothing that may not be true of who opened the room, whose points are not told", async () => {
+    const room = await late([turnOf(0, "Ana"), turnOf(1, "Luis")]);
+    expect(sheet()).toHaveAccessibleName("Le toca a Ana");
+    expect(sheet()).toHaveTextContent("En cuanto Ana cante, se oye aquí.");
+    expect(sheet()).not.toHaveTextContent(/Empieza|volvió/);
+    expect(time()).toBe("1:02");
+    expect(screen.getByTestId("sing-points")).toBeEmptyDOMElement();
+    expect(feats()).toEqual([]);
+    await goesOn(room, "Ana");
+    expect(screen.getByTestId("sing-points")).not.toBeEmptyDOMElement();
+    expect(feats()).toHaveLength(2);
+  });
+
+  it("does not know where the song is of somebody who sings already", async () => {
+    const room = await late([turnOf(2, "Sam", { state: "singing" }), turnOf(1, "Luis")]);
+    expect(phase()).toBe("coming");
+    expect([said(), time()]).toEqual(["Canta Sam", "1:02"]);
+    // The one after them begins in front of everybody.
+    await room.others((rooms) => rooms.passes());
+    expect(time()).toBe("0:00 de 1:02");
+  });
+
+  it("knows that a turn that they saw come is going to begin", async () => {
+    const turns = [turnOf(2, "Sam"), turnOf(0, "Ana"), turnOf(1, "Luis")];
+    const room = await late(turns);
+    expect(sheet()).toHaveTextContent("Empieza en cuanto Sam pulse Empezar.");
+    expect([points(), time()]).toEqual([0, "0:00 de 1:02"]);
+    await room.others((rooms) => rooms.passes());
+    expect(sheet()).toHaveTextContent("Empieza en cuanto Ana pulse Empezar.");
+    expect([points(), time()]).toEqual([0, "0:00 de 1:02"]);
+  });
+
+  it("begins the own turn from the start, also when the others had heard something of it", async () => {
+    await late([turnOf(1, "Luis", { score: HAD }), turnOf(2, "Sam")]);
+    expect(sheet()).toHaveAccessibleName("Te toca");
+    expect([points(), time()]).toEqual([0, "0:00 de 1:02"]);
   });
 });
 

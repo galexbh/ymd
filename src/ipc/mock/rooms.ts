@@ -257,6 +257,9 @@ export class MockRooms {
   returns(id: number): void {
     this.host.clock.clearTimeout(this.places.get(id)!);
     this.person(id, { awayUntil: null });
+    const now = this.current();
+    // What the host had is not known in the table that they tell then.
+    if (id === 0 && now?.who === 0 && now.state === "next") this.turn(now.turn, { score: null });
     this.plays();
   }
 
@@ -365,6 +368,11 @@ export class MockRooms {
     const gone = { invitation: null, knocks: [], unheard: false };
     this.set({ phase: { kind: "out", why, until }, ...gone });
     this.stop();
+  }
+
+  /** The room is like this from now on: what whoever comes in later finds. */
+  finds(change: Partial<Room>): void {
+    this.set(change);
   }
 
   // Of a room of somebody else:

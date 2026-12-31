@@ -9,6 +9,15 @@ interface Rested {
   state: SingState;
 }
 
+/** Whose turn it was the last time that ymd said it. */
+interface Current {
+  roomId: string;
+  turn: number;
+  singing: boolean;
+  /** Something of it was sung before what they sing now. Null when nobody here knows. */
+  sung: boolean | null;
+}
+
 interface RoomStageState {
   /** The stage is on screen, and it takes the whole window. */
   staged: boolean;
@@ -23,6 +32,7 @@ interface RoomStageState {
   /** With it, whoever loses the connection while they sing finds their song where it was, and so do
    * those who heard them. */
   rested: Rested | null;
+  current: Current | null;
   /** The last room of somebody else that they were let into, and who opened it: ymd forgets that when
    * the server loses the room. */
   inside: { roomId: string; owner: string } | null;
@@ -35,17 +45,45 @@ const FRESH: RoomStageState = {
   refusedIn: null,
   renewedIn: null,
   rested: null,
+  current: null,
   inside: null,
 };
 
 export const useRoomStage = create<RoomStageState>(() => FRESH);
 
+/** The turn that is sung, or is going to be. */
+const currentOf = ({ playing, turns }: Room): RoomTurn | undefined =>
+  playing ? turns.find(({ state }) => state === "next" || state === "singing") : undefined;
+
 /** The turn that everybody waits for, if it is of who is here. */
-export function turnHere({ phase, playing, turns, me }: Room): RoomTurn | null {
-  if (phase.kind !== "in" || !playing) return null;
-  const now = turns.find(({ state }) => state === "next" || state === "singing");
-  return now?.who === me ? now : null;
+export function turnHere(room: Room): RoomTurn | null {
+  const now = room.phase.kind === "in" ? currentOf(room) : undefined;
+  return now?.who === room.me ? now : null;
 }
+
+/** Whoever loses the connection while they sing has their turn again as if it had not begun. ymd says
+ * what they had, but not of whoever opened the room: then only who was there knows. */
+export function noteTurn(room: Room, prev: Room | null): void {
+  const now = currentOf(room);
+  if (!now) return;
+  const { roomId } = room;
+  const { current } = useRoomStage.getState();
+  const same = current?.roomId === roomId && current.turn === now.turn ? current : null;
+  const singing = now.state === "singing";
+  // Without a table right before this one, something can have happened meanwhile.
+  const seen = prev?.phase.kind === "in" && prev.turns.length > 0;
+  const sungOf = () => {
+    if (!singing && now.score) return true;
+    if (same?.singing && !(singing && seen)) return true;
+    if (same && (seen || same.sung)) return same.sung;
+    return seen || (!singing && now.who !== 0) ? false : null;
+  };
+  useRoomStage.setState({ current: { roomId, turn: now.turn, singing, sung: sungOf() } });
+}
+
+/** Whether something of that turn was sung before what they sing now; null when it is not known. */
+export const sungIn = (roomId: string, turn: number | undefined) => (st: RoomStageState) =>
+  st.current?.roomId === roomId && st.current.turn === turn ? st.current.sung : null;
 
 /** The own turn, if it is the one that comes now and it was left in the middle. */
 export function restedIn(room: Room): Rested | null {

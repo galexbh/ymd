@@ -1150,6 +1150,7 @@
         "pass": "Paso esta vez",
         "theirTurn": "Le toca a {{name}}",
         "waits": "Empieza en cuanto {{name}} pulse Empezar.",
+        "whenever": "En cuanto {{name}} cante, se oye aquí.",
         "skip": "Saltar su turno",
         "comes": "{{name}} está por empezar",
         "sings": "Canta {{name}}",

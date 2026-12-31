@@ -29,25 +29,28 @@ export function Head({
   title: string;
   length: number;
   singer: Singer;
-  /** where the song waits, while what the player has is not of this turn */
-  still?: number | null;
+  /** where the song waits, while what the player has is not of this turn; `unknown` if nobody told */
+  still?: number | "unknown" | null;
   /** who sings with points, and what is said under their name */
   who: { name: string; note: string } | null;
-  points: number;
+  /** null while it is not known how many they have */
+  points: number | null;
   /** lines in a row that went well; null without a stage */
   streak: number | null;
 }) {
   const { t } = useTranslation();
-  const second = usePlace(singer, (ms) => Math.floor(Math.min(still ?? ms, length) / 1000));
+  const known = still !== "unknown";
+  const at = known ? still : 0;
+  const second = usePlace(singer, (ms) => Math.floor(Math.min(at ?? ms, length) / 1000));
   const line = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const draw = () => {
-      const done = Math.min(1, (still ?? singer.heard()) / length);
+      const done = Math.min(1, (at ?? singer.heard()) / length);
       line.current?.style.setProperty("--done", String(done));
     };
     draw();
     return singer.onFrame(draw);
-  }, [singer, length, still]);
+  }, [singer, length, at]);
   return (
     <header className={s.head} data-tauri-drag-region="deep">
       {who && (
@@ -57,15 +60,19 @@ export function Head({
             <span>{who.note}</span>
           </p>
           <p className={s.points} data-testid="sing-points">
-            <span aria-hidden="true">{formatPoints(points)}</span>
-            <span className="visually-hidden">
-              {t("karaoke.screen.points", { points: formatPoints(points) })}
-            </span>
+            {points !== null && (
+              <>
+                <span aria-hidden="true">{formatPoints(points)}</span>
+                <span className="visually-hidden">
+                  {t("karaoke.screen.points", { points: formatPoints(points) })}
+                </span>
+              </>
+            )}
           </p>
-          {streak !== null && (
+          {streak !== null && points !== null && (
             <div className={s.feats}>
               <Stars points={points} />
-              <Flowers count={streak} />
+              {known && <Flowers count={streak} />}
             </div>
           )}
         </>
@@ -73,7 +80,9 @@ export function Head({
       <div className={s.what}>
         <h1 className={s.title}>{title}</h1>
         <p className={s.time}>
-          {t("karaoke.screen.time", { at: time(second * 1000), total: time(length) })}
+          {known
+            ? t("karaoke.screen.time", { at: time(second * 1000), total: time(length) })
+            : time(length)}
         </p>
       </div>
       <div ref={line} className={s.done} aria-hidden="true" />

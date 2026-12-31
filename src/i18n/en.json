@@ -1150,6 +1150,7 @@
         "pass": "I'll pass this time",
         "theirTurn": "{{name}}'s turn",
         "waits": "It begins as soon as {{name}} presses Start.",
+        "whenever": "As soon as {{name}} sings, you hear it here.",
         "skip": "Skip their turn",
         "comes": "{{name}} is about to start",
         "sings": "{{name}} is singing",

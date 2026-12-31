@@ -101,13 +101,14 @@ function Skip({ children, onSkip }: { children: string; onSkip: (() => void) | n
 export function TheirTurn({
   turn,
   before,
-  back,
+  sung,
   onSkip,
 }: {
   turn: RoomTurn;
   before: RoomTurn | undefined;
-  /** they were singing when they lost the connection */
-  back: boolean;
+  /** They were singing when they lost the connection. Null when nobody here knows: what is said is
+   * true of both. */
+  sung: boolean | null;
   onSkip: (() => void) | null;
 }) {
   const { t } = useTranslation();
@@ -116,11 +117,11 @@ export function TheirTurn({
   return (
     <Sheet title={t("karaoke.room.sing.theirTurn", { name })}>
       <p>
-        {back ? (
+        {sung ? (
           t("karaoke.room.sing.back", { name })
         ) : (
           <>
-            {did} {t("karaoke.room.sing.waits", { name })}
+            {did} {t(`karaoke.room.sing.${sung === null ? "whenever" : "waits"}`, { name })}
           </>
         )}
       </p>

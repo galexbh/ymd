@@ -21,6 +21,7 @@ const called = (be: MockBackend, cmd: string) => be.calls.filter((call) => call.
 
 beforeEach(() => {
   resetRoomsStore();
+  resetRoomStageStore();
   resetNav();
 });
 afterEach(() => {
@@ -250,6 +251,67 @@ describe("where somebody is with the room", () => {
 });
 
 describe("what was heard last in a room", () => {
+  it("is known also of who opened the room, for whoever was there when they began", async () => {
+    const { be, tick } = await start();
+    const opened = st().join(INVITATION, ANA);
+    await tick(1000);
+    await opened;
+    const sung = () => useRoomStage.getState().current!.sung;
+    const { rooms } = be;
+    rooms.letIn();
+    rooms.hostSong();
+    await tick(500);
+    rooms.hostTurns([0, 2]);
+    rooms.hostStart();
+    expect(sung()).toBe(false);
+    rooms.begin();
+    await tick(5000);
+    expect(sung()).toBe(false);
+    rooms.loses(0);
+    expect(sung()).toBe(true);
+    rooms.returns(0);
+    // What they had is not in the table of who sings here.
+    expect(st().room!.turns[0]).toMatchObject({ state: "next", score: null });
+    expect(sung()).toBe(true);
+    rooms.begin();
+    expect(sung()).toBe(true);
+    // The one after them did not begin yet.
+    rooms.finish();
+    expect(sung()).toBe(false);
+  });
+
+  it("is not known of what happened while nobody here saw it", async () => {
+    const { be, tick } = await start();
+    const opened = st().join(INVITATION, ANA);
+    await tick(1000);
+    await opened;
+    const sung = () => useRoomStage.getState().current!.sung;
+    const { rooms } = be;
+    /** nothing comes for a while */
+    const blink = () => {
+      rooms.lose();
+      rooms.recover();
+      return sung();
+    };
+    rooms.letIn();
+    rooms.hostSong();
+    await tick(500);
+    rooms.hostTurns([2, 0]);
+    rooms.hostStart();
+    // Of the others ymd says what they had.
+    expect(blink()).toBe(false);
+    rooms.begin();
+    expect(sung()).toBe(false);
+    // They went on meanwhile.
+    expect(blink()).toBe(true);
+    rooms.finish();
+    expect(sung()).toBe(false);
+    expect(blink()).toBeNull();
+    rooms.begin();
+    expect(sung()).toBeNull();
+    expect(blink()).toBe(true);
+  });
+
   it("is forgotten with another song only if it was sung here", () => {
     const keep = (remote: boolean) => {
       const state = { runId: "sing-1", ms: 5000, remote } as SingState;

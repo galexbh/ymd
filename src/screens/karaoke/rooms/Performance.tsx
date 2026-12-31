@@ -15,7 +15,7 @@ import type {
 } from "../../../ipc/types";
 import { useCharacters } from "../../../store/characters";
 import { useKaraoke } from "../../../store/karaoke";
-import { restedIn, useRoomStage } from "../../../store/roomStage";
+import { restedIn, sungIn, useRoomStage } from "../../../store/roomStage";
 import { delayOf, lagOf, microphoneOf, useSinging } from "../../../store/singing";
 import { Icon, cx } from "../../../ui";
 import { NotesBoard } from "../NotesBoard";
@@ -276,7 +276,11 @@ export function Performance({
   const kept = useRoomStage(({ rested }) =>
     !isOpen && rested?.roomId === roomId && rested.turn === turn?.turn ? rested.state : null,
   );
-  const score = (kept ?? (here ? state : turn))?.score;
+  const sung = useRoomStage(sungIn(roomId, turn?.turn));
+  /** Nothing of it was sung yet. The own one goes on by itself, or begins again. */
+  const fresh = mine || sung === false;
+  const score = (kept ?? (isOpen ? state : mine ? null : turn))?.score;
+  const points = score?.points ?? (kept || isOpen || fresh ? 0 : null);
   const notes = loaded?.sheet.notes ?? NO_NOTES;
   const theater = stage !== "none";
   const quiet = over || phase === "next" || phase === "gone";
@@ -286,9 +290,11 @@ export function Performance({
       ? t("karaoke.room.sing.gone", { name: turn.name })
       : mine
         ? t("karaoke.room.sing.yourTurn")
-        : phase === "coming"
-          ? t("karaoke.room.sing.comes", { name: turn.name })
-          : t(`karaoke.room.sing.${phase === "next" ? "theirTurn" : "sings"}`, { name: turn.name });
+        : phase === "next"
+          ? t("karaoke.room.sing.theirTurn", { name: turn.name })
+          : t(`karaoke.room.sing.${phase === "coming" && fresh ? "comes" : "sings"}`, {
+              name: turn.name,
+            });
   const board = !quiet && (
     <NotesBoard
       notes={notes}
@@ -332,12 +338,12 @@ export function Performance({
         title={song.title}
         length={loaded?.sheet.ms ?? song.ms}
         singer={player}
-        still={kept ? Math.max(0, kept.ms - lag) : over || here ? null : 0}
+        still={kept ? Math.max(0, kept.ms - lag) : over || isOpen ? null : fresh ? 0 : "unknown"}
         who={{
           name: listed(leads.map((one) => named(turns[one].who, turns[one].name))),
           note: [t(`karaoke.before.${difficulty}`), ...(comes || [])].join(" · "),
         }}
-        points={over ? (ranked[0]?.points ?? 0) : (score?.points ?? 0)}
+        points={over ? (ranked[0]?.points ?? 0) : points}
         streak={theater && !over ? (here || kept ? streak.count : 0) : null}
       />
       <div
@@ -422,13 +428,7 @@ export function Performance({
             onPass={giveUp}
           />
         ) : phase === "next" ? (
-          <TheirTurn
-            key={turn.turn}
-            turn={turn}
-            before={previous}
-            back={heard?.turn === turn.turn}
-            onSkip={skip}
-          />
+          <TheirTurn key={turn.turn} turn={turn} before={previous} sung={sung} onSkip={skip} />
         ) : phase === "failed" && error ? (
           <Broken error={error} />
         ) : phase === "paused" && singing ? (
