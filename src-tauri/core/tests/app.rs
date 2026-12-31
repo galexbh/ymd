@@ -26,7 +26,8 @@ use ymd_core::paths::exe_name;
 use ymd_core::rooms::RoomsEnv;
 use ymd_core::ytdlp::progress::SavedFile;
 
-const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
+#[path = "support/fake.rs"]
+mod fake;
 
 /// What the window was told, in order.
 #[derive(Default)]
@@ -104,7 +105,7 @@ impl Home {
         for name in ["data/tmp", "config", "bin", "Videos", "Music"] {
             std::fs::create_dir_all(root.join(name)).unwrap();
         }
-        std::fs::copy(FAKE, root.join("bin").join(exe_name("yt-dlp"))).unwrap();
+        fake::put(&root.join("bin").join(exe_name("yt-dlp")));
         let mut settings = ymd_core::settings::defaults(&root.join("Videos"), &root.join("Music"));
         settings.bin_dir = Some(root.join("bin").to_string_lossy().into_owned());
         settings.auto_update = false;
@@ -539,7 +540,7 @@ async fn a_tool_in_use_is_not_changed() {
 async fn the_tools_of_a_transcript_stay_while_it_works() {
     let home = Home::new();
     for tool in ["ffmpeg", "ffprobe"] {
-        std::fs::copy(FAKE, home.root.join("bin").join(exe_name(tool))).unwrap();
+        fake::put(&home.root.join("bin").join(exe_name(tool)));
     }
     let (app, _) = home.open();
     // The site never says which captions it has.
@@ -699,7 +700,7 @@ async fn a_character_is_read_and_sent() {
     let home = Home::new();
     let bin = home.root.join("bin");
     let program = bin.join(exe_name("ymd-karaoke"));
-    std::fs::copy(FAKE, &program).unwrap();
+    fake::put(&program);
     home.note_karaoke();
     let half = home.root.join("data/characters/xolo-1.png.new");
     std::fs::create_dir_all(half.parent().unwrap()).unwrap();
@@ -749,7 +750,7 @@ async fn who_reads_a_character_has_ten_seconds() {
     }
     let home = Home::new();
     let bin = home.root.join("bin");
-    std::fs::copy(FAKE, bin.join(exe_name("ymd-karaoke"))).unwrap();
+    fake::put(&bin.join(exe_name("ymd-karaoke")));
     home.note_karaoke();
     let script = "{\"type\":\"ready\",\"protocol\":1}\nhang";
     std::fs::write(bin.join("template"), script).unwrap();

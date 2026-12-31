@@ -34,6 +34,9 @@ use ymd_core::model::{
 use ymd_core::paths::exe_name;
 use ymd_core::ytdlp::progress::SavedFile;
 
+#[path = "support/fake.rs"]
+mod fake;
+
 #[path = "support/limits.rs"]
 mod limits;
 use limits::{limits_of, quits_with, CALM, TOO_LONG};
@@ -55,7 +58,9 @@ fn shared() -> PathBuf {
         for name in ["ffprobe", "ffmpeg", "ymd-transcribe"] {
             let copy = dir.join(exe_name(name));
             if std::fs::read(&copy).ok().as_ref() != Some(&fake) {
-                std::fs::copy(FAKE, copy).unwrap();
+                // The one of an earlier build, if there was any.
+                let _ = std::fs::remove_file(&copy);
+                fake::put(&copy);
             }
         }
         dir
@@ -222,7 +227,7 @@ fn harness_with(ffmpeg: PathBuf, patience: Patience, lrclib: String) -> Harness 
         std::fs::create_dir(root.join(name)).unwrap();
     }
     for name in ["ymd-separate", "ymd-karaoke"] {
-        std::fs::copy(FAKE, root.join("bin").join(exe_name(name))).unwrap();
+        fake::put(&root.join("bin").join(exe_name(name)));
     }
     let env = Arc::new(FakeEnv {
         settings: Arc::new(ymd_core::settings::defaults(&root, &root)),

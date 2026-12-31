@@ -22,6 +22,9 @@ use ymd_core::model::{
 use ymd_core::transcribe::{TranscriptEnv, Transcripts};
 use ymd_core::ytdlp::progress::SavedFile;
 
+#[path = "support/fake.rs"]
+mod fake;
+
 #[path = "support/limits.rs"]
 mod limits;
 use limits::{limits_of, quits_with, CALM, TOO_LONG};
@@ -43,7 +46,9 @@ fn ffmpeg_dir() -> PathBuf {
         for name in ["ffprobe", "ffmpeg", "ymd-transcribe", "ymd-translate"] {
             let copy = dir.join(ymd_core::paths::exe_name(name));
             if std::fs::read(&copy).ok().as_ref() != Some(&fake) {
-                std::fs::copy(FAKE, copy).unwrap();
+                // The one of an earlier build, if there was any.
+                let _ = std::fs::remove_file(&copy);
+                fake::put(&copy);
             }
         }
         dir

@@ -23,6 +23,9 @@ use ymd_core::separate::{file_of, media, SeparateEnv, Separations};
 use ymd_core::ytdlp::progress::SavedFile;
 use Output::{Instrumental, Karaoke, Vocals};
 
+#[path = "support/fake.rs"]
+mod fake;
+
 #[path = "support/limits.rs"]
 mod limits;
 use limits::{limits_of, quits_with, CALM, TOO_LONG};
@@ -30,8 +33,6 @@ use limits::{limits_of, quits_with, CALM, TOO_LONG};
 #[path = "support/running.rs"]
 mod running;
 use running::is_running;
-
-const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 
 struct FakeEnv {
     root: PathBuf,
@@ -102,7 +103,7 @@ fn harness_with(limits: Limits) -> Harness {
         std::fs::create_dir(root.join(name)).unwrap();
     }
     for name in ["ffprobe", "ffmpeg", "ymd-separate"] {
-        std::fs::copy(FAKE, root.join("bin").join(exe_name(name))).unwrap();
+        fake::put(&root.join("bin").join(exe_name(name)));
     }
     let env = Arc::new(FakeEnv {
         separator: Mutex::new(Separator::Ready(Engine {

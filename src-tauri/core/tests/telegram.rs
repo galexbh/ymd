@@ -4,6 +4,9 @@
 
 #[path = "telegram/direct.rs"]
 mod direct;
+#[path = "support/fake.rs"]
+mod fake;
+
 #[path = "support/telegram.rs"]
 #[allow(dead_code)] // The other one uses the rest.
 mod server;
@@ -33,7 +36,6 @@ use ymd_core::telegram::{Later, Pace, Places, Telegram, TelegramEnv};
 use ymd_core::transcribe::Transcripts;
 use ymd_core::ytdlp::progress::SavedFile;
 
-const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 const KEY: &str = "123456789:AAExampleExampleExample-Example_Exa";
 const SECRET: &str = "AAExampleExampleExample-Example_Exa";
 const ANA: i64 = 77;
@@ -224,7 +226,7 @@ fn harness_with(pace: Pace) -> Harness {
         std::fs::create_dir(root.join(name)).unwrap();
     }
     for name in ["ffprobe", "ffmpeg"] {
-        std::fs::copy(FAKE, root.join("bin").join(exe_name(name))).unwrap();
+        fake::put(&root.join("bin").join(exe_name(name)));
     }
     let env = Arc::new(FakeEnv {
         history: History::open(&root.join("history.sqlite3")).unwrap(),

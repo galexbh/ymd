@@ -24,11 +24,13 @@ use ymd_core::model::{
 };
 use ymd_core::paths::{exe_name, without_home};
 
+#[path = "support/fake.rs"]
+mod fake;
+
 #[path = "support/running.rs"]
 mod running;
 use running::is_running;
 
-const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 const KEY: &str = include_str!("fixtures/gallery/key.pub");
 const OLDER: &str = include_str!("fixtures/gallery/older.json");
 const FIRST: &str = include_str!("fixtures/gallery/first.json");
@@ -106,7 +108,7 @@ fn ymd(root: &Path, gallery: &str, key: Option<&str>) -> Harness {
     }
     let program = root.join("bin").join(exe_name("ymd-karaoke"));
     if !program.exists() {
-        std::fs::copy(FAKE, &program).unwrap();
+        fake::put(&program);
     }
     let env = Arc::new(FakeEnv {
         root: root.to_owned(),
