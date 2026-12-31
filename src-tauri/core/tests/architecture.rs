@@ -180,6 +180,29 @@ fn the_core_knows_no_window() {
     assert!(!manifest.contains("tauri"), "{manifest}");
 }
 
+/// FFmpeg guesses what a file is, and a list of other files makes it open them. `addon::media::source`
+/// says what a downloaded one may be, and `-f` what one of ymd's own is.
+#[test]
+fn every_read_says_what_it_takes() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    sources(&src, &mut files);
+    let mut reads = 0;
+    for file in files {
+        let code = code(&std::fs::read_to_string(&file).unwrap());
+        for (n, line) in code
+            .lines()
+            .enumerate()
+            .filter(|(_, l)| l.contains("\"-i\""))
+        {
+            let says = line.contains("\"-f\", ") || line.contains("FORMATS, \"-i\"");
+            assert!(says, "{}:{}: {line}", file.display(), n + 1);
+            reads += 1;
+        }
+    }
+    assert!(reads > 0, "the arguments are written in another way now");
+}
+
 #[test]
 fn it_reads_what_the_code_uses() {
     let text = "use crate::model::{Job, JobId}; // crate::history\n\

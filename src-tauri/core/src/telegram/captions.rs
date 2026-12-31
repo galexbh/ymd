@@ -4,9 +4,9 @@
 //! changes. ymd writes it out of what [`cues`] understood of the text: neither the title nor what
 //! the video says reach the filter as orders.
 
-use super::media::{of, Limits};
+use super::media::Limits;
 use crate::addon::files::fits;
-use crate::addon::media::{make, LIMIT};
+use crate::addon::media::{make, source, LIMIT};
 use crate::addon::{blocking, Stop};
 use crate::deps::Tools;
 use crate::model::{CommandError, ErrorCode};
@@ -129,10 +129,8 @@ fn args(work: &Work<'_>) -> Vec<String> {
         format!("scale=w='if(gte(iw,ih),-2,min({side},iw))':h='if(gte(iw,ih),min({side},ih),-2)'");
     let filter = format!("{frames},{small},subtitles={TEXT}:force_style='FontSize={letters:.1}'");
     let (most, ahead) = (rate.to_string(), ((rate as f64 * AHEAD) as u64).to_string());
-    let (video, sound) = (of(work.video), SOUND.to_string());
+    let sound = SOUND.to_string();
     let args = [
-        "-i",
-        &video,
         "-map",
         "0:V:0",
         "-map",
@@ -164,7 +162,9 @@ fn args(work: &Work<'_>) -> Vec<String> {
         "-y",
         VIDEO,
     ];
-    args.map(String::from).to_vec()
+    let mut all = source(work.video).to_vec();
+    all.extend(args.map(String::from));
+    all
 }
 
 #[cfg(test)]
@@ -275,7 +275,7 @@ mod tests {
         );
         assert!(filter((1080, 1920)).ends_with("force_style='FontSize=10.1'"));
         let args = args(&work((1920, 1080)));
-        assert_eq!(args[..2], ["-i", "file:/v/it's, [a]; b:c=d (1).mp4"]);
+        assert!(args.starts_with(&source(Path::new("/v/it's, [a]; b:c=d (1).mp4"))));
         assert_eq!(args.last().unwrap(), "video.mp4");
     }
 }

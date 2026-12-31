@@ -12,6 +12,20 @@ use std::time::Duration;
 /// A file on a sleeping or network drive takes a while to answer.
 pub const LIMIT: Duration = Duration::from_secs(30);
 
+/// What a downloaded file may be, whatever its name says. None of these is a list of other files:
+/// FFmpeg opens the ones that a list names, and any file can be one inside.
+const FORMATS: &str = "mov,matroska,avi,asf,flv,mpegts,mpeg,mpegvideo,mxf,rm,swf,\
+                       mp3,flac,ogg,wav,aiff,aac,ac3,eac3,dts,amr,caf,au,ape,wv,tta,shn";
+
+/// The arguments with which FFmpeg and FFprobe read `file` and none that it names. They are only for
+/// the input that they come with.
+pub fn source(file: &Path) -> [String; 6] {
+    // `file:` keeps a name with a colon from being read as another protocol.
+    let name = format!("file:{}", file.to_string_lossy());
+    let (protocols, formats) = ("-protocol_whitelist", "-format_whitelist");
+    [protocols, "file", formats, FORMATS, "-i", &name].map(String::from)
+}
+
 /// Runs one of the programs that come with FFmpeg.
 pub async fn ask(
     program: &str,
@@ -94,8 +108,7 @@ pub async fn duration(
         "default=noprint_wrappers=1:nokey=1",
     ];
     let mut args: Vec<String> = args.map(String::from).to_vec();
-    // `file:` keeps a name with a colon from being read as another protocol.
-    args.extend(["-i".into(), format!("file:{}", file.to_string_lossy())]);
+    args.extend(source(file));
     let done = ask("ffprobe", &args, LIMIT, tools, cancel).await?;
     let answer = String::from_utf8_lossy(&done.stdout);
     let secs: Option<f64> = answer.trim().parse().ok();
@@ -129,12 +142,9 @@ pub async fn samples(
     cancel: impl Future<Output = ()>,
 ) -> Result<(), Stop> {
     let seconds = total.div_ceil(1000);
-    let args: Vec<String> = vec![
-        "-nostdin".into(),
-        "-v".into(),
-        "error".into(),
-        "-i".into(),
-        format!("file:{}", file.to_string_lossy()),
+    let mut args: Vec<String> = ["-nostdin", "-v", "error"].map(String::from).to_vec();
+    args.extend(source(file));
+    args.extend([
         "-map".into(),
         "0:a:0".into(),
         // Silence where there is no sound yet, or no more for a while: samples have no times, and
@@ -151,7 +161,7 @@ pub async fn samples(
         "s16le".into(),
         "-y".into(),
         format!("file:{}", to.to_string_lossy()),
-    ];
+    ]);
     // A disk that takes longer than playing the video isn't working.
     let limit = LIMIT + Duration::from_secs(seconds);
     let done = ask("ffmpeg", &args, limit, tools, cancel).await?;
@@ -187,5 +197,112 @@ mod tests {
         );
         assert_eq!(said(&long), Some(62.0));
         assert_eq!(said(""), None);
+    }
+
+    /// With the real FFmpeg, which nothing in ymd can stand for: what a file is, only it says. Run
+    /// with `YMD_TEST_FFMPEG`, the folder it is in.
+    #[tokio::test]
+    #[ignore = "needs YMD_TEST_FFMPEG"]
+    async fn a_list_in_disguise_is_not_opened() {
+        let ffmpeg = std::env::var_os("YMD_TEST_FFMPEG").map(PathBuf::from);
+        let tools = Tools {
+            ffmpeg_dir: Some(ffmpeg.expect("YMD_TEST_FFMPEG: the folder of FFmpeg")),
+            ..Tools::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let place = |name: &str| dir.path().join(name);
+        let never = std::future::pending::<()>;
+        // The arguments of each kind of file, after a picture and a sound of a second.
+        let sound = |codec: &'static str| vec!["-map", "1:a", "-c:a", codec];
+        let film = |video: &'static str, codec: &'static str| {
+            vec!["-map", "0:v", "-map", "1:a", "-c:v", video, "-c:a", codec]
+        };
+        let kinds = [
+            ("mp4", film("libx264", "aac")),
+            ("mov", film("libx264", "aac")),
+            ("m4v", film("libx264", "aac")),
+            ("3gp", film("libx264", "aac")),
+            ("mkv", film("libx264", "aac")),
+            ("webm", film("libvpx", "libopus")),
+            ("avi", film("mpeg4", "libmp3lame")),
+            ("wmv", film("wmv2", "wmav2")),
+            ("ts", film("libx264", "aac")),
+            ("mpg", film("mpeg2video", "mp2")),
+            ("vob", film("mpeg2video", "mp2")),
+            ("flv", film("flv", "libmp3lame")),
+            // It takes no more than 44,100 samples in a second.
+            (
+                "swf",
+                [film("flv", "libmp3lame"), vec!["-ar", "44100"]].concat(),
+            ),
+            ("mxf", film("mpeg2video", "pcm_s16le")),
+            ("rm", film("rv20", "ac3_fixed")),
+            ("m4a", sound("aac")),
+            ("m4b", sound("alac")),
+            ("mka", sound("flac")),
+            ("mp3", sound("libmp3lame")),
+            ("mp2", sound("mp2")),
+            ("flac", sound("flac")),
+            ("ogg", sound("libvorbis")),
+            ("opus", sound("libopus")),
+            ("wav", sound("pcm_s16le")),
+            ("aac", sound("aac")),
+            ("wma", sound("wmav2")),
+            ("aiff", sound("pcm_s16be")),
+            ("ac3", sound("ac3")),
+            ("eac3", sound("eac3")),
+            ("dts", sound("dca")),
+            ("caf", sound("pcm_s16le")),
+            ("au", sound("pcm_s16be")),
+            ("wv", sound("wavpack")),
+            ("tta", sound("tta")),
+        ];
+        for (kind, codecs) in kinds {
+            let file = place(&format!("one.{kind}"));
+            let from =
+                "-v error -f lavfi -i testsrc=d=1:s=352x288:r=25 -f lavfi -i sine=d=1:r=48000";
+            let mut args: Vec<String> = from.split(' ').map(String::from).collect();
+            args.extend(codecs.into_iter().map(String::from));
+            args.extend(["-ac", "2", "-strict", "-2"].map(String::from));
+            args.push(file.to_string_lossy().into_owned());
+            let made = ask("ffmpeg", &args, LIMIT, &tools, never()).await.unwrap();
+            assert!(made.status.success(), "{kind}: {}", made.stderr);
+            let mut args = ["-v", "error", "-show_entries", "stream=codec_type"]
+                .map(String::from)
+                .to_vec();
+            args.extend(source(&file));
+            let read = ask("ffprobe", &args, LIMIT, &tools, never()).await.unwrap();
+            let said = String::from_utf8_lossy(&read.stdout);
+            assert!(said.contains("codec_type=audio"), "{kind}: {}", read.stderr);
+        }
+        let lists = [
+            ("ffconcat", "ffconcat version 1.0\nfile one.wav\n"),
+            (
+                "hls",
+                "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\none.ts\n#EXT-X-ENDLIST\n",
+            ),
+        ];
+        let kind = Samples {
+            channels: 1,
+            rate: 16_000,
+            silent: ErrorCode::NoAudio,
+            failed: ErrorCode::TranscribeFailed,
+        };
+        for (name, list) in lists {
+            for ext in ["mp3", "m3u8"] {
+                let file = place(&format!("{name}.{ext}"));
+                std::fs::write(&file, list).unwrap();
+                let refused = |stop: Stop| match stop {
+                    Stop::Failed(e) => e.detail,
+                    Stop::Canceled => unreachable!("nobody cancels it"),
+                };
+                let why = refused(duration(&file, &tools, never()).await.unwrap_err());
+                assert!(!why.contains("no duration"), "{name}.{ext} was opened");
+                let to = place("samples");
+                let read = samples(&file, &to, 1000, &kind, &tools, never()).await;
+                refused(read.unwrap_err());
+                assert!(!to.exists(), "{name}.{ext} was read");
+            }
+        }
     }
 }
