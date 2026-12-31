@@ -2,7 +2,7 @@
 //! two tracks into the files a person gets.
 
 use super::names::{label, Format};
-use crate::addon::media::{ask, Samples, LIMIT};
+use crate::addon::media::{ask, source, Samples, LIMIT};
 use crate::addon::{blocking, Stop};
 use crate::deps::Tools;
 use crate::model::{CommandError, ErrorCode, SeparationOutput as Output};
@@ -124,17 +124,9 @@ pub async fn look(
 ) -> Result<About, Stop> {
     let entries = "format=duration:format_tags:stream=index,codec_type,codec_name,width,height\
                    :stream_disposition=attached_pic:stream_tags";
-    let args = [
-        "-v",
-        "error",
-        "-show_entries",
-        entries,
-        "-of",
-        "json",
-        "-i",
-        &path(file),
-    ];
-    let done = ask("ffprobe", &args.map(String::from), LIMIT, tools, cancel).await?;
+    let mut args = list(["-v", "error", "-show_entries", entries, "-of", "json"]);
+    args.extend(source(file));
+    let done = ask("ffprobe", &args, LIMIT, tools, cancel).await?;
     let failed = |why: String| CommandError::new(ErrorCode::SeparateFailed, why);
     let answer = serde_json::from_slice(&done.stdout);
     let answer: Answer = answer.map_err(|_| {
@@ -269,7 +261,7 @@ fn track(
 ) -> Vec<String> {
     let mut args = list(["-nostdin", "-v", "error"]);
     args.extend(samples(samples_in));
-    args.extend(["-i".into(), path(from.original)]);
+    args.extend(source(from.original));
     if let Some(picture) = picture {
         args.extend(list(["-f", "ffmetadata", "-i", &path(picture)]));
     }
@@ -318,7 +310,8 @@ fn track(
 /// Puts the music in the place of the sound of a video. Everything else is copied as it is.
 /// `cover` is a file with the image, for a format that has it as one.
 fn karaoke(from: &Sources<'_>, format: Format, cover: Option<&Path>, to: &Path) -> Vec<String> {
-    let mut args = list(["-nostdin", "-v", "error", "-i", &path(from.original)]);
+    let mut args = list(["-nostdin", "-v", "error"]);
+    args.extend(source(from.original));
     args.extend(samples(from.music));
     // `V` leaves the cover out: one that goes as a file, and one that can't be copied.
     let apart = format == Format::Mkv && from.about.cover.is_some();
@@ -371,7 +364,8 @@ async fn image(
     cancel: impl Future<Output = ()>,
 ) -> Result<PathBuf, Stop> {
     let image = from.dir.join("cover");
-    let mut args = list(["-nostdin", "-v", "error", "-i", &path(from.original)]);
+    let mut args = list(["-nostdin", "-v", "error"]);
+    args.extend(source(from.original));
     args.extend(["-map".into(), format!("0:{}", cover.stream)]);
     args.extend(list(["-c", "copy", "-frames:v", "1"]));
     args.extend(list(["-f", "image2", "-update", "1", "-y", &path(&image)]));

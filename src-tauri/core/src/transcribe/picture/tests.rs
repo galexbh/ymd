@@ -56,7 +56,7 @@ fn args_of(streams: &str) -> Vec<String> {
 #[test]
 fn nothing_of_the_video_is_in_the_filter() {
     let args = args_of(r#"{"codec_type":"video","codec_name":"vp9","width":1920,"height":1080}"#);
-    assert_eq!(args[..2], ["-i", "file:/v/it's, [a]; b:c=d (1).mp4"]);
+    assert!(args.starts_with(&source(Path::new("/v/it's, [a]; b:c=d (1).mp4"))));
     assert_eq!(args.last().unwrap(), "video.mp4");
     let at = args.iter().position(|arg| arg == "-vf").unwrap();
     assert_eq!(

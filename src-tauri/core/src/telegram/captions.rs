@@ -1,8 +1,8 @@
 //! A video with its captions in the picture, as large as it can be to fit in a chat. [`picture`]
 //! puts them there.
 
-use super::media::{of, Limits};
-use crate::addon::media::LIMIT;
+use super::media::Limits;
+use crate::addon::media::{source, LIMIT};
 use crate::addon::Stop;
 use crate::deps::Tools;
 use crate::model::ErrorCode;
@@ -106,10 +106,8 @@ fn args(work: &Work<'_>) -> Vec<String> {
         format!("scale=w='if(gte(iw,ih),-2,min({side},iw))':h='if(gte(iw,ih),min({side},ih),-2)'");
     let filter = format!("{frames},{small},{}", picture::filter(work.frame));
     let (most, ahead) = (rate.to_string(), ((rate as f64 * AHEAD) as u64).to_string());
-    let (video, sound) = (of(work.video), SOUND.to_string());
+    let sound = SOUND.to_string();
     let args = [
-        "-i",
-        &video,
         "-map",
         "0:V:0",
         "-map",
@@ -141,7 +139,9 @@ fn args(work: &Work<'_>) -> Vec<String> {
         "-y",
         VIDEO,
     ];
-    args.map(String::from).to_vec()
+    let mut all = source(work.video).to_vec();
+    all.extend(args.map(String::from));
+    all
 }
 
 #[cfg(test)]
@@ -253,7 +253,7 @@ mod tests {
         );
         assert!(filter((1080, 1920)).ends_with("force_style='FontSize=10.1'"));
         let args = args(&work((1920, 1080)));
-        assert_eq!(args[..2], ["-i", "file:/v/it's, [a]; b:c=d (1).mp4"]);
+        assert!(args.starts_with(&source(Path::new("/v/it's, [a]; b:c=d (1).mp4"))));
         assert_eq!(args.last().unwrap(), "video.mp4");
     }
 }

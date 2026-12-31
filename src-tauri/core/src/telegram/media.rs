@@ -5,7 +5,7 @@
 
 use super::parcel::{Parcel, What};
 use crate::addon::files::fits;
-use crate::addon::media::{ask, LIMIT};
+use crate::addon::media::{ask, source, LIMIT};
 use crate::addon::Stop;
 use crate::deps::Tools;
 use crate::model::{CommandError, ErrorCode, MediaKind};
@@ -75,7 +75,7 @@ struct Format {
 }
 
 /// `file:` keeps a name with a colon from being read as another protocol.
-pub(super) fn of(file: &Path) -> String {
+fn of(file: &Path) -> String {
     format!("file:{}", file.to_string_lossy())
 }
 
@@ -91,17 +91,8 @@ pub async fn look(
 ) -> Result<About, Stop> {
     let entries = "format=duration:format_tags=title,artist\
                    :stream=codec_type,width,height:stream_disposition=attached_pic";
-    let source = of(file);
-    let args = args(&[
-        "-v",
-        "error",
-        "-show_entries",
-        entries,
-        "-of",
-        "json",
-        "-i",
-        &source,
-    ]);
+    let mut args = args(&["-v", "error", "-show_entries", entries, "-of", "json"]);
+    args.extend(source(file));
     match ask("ffprobe", &args, LIMIT, tools, cancel).await {
         Ok(done) => Ok(about(&done.stdout)),
         Err(Stop::Canceled) => Err(Stop::Canceled),
@@ -146,7 +137,7 @@ pub async fn picture(
     cancel: impl Future<Output = ()>,
 ) -> Result<Option<Vec<u8>>, Stop> {
     let to = dir.join("cover.jpg");
-    let (source, target) = (of(file), of(&to));
+    let target = of(&to);
     // The first frames of a video are often black. In an MP3, looking for a time, even the
     // beginning, goes past the cover, and FFmpeg makes an empty file without a word.
     let from = about.duration.map_or(0.0, |d| (d / 10.0).min(10.0));
@@ -158,9 +149,8 @@ pub async fn picture(
     let small = "scale=w=320:h=320:force_original_aspect_ratio=decrease";
     let mut all = args(&["-nostdin", "-v", "error"]);
     all.extend(args(seek));
+    all.extend(source(file));
     all.extend(args(&[
-        "-i",
-        &source,
         "-map",
         stream,
         "-frames:v",
@@ -261,7 +251,7 @@ fn part_args(
     let each = duration / f64::from(count);
     let mut args = args(&["-nostdin", "-v", "error", "-ss"]);
     args.push(format!("{:.3}", each * f64::from(n)));
-    args.extend(["-i".into(), of(file)]);
+    args.extend(source(file));
     if n + 1 < count {
         args.extend(["-t".into(), format!("{each:.3}")]);
     }
@@ -378,10 +368,14 @@ mod tests {
     fn the_last_part_goes_to_the_end() {
         let (from, to) = (Path::new("a:b.flac"), Path::new("p.flac"));
         let first = part_args(from, to, "flac", 100.0, 0, 2).join(" ");
+        let read = source(from).join(" ");
+        assert!(read.ends_with(" -i file:a:b.flac"), "{read}");
         assert_eq!(
             first,
-            "-nostdin -v error -ss 0.000 -i file:a:b.flac -t 50.000 -map 0:a:0 -map_chapters -1 \
-             -c:a flac -y file:p.flac"
+            format!(
+                "-nostdin -v error -ss 0.000 {read} -t 50.000 -map 0:a:0 -map_chapters -1 \
+                 -c:a flac -y file:p.flac"
+            )
         );
         let last = part_args(from, to, "mp3", 100.0, 1, 2).join(" ");
         assert!(

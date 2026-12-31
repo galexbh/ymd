@@ -10,7 +10,7 @@
 
 use super::cues::{self, Cue};
 use crate::addon::files::{beside, fits, last_of};
-use crate::addon::media::{ask, make, LIMIT};
+use crate::addon::media::{ask, make, source, LIMIT};
 use crate::addon::{blocking, Stop};
 use crate::deps::Tools;
 use crate::model::{CommandError, ErrorCode};
@@ -180,7 +180,7 @@ impl Film {
         let mut args: Vec<String> = ["-v", "error", "-show_entries", entries, "-of", "json"]
             .map(String::from)
             .to_vec();
-        args.extend(["-i".into(), format!("file:{}", file.to_string_lossy())]);
+        args.extend(source(file));
         let done = ask("ffprobe", &args, LIMIT, tools, cancel).await?;
         Self::of(&done.stdout).ok_or_else(|| {
             let why = done.stderr.lines().last().unwrap_or("it has no video");
@@ -222,12 +222,11 @@ impl Film {
     /// The same picture, as large and with the same frames. The chapters and the tags go too: it is
     /// what FFmpeg does when nobody says otherwise.
     pub fn args(&self, video: &Path) -> Vec<String> {
-        let video = format!("file:{}", video.to_string_lossy());
         // This format has its colors in pairs of pixels, and there are videos with an odd side.
         let filter = format!("crop=trunc(iw/2)*2:trunc(ih/2)*2,{}", filter(self.frame));
         let picture = [
-            "-i", &video, "-map", "0:V:0", "-map", "0:a:0?", "-vf", &filter, "-c:v", "libx264",
-            "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-map", "0:V:0", "-map", "0:a:0?", "-vf", &filter, "-c:v", "libx264", "-preset",
+            "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         ];
         let sound: &[&str] = if self.keeps_sound {
             &["-c:a", "copy"]
@@ -235,8 +234,10 @@ impl Film {
             &["-c:a", "aac", "-b:a", SOUND, "-ac", "2"]
         };
         let end = ["-movflags", "+faststart", "-y", VIDEO];
-        let all = picture.iter().chain(sound).chain(&end);
-        all.map(|arg| (*arg).to_owned()).collect()
+        let mut all = source(video).to_vec();
+        let made = picture.iter().chain(sound).chain(&end);
+        all.extend(made.map(|arg| (*arg).to_owned()));
+        all
     }
 }
 
