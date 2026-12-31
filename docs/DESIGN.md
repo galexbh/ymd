@@ -125,7 +125,7 @@ The values live in `src/styles/tokens.css` and the component CSS. This page says
 |---|---|---|---|
 | Ground | `--ground` on `body` | The whole window | Three fixed radial glows: accent under the rail, accent at the bottom right, cool grey at the top. The app draws it; the desktop never shows through. The title strip paints the same ground, so content vanishes under it with a short fade and never tints it. |
 | Glass | `.glass` | Rail, the counter panel in Recibir, the floating bar in Registro, the bridge panel in the extension | Blurs what is behind it. `--radius-xl`, light border, soft shadow. |
-| Bar glass | `--glass-bar` | The floating bar in Registro | Denser, because thumbnails of any colour pass under it. |
+| Bar glass | `--glass-bar` | The floating bar in Registro, the note while files are dragged over the window | Denser, because thumbnails of any colour pass under it. |
 | Card | `.card` | Downloads, sections, tables, empty states | Same look without blur. `--radius-lg`. |
 | Solid | `--surface-raised` | Menus, dialogs, tooltips, toasts | Opaque: they land over anything. |
 | Well | `--well` | Segmented controls, read-only values, info notices | A recess inside a card. |

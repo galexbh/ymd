@@ -32,7 +32,7 @@ Aprobada el 2026-12-31. Lo que lleva archivo y línea se leyó en `fa873e5`. Lo 
 | F10 | Los resultados van junto al original, con los nombres de siempre. Si la carpeta no acepta archivos, lo dice antes de trabajar. Es un aviso temprano, no una garantía: la carpeta puede llenarse o desconectarse después, y los errores de hoy al guardar siguen ahí              | `a_folder_that_takes_no_files_is_told_first`                                                             |
 | F11 | Si ya hay archivos con esos nombres, la pregunta de siempre: nada se reemplaza sin un sí. **Un archivo que está en el Catálogo no se reemplaza nunca**, ni con un sí: ymd dice cuál es y no hace el trabajo. Sin esto, separar `tema.mp3` podría borrar un `tema (voz).mp3` tuyo | Ya existe: `files_in_the_way_are_asked_about_first`. Nueva: `a_result_never_takes_the_place_of_an_entry` |
 | F12 | Sin FFmpeg no se abre el diálogo: el aviso ofrece **Instalar ffmpeg**                                                                                                                                                                                                            | `without_ffmpeg_nothing_is_picked`                                                                       |
-| F13 | Soltar archivos sobre la ventana hace lo mismo que el botón y lleva al Catálogo. Con un diálogo abierto o mientras se canta no hace nada, y lo soltado se olvida                                                                                                                 | `ownFiles.test.tsx`, `what_is_dropped_waits_for_the_window`                                              |
+| F13 | Soltar archivos sobre la ventana hace lo mismo que el botón y lleva al Catálogo, y una señal lo dice al arrastrarlos. Con un diálogo abierto, en los primeros pasos o mientras se canta no hace nada, y lo soltado se olvida. Un enlace se ignora                                | `ownFiles.test.tsx`, `what_is_dropped_waits_for_the_window`                                              |
 
 **Fuera de alcance:** carpetas enteras, vigilar una carpeta, la carátula en la lista (sale el icono de audio o video), editar el título, cantarla en una sala en línea (los demás no podrían encontrarla; ymd ya lo explica, `rooms/copies.rs:55`), abrir un archivo desde el Explorador con ymd y mandarle archivos al bot.
 
@@ -148,7 +148,8 @@ De las columnas obligatorias (`history.rs:33`), faltan dos: `url` y `preset_name
 - **`app/own.rs`**: `App::add_picked(ask)` mira que haya FFmpeg antes de abrir el diálogo, y `App::add_files(paths)` comprueba (S3, S4, S7), pregunta a FFprobe de uno en uno y anota.
 - **`history.rs`**: `History::add_own`, que busca antes la misma ruta, sin distinguir mayúsculas en Windows.
 - **`src-tauri/src/commands/history.rs`**: abre el diálogo, con el filtro de extensiones, y llama a `add_files`.
-- **`src-tauri/src/shell.rs`**: `WindowEvent::DragDrop` guarda las rutas y avisa, igual que un enlace del navegador espera en `PendingUrl`. Hoy soltar un archivo no hace nada: `dragDropEnabled` está activo y nadie escucha. `native.ts` solo lo nombra en un comentario.
+- **`src-tauri/src/shell.rs`**: `WindowEvent::DragDrop` da las rutas a `App::files_over` y `App::files_dropped`, que las guarda y avisa, igual que un enlace del navegador espera en `PendingUrl`. En Linux un enlace llega como si fuera una ruta, y por eso solo cuentan las completas. En Windows, Tauri rechaza todo lo que no sea un archivo.
+- **`src/app/DropFiles.tsx`**: pinta la señal, decide si se puede agregar y pide lo soltado o lo olvida. Lo que se suelta mientras se agrega otra cosa también se agrega, y los avisos de una no quitan los de la otra.
 
 La nube se reconoce en Windows por el atributo `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS`, que la biblioteca estándar da sin leer el archivo ni `unsafe`. `RECALL_ON_OPEN` no sirve: solo sale al listar una carpeta, y al preguntar por un archivo su número es el de `FILE_ATTRIBUTE_EA`, que lleva cualquiera con atributos extendidos. Falta probarlo con un archivo real de OneDrive. En macOS, iCloud queda fuera.
 
@@ -164,6 +165,8 @@ ErrorCode             + "in_catalog" | "not_media" | "file_damaged" | "file_in_c
 
 files_add()           → FilesAdded | null   null: cerró el diálogo
 files_add_dropped()   → FilesAdded          lo último que se soltó, una vez
+files_forget_dropped()                      lo soltado no se va a agregar
+files://over          boolean               hay archivos encima de la ventana
 files://dropped       sin datos
 ```
 
@@ -183,7 +186,7 @@ Otros textos que cambian: la descripción del Catálogo («Lo que ymd descargó 
 
 ### Backend de prueba
 
-`src/ipc/mock/backend.ts` gana `setPicked(files | null)`, para lo que elige la persona o si cierra el diálogo, `dropFiles(files)` y `setFolderReadOnly(on)`. Cada archivo dice si es audio o video, su duración y si se rechaza. La lista de ejemplo no cambia, y con ella tampoco las capturas de Playwright. En Rust, FFprobe se falsea como en `separations.rs`, y el yt-dlp falso comprueba S6.
+`src/ipc/mock/backend.ts` gana `setPicked(files | null)`, para lo que elige la persona o si cierra el diálogo, `dragFiles(over)`, `dropFiles(files)` y `setFolderReadOnly(on)`. Cada archivo dice si es audio o video, su duración y si se rechaza. La lista de ejemplo no cambia, y con ella tampoco las capturas de Playwright. En Rust, FFprobe se falsea como en `separations.rs`, y el yt-dlp falso comprueba S6.
 
 ## Orden de trabajo
 

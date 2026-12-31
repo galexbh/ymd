@@ -4,6 +4,8 @@ import {
   EVT_DEPS_CHANGED,
   EVT_DEPS_PROGRESS,
   EVT_CLOSING_WITH_ROOM,
+  EVT_FILES_DROPPED,
+  EVT_FILES_OVER,
   EVT_FULL_SCREEN,
   EVT_HIDDEN_TO_TRAY,
   EVT_JOB_REMOVED,
@@ -82,4 +84,10 @@ export const events = {
   /** The window takes the whole screen, or not any more: the system can do it too. */
   onFullScreen: (cb: (on: boolean) => void): Promise<UnlistenFn> =>
     listen<boolean>(EVT_FULL_SCREEN, (e) => cb(e.payload)),
+  /** Files are dragged over the window, or not any more. */
+  onFilesOver: (cb: (over: boolean) => void): Promise<UnlistenFn> =>
+    listen<boolean>(EVT_FILES_OVER, (e) => cb(e.payload)),
+  /** Files were dropped on the window: `api.filesAddDropped()` adds them, or
+   * `api.filesForgetDropped()` if it can't be now. */
+  onFilesDropped: (cb: () => void): Promise<UnlistenFn> => listen(EVT_FILES_DROPPED, () => cb()),
 };

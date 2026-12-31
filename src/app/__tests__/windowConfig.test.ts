@@ -31,6 +31,10 @@ describe("window configuration", () => {
     expect(base[0].generalAutofillEnabled).toBe(false);
   });
 
+  it("hears of the files that are dropped on it", () => {
+    expect(base[0].dragDropEnabled).toBe(true);
+  });
+
   it("allows just the window commands the title bar uses", () => {
     const own = permissions.filter((p) => typeof p === "string" && p.startsWith("core:window:"));
     expect(own).toEqual([

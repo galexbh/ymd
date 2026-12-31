@@ -664,6 +664,7 @@
     "clearMissing": "Limpiar faltantes ({{count}})",
     "add": {
       "action": "Agregar archivos",
+      "drop": "Suelta para agregar al Catálogo",
       "added_one": "{{count}} archivo agregado",
       "added_other": "{{count}} archivos agregados",
       "already_one": "Ya estaba en el catálogo",

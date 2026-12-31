@@ -50,6 +50,19 @@ pub async fn files_add(window: WebviewWindow, state: State<'_>) -> CmdResult<Opt
     state.add_picked(ask_files(&window, english)).await
 }
 
+/// Adds what was dropped on the window to the catalog, once: `files://dropped` says that it is there.
+#[tauri::command]
+pub async fn files_add_dropped(state: State<'_>) -> CmdResult<FilesAdded> {
+    state.add_dropped().await
+}
+
+/// Nothing can be dropped now: what was is not added later.
+#[tauri::command]
+pub async fn files_forget_dropped(state: State<'_>) -> CmdResult<()> {
+    state.forget_dropped();
+    Ok(())
+}
+
 async fn ask_files(window: &WebviewWindow, english: bool) -> CmdResult<Option<Vec<PathBuf>>> {
     let name = if english {
         "Audio and video"
@@ -87,12 +100,21 @@ fn endings() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    /// The path of a file of the person comes from the dialog, and never from the window.
+    /// The path of a file of the person comes from the dialog or from what they drop, and never from
+    /// the page.
     #[test]
     fn commands_take_no_path() {
         let source = include_str!("history.rs");
-        let (_, files_add) = source.split_once("pub async fn files_add(").unwrap();
-        let (takes, _) = files_add.split_once(") ->").unwrap();
-        assert_eq!(takes, "window: WebviewWindow, state: State<'_>");
+        let takes = |command: &str| {
+            let (_, command) = source
+                .split_once(&format!("pub async fn {command}("))
+                .unwrap();
+            command.split_once(") ->").unwrap().0
+        };
+        assert_eq!(
+            takes("files_add"),
+            "window: WebviewWindow, state: State<'_>"
+        );
+        assert_eq!(takes("files_add_dropped"), "state: State<'_>");
     }
 }

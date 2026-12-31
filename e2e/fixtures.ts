@@ -44,9 +44,16 @@ export async function openApp(page: Page, opts: OpenOptions = {}): Promise<void>
   await page.waitForFunction(() => Boolean(window.__YMD_MOCK__));
 }
 
+interface OwnFile {
+  name: string;
+  kind?: string;
+  refused?: string;
+}
 interface Mock {
   simulateWindowClose: () => boolean;
-  setPicked: (files: { name: string; kind?: string; refused?: string }[] | null) => void;
+  setPicked: (files: OwnFile[] | null) => void;
+  dragFiles: (over?: boolean) => void;
+  dropFiles: (files: OwnFile[]) => void;
   snapshot: () => {
     karaoke: { sing: { runId: string } };
     rooms: { room: { people: { id: number; name: string }[] } };

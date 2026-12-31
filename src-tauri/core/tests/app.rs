@@ -1026,6 +1026,60 @@ async fn closing_the_dialog_changes_nothing() {
     assert_eq!(titles(&added.unwrap().unwrap().items), ["Una canción"]);
 }
 
+/// F13 and S1.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_dropped_waits_for_the_window() {
+    let home = home_with_ffmpeg();
+    let (app, shell) = home.open();
+    let files = ["uno.mp3", "dos.mp3", "tres.mp3", "cuatro.mp3"];
+    let [one, two, three, four] = files.map(|name| theirs(&home, name, "60.0\nuntagged"));
+    let link = PathBuf::from("https://example.com/watch?v=dQw4w9WgXcQ");
+    let told = || std::mem::take(&mut *shell.told.lock().unwrap());
+    let over = |some: bool| ("files://over", json!(some));
+    let dropped = || ("files://dropped", Value::Null);
+    told();
+
+    // Nobody says which files they are.
+    app.files_over(&[link.clone(), one.clone()]);
+    app.files_over(&[]);
+    app.files_over(std::slice::from_ref(&one));
+    app.files_dropped(&[link.clone(), one, two]);
+    let (yes, no) = (over(true), over(false));
+    assert_eq!(told(), [yes.clone(), no.clone(), yes, no, dropped()]);
+    assert!(catalog(&app).is_empty());
+    let added = app.add_dropped().await.unwrap();
+    assert_eq!(titles(&added.items), ["uno", "dos"]);
+    assert!(added.refused.is_empty());
+    let nothing = |added: FilesAdded| {
+        added.items.is_empty() && added.already.is_empty() && added.refused.is_empty()
+    };
+    assert!(nothing(app.add_dropped().await.unwrap()), "only once");
+
+    // The last ones, and not what could not be added when it was dropped.
+    app.files_dropped(std::slice::from_ref(&three));
+    app.files_dropped(std::slice::from_ref(&four));
+    let added = app.add_dropped().await.unwrap();
+    assert_eq!(titles(&added.items), ["cuatro"]);
+    app.files_dropped(std::slice::from_ref(&three));
+    app.forget_dropped();
+    assert!(
+        nothing(app.add_dropped().await.unwrap()),
+        "it was forgotten"
+    );
+
+    // A link, or a text, is nothing to add, and leaves nothing of before.
+    told();
+    app.files_dropped(&[three]);
+    app.files_over(std::slice::from_ref(&link));
+    app.files_dropped(&[link]);
+    app.files_dropped(&[]);
+    let nobody = [over(false), over(false), over(false)];
+    let before = [over(false), dropped()];
+    assert_eq!(told(), [&before[..], &nobody[..]].concat());
+    assert!(nothing(app.add_dropped().await.unwrap()));
+    assert_eq!(catalog(&app).len(), 3);
+}
+
 /// The one that is in `PATH` also does.
 #[test]
 fn without_ffmpeg_nothing_is_picked() {
@@ -1046,6 +1100,9 @@ async fn with_no_ffmpeg_at_all() {
         let refused = app.add_picked(ask).await.unwrap_err();
         assert_eq!(refused.code, ErrorCode::FfmpegMissing);
         let refused = app.add_files(vec!["/a.mp3".into()]).await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::FfmpegMissing);
+        app.files_dropped(&[home.root.join("a.mp3")]);
+        let refused = app.add_dropped().await.unwrap_err();
         assert_eq!(refused.code, ErrorCode::FfmpegMissing);
     }
     println!("{}", child::DONE);

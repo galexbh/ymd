@@ -61,6 +61,41 @@ for (const colorScheme of ["light", "dark"] as const) {
   });
 }
 
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`files that are dropped on the window are added — ${colorScheme}`, async ({ page, app }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.clock.install({ time: T0 });
+    await app.open({ scenario: "ready" });
+    await page.getByTestId("nav-settings").click();
+    const signal = page.getByText("Suelta para agregar al Catálogo");
+    await mock(page, (be) => be.dragFiles());
+    await expect(signal).toBeInViewport({ ratio: 1 });
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot(`soltar-archivos-${colorScheme}.png`);
+    await mock(page, (be) =>
+      be.dropFiles([{ name: "Ensayo de la banda.mp3" }, { name: "fotos", refused: "not_media" }]),
+    );
+    await expect(signal).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Catálogo" })).toBeFocused();
+    await expect(rows(page).first()).toContainText("Ensayo de la banda");
+    await expect(page.getByText("1 archivo agregado")).toBeVisible();
+    await expect(page.getByText("fotos no es un audio ni un video.")).toBeVisible();
+  });
+}
+
+test("with a question open nothing can be dropped", async ({ page, app }) => {
+  await app.open({ scenario: "ready" });
+  await page.getByTestId("nav-catalog").click();
+  const first = await rows(page).first().textContent();
+  await page.getByRole("button", { name: "Vaciar catálogo" }).click();
+  await mock(page, (be) => be.dragFiles());
+  await expect(page.getByTestId("drop-files")).toHaveCount(0);
+  await mock(page, (be) => be.dropFiles([{ name: "Ensayo de la banda.mp3" }]));
+  await page.getByRole("dialog").getByRole("button", { name: "Cancelar" }).click();
+  await expect(rows(page).first()).toHaveText(first!);
+  await expect(page.getByText("1 archivo agregado")).toHaveCount(0);
+});
+
 test("closing the dialog leaves everything as it was", async ({ page, app }) => {
   await app.open({ scenario: "ready" });
   await page.getByTestId("nav-catalog").click();

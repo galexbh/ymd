@@ -120,6 +120,10 @@ export const api = {
   /** asks for sounds and videos of the person and adds them; null when the dialog is cancelled. Which
    * ones, only the dialog says */
   filesAdd: () => invoke<FilesAdded | null>("files_add"),
+  /** adds what was dropped on the window the last time, once */
+  filesAddDropped: () => invoke<FilesAdded>("files_add_dropped"),
+  /** what was dropped is not going to be added */
+  filesForgetDropped: () => invoke<void>("files_forget_dropped"),
 
   // transcripts
   /** asks for the captions and the text of a catalog entry; one already being worked on answers

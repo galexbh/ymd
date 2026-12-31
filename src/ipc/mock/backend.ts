@@ -5,6 +5,8 @@ import {
   EVT_DEPS_CHANGED,
   EVT_DEPS_PROGRESS,
   EVT_CLOSING_WITH_ROOM,
+  EVT_FILES_DROPPED,
+  EVT_FILES_OVER,
   EVT_FULL_SCREEN,
   EVT_HIDDEN_TO_TRAY,
   EVT_JOB_REMOVED,
@@ -484,6 +486,8 @@ export class MockBackend {
   private bestModel = false;
   private folderReadOnly = false;
   private picked: PickedFile[] | null = PICKED;
+  /** what was dropped on the window, until it is asked for */
+  private dropped: PickedFile[] = [];
   /** what each catalog entry has separated, as `id.output` */
   private readonly separated = new Set<string>();
   readonly karaoke: MockKaraoke;
@@ -804,6 +808,18 @@ export class MockBackend {
     this.picked = files;
   }
 
+  /** Files are dragged over the window, or taken out of it. */
+  dragFiles(over = true): void {
+    this.emit(EVT_FILES_OVER, over);
+  }
+
+  /** Files are dropped on the window. A link or a text is not one: ymd says nothing of it. */
+  dropFiles(files: PickedFile[]): void {
+    this.dropped = files;
+    this.dragFiles(false);
+    if (files.length > 0) this.emit(EVT_FILES_DROPPED, null);
+  }
+
   /** Whether nothing can be saved in the folders of the catalog. */
   setFolderReadOnly(on: boolean): void {
     this.folderReadOnly = on;
@@ -1013,8 +1029,18 @@ export class MockBackend {
         return null;
       case "history_owned":
         return this.owned(a.videos as MediaRef[]);
-      case "files_add":
-        return this.filesAdd();
+      case "files_add": {
+        const added = this.addOwn(this.picked ?? []);
+        return this.picked && added;
+      }
+      case "files_add_dropped": {
+        const files = this.dropped;
+        this.dropped = [];
+        return this.addOwn(files);
+      }
+      case "files_forget_dropped":
+        this.dropped = [];
+        return null;
       // transcripts
       case "transcript_start":
         return this.transcriptStart(a.req as TranscribeRequest);
@@ -1868,15 +1894,14 @@ export class MockBackend {
     return { items: clone(rows.slice(offset, offset + limit)), total: rows.length };
   }
 
-  /** Like `App::add_picked`. */
-  private filesAdd(): FilesAdded | null {
+  /** Like `App::add_files`. */
+  private addOwn(files: PickedFile[]): FilesAdded {
     if (!["installed", "system"].includes(this.deps.get("ffmpeg")!.state)) {
       throw commandError("ffmpeg_missing", "FFmpeg is not installed");
     }
-    if (!this.picked) return null;
     const added: FilesAdded = { items: [], already: [], refused: [] };
     const now = this.clock.now();
-    this.picked.forEach((file, n) => {
+    files.forEach((file, n) => {
       const code = n >= OWN_FILES_MAX ? "too_many_files" : file.refused;
       if (code) {
         added.refused.push({ name: file.name, error: { code, detail: "it was refused" } });
@@ -1890,7 +1915,7 @@ export class MockBackend {
     // The first one that was chosen is the newest.
     for (const item of [...added.items].reverse()) {
       item.id = this.nextHistoryId++;
-      const file = this.picked.find(({ name }) => item.filepath.endsWith(name));
+      const file = files.find(({ name }) => item.filepath.endsWith(name));
       if ((file?.seconds ?? 0) > SONG_MAX_SECONDS) this.karaoke.setTooLong(item.id);
       this.history.unshift(item);
     }
