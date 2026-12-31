@@ -608,6 +608,7 @@ fn request(url: &str, preset: &str) -> EnqueueRequest {
         title: None,
         thumbnail: None,
         clip: None,
+        album: None,
     }
 }
 

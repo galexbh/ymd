@@ -20,6 +20,7 @@ async function card(stage: JobStage, extra: Partial<Job> = {}) {
     videoPassword: null,
     twofactor: null,
     clip: null,
+    album: null,
     title: "Preludio",
     thumbnail: null,
   });
@@ -117,6 +118,7 @@ describe("download card", () => {
         videoPassword: null,
         twofactor: null,
         clip: null,
+        album: null,
         title: null,
         thumbnail: null,
       });
@@ -131,6 +133,13 @@ describe("download card", () => {
     expect(within(lost).getByRole("status")).toHaveTextContent(words);
     expect(within(lost).getByRole("button", { name: /^Abrir/ })).toBeInTheDocument();
     expect(within(filed).queryByRole("status")).toBeNull();
+  });
+
+  it("says that there was no room for its album", async () => {
+    const { el } = await card("done", { noAlbum: true });
+    expect(within(el).getByRole("status")).toHaveTextContent(
+      "No caben más álbumes: la descarga está en el Catálogo, sin álbum",
+    );
   });
 
   it.each([

@@ -69,6 +69,7 @@ describe("Recibir: several links at once", () => {
         videoPassword: null,
         twofactor: null,
         clip: null,
+        album: null,
         title: null,
         thumbnail: null,
       })),

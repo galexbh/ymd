@@ -37,6 +37,7 @@ const job = (p: Partial<Job>): Job => ({
   finishedAt: null,
   clip: null,
   notFiled: false,
+  noAlbum: false,
   ...p,
 });
 
@@ -131,8 +132,10 @@ describe("receive store", () => {
     useReceive.getState().setSecret("videoPassword", "x");
     useReceive.getState().setUrl("https://other.test/v");
     expect(useReceive.getState().probe).toBeNull();
+    useReceive.getState().setAlbum({ id: 1 });
     useReceive.getState().reset();
     expect(useReceive.getState().videoPassword).toBe("");
+    expect(useReceive.getState().album).toBeNull();
     expect(looksLikeUrl("hello")).toBe(false);
     expect(looksLikeUrl(" https://youtu.be/x ")).toBe(true);
   });

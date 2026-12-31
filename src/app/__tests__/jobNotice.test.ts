@@ -27,6 +27,7 @@ function job(id: string, stage: JobStage, over: Partial<Job> = {}): Job {
     finishedAt: null,
     clip: null,
     notFiled: false,
+    noAlbum: false,
     ...over,
   };
 }

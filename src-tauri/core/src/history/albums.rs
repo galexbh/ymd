@@ -6,11 +6,12 @@
 
 use super::{normalize_time, History};
 use crate::model::{
-    Album, AlbumItemsChange, CmdResult, CommandError, ErrorCode, HistoryItem, ItemAlbums,
+    Album, AlbumChoice, AlbumItemsChange, CmdResult, CommandError, ErrorCode, HistoryItem,
+    ItemAlbums, JobId,
 };
 use crate::text::plain;
 use anyhow::bail;
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use std::collections::HashMap;
 
 /// Characters of a name. The window has the same limit (`NAME_CHARS`).
@@ -42,6 +43,28 @@ impl AlbumName {
     /// Two names with the same one are the same name.
     fn key(&self) -> String {
         self.0.to_lowercase()
+    }
+}
+
+/// Where the file of a download went. It is what the download goes on with: from its first file on it
+/// remembers the album and not the name, so another name makes no other album, and one that was
+/// deleted does not come back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placed {
+    In(i64),
+    /// Only in the catalog: it asked for no album, or it is gone.
+    Nowhere,
+    /// The same, because there are [`MOST`] albums and none has the name it asked for.
+    NoRoom,
+}
+
+impl Placed {
+    /// What the next file of the download asks for.
+    pub fn next(self) -> Option<AlbumChoice> {
+        match self {
+            Self::In(id) => Some(AlbumChoice::Id(id)),
+            Self::Nowhere | Self::NoRoom => None,
+        }
     }
 }
 
@@ -95,23 +118,12 @@ impl History {
     }
 
     pub fn create_album(&self, name: &AlbumName) -> anyhow::Result<Album> {
-        let conn = self.conn();
-        let created = conn.execute(
-            "INSERT INTO albums (name, name_key, created_at)
-             SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM albums) < ?4",
-            params![
-                name.as_str(),
-                name.key(),
-                normalize_time(None),
-                i64::try_from(MOST)?
-            ],
-        );
-        if created.map_err(refused)? == 0 {
+        let Some(id) = make(&self.conn(), name)? else {
             let why = format!("there are {MOST} albums already");
             return Err(CommandError::new(ErrorCode::TooManyAlbums, why).into());
-        }
+        };
         Ok(Album {
-            id: conn.last_insert_rowid(),
+            id,
             name: name.as_str().into(),
             count: 0,
             cover: None,
@@ -188,6 +200,70 @@ impl History {
 }
 
 const OF_ITEM: &str = "SELECT album_id FROM album_items WHERE item_id = ?1 ORDER BY album_id";
+
+/// Makes an album, if there is room for one more.
+fn make(conn: &Connection, name: &AlbumName) -> anyhow::Result<Option<i64>> {
+    let made = conn.execute(
+        "INSERT INTO albums (name, name_key, created_at)
+         SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM albums) < ?4",
+        params![
+            name.as_str(),
+            name.key(),
+            normalize_time(None),
+            i64::try_from(MOST)?
+        ],
+    );
+    Ok((made.map_err(refused)? > 0).then(|| conn.last_insert_rowid()))
+}
+
+/// The album with this name. If there is none, it is made, unless there is no room.
+fn named(tx: &Transaction<'_>, name: &AlbumName) -> anyhow::Result<Option<i64>> {
+    let there = "SELECT id FROM albums WHERE name_key = ?1";
+    let there = tx.query_row(there, [name.key()], |r| r.get(0)).optional()?;
+    there.map_or_else(|| make(tx, name), |id| Ok(Some(id)))
+}
+
+/// Puts the entry of a file that `job` saved in the album it asks for, and notes in the row of the
+/// download what it goes on with. An album that only had a name is made here, in the change that notes
+/// the file: a download that saves nothing leaves no empty album.
+pub(super) fn place(
+    tx: &Transaction<'_>,
+    job: &JobId,
+    asked: &AlbumChoice,
+    item: i64,
+) -> anyhow::Result<Placed> {
+    let album = match asked {
+        AlbumChoice::Id(id) => Some(*id),
+        AlbumChoice::Name(name) => match AlbumName::new(name) {
+            Ok(name) => named(tx, &name)?,
+            // The queue takes no such name: somebody wrote it in the row.
+            Err(_) => return Ok(Placed::Nowhere),
+        },
+    };
+    let placed = match album {
+        Some(id) if put(tx, id, &[item])? => Placed::In(id),
+        Some(_) => Placed::Nowhere,
+        None => Placed::NoRoom,
+    };
+    let next = placed.next();
+    if next.as_ref() != Some(asked) {
+        let (id, _) = columns(next.as_ref());
+        tx.execute(
+            "UPDATE pending_jobs SET album_id = ?2, album_name = NULL WHERE id = ?1",
+            params![job.to_string(), id],
+        )?;
+    }
+    Ok(placed)
+}
+
+/// What a download asks for, as its row has it: the album, or the name of the one it is to make.
+pub(super) fn columns(asked: Option<&AlbumChoice>) -> (Option<i64>, Option<&str>) {
+    match asked {
+        Some(AlbumChoice::Id(id)) => (Some(*id), None),
+        Some(AlbumChoice::Name(name)) => (None, Some(name)),
+        None => (None, None),
+    }
+}
 
 /// Puts entries in an album. Without the album there is nowhere to put them, and it says `false`.
 pub(super) fn put(tx: &Transaction<'_>, album: i64, items: &[i64]) -> rusqlite::Result<bool> {

@@ -5,6 +5,7 @@ use super::names;
 use super::output::{read_lines, LINES_WAITING};
 use super::{blocking, now, JobEnv, JobManager, Stop, EMIT_INTERVAL, STDERR_TAIL};
 use crate::diagnostics::{elapsed_ms, kind_name, stage_name, wire_name, MSG_JOB, MSG_STAGE};
+use crate::history::albums::Placed;
 use crate::model::{ErrorCode, JobError, JobId, JobStage, MediaKind, Preset};
 use crate::paths::without_home;
 use crate::process;
@@ -344,29 +345,29 @@ impl JobManager {
         }
     }
 
-    /// Notes the file on the job, emits it and records it; if the catalog can't store it, the
-    /// job says so.
+    /// Notes the file on the job, emits it and records it; if the catalog can't store it, or there is
+    /// no room for its album, the job says so.
     async fn file_saved(&self, id: &JobId, filing: &Arc<Filing>, mut file: SavedFile) {
         if filing.marked {
             let env = Arc::clone(&self.env);
             file = blocking(move || settle_name(&*env, file)).await;
         }
-        let job = {
+        let (job, album) = {
             let mut g = self.lock();
             let Some(e) = g.jobs.get_mut(id) else { return };
             e.job.filepath = Some(file.path.clone());
             e.last_emit = Some(Instant::now());
             self.env.emit(&e.job);
-            e.job.clone()
+            (e.job.clone(), e.req.album.clone())
         };
         let (env, filing) = (Arc::clone(&self.env), Arc::clone(filing));
-        let (file, filed) = blocking(move || {
-            let filed = env.saved(&job, &filing.preset, &file);
-            if let Err(e) = &filed {
+        let (file, placed) = blocking(move || {
+            let placed = env.saved(&job, &filing.preset, &file, album.as_ref());
+            if let Err(e) = &placed {
                 tracing::warn!(error = %format!("{e:#}"), "a file could not be stored in the catalog");
             }
             // Only now: what is noted is skipped from then on.
-            if filed.is_ok() {
+            if placed.is_ok() {
                 let of_list = job.playlist_count.is_some();
                 let items = of_list.then(|| tmp::saved_items(&job_dir(&env.tmp_dir(), &job.id)));
                 let (site, id) = (file.site.as_deref(), file.video_id.as_deref());
@@ -376,19 +377,28 @@ impl JobManager {
                     }
                 }
             }
-            (file, filed.is_ok())
+            (file, placed.ok())
         })
         .await;
         let video = file.video_id.unwrap_or(file.path);
         let mut g = self.lock();
         let Some(e) = g.jobs.get_mut(id) else { return };
         e.unfiled.retain(|v| *v != video);
-        if !filed {
-            e.unfiled.push(video);
+        match placed {
+            // Without the file in the catalog, the next one asks for the same.
+            None => e.unfiled.push(video),
+            Some(placed) => {
+                let next = placed.next();
+                if e.req.album != next {
+                    // yt-dlp is running, so nobody else has the request: it is not copied.
+                    Arc::make_mut(&mut e.req).album = next;
+                }
+            }
         }
-        let not_filed = !e.unfiled.is_empty();
-        if e.job.not_filed != not_filed {
-            e.job.not_filed = not_filed;
+        let told = (e.job.not_filed, e.job.no_album);
+        e.job.not_filed = !e.unfiled.is_empty();
+        e.job.no_album |= placed == Some(Placed::NoRoom);
+        if told != (e.job.not_filed, e.job.no_album) {
             e.last_emit = Some(Instant::now());
             self.env.emit(&e.job);
         }

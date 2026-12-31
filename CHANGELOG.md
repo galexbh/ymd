@@ -7,7 +7,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 ### Novedades
 
 - **Catálogo**: agrega audios y videos que ya tienes, con **Agregar archivos** o soltándolos en la ventana, y úsalos como los que descargas: transcribir, traducir, separar la voz, cantar y enviar a Telegram. ymd solo anota dónde están: no los mueve, copia ni borra. Los resultados quedan junto al original.
-- **Catálogo**: agrupa tus archivos en álbumes, como «Familia» o «Para cantar». Crea uno con **Nuevo álbum** y agrega archivos desde el menú **⋯** de su fila, o varios a la vez con **Seleccionar**; el mismo archivo puede estar en varios. Con un álbum abierto, lo que agregas o sueltas en la ventana entra también en él. Los álbumes salen encima de la lista: al elegir uno ves solo lo suyo, y el buscador y el tipo siguen funcionando dentro. Ningún archivo se mueve de su carpeta, y borrar un álbum no borra lo que tiene. **Karaoke** también se puede ver por **Álbum**, y al terminar una canción ofrece la siguiente: tú decides cuándo empieza.
+- **Catálogo**: agrupa tus archivos en álbumes, como «Familia» o «Para cantar». Crea uno con **Nuevo álbum** y agrega archivos desde el menú **⋯** de su fila, o varios a la vez con **Seleccionar**; el mismo archivo puede estar en varios. Al descargar, elige el álbum en **Recibir**, con **Álbum**: una lista de reproducción puede crear uno con su nombre. Con un álbum abierto, lo que agregas o sueltas en la ventana entra también en él. Los álbumes salen encima de la lista: al elegir uno ves solo lo suyo, y el buscador y el tipo siguen funcionando dentro. Ningún archivo se mueve de su carpeta, y borrar un álbum no borra lo que tiene. **Karaoke** también se puede ver por **Álbum**, y al terminar una canción ofrece la siguiente: tú decides cuándo empieza.
 - **Karaoke**: si una canción te queda muy alta o muy baja, cambia su **Tono** en **Antes de cantar** o en la barra mientras cantas: hasta 6 semitonos hacia arriba o hacia abajo, a la misma velocidad. Los puntos siguen el tono que suena, y ymd recuerda el de cada canción. En las salas en línea suena en el original.
 
 ### Cambios
@@ -17,6 +17,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ### Correcciones
 
+- Un nombre largo elegido en una lista, como el de un preajuste, se corta con puntos suspensivos y ya no se sale de su campo.
 - **Transcriptor y Separador**: un resultado ya no puede reemplazar un archivo que está en tu catálogo. Si tiene el mismo nombre, ymd dice cuál es y no hace el trabajo. Los demás se siguen reemplazando solo con tu permiso.
 
 ## [0.23.0] - 2026-12-31

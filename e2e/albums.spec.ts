@@ -367,3 +367,87 @@ test("the signal cuts the long name of an album", async ({ page, app }) => {
     expect(await sideways(page)).toBe(0);
   }
 });
+
+// ───────────── In Recibir ─────────────
+
+const LIST = "https://www.youtube.com/playlist?list=PLe2eList01";
+const NAME = "Mix de estudio — Study Session Vol. 2";
+const album = (page: Page) => page.getByRole("combobox", { name: "Álbum" });
+const card = (page: Page) => page.getByTestId("accession-card");
+
+async function probe(page: Page) {
+  await page.getByTestId("home-url-input").fill(LIST);
+  await page.getByTestId("home-url-input").press("Enter");
+  await expect(card(page)).toBeVisible();
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`a list makes an album with its name — ${colorScheme}`, async ({ page, app }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.clock.install({ time: T0 });
+    await app.open({ albums: "some" });
+    await page.getByTestId("home-url-input").fill(LIST);
+    await page.getByTestId("home-url-input").press("Enter");
+    await page.clock.runFor(1000);
+    await expect(album(page)).toHaveValue("none");
+    await album(page).click();
+    const box = (await album(page).boundingBox())!;
+    await expect(page).toHaveScreenshot(`recibir-albumes-${colorScheme}.png`, {
+      clip: { x: box.x - 72, y: box.y - 16, width: box.width + 88, height: box.height + 320 },
+    });
+    await page.getByRole("option", { name: `Nuevo: ${NAME}` }).click();
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot(`recibir-album-${colorScheme}.png`);
+
+    await page.getByTestId("home-ingest").click();
+    await page.clock.runFor(120_000);
+    await page.getByTestId("nav-catalog").click();
+    await all(page).click();
+    await expect(page.getByRole("option", { name: NAME })).toContainText("12 archivos");
+  });
+}
+
+test("a new album for a download, with the keyboard and the longest name", async ({
+  page,
+  app,
+}) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await app.open({ albums: "some" });
+  await probe(page);
+  // As wide as the letters of other systems.
+  await page.evaluate(() => document.documentElement.style.setProperty("--font-sans", "Verdana"));
+  await album(page).focus();
+  for (const key of ["ArrowDown", "End", "Enter"]) await page.keyboard.press(key);
+  const dialog = page.getByRole("dialog", { name: "Nuevo álbum" });
+  await expect(dialog.getByRole("textbox", { name: "Nombre" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(album(page)).toBeFocused();
+  await expect(album(page)).toHaveValue("none");
+
+  await album(page).selectOption({ label: "Nuevo álbum…" });
+  await page.keyboard.type("W".repeat(60));
+  await page.keyboard.press("Enter");
+  await expect(album(page)).toBeFocused();
+  await expect(album(page)).toHaveValue(`new:${"W".repeat(60)}`);
+  expect(await sideways(page)).toBe(0);
+  // Also with the list open.
+  await album(page).click();
+  const option = (await page.getByRole("option", { name: /WWW/ }).boundingBox())!;
+  expect(option.x).toBeGreaterThanOrEqual(0);
+  expect(option.x + option.width).toBeLessThanOrEqual(880);
+});
+
+test("the long name of an album is cut", async ({ page, app }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await app.open({ albums: "some" });
+  await probe(page);
+  await album(page).selectOption({ label: "Nuevo álbum…" });
+  await page.keyboard.type("Los viajes de la familia por la costa norte, de Tela a Trujil");
+  await page.keyboard.press("Enter");
+  await page.getByTestId("home-url-input").focus();
+  const box = (await album(page).boundingBox())!;
+  await expect(page).toHaveScreenshot("recibir-album-largo.png", {
+    clip: { x: box.x - 72, y: box.y - 8, width: box.width + 88, height: box.height + 16 },
+  });
+});

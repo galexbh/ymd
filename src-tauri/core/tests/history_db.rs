@@ -38,6 +38,7 @@ fn job(n: u64, title: Option<&str>, filepath: Option<&str>, kind: MediaKind) -> 
         finished_at: Some(format!("2024-01-01T00:{:02}:00Z", n % 60)),
         clip: None,
         not_filed: false,
+        no_album: false,
     }
 }
 
@@ -520,6 +521,7 @@ fn pending(id: &str, seq: u64) -> PendingJob {
         created_at: "2026-10-01T10:00:00Z".into(),
         needs_secret: false,
         clip: None,
+        album: None,
     }
 }
 
@@ -643,6 +645,26 @@ fn pending_rows_keep_the_clip() {
     h.pending_save(&c).unwrap();
     h.pending_save(&pending("d", 6)).unwrap();
     assert_eq!(h.pending_list().unwrap(), vec![c, pending("d", 6)]);
+}
+
+/// Of an album, the row has which one it is, or the name of the one to make.
+#[test]
+fn pending_rows_keep_the_album() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("h.sqlite3");
+    let h = History::open(&path).unwrap();
+    let [mut a, mut b] = ["a", "b"].map(|id| pending(id, 5));
+    a.album = Some(AlbumChoice::Id(7));
+    b.album = Some(AlbumChoice::Name("Para cantar".into()));
+    let rows = [a.clone(), b, pending("c", 6)];
+    rows.iter().for_each(|row| h.pending_save(row).unwrap());
+    drop(h);
+    let h = History::open(&path).unwrap();
+    assert_eq!(h.pending_list().unwrap(), rows);
+    // What is asked for changes with the row.
+    a.album = None;
+    h.pending_save(&a).unwrap();
+    assert_eq!(h.pending_list().unwrap()[0], a);
 }
 
 #[test]

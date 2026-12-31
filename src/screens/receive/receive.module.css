@@ -187,6 +187,21 @@
   overflow-wrap: anywhere;
 }
 
+.album {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+}
+.album > label {
+  flex: none;
+  color: var(--text-muted);
+  font-weight: var(--weight-regular);
+}
+.album > label + div {
+  flex: 0 1 24rem;
+  min-width: 0;
+}
+
 /* «Tramo» and the one-off options side by side; an open one takes the whole width */
 .disclosures {
   display: flex;

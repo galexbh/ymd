@@ -6,10 +6,11 @@
 //! lowercased, escaped query, so `%` and `_` in user input are literal.
 
 use crate::model::{
-    Clip, HistoryItem, HistoryPage, HistoryQuery, Job, JobId, MediaKind, MediaRef, OwnedItem,
-    PendingJob, Preset,
+    AlbumChoice, Clip, HistoryItem, HistoryPage, HistoryQuery, Job, JobId, MediaKind, MediaRef,
+    OwnedItem, PendingJob, Preset,
 };
 use crate::ytdlp::progress::SavedFile;
+use albums::Placed;
 use anyhow::{bail, Context};
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use std::collections::{HashMap, HashSet};
@@ -292,10 +293,11 @@ impl History {
             .as_ref()
             .map(serde_json::to_string)
             .transpose()?;
+        let (album_id, album_name) = albums::columns(p.album.as_ref());
         self.conn().execute(
             "INSERT OR REPLACE INTO pending_jobs
-                (id, seq, url, preset_id, playlist_items, output_dir, title, thumbnail, kind, created_at, needs_secret, clip_start, clip_end)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                (id, seq, url, preset_id, playlist_items, output_dir, title, thumbnail, kind, created_at, needs_secret, clip_start, clip_end, album_id, album_name)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
                 p.id.to_string(),
                 p.seq as i64,
@@ -310,6 +312,8 @@ impl History {
                 p.needs_secret as i64,
                 p.clip.map(|c| c.start),
                 p.clip.map(|c| c.end),
+                album_id,
+                album_name,
             ],
         )?;
         Ok(())
@@ -349,7 +353,7 @@ impl History {
     pub fn pending_list(&self) -> anyhow::Result<Vec<PendingJob>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT id, seq, url, preset_id, playlist_items, output_dir, title, thumbnail, kind, created_at, needs_secret, clip_start, clip_end
+            "SELECT id, seq, url, preset_id, playlist_items, output_dir, title, thumbnail, kind, created_at, needs_secret, clip_start, clip_end, album_id, album_name
              FROM pending_jobs ORDER BY seq ASC, id ASC",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -363,6 +367,8 @@ impl History {
             let needs: i64 = r.get(10)?;
             let clip_start: Option<f64> = r.get(11)?;
             let clip_end: Option<f64> = r.get(12)?;
+            let album: Option<i64> = r.get(13)?;
+            let album_name: Option<String> = r.get(14)?;
             Ok(Some(PendingJob {
                 id,
                 seq: u64::try_from(seq).unwrap_or(0),
@@ -380,6 +386,9 @@ impl History {
                 clip: clip_start
                     .zip(clip_end)
                     .map(|(start, end)| Clip { start, end }),
+                album: album
+                    .map(AlbumChoice::Id)
+                    .or(album_name.map(AlbumChoice::Name)),
             }))
         })?;
         Ok(rows
@@ -388,8 +397,20 @@ impl History {
     }
 
     /// Records a file `job` saved. A file has one entry: saving it again (a retry, the same
-    /// link twice) replaces the old one.
+    /// link twice) replaces the old one, and is in the albums that it was in.
     pub fn record(&self, job: &Job, preset: &Preset, file: &SavedFile) -> anyhow::Result<()> {
+        self.record_in(job, preset, file, None).map(drop)
+    }
+
+    /// The same, and in that same change its entry goes in `album` too, which is made if it is the
+    /// first one. The answer is what the download goes on with, and its row has it already.
+    pub fn record_in(
+        &self,
+        job: &Job,
+        preset: &Preset,
+        file: &SavedFile,
+        album: Option<&AlbumChoice>,
+    ) -> anyhow::Result<Placed> {
         let filepath = file.path.trim();
         if filepath.is_empty() {
             bail!("job {} saved a file without a path", job.id);
@@ -439,13 +460,17 @@ impl History {
         )?;
         let id = tx.last_insert_rowid();
         albums::inherit(&tx, filepath, id)?;
+        let placed = match album {
+            Some(asked) => albums::place(&tx, &job.id, asked, id)?,
+            None => Placed::Nowhere,
+        };
         songs::replace_entries(&tx, filepath, id)?;
         tx.execute(
             "UPDATE last_number SET seq = MAX(seq, ?1)",
             [job.seq as i64],
         )?;
         tx.commit()?;
-        Ok(())
+        Ok(placed)
     }
 
     /// Notes the files of the person, the first one as the newest of the catalog. One that is there,

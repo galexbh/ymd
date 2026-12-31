@@ -271,7 +271,12 @@ export interface EnqueueRequest {
   thumbnail: string | null;
   /** only this time range (`--download-sections`); null = the whole video. Not with playlists. */
   clip: Clip | null;
+  /** where what it saves goes, besides the catalog */
+  album: AlbumChoice | null;
 }
+
+/** One that is there, or the one with that name: its first file makes it if there is none. */
+export type AlbumChoice = { id: number } | { name: string };
 
 export type JobStage =
   | "queued"
@@ -450,6 +455,8 @@ export interface Job {
   clip: Clip | null;
   /** at least one of its files is on disk, but the catalog could not store it */
   notFiled: boolean;
+  /** there was no room for the album it was to make: what it saves is only in the catalog */
+  noAlbum: boolean;
 }
 
 /**
@@ -471,6 +478,8 @@ export interface PendingJob {
   needsSecret: boolean;
   /** time range kept for the resumed download */
   clip: Clip | null;
+  /** the name only until the first file is noted, and then which one it is */
+  album: AlbumChoice | null;
 }
 
 // ───────────── History ─────────────

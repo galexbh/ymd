@@ -378,6 +378,7 @@ describe("what is selected and goes away", () => {
         title: "Una",
         thumbnail: null,
         clip: null,
+        album: null,
       });
       await app.tick(120_000);
     };

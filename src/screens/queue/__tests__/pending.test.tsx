@@ -13,6 +13,7 @@ const req = (url: string, extra: Partial<EnqueueRequest> = {}): EnqueueRequest =
   videoPassword: null,
   twofactor: null,
   clip: null,
+  album: null,
   title: null,
   thumbnail: null,
   ...extra,

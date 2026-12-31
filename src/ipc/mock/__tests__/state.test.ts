@@ -159,6 +159,7 @@ describe("mock backend — dependencies", () => {
       videoPassword: null,
       twofactor: null,
       clip: null,
+      album: null,
       title: null,
       thumbnail: null,
     });
@@ -574,6 +575,7 @@ describe("mock backend — settings", () => {
       videoPassword: null,
       twofactor: null,
       clip: null,
+      album: null,
       title: null,
       thumbnail: null,
     });

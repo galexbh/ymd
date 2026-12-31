@@ -7,11 +7,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use ymd_core::deps::Tools;
+use ymd_core::history::albums::{AlbumName, Placed};
 use ymd_core::history::History;
 use ymd_core::jobs::{self, JobEnv, JobManager, EMIT_INTERVAL};
 use ymd_core::model::{
-    Clip, CommandError, EnqueueRequest, ErrorCode, HistoryItem, HistoryQuery, Job, JobId, JobStage,
-    PendingJob, Preset, Settings, VideoContainer,
+    AlbumChoice, Clip, CommandError, EnqueueRequest, ErrorCode, HistoryItem, HistoryQuery, Job,
+    JobId, JobStage, PendingJob, Preset, Settings, VideoContainer,
 };
 use ymd_core::tmp;
 use ymd_core::ytdlp::progress::SavedFile;
@@ -101,7 +102,13 @@ impl JobEnv for FakeEnv {
     fn is_filed(&self, path: &str) -> bool {
         self.history.has_file(path).unwrap()
     }
-    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) -> anyhow::Result<()> {
+    fn saved(
+        &self,
+        job: &Job,
+        preset: &Preset,
+        file: &SavedFile,
+        album: Option<&AlbumChoice>,
+    ) -> anyhow::Result<Placed> {
         if *self.catalog_full.lock().unwrap() {
             anyhow::bail!("database or disk is full");
         }
@@ -109,7 +116,7 @@ impl JobEnv for FakeEnv {
             .lock()
             .unwrap()
             .push((job.clone(), preset.id.clone(), file.clone()));
-        self.history.record(job, preset, file)
+        self.history.record_in(job, preset, file, album)
     }
     fn first_seq(&self) -> u64 {
         self.first_seq
@@ -228,10 +235,17 @@ fn req(url: &str, preset: &str) -> EnqueueRequest {
         title: None,
         thumbnail: None,
         clip: None,
+        album: None,
     }
 }
 
 impl Harness {
+    /// The next session, with what this one left.
+    fn reopened(self) -> Self {
+        let jobs = JobManager::new(self.env.clone());
+        Self { jobs, ..self }
+    }
+
     /// The catalog, oldest entry first.
     fn catalog(&self) -> Vec<HistoryItem> {
         let all = HistoryQuery {
@@ -1165,6 +1179,7 @@ async fn resumed_number_moves_the_counter_forward_only() {
         created_at: "2026-01-01T00:00:00Z".into(),
         needs_secret: false,
         clip: None,
+        album: None,
     };
     let (a, b) = (JobId::new_v4(), JobId::new_v4());
     let got = h.jobs.resume(vec![row(a, 90)]).await;
@@ -2265,5 +2280,323 @@ async fn resumed_job_keeps_its_clip() {
         }
         assert!(Instant::now() < deadline);
         tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+// ───────────── The album of a download ─────────────
+
+fn named(name: &str) -> Option<AlbumChoice> {
+    Some(AlbumChoice::Name(name.into()))
+}
+
+/// A whole playlist for an album.
+fn list(url: &str, album: Option<AlbumChoice>) -> EnqueueRequest {
+    EnqueueRequest {
+        playlist_items: Some(vec![]),
+        album,
+        ..req(url, "mp3-320")
+    }
+}
+
+impl Harness {
+    fn new_album(&self, name: &str) -> i64 {
+        let name = AlbumName::new(name).unwrap();
+        self.env.history.create_album(&name).unwrap().id
+    }
+
+    /// `(name, how many entries)`.
+    fn albums(&self) -> Vec<(String, u64)> {
+        let albums = self.env.history.albums().unwrap().into_iter();
+        albums.map(|album| (album.name, album.count)).collect()
+    }
+
+    /// What the row of the only unfinished download has.
+    fn waiting_album(&self) -> Option<AlbumChoice> {
+        let mut rows = self.env.history.pending_list().unwrap();
+        assert_eq!(rows.len(), 1, "{rows:#?}");
+        rows.remove(0).album
+    }
+
+    /// Until `n` files are in the catalog.
+    async fn filed(&self, n: usize) {
+        self.wait("the files", |_| self.catalog().len() == n).await;
+    }
+
+    async fn ends(&self, id: &JobId, stage: JobStage) -> Job {
+        let ended = self.wait_terminal(id).await;
+        assert_eq!(ended.stage, stage, "{ended:#?}");
+        ended
+    }
+}
+
+/// `[("Familia", 2)]`, as `Harness::albums` has it.
+fn albums(albums: &[(&str, u64)]) -> Vec<(String, u64)> {
+    let albums = albums.iter();
+    albums.map(|(name, n)| (name.to_string(), *n)).collect()
+}
+
+/// F7.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_goes_in_its_album() {
+    let h = harness(1);
+    let family = h.new_album("Familia");
+    let trips = h.new_album("Viajes");
+    let into = |album| EnqueueRequest {
+        album,
+        ..req("fake://success", "mp4-1080")
+    };
+    let job = h.jobs.enqueue(into(Some(AlbumChoice::Id(family)))).await;
+    h.ends(&job.unwrap().id, JobStage::Done).await;
+    assert_eq!(h.catalog()[0].albums, [family]);
+
+    // Downloaded again, it is one entry in the albums it had and in the new one.
+    let job = h.jobs.enqueue(into(named("viajes"))).await.unwrap();
+    h.ends(&job.id, JobStage::Done).await;
+    let catalog = h.catalog();
+    assert_eq!(
+        (catalog.len(), &*catalog[0].albums),
+        (1, &[family, trips][..])
+    );
+
+    // Without an album nothing changes, and what goes in one that is gone is in the catalog.
+    let job = h.jobs.enqueue(into(None)).await.unwrap();
+    h.ends(&job.id, JobStage::Done).await;
+    assert_eq!(h.catalog()[0].albums, [family, trips]);
+    h.env.history.delete_album(trips).unwrap();
+    let job = h.jobs.enqueue(into(Some(AlbumChoice::Id(trips)))).await;
+    let done = h.ends(&job.unwrap().id, JobStage::Done).await;
+    assert!(!done.not_filed && !done.no_album, "{done:#?}");
+    assert_eq!(h.catalog()[0].albums, [family]);
+    assert_eq!(h.albums(), albums(&[("Familia", 1)]));
+}
+
+/// F8.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_list_makes_its_album_with_the_first_file() {
+    let h = harness(1);
+    // Nothing was saved, so there is no album.
+    for url in ["fake://error-bot", "fake://hang"] {
+        let job = h.jobs.enqueue(list(url, named("Mix"))).await.unwrap();
+        if url == "fake://hang" {
+            hang_pids(&h.tmp_of(&job.id)).await;
+            h.jobs.cancel(&job.id).await.unwrap();
+        }
+        h.wait_terminal(&job.id).await;
+        wait_no_pending(&h.env.history).await;
+        assert_eq!(h.albums(), []);
+    }
+
+    let job = list("fake://playlist-hang", named("Mix"));
+    let job = h.jobs.enqueue(job).await.unwrap();
+    assert_eq!((h.albums(), h.waiting_album()), (vec![], named("Mix")));
+    h.second_item(&job.id).await;
+    h.filed(1).await;
+    assert_eq!(h.albums(), albums(&[("Mix", 1)]));
+    let id = h.env.history.albums().unwrap()[0].id;
+    assert_eq!(h.waiting_album(), Some(AlbumChoice::Id(id)));
+    h.jobs.pause(&[job.id]);
+    h.wait_stage(&job.id, JobStage::Paused).await;
+    h.jobs.unpause(&[job.id]);
+    h.ends(&job.id, JobStage::Done).await;
+    assert_eq!(h.albums(), albums(&[("Mix", 3)]));
+}
+
+/// F8: whoever is second finds the album there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lists_with_the_same_name_share_an_album() {
+    let h = harness(4);
+    let mut jobs = Vec::new();
+    for (folder, name) in ["Mix", "mix", " MIX ", "Mix\u{202e}"].iter().enumerate() {
+        let folder = h.root.join(folder.to_string());
+        let job = EnqueueRequest {
+            output_dir: Some(folder.to_string_lossy().into_owned()),
+            ..list("fake://playlist/1", named(name))
+        };
+        jobs.push(h.jobs.enqueue(job).await.unwrap().id);
+    }
+    for id in &jobs {
+        let done = h.ends(id, JobStage::Done).await;
+        assert!(!done.not_filed, "{done:#?}");
+    }
+    let made = h.albums();
+    assert_eq!((made.len(), made[0].1), (1, 12), "{made:?}");
+}
+
+/// F9.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_album_waits_with_the_download() {
+    let h = harness(1);
+    // ymd closes before the first file: what waits is the name.
+    let early = list("fake://hang-once", named("Antes"));
+    let early = h.jobs.enqueue(early).await.unwrap();
+    hang_pids(&h.tmp_of(&early.id)).await;
+    h.jobs.shutdown().await;
+    assert_eq!((h.albums(), h.waiting_album()), (vec![], named("Antes")));
+    let h = h.reopened();
+    h.jobs.resume(h.env.history.pending_list().unwrap()).await;
+    h.ends(&early.id, JobStage::Done).await;
+    wait_no_pending(&h.env.history).await;
+    assert_eq!(h.albums(), albums(&[("Antes", 1)]));
+
+    // After it, what waits is the album, whatever its name is now.
+    let job = list("fake://playlist-hang", named("Mix"));
+    let job = h.jobs.enqueue(job).await.unwrap();
+    h.second_item(&job.id).await;
+    h.filed(2).await;
+    let mix = h.env.history.albums().unwrap();
+    let mix = mix.iter().find(|a| a.name == "Mix").unwrap().id;
+    let study = AlbumName::new("Estudio").unwrap();
+    h.env.history.rename_album(mix, &study).unwrap();
+    h.jobs.shutdown().await;
+    let h = h.reopened();
+    h.jobs.resume(h.env.history.pending_list().unwrap()).await;
+    h.ends(&job.id, JobStage::Done).await;
+    assert_eq!(h.albums(), albums(&[("Antes", 1), ("Estudio", 3)]));
+}
+
+/// F9: a retry is another download, and it goes on in the same album.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_retry_goes_on_in_the_same_album() {
+    let h = harness(1);
+    // The second one is not available.
+    let job = list("fake://playlist-fail", named("Mix"));
+    let job = h.jobs.enqueue(job).await.unwrap();
+    h.ends(&job.id, JobStage::Error).await;
+    assert_eq!(h.albums(), albums(&[("Mix", 2)]));
+    let mix = h.env.history.albums().unwrap()[0].id;
+    let study = AlbumName::new("Estudio").unwrap();
+    h.env.history.rename_album(mix, &study).unwrap();
+    let again = h.jobs.retry(&job.id).await.unwrap();
+    h.ends(&again.id, JobStage::Error).await;
+    assert_eq!(h.albums(), albums(&[("Estudio", 2)]));
+    // Without the album, nor does a retry bring it back.
+    h.env.history.delete_album(mix).unwrap();
+    let again = h.jobs.retry(&again.id).await.unwrap();
+    h.ends(&again.id, JobStage::Error).await;
+    assert_eq!((h.albums(), h.catalog().len()), (vec![], 2));
+
+    // One that saved nothing still has the name to make.
+    let job = list("fake://error-bot", named("Otra"));
+    let job = h.jobs.enqueue(job).await.unwrap();
+    h.ends(&job.id, JobStage::Error).await;
+    wait_no_pending(&h.env.history).await;
+    h.jobs
+        .set_start_at(Some(chrono::Utc::now() + chrono::Duration::hours(1)));
+    h.jobs.retry(&job.id).await.unwrap();
+    assert_eq!(h.waiting_album(), named("Otra"));
+}
+
+/// F9.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_deleted_album_does_not_come_back() {
+    // Goes on in this session, or in the next one.
+    for closes in [false, true] {
+        let mut h = harness(1);
+        let job = list("fake://playlist-hang", named("Mix"));
+        let job = h.jobs.enqueue(job).await.unwrap();
+        h.second_item(&job.id).await;
+        h.filed(1).await;
+        let mix = h.env.history.albums().unwrap()[0].id;
+        h.env.history.delete_album(mix).unwrap();
+        // Not even in another one with that name.
+        h.new_album("Mix");
+        if closes {
+            h.jobs.shutdown().await;
+            h = h.reopened();
+            h.jobs.resume(h.env.history.pending_list().unwrap()).await;
+        } else {
+            h.jobs.pause(&[job.id]);
+            h.wait_stage(&job.id, JobStage::Paused).await;
+            h.jobs.unpause(&[job.id]);
+        }
+        let done = h.ends(&job.id, JobStage::Done).await;
+        assert!(!done.no_album, "it is not for lack of room");
+        assert_eq!(h.albums(), albums(&[("Mix", 0)]));
+        let catalog = h.catalog();
+        assert_eq!(catalog.len(), 3);
+        assert!(catalog.iter().all(|item| item.albums.is_empty()));
+    }
+}
+
+/// A file that the catalog could not store makes no album. The next one does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_album_is_made_with_the_first_file_that_is_noted() {
+    let h = harness(1);
+    *h.env.catalog_full.lock().unwrap() = true;
+    let job = list("fake://playlist-hang", named("Mix"));
+    let job = h.jobs.enqueue(job).await.unwrap();
+    h.wait("the file with no entry", |jobs| jobs[0].not_filed)
+        .await;
+    assert_eq!((h.albums(), h.waiting_album()), (vec![], named("Mix")));
+    *h.env.catalog_full.lock().unwrap() = false;
+    h.second_item(&job.id).await;
+    h.jobs.pause(&[job.id]);
+    h.wait_stage(&job.id, JobStage::Paused).await;
+    h.jobs.unpause(&[job.id]);
+    h.ends(&job.id, JobStage::Done).await;
+    assert_eq!(h.albums(), albums(&[("Mix", 3)]));
+}
+
+/// S3: there are 500, and a list wants one more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn without_room_for_its_album_a_list_is_only_in_the_catalog() {
+    let h = harness(1);
+    for n in 0..500 {
+        h.new_album(&format!("Álbum {n}"));
+    }
+    let job = list("fake://playlist-hang", named("Mix"));
+    let job = h.jobs.enqueue(job).await.unwrap();
+    h.second_item(&job.id).await;
+    h.filed(1).await;
+    h.wait("to be told", |jobs| jobs[0].no_album).await;
+    assert_eq!(h.waiting_album(), None);
+    // Half a list in an album helps nobody: it was decided with the first file.
+    let first = h.env.history.albums().unwrap()[0].id;
+    h.env.history.delete_album(first).unwrap();
+    h.jobs.pause(&[job.id]);
+    h.wait_stage(&job.id, JobStage::Paused).await;
+    h.jobs.unpause(&[job.id]);
+    let done = h.ends(&job.id, JobStage::Done).await;
+    assert!(done.no_album && !done.not_filed, "{done:#?}");
+    assert_eq!((h.catalog().len(), h.albums().len()), (3, 499));
+    let told = h.events_of(&job.id);
+    let told = told
+        .windows(2)
+        .filter(|e| !e[0].1.no_album && e[1].1.no_album);
+    assert_eq!(told.count(), 1);
+
+    // One that is there takes the files, whether there is room or not.
+    h.new_album("Mix");
+    let job = list("fake://playlist/1", named("mix"));
+    let job = h.jobs.enqueue(job).await.unwrap();
+    let done = h.ends(&job.id, JobStage::Done).await;
+    assert!(!done.no_album, "{done:#?}");
+    assert!(h.albums().contains(&("Mix".into(), 3)));
+}
+
+/// S1: a stranger names the playlist.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_queue_cleans_the_name_of_an_album() {
+    let h = harness(1);
+    h.jobs
+        .set_start_at(Some(chrono::Utc::now() + chrono::Duration::hours(1)));
+    let endless = "lista ".repeat(1000);
+    for (odd, clean) in [
+        (r"..\..\x --exec", r"..\..\x --exec"),
+        (
+            "Mix\u{202e}\u{0}\r\n de\u{feff} Ana\u{1b}[31m",
+            "Mix de Ana [31m",
+        ),
+        (&*endless, endless[..60].trim_end()),
+    ] {
+        let job = h.jobs.enqueue(list("fake://playlist", named(odd))).await;
+        assert_eq!(h.waiting_album(), named(clean));
+        h.jobs.cancel(&job.unwrap().id).await.unwrap();
+    }
+    for nothing in ["", " \n\t ", "\u{202e}\u{200b}"] {
+        let refused = h.jobs.enqueue(list("fake://playlist", named(nothing)));
+        let refused = CommandError::from(refused.await.unwrap_err());
+        assert_eq!(refused.code, ErrorCode::AlbumNameInvalid);
+        assert!(h.pending_ids().is_empty());
     }
 }

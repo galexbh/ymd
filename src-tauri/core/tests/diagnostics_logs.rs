@@ -10,8 +10,9 @@ use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 use ymd_core::deps::Tools;
 use ymd_core::diagnostics::logging::json_layer;
+use ymd_core::history::albums::Placed;
 use ymd_core::jobs::{JobEnv, JobManager};
-use ymd_core::model::{EnqueueRequest, Job, JobId, Preset, Settings};
+use ymd_core::model::{AlbumChoice, EnqueueRequest, Job, JobId, Preset, Settings};
 use ymd_core::ytdlp::progress::SavedFile;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
@@ -68,8 +69,14 @@ impl JobEnv for Env {
     fn is_filed(&self, _path: &str) -> bool {
         false
     }
-    fn saved(&self, _job: &Job, _preset: &Preset, _file: &SavedFile) -> anyhow::Result<()> {
-        Ok(())
+    fn saved(
+        &self,
+        _job: &Job,
+        _preset: &Preset,
+        _file: &SavedFile,
+        _album: Option<&AlbumChoice>,
+    ) -> anyhow::Result<Placed> {
+        Ok(Placed::NoRoom)
     }
 }
 
@@ -100,6 +107,7 @@ async fn downloads_log_stages_and_outcomes_without_secrets() {
         title: None,
         thumbnail: None,
         clip: None,
+        album: Some(AlbumChoice::Name("Terapia".into())),
     };
     let ok = jobs.enqueue(req("fake://success")).await.unwrap();
     let bad = jobs.enqueue(req("fake://error-bot")).await.unwrap();
@@ -125,6 +133,7 @@ async fn downloads_log_stages_and_outcomes_without_secrets() {
         "abcdefghijk",
         "nonexistent-host",
         "Big Buck Bunny",
+        "Terapia",
     ] {
         assert!(!out.contains(private), "{private} reached the log:\n{out}");
     }

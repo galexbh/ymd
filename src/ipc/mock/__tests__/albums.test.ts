@@ -1,7 +1,7 @@
 // The albums of the simulated catalog behave like those of `history/albums.rs`.
 import { describe, expect, it, vi } from "vitest";
 import { api, toCommandError } from "../../commands";
-import { EVT_KARAOKE_SONGS, type HistoryItem } from "../../types";
+import { EVT_KARAOKE_SONGS, type AlbumChoice, type HistoryItem } from "../../types";
 import { installMockBackend } from "../index";
 
 const all = { search: null, kind: null, album: null, limit: 100, offset: 0 };
@@ -15,6 +15,69 @@ async function fails(command: Promise<unknown>): Promise<string> {
     (e: unknown) => toCommandError(e).code,
   );
 }
+
+const LIST = "https://www.youtube.com/playlist?list=PLstudy02";
+
+/** Asks for three of a list, for an album. */
+const enqueue = (album: AlbumChoice | null, url = LIST) =>
+  api.enqueue({
+    url,
+    presetId: "best",
+    playlistItems: [1, 2, 3],
+    outputDir: null,
+    videoPassword: null,
+    twofactor: null,
+    title: "Una",
+    thumbnail: null,
+    clip: null,
+    album,
+  });
+
+const counts = async () => (await api.albumsList()).map((a) => [a.name, a.count]);
+
+describe("mock backend — the album of a download", () => {
+  it("is made with the first file, and shared by those that ask for the same name", async () => {
+    const be = installMockBackend({ clock: "manual" });
+    const canceled = await enqueue({ name: "Mix" });
+    await api.jobCancel(canceled.id);
+    expect(await counts()).toEqual([]);
+    await enqueue({ name: "Mix" });
+    await enqueue({ name: " mix\u202e " }, `${LIST}b`);
+    expect(await counts()).toEqual([]);
+    await be.manualClock.advanceAsync(300_000);
+    // Whichever has its first file before the other gives it its capital letters.
+    expect(await counts()).toEqual([[expect.stringMatching(/^mix$/i), 6]]);
+  });
+
+  it("is the one it was from its first file on: renamed, deleted, and with ymd closed", async () => {
+    for (const [change, after] of [
+      // The simulated one begins the list again: its first file is there twice.
+      [(id: number) => api.albumRename(id, "Estudio"), [["Estudio", 4]]],
+      [(id: number) => api.albumDelete(id), []],
+    ] as const) {
+      const be = installMockBackend({ clock: "manual" });
+      const { id } = await enqueue({ name: "Mix" });
+      while ((await counts()).length === 0) await be.manualClock.advanceAsync(250);
+      const [mix] = await api.albumsList();
+      await change(mix.id);
+      be.simulateRestart();
+      expect(await api.jobsPending()).toMatchObject([{ album: { id: mix.id } }]);
+      await api.jobsResume([id]);
+      await be.manualClock.advanceAsync(300_000);
+      expect(await counts()).toEqual(after);
+    }
+  });
+
+  it("is left out when there is no room, and says it", async () => {
+    const be = installMockBackend({ clock: "manual" });
+    for (let n = 0; n < 500; n++) await api.albumCreate(`${n}`);
+    await enqueue({ name: "Mix" });
+    await be.manualClock.advanceAsync(300_000);
+    expect(await api.jobsList()).toMatchObject([{ stage: "done", noAlbum: true, notFiled: false }]);
+    expect((await page()).slice(0, 3).map((h) => h.albums)).toEqual([[], [], []]);
+    expect(await fails(enqueue({ name: " \u202e" }))).toBe("album_name_invalid");
+  });
+});
 
 describe("mock backend — albums", () => {
   it("counts what is in each one, with the cover of the newest", async () => {
@@ -148,6 +211,7 @@ describe("mock backend — albums", () => {
         title: "Una",
         thumbnail: null,
         clip: null,
+        album: null,
       });
       await be.manualClock.advanceAsync(120_000);
       return (await page())[0];

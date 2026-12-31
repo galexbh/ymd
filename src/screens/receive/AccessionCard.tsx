@@ -22,6 +22,7 @@ import { historyPresetName, presetName } from "../shared/labels";
 import { SeqFigure } from "../shared/SeqFigure";
 import { formatClipRange, formatClock, validateClip } from "./clip";
 import { activePreset, destinationFor } from "./ingest";
+import { AlbumSelect } from "./AlbumSelect";
 import { PlaylistPicker } from "./PlaylistPicker";
 import s from "./receive.module.css";
 
@@ -112,6 +113,7 @@ export const AccessionCard = memo(function AccessionCard({ probe }: { probe: Pro
               </dd>
             </div>
           </dl>
+          <AlbumSelect probe={probe} />
           <div className={s.disclosures}>
             {clipAvailable(probe) && <ClipFields key={probe.url} duration={probe.duration!} />}
             <OneOffOptions />

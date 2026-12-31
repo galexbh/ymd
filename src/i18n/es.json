@@ -510,6 +510,14 @@
       "shelf": "Estante",
       "askEachTime": "Se pregunta al ingresar"
     },
+    "album": {
+      "label": "Álbum",
+      "none": "Ninguno",
+      "named": "Nuevo: {{name}}",
+      "new": "Nuevo álbum…",
+      "use": "Usar",
+      "how": "Se crea al guardar el primer archivo."
+    },
     "clip": {
       "title": "Tramo",
       "start": "Desde",
@@ -603,6 +611,7 @@
       "file": "El archivo se descargó, pero no está en el Catálogo",
       "list": "Al menos un archivo de la lista se descargó, pero no está en el Catálogo"
     },
+    "noAlbum": "No caben más álbumes: la descarga está en el Catálogo, sin álbum",
     "action": {
       "pause": "Pausar",
       "pauseNamed": "Pausar {{title}}",

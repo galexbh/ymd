@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { api, toCommandError } from "../ipc/commands";
 import type {
+  AlbumChoice,
   CommandError,
   EnqueueRequest,
   HistoryItem,
@@ -43,6 +44,8 @@ interface ReceiveState {
   /** «Tramo» fields as typed (clock times); both empty = the whole video */
   clipStart: string;
   clipEnd: string;
+  /** where this link goes; the next one begins without an album */
+  album: AlbumChoice | null;
   enqueueing: boolean;
   enqueueError: CommandError | null;
   /** the multi-link panel; null when the counter holds a single link */
@@ -60,6 +63,7 @@ interface ReceiveState {
   selectRange: (from: number, to: number) => void;
   setSecret: (field: "videoPassword" | "twofactor", value: string) => void;
   setClip: (field: "clipStart" | "clipEnd", value: string) => void;
+  setAlbum: (album: AlbumChoice | null) => void;
   reset: () => void;
   /** build the request for the current card; null when nothing is ready */
   request: (presetId: string, outputDir: string | null) => EnqueueRequest | null;
@@ -86,6 +90,7 @@ const blank = {
   twofactor: "",
   clipStart: "",
   clipEnd: "",
+  album: null as AlbumChoice | null,
   enqueueing: false,
   enqueueError: null,
   batch: null as Batch | null,
@@ -143,6 +148,7 @@ export const useReceive = create<ReceiveState>((set, get) => ({
         selected: [],
         picked: false,
         anchor: null,
+        album: null,
       });
     }
   },
@@ -170,6 +176,7 @@ export const useReceive = create<ReceiveState>((set, get) => ({
       batch: null,
       clipStart: "",
       clipEnd: "",
+      album: null,
     });
     try {
       const probe = await api.probe(url);
@@ -224,13 +231,15 @@ export const useReceive = create<ReceiveState>((set, get) => ({
       typeof field | "enqueueError"
     >),
 
+  setAlbum: (album) => set({ album, enqueueError: null }),
+
   reset: () => {
     probeToken++;
     set({ ...blank });
   },
 
   request: (presetId, outputDir) => {
-    const { probe, selected, videoPassword, twofactor } = get();
+    const { probe, selected, videoPassword, twofactor, album } = get();
     if (!probe) return null;
     let playlistItems: number[] | null = null;
     if (probe.kind === "playlist") {
@@ -249,6 +258,7 @@ export const useReceive = create<ReceiveState>((set, get) => ({
       title: probe.title,
       thumbnail: probe.thumbnail,
       clip: range.clip,
+      album,
     };
   },
 
@@ -275,6 +285,7 @@ export const useReceive = create<ReceiveState>((set, get) => ({
       title: null,
       thumbnail: null,
       clip: null,
+      album: null,
     }));
   },
 }));
