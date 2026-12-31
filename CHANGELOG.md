@@ -7,6 +7,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 ### Novedades
 
 - **Telegram**: el botón **Video** ofrece también los preajustes de video que creaste en **Ajustes → Preajustes**, después de las calidades del sitio. Antes solo salían los de audio, en **Música**. Si uno no cabe por Telegram ni en su formato más ligero, no aparece.
+- **Karaoke**: canta en pantalla completa, para verlo en una tele, con el botón al final de la barra o la tecla **F**. La letra crece, y la barra y el cursor se esconden a los 3 segundos. **Esc** sale primero de la pantalla completa. También en las salas en línea.
 
 ## [0.22.1] - 2026-12-31
 
