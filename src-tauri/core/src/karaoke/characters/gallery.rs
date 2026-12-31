@@ -20,10 +20,10 @@ use std::time::Duration;
 pub const GALLERY: &str = "https://raw.githubusercontent.com/Sakuori/ymd-skins/gallery";
 
 /// Who signs the list: the second line of a `minisign.pub`, for a key that is used for nothing else.
-/// It does not exist yet, and without it ymd trusts no gallery and asks for none. Whoever makes the
-/// key puts the public one here (`Some("RW…")`); the other one is only a secret of the `gallery`
-/// environment of that repository.
-pub const GALLERY_KEY: Option<&str> = None;
+/// Without it ymd would trust no gallery and ask for none. This is the public one; the other one is
+/// only a secret of the `gallery` environment of that repository.
+pub const GALLERY_KEY: Option<&str> =
+    Some("RWQIIM7WVGRlg0rpBJW6Thz/SiIXBOC9XEOk6gpw1AsyWfnbDYhRNDhi");
 
 const CONNECT: Duration = Duration::from_secs(10);
 /// Without a byte.
