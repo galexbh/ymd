@@ -53,20 +53,26 @@ pub fn tray_labels(lang: Language, system_locale: Option<&str>) -> TrayLabels {
 }
 
 /// What the window's X does: hide to the tray (and whether this is the first time, which
-/// deserves the one-time notice) or close normally.
+/// deserves the one-time notice), ask what to do with a room that would stay open behind it, or
+/// close normally.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseAction {
     Close,
     Hide { first_time: bool },
+    AskAboutRoom,
 }
 
-pub fn close_action(settings: &Settings, tray_ready: bool) -> CloseAction {
-    if settings.close_to_tray && tray_ready {
+/// `hosting` is whether the person has a room of their own open. ymd ends it when it quits, so it
+/// only has to ask when it would go on.
+pub fn close_action(settings: &Settings, tray_ready: bool, hosting: bool) -> CloseAction {
+    if !(settings.close_to_tray && tray_ready) {
+        CloseAction::Close
+    } else if hosting {
+        CloseAction::AskAboutRoom
+    } else {
         CloseAction::Hide {
             first_time: !settings.tray_hint_shown,
         }
-    } else {
-        CloseAction::Close
     }
 }
 
@@ -139,19 +145,40 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         return;
     };
     let tray_ready = app.tray_by_id(TRAY_ID).is_some();
-    match close_action(&state.core.settings(), tray_ready) {
+    match close_action(&state.core.settings(), tray_ready, state.rooms.is_hosting()) {
         CloseAction::Close => {}
+        CloseAction::AskAboutRoom => {
+            api.prevent_close();
+            // It can also be closed from the taskbar, where nobody would see the question.
+            focus_main(app);
+            tell(app, Event::ClosingWithRoom);
+        }
         CloseAction::Hide { first_time } => {
             api.prevent_close();
-            let _ = window.hide();
-            state.karaoke.in_view(false);
-            if first_time {
-                let state = Arc::clone(&state);
-                tauri::async_runtime::spawn(async move { state.remember_tray_notice().await });
-                tell(app, Event::HiddenToTray);
-            }
+            hide(window, &state, first_time);
         }
     }
+}
+
+fn hide<R: Runtime>(window: &Window<R>, state: &Arc<App>, first_time: bool) {
+    let _ = window.hide();
+    state.karaoke.in_view(false);
+    if first_time {
+        let state = Arc::clone(state);
+        tauri::async_runtime::spawn(async move { state.remember_tray_notice().await });
+        tell(window.app_handle(), Event::HiddenToTray);
+    }
+}
+
+/// Goes on with what the X was going to do, once the person said what to do with their room.
+pub fn hide_after_asking<R: Runtime>(window: &Window<R>, state: &Arc<App>) -> tauri::Result<()> {
+    let tray_ready = window.app_handle().tray_by_id(TRAY_ID).is_some();
+    match close_action(&state.core.settings(), tray_ready, false) {
+        CloseAction::Hide { first_time } => hide(window, state, first_time),
+        // Without a tray nobody could bring it back.
+        CloseAction::Close | CloseAction::AskAboutRoom => window.close()?,
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -199,16 +226,26 @@ mod tests {
     fn close_hides_only_with_the_setting_and_a_tray() {
         let mut s = ymd_core::settings::defaults(Path::new("/v"), Path::new("/a"));
         assert_eq!(
-            close_action(&s, true),
+            close_action(&s, true, false),
             CloseAction::Hide { first_time: true }
         );
-        assert_eq!(close_action(&s, false), CloseAction::Close);
+        assert_eq!(close_action(&s, false, false), CloseAction::Close);
         s.tray_hint_shown = true;
         assert_eq!(
-            close_action(&s, true),
+            close_action(&s, true, false),
             CloseAction::Hide { first_time: false }
         );
         s.close_to_tray = false;
-        assert_eq!(close_action(&s, true), CloseAction::Close);
+        assert_eq!(close_action(&s, true, false), CloseAction::Close);
+    }
+
+    /// Hidden, a room would go on spending hours. Where the X quits, ymd ends it.
+    #[test]
+    fn a_room_is_not_left_open_behind_without_asking() {
+        let mut s = ymd_core::settings::defaults(Path::new("/v"), Path::new("/a"));
+        assert_eq!(close_action(&s, true, true), CloseAction::AskAboutRoom);
+        assert_eq!(close_action(&s, false, true), CloseAction::Close);
+        s.close_to_tray = false;
+        assert_eq!(close_action(&s, true, true), CloseAction::Close);
     }
 }

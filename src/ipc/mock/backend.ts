@@ -4,6 +4,7 @@
 import {
   EVT_DEPS_CHANGED,
   EVT_DEPS_PROGRESS,
+  EVT_CLOSING_WITH_ROOM,
   EVT_HIDDEN_TO_TRAY,
   EVT_JOB_REMOVED,
   EVT_JOB_UPDATE,
@@ -642,10 +643,20 @@ export class MockBackend {
 
   /**
    * The window's X (like the Rust `tray::on_window_event`): with «closeToTray» the window hides;
-   * the first time the flag is stored and `app://hidden-to-tray` is emitted. Returns whether
-   * the window was hidden (false = ymd would quit).
+   * the first time the flag is stored and `app://hidden-to-tray` is emitted. With the own room open
+   * it asks first, and `hide_window` comes next. Returns whether ymd goes on (false = it would quit).
    */
   simulateWindowClose(): boolean {
+    if (!this.settings.closeToTray) return false;
+    if (this.rooms.isHosting()) {
+      this.emit(EVT_CLOSING_WITH_ROOM, null);
+      return true;
+    }
+    return this.hideWindow();
+  }
+
+  /** Like `tray::hide_after_asking`. */
+  private hideWindow(): boolean {
     if (!this.settings.closeToTray) return false;
     if (!this.settings.trayHintShown) {
       this.settings.trayHintShown = true;
@@ -1036,6 +1047,10 @@ export class MockBackend {
       case "diagnostics_export":
         return this.diagnosticsExport();
       default:
+        if (cmd === "hide_window") {
+          this.hideWindow();
+          return null;
+        }
         if (cmd.startsWith("karaoke_")) return this.karaoke.handle(cmd, a);
         if (cmd === "room" || cmd.startsWith("room_")) return this.rooms.handle(cmd, a);
         if (cmd.startsWith("plugin:")) return this.plugin(cmd, a);

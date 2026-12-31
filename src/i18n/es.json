@@ -1004,6 +1004,11 @@
       "leave": "Salir de la sala",
       "close": "Cerrar la sala",
       "closeHint": "Se acaba para todos, y la invitación deja de servir. Puedes crear otra cuando quieras.",
+      "behind": {
+        "title": "¿Cerrar también tu sala?",
+        "body": "Si la dejas abierta, sigue gastando tu tiempo gratis de hoy.",
+        "keep": "Dejarla abierta"
+      },
       "left": {
         "minutes_one": "Queda {{count}} min",
         "minutes_other": "Quedan {{count}} min",

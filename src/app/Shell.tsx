@@ -20,6 +20,7 @@ import { jobTotals, useJobs } from "../store/jobs";
 import { useKaraoke } from "../store/karaoke";
 import { sections, useNav, type Route } from "../store/nav";
 import { useRoomStage } from "../store/roomStage";
+import { ClosingWithRoom } from "./ClosingWithRoom";
 import { openExternal, osPlatform } from "./native";
 import { SHORTCUTS, keysOf, useShortcutHelp } from "./shortcuts";
 import { WindowControls } from "./WindowControls";
@@ -201,6 +202,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </main>
       <WindowControls />
       <ShortcutHelp />
+      <ClosingWithRoom />
       <ToastRegion high={inRoom} />
     </div>
   );

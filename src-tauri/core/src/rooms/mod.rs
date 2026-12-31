@@ -39,8 +39,8 @@ use crate::addon::{blocking, Later, SHUTDOWN_LIMIT};
 use crate::history::History;
 use crate::karaoke::Karaoke;
 use crate::model::{
-    CmdResult, CommandError, Job, JobId, KaraokePrep, Room, RoomMe, RoomSheet, RoomSingRequest,
-    SingDifficulty, SingState,
+    CmdResult, CommandError, Job, JobId, KaraokePrep, Room, RoomMe, RoomPhase, RoomSheet,
+    RoomSingRequest, SingDifficulty, SingState,
 };
 use invite::{Invitation, ServerName};
 use link::{Entry, Link, Patience};
@@ -151,6 +151,13 @@ impl Rooms {
     pub fn room(&self) -> Option<Room> {
         let live = self.lock().room.clone()?;
         Some(live.room())
+    }
+
+    /// Whether there is a room of whoever is here, which spends hours of their account while it is
+    /// open.
+    pub fn is_hosting(&self) -> bool {
+        self.room()
+            .is_some_and(|room| room.host && !matches!(room.phase, RoomPhase::Out { .. }))
     }
 
     /// The name of the server that an invitation goes to. It does not connect.

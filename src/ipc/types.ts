@@ -1417,3 +1417,6 @@ export const EVT_DEPS_CHANGED = "deps://changed";
 export const EVT_OPEN_URL = "app://open-url";
 /** The window's X hid ymd to the tray for the first time (show the notice once); no payload. */
 export const EVT_HIDDEN_TO_TRAY = "app://hidden-to-tray";
+/** The window's X would leave the person's own room open behind it: they say what to do with it, and
+ * `hideWindow` comes next. No payload. */
+export const EVT_CLOSING_WITH_ROOM = "app://closing-with-room";

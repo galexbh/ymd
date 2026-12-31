@@ -422,6 +422,11 @@ export class MockRooms {
     return copy({ room: this.room, server: this.server.status() });
   }
 
+  /** Whether there is a room of whoever is here (like `Rooms::is_hosting`). */
+  isHosting(): boolean {
+    return !!this.room?.host && this.room.phase.kind !== "out";
+  }
+
   // ───────────── commands ─────────────
 
   handle(cmd: string, a: Record<string, unknown>): unknown {
