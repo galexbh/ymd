@@ -28,7 +28,13 @@ async function run({ be, tick }: Harness, kind: "free" | "taken" | "bare") {
   })!;
   await act(() =>
     api
-      .transcriptStart({ itemId: item.id, language: null, useCaptions: true, translateTo: null })
+      .transcriptStart({
+        itemId: item.id,
+        language: null,
+        useCaptions: true,
+        translateTo: null,
+        video: false,
+      })
       .then(() => {}),
   );
   await tick(5000);
@@ -53,6 +59,36 @@ describe("transcript notice", () => {
     expect(notifySystem).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["Abrir video", false],
+    ["Abrir carpeta", true],
+  ])("a finished video offers «%s»", async (name, folder) => {
+    const app = await renderApp();
+    background(false);
+    const item = app.be.snapshot().history.find((h) => h.transcript && h.kind === "video")!;
+    const ask = { itemId: item.id, language: null, useCaptions: true, translateTo: null };
+    await act(() => api.transcriptStart({ ...ask, video: true }).then(() => {}));
+    await app.tick(5000);
+    expect(screen.getByText("Video con subtítulos guardado")).toBeInTheDocument();
+    expect(screen.queryByText("Texto guardado")).toBeNull();
+    await app.user.click(screen.getByRole("button", { name }));
+    expect(calls(app.be, "open_item").slice(-1)[0].args).toEqual({
+      target: { kind: "captionedVideo", id: item.id, language: "es", folder },
+    });
+  });
+
+  it("a video that fails is told apart from its text", async () => {
+    const app = await renderApp();
+    background(false);
+    const item = app.be.snapshot().history.find((h) => h.transcript && h.kind === "video")!;
+    const ask = { itemId: item.id, language: null, useCaptions: true, translateTo: null };
+    await act(() => api.transcriptStart({ ...ask, video: true }).then(() => {}));
+    await app.tick(500);
+    act(() => app.be.failTranscript(item.id, "disk_full"));
+    expect(screen.getByText(`No se pudo hacer el video de «${item.title}»`)).toBeInTheDocument();
+    expect(screen.getByText("No queda espacio en el disco")).toBeInTheDocument();
+  });
+
   it("a failure or a question leads to the Catálogo", async () => {
     const app = await renderApp();
     background(false);
@@ -71,7 +107,7 @@ describe("transcript notice", () => {
     const app = await renderApp();
     background(false);
     const item = app.be.snapshot().history.find((h) => h.transcript)!;
-    const ask = { itemId: item.id, language: null, useCaptions: true };
+    const ask = { itemId: item.id, language: null, useCaptions: true, video: false };
     await act(() => api.transcriptStart({ ...ask, translateTo: "en" }).then(() => {}));
     await app.tick(1000);
     expect(screen.getByText(`«${item.title}» quedó sin traducir`)).toBeInTheDocument();
@@ -84,7 +120,7 @@ describe("transcript notice", () => {
     background(false);
     await api.depsRemove("translator");
     const item = app.be.snapshot().history.find((h) => h.exists && !h.transcript)!;
-    const ask = { itemId: item.id, language: null, useCaptions: false };
+    const ask = { itemId: item.id, language: null, useCaptions: false, video: false };
     await act(() => api.transcriptStart({ ...ask, translateTo: "fr" }).then(() => {}));
     await app.tick(9000);
     // It asked once, before it knew the language.

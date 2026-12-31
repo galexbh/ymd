@@ -103,6 +103,7 @@ describe("Add-ons", () => {
       language: null,
       useCaptions: false,
       translateTo: null,
+      video: false,
     });
     await tick(0);
     // Since it is asked for: it could find the tool gone when its turn comes.
@@ -179,7 +180,7 @@ describe("Add-ons", () => {
     expect(within(sheet).getByText("Inglés → Español, Español → Inglés")).toBeInTheDocument();
 
     const item = be.snapshot().history.find((h) => h.exists && h.transcript)!;
-    const ask = { itemId: item.id, language: null, useCaptions: true };
+    const ask = { itemId: item.id, language: null, useCaptions: true, video: false };
     await api.transcriptStart({ ...ask, translateTo: "en" });
     await tick(100);
     expect(screen.getByTestId("addon-remove-translator")).toBeDisabled();

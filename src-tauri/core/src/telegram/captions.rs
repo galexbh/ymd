@@ -1,16 +1,13 @@
-//! A video with its captions in the picture: that way a phone shows them, whatever plays it.
-//!
-//! FFmpeg works in a folder of its own, and what it reads the captions from has a name that never
-//! changes. ymd writes it out of what [`cues`] understood of the text: neither the title nor what
-//! the video says reach the filter as orders.
+//! A video with its captions in the picture, as large as it can be to fit in a chat. [`picture`]
+//! puts them there.
 
 use super::media::Limits;
-use crate::addon::files::fits;
-use crate::addon::media::{make, source, LIMIT};
-use crate::addon::{blocking, Stop};
+use crate::addon::media::{source, LIMIT};
+use crate::addon::Stop;
 use crate::deps::Tools;
-use crate::model::{CommandError, ErrorCode};
-use crate::transcribe::cues::{self, Cue};
+use crate::model::ErrorCode;
+use crate::transcribe::cues::Cue;
+use crate::transcribe::picture::{self, VIDEO};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -27,11 +24,6 @@ const SOUND: u64 = 128_000;
 const ROOM: f64 = 0.97;
 /// How many seconds the encoder may borrow from the ones that come after.
 const AHEAD: f64 = 2.0;
-/// As tall as the letters are, of a picture that is 288 tall.
-const LETTERS: f64 = 18.0;
-
-const TEXT: &str = "captions.srt";
-const VIDEO: &str = "video.mp4";
 
 /// How a video goes with its captions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,46 +80,31 @@ pub struct Work<'a> {
 pub async fn put_in(
     work: Work<'_>,
     tools: &Tools,
-    mut progress: impl FnMut(f64),
+    progress: impl FnMut(f64),
     cancel: impl Future<Output = ()>,
 ) -> Result<PathBuf, Stop> {
     let args = args(&work);
-    let (duration, needed) = (work.duration, work.shape.size(work.duration));
-    let (dir, cues) = (work.dir.to_path_buf(), work.cues);
-    let written = blocking(move || {
-        if !fits(&dir, needed) {
-            let why = format!("it takes {} MB while it is sent", needed / 1_000_000);
-            return Err(CommandError::new(ErrorCode::DiskFull, why));
-        }
-        std::fs::write(dir.join(TEXT), cues::srt(&cues)).map_err(CommandError::unknown)
-    });
-    written.await?;
-    // Even an old computer takes less than what the video lasts, and the others wait for this.
-    let limit = LIMIT + Duration::from_secs_f64(duration.clamp(0.0, LONGEST));
-    let share = |made: f64| progress((made / duration).clamp(0.0, 1.0));
-    let done = make(&args, work.dir, limit, tools, share, cancel).await?;
-    if done.status.success() {
-        return Ok(work.dir.join(VIDEO));
-    }
-    let last = done.stderr.lines().last().unwrap_or("no reason given");
-    let code = match done.stderr.contains("No space left on device") {
-        true => ErrorCode::DiskFull,
-        false => ErrorCode::TelegramFailed,
+    let work = picture::Work {
+        duration: work.duration,
+        args: &args,
+        needed: work.shape.size(work.duration),
+        // Even an old computer takes less than what the video lasts, and the others wait for this.
+        limit: LIMIT + Duration::from_secs_f64(work.duration.clamp(0.0, LONGEST)),
+        failed: ErrorCode::TelegramFailed,
+        cues: work.cues,
+        dir: work.dir,
     };
-    Err(CommandError::new(code, format!("FFmpeg: {last}")).into())
+    picture::put_in(work, tools, progress, cancel).await
 }
 
 fn args(work: &Work<'_>) -> Vec<String> {
     let Shape { side, rate } = work.shape;
-    let (width, height) = work.frame;
-    // In a tall video the letters would be as tall as in a screen of that height.
-    let letters = LETTERS * f64::from(width.min(height)) / f64::from(height.max(1));
     // Twice as many frames take twice as long, and nobody misses them in a chat. The first thing,
     // so that nothing is done with the ones that go.
     let frames = "fps='if(gt(source_fps,0),min(30,source_fps),30)'";
     let small =
         format!("scale=w='if(gte(iw,ih),-2,min({side},iw))':h='if(gte(iw,ih),min({side},ih),-2)'");
-    let filter = format!("{frames},{small},subtitles={TEXT}:force_style='FontSize={letters:.1}'");
+    let filter = format!("{frames},{small},{}", picture::filter(work.frame));
     let (most, ahead) = (rate.to_string(), ((rate as f64 * AHEAD) as u64).to_string());
     let sound = SOUND.to_string();
     let args = [
@@ -171,6 +148,7 @@ fn args(work: &Work<'_>) -> Vec<String> {
 mod tests {
     use super::super::media::{BOT, DIRECT};
     use super::*;
+    use crate::transcribe::cues;
     use pretty_assertions::assert_eq;
 
     #[test]

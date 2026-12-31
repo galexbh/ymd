@@ -14,6 +14,9 @@ use std::time::SystemTime;
 /// How much of a file is copied before looking whether it is still wanted.
 const COPY_STEP: u64 = 8 * 1024 * 1024;
 
+/// The most a name may take: UTF-16 units on Windows, bytes on the others.
+pub const NAME_MAX: usize = 255;
+
 const UNWANTED: &str = "nobody wants it any more";
 
 /// A file to write, whole.
@@ -196,6 +199,38 @@ fn discard(path: &Path) {
             log::warn!("add-on: a file could not be removed: {}", e.kind());
         }
     }
+}
+
+/// `video.mp4` and ` (voz).m4a` → `video (voz).m4a`. Of a name that is too long the end stays, which
+/// is what tells one from another.
+pub fn beside(media: &Path, end: &str) -> PathBuf {
+    let stem = media.file_stem().unwrap_or_default().to_string_lossy();
+    let stem = shortened(&stem, NAME_MAX.saturating_sub(end.len()));
+    media.with_file_name(format!("{stem}{end}"))
+}
+
+/// The start of `name` that fits in `limit`.
+fn shortened(name: &str, limit: usize) -> &str {
+    let mut taken = 0;
+    let fits = |c: &char| {
+        taken += if cfg!(windows) {
+            c.len_utf16()
+        } else {
+            c.len_utf8()
+        };
+        taken <= limit
+    };
+    let end = name.chars().take_while(fits).map(char::len_utf8).sum();
+    name.get(..end).unwrap_or(name)
+}
+
+/// The last one written of those of `files` that are there. May block (disk).
+pub fn last_of(files: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    let there = files.into_iter().filter_map(|file| {
+        let meta = std::fs::metadata(&file).ok().filter(|m| m.is_file())?;
+        Some((meta.modified().ok(), file))
+    });
+    there.max_by_key(|(at, _)| *at).map(|(_, file)| file)
 }
 
 pub fn name(path: &Path) -> String {

@@ -402,6 +402,30 @@ function TranscriptNotice({
     backToRow();
     void retry(run).catch(() => {});
   };
+  const retries = code === "file_changed" || code === "no_speech" ? undefined : again;
+  const folder = {
+    label: t("common.openFolder"),
+    primary: true,
+    onClick: () => void showInFolder(item.filepath).catch(() => {}),
+  };
+  if (run.onlyVideo && code !== "video_failed") {
+    // What each code says to do is about a download, or about a text that is not saved.
+    const place = code === "folder_not_writable" || code === "disk_full";
+    return (
+      <Notice
+        tone="error"
+        title={t(`error.${code}.title`)}
+        about={item.title}
+        detail={detail}
+        actions={
+          place ? [folder, { label: t("common.retry"), onClick: again }] : fixes(code, retries)
+        }
+        onDismiss={dismiss}
+      >
+        {t("transcript.captioned.saved")}
+      </Notice>
+    );
+  }
   if (code === "transcribe_failed" && run.source === "local") {
     // What yt-dlp can't fix.
     return (
@@ -431,19 +455,14 @@ function TranscriptNotice({
       </Notice>
     );
   }
-  const useless = code === "file_changed" || code === "no_speech";
   const actions =
     code === "no_captions" || code === "language_unsupported"
       ? [{ ...choose, primary: true }]
-      : fixes(code, useless ? undefined : again, item.url);
+      : fixes(code, retries, item.url);
   if (code === "translate_failed") actions.push(choose);
   if (code === "folder_not_writable") {
     actions.forEach((a) => (a.primary = false));
-    actions.unshift({
-      label: t("common.openFolder"),
-      primary: true,
-      onClick: () => void showInFolder(item.filepath).catch(() => {}),
-    });
+    actions.unshift(folder);
   }
   return (
     <ErrorNotice
@@ -507,15 +526,22 @@ function TranscriptStatus({ run }: { run: TranscriptJob }) {
   const { title } = run;
   const stage = run.stage as Exclude<TranscriptStage, "conflict" | "done" | "error" | "canceled">;
   const translating = stage === "translating";
+  const waiting = stage === "queued" && run.onlyVideo;
   return (
     <RunStatus
       title={title}
       icon={stage === "queued" ? Clock : translating ? Languages : Captions}
-      stage={t(`transcript.stage.${stage}`)}
+      stage={t(waiting ? "transcript.captioned.queued" : `transcript.stage.${stage}`)}
       progress={run.progress}
-      label={t(`transcript.${translating ? "translationNamed" : "progressNamed"}`, { title })}
+      label={t(
+        stage === "burning"
+          ? "transcript.captioned.progressNamed"
+          : `transcript.${translating ? "translationNamed" : "progressNamed"}`,
+        { title },
+      )}
     >
       {run.skipped &&
+        !run.onlyVideo &&
         (run.skipped === "no_captions"
           ? t("transcript.noCaptions")
           : t(`error.${run.skipped}.title`))}
@@ -604,6 +630,10 @@ function CatalogRow({ item }: { item: HistoryItem }) {
   const sending = send && !isStopped(send) ? send : null;
   const preparing = prep && !isStopped(prep) ? prep : null;
   const notices = [transcript, separation, prep, send].filter((run) => isStopped(run)).length;
+  // With its text saved, only the video is canceled.
+  const transcriptName = transcribing?.onlyVideo
+    ? ("transcript.captioned" as const)
+    : ("transcript" as const);
   const stopTranscript = () => void useTranscripts.getState().cancel(transcribing!.runId);
   const stopSeparation = () => void useSeparations.getState().cancel(separating!.runId);
   const stopPrep = () => void useKaraoke.getState().cancel(preparing!.runId);
@@ -611,7 +641,7 @@ function CatalogRow({ item }: { item: HistoryItem }) {
   // Some can wait their turn: the button is for the one at work, and the menu has them all.
   const underWay = [
     separating && { run: separating, name: "separate" as const, stop: stopSeparation },
-    transcribing && { run: transcribing, name: "transcript" as const, stop: stopTranscript },
+    transcribing && { run: transcribing, name: transcriptName, stop: stopTranscript },
     preparing && { run: preparing, name: "karaoke" as const, stop: stopPrep },
     sending && { run: sending, name: "telegram.send" as const, stop: stopSend },
   ].filter((work) => !!work);
@@ -637,7 +667,7 @@ function CatalogRow({ item }: { item: HistoryItem }) {
       onSelect: () => void openItem({ kind: "transcript", id: item.id }).catch(() => {}),
     },
     transcribing
-      ? { label: t("transcript.cancel"), icon: X, onSelect: stopTranscript }
+      ? { label: t(`${transcriptName}.cancel`), icon: X, onSelect: stopTranscript }
       : item.exists && {
           label: t("transcript.action"),
           icon: Captions,

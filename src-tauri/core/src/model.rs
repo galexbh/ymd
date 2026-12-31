@@ -606,6 +606,9 @@ pub enum ErrorCode {
     TranslateFailed,
     /// The text is in the language it was going to be translated to. It is saved.
     SameLanguage,
+    /// The video with its captions in the picture could not be made, for a reason without a code of
+    /// its own. The text is saved.
+    VideoFailed,
     /// The separator or the model of the quality asked for is not installed:
     /// `SeparationJob::missing` says how much it takes.
     SeparatorMissing,
@@ -764,6 +767,13 @@ pub enum OpenTarget {
     History { id: i64 },
     /// The text of a download in the history.
     Transcript { id: i64 },
+    /// The video of a download in the history with its captions in the picture, or the folder it
+    /// is in. `language` is that of the captions ("es"), if it is known.
+    CaptionedVideo {
+        id: i64,
+        language: Option<String>,
+        folder: bool,
+    },
     /// What was separated from a download in the history, or the folder it is in.
     Separation {
         id: i64,
@@ -849,6 +859,10 @@ pub struct TranscribeRequest {
     /// Language to translate it to ("es"). A file that has its text already is only translated.
     #[serde(default)]
     pub translate_to: Option<String>,
+    /// Whether to make also a video with the captions in the picture: the translation, if there is
+    /// one. A file that has its text already gets it from that text. A song never has it.
+    #[serde(default)]
+    pub video: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -865,6 +879,8 @@ pub enum TranscriptStage {
     /// Into another language, also on this computer.
     Translating,
     Saving,
+    /// Putting the captions in the picture of a new video. The text is saved.
+    Burning,
     /// There are files with those names: `transcript_resolve` decides.
     Conflict,
     Done,
@@ -904,7 +920,7 @@ pub struct TranscriptJob {
     pub item_id: i64,
     pub title: String,
     pub stage: TranscriptStage,
-    /// From 0 to 1, in `Transcribing` and `Translating`.
+    /// From 0 to 1, in `Transcribing`, `Translating` and `Burning`.
     pub progress: Option<f64>,
     /// Known before there is any text: a failed run says with it where it was.
     pub source: Option<TranscriptSource>,
@@ -912,6 +928,10 @@ pub struct TranscriptJob {
     pub skipped: Option<ErrorCode>,
     pub language: Option<String>,
     pub translate_to: Option<String>,
+    /// It makes also a video with the captions in the picture.
+    pub video: bool,
+    /// The text is saved, and that video is all that is left.
+    pub only_video: bool,
     /// With `TranslatorMissing`: `translator_install` gets it.
     pub missing: Option<MissingModels>,
     /// Names (never paths) of the files in the way, in `Conflict`.

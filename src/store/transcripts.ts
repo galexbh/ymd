@@ -61,8 +61,8 @@ export const useTranscripts = create<TranscriptsState>((set, get) => ({
     return runId;
   },
 
-  retry: ({ itemId, language, source, translateTo }) =>
-    get().start({ itemId, language, useCaptions: source !== "local", translateTo }),
+  retry: ({ itemId, language, source, translateTo, video }) =>
+    get().start({ itemId, language, useCaptions: source !== "local", translateTo, video }),
 
   installAndRetry: async (run) => {
     const { itemId, runId } = run;
@@ -150,8 +150,8 @@ export function resetTranscriptsStore() {
 
 /** Whether something uses the transcriber or may still need it: its files can't be changed. */
 export const needsTranscriber = (byItem: Record<number, TranscriptJob>) =>
-  Object.values(byItem).some((r) =>
-    ["queued", "captions", "audio", "transcribing"].includes(r.stage),
+  Object.values(byItem).some(
+    (r) => !r.onlyVideo && ["queued", "captions", "audio", "transcribing"].includes(r.stage),
   );
 
 /** The same of the translator. */
@@ -159,5 +159,6 @@ export const needsTranslator = (byItem: Record<number, TranscriptJob>) =>
   Object.values(byItem).some(
     (r) =>
       r.translateTo !== null &&
+      !r.onlyVideo &&
       ["queued", "captions", "audio", "transcribing", "translating"].includes(r.stage),
   );

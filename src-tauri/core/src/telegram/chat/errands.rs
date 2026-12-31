@@ -400,10 +400,12 @@ impl Work<'_> {
             language: None,
             use_captions: true,
             translate_to: to.map(str::to_owned),
+            video: false,
         };
         let run = transcripts.start(request).await?;
         let news = telegram.transcripts.follow(run.run_id);
-        let ours = run.translate_to.as_deref() == to;
+        // The one with a video goes on after its text.
+        let ours = run.translate_to.as_deref() == to && !run.video;
         let known = || transcripts.job(&run.run_id);
         let stop = || {
             if ours {

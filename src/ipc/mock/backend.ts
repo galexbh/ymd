@@ -378,6 +378,8 @@ const TRANSCRIPT_MS = 2500;
 /** Each tenth of a transcript made on this computer. */
 const TRANSCRIBE_STEP_MS = 400;
 const TRANSLATE_STEP_MS = 150;
+/** Each tenth of a video that gets its captions in the picture. */
+const BURN_STEP_MS = 300;
 /** Each tenth of a separation, and what the audio takes before it. */
 const SEPARATE_STEP_MS: Record<SeparationQuality, number> = { fast: 400, best: 1200 };
 
@@ -460,6 +462,10 @@ export class MockBackend {
   private readonly spoken = new Map<number, string | null>();
   /** translations that are saved, as `id.language` */
   private readonly translations = new Set<string>();
+  /** the videos with their captions in the picture, as `id.language` */
+  private readonly captioned = new Set<string>();
+  /** transcripts that may replace the video that is there */
+  private readonly videoAgreed = new Set<string>();
   /** separations under way, waiting for an answer or failed, in order */
   private separations: SeparationJob[] = [];
   /** the large model of the separator is there */
@@ -1849,10 +1855,11 @@ export class MockBackend {
     const listens = ["queued", "captions", "audio", "transcribing"];
     const users: Partial<Record<DepId, () => boolean>> = {
       transcriber: () =>
-        this.karaoke.working || this.transcripts.some((r) => listens.includes(r.stage)),
+        this.karaoke.working ||
+        this.transcripts.some((r) => !r.onlyVideo && listens.includes(r.stage)),
       translator: () =>
         this.transcripts.some(
-          (r) => r.translateTo && [...listens, "translating"].includes(r.stage),
+          (r) => r.translateTo && !r.onlyVideo && [...listens, "translating"].includes(r.stage),
         ),
       separator: () =>
         this.karaoke.working ||
@@ -1876,7 +1883,10 @@ export class MockBackend {
     if (!item) throw commandError("file_changed", "it is no longer in the catalog");
     const busy = this.transcripts.find((r) => r.itemId === item.id && r.stage !== "error");
     if (busy) return clone(busy);
+    // One that only had the video left goes on from there.
+    const left = this.transcripts.find((r) => r.itemId === item.id && r.onlyVideo);
     this.transcripts = this.transcripts.filter((r) => r.itemId !== item.id);
+    const video = req.video && item.kind === "video";
     const run: TranscriptJob = {
       runId: `run-${this.nextRun++}`,
       itemId: item.id,
@@ -1887,6 +1897,10 @@ export class MockBackend {
       skipped: null,
       language: req.language,
       translateTo: req.translateTo,
+      video,
+      onlyVideo:
+        video &&
+        (req.translateTo === null ? item.transcript : left?.translateTo === req.translateTo),
       missing: null,
       conflicts: [],
       error: null,
@@ -1898,18 +1912,28 @@ export class MockBackend {
     return clone(run);
   }
 
+  /** Whether somebody else has the turn. */
+  private isBusy(run?: TranscriptJob): boolean {
+    const waits = ["queued", "conflict", "error"];
+    const works = [...this.transcripts, ...this.separations];
+    return works.some((r) => r !== run && !waits.includes(r.stage)) || this.karaoke.busy;
+  }
+
   /** One at a time, in the order they were asked for, the separations after them, and then the
    * songs of Karaoke. */
   private nextTranscript(): void {
-    const waits = ["queued", "conflict", "error"];
-    if ([...this.transcripts, ...this.separations].some((r) => !waits.includes(r.stage))) return;
-    if (this.karaoke.busy) return;
+    if (this.isBusy()) return;
     const run = this.transcripts.find((r) => r.stage === "queued");
     const item = run && this.history.find((h) => h.id === run.itemId);
     if (!run || !item) {
       const next = this.separations.find((r) => r.stage === "queued");
       if (next) this.separate(next);
       else this.karaoke.start();
+      return;
+    }
+    if (run.onlyVideo) {
+      if (!run.translateTo) run.language ??= this.spoken.get(item.id) ?? "es";
+      this.burn(run);
       return;
     }
     if (run.translateTo && item.transcript) {
@@ -1973,7 +1997,13 @@ export class MockBackend {
     const there = translator.state === "installed";
     const from = found.language ?? (there ? "en" : null);
     Object.assign(run, found, { language: from });
-    if (from === to) return fail("same_language", "it is in that language already");
+    if (from === to) {
+      if (!run.video) return fail("same_language", "it is in that language already");
+      // The video only needs the text in that language.
+      this.saveTranscript(run, {});
+      this.nextTranscript();
+      return;
+    }
     const pairs = (from ? route(from, to) : []).filter((pair) => !this.languages.has(pair));
     if (!there || pairs.length > 0) {
       const size = (there ? 0 : DEP_CATALOG.translator.size) + pairs.length * LANGUAGE_BYTES;
@@ -2029,7 +2059,45 @@ export class MockBackend {
     const item = this.history.find((h) => h.id === run.itemId);
     if (item) this.keepText(item, run.language);
     if (run.translateTo) this.translations.add(`${run.itemId}.${run.translateTo}`);
-    this.setTranscript(run, { stage: "done" });
+    if (run.video) this.burn(run);
+    else this.setTranscript(run, { stage: "done" });
+  }
+
+  /** Puts the captions in the picture, or asks first when there is such a video. */
+  private burn(run: TranscriptJob): void {
+    const language = run.translateTo ?? run.language;
+    const made = `${run.itemId}.${language}`;
+    run.onlyVideo = true;
+    if (this.captioned.has(made) && !this.videoAgreed.has(run.runId)) {
+      const item = this.history.find((h) => h.id === run.itemId)!;
+      const conflicts = [this.captionedName(item, language)];
+      this.setTranscript(run, { stage: "conflict", progress: null, conflicts });
+      this.clock.setTimeout(() => this.nextTranscript(), 0);
+      return;
+    }
+    // After the answer to a question it goes back to the queue.
+    if (this.isBusy(run)) {
+      this.setTranscript(run, { stage: "queued" });
+      return;
+    }
+    const STEPS = 10;
+    const step = (n: number) => {
+      this.setTranscript(run, { stage: "burning", progress: n / STEPS });
+      this.clock.setTimeout(() => {
+        if (run.stage !== "burning" || !this.transcripts.includes(run)) return;
+        if (n < STEPS) return step(n + 1);
+        this.captioned.add(made);
+        this.setTranscript(run, { stage: "done" });
+        this.nextTranscript();
+      }, BURN_STEP_MS);
+    };
+    step(0);
+  }
+
+  private captionedName(item: HistoryItem, language: string | null): string {
+    const file = item.filepath.split(this.paths.sep).pop()!;
+    const word = this.settings.language === "en" ? "captions" : "subtítulos";
+    return `${file.replace(/\.[^.]+$/, "")} (${[word, language].filter(Boolean).join(" ")}).mp4`;
   }
 
   private keepText(item: HistoryItem, language: string | null): void {
@@ -2040,7 +2108,11 @@ export class MockBackend {
   private transcriptResolve(runId: string, replace: boolean): null {
     const run = this.transcripts.find((r) => r.runId === runId && r.stage === "conflict");
     if (!replace) this.dropTranscripts((r) => r === run);
-    else if (run) this.saveTranscript(run, {});
+    else if (run?.onlyVideo) {
+      this.videoAgreed.add(run.runId);
+      this.setTranscript(run, { stage: "queued", conflicts: [] });
+      this.nextTranscript();
+    } else if (run) this.saveTranscript(run, {});
     else throw commandError("unknown", "there is nothing to replace");
     return null;
   }
@@ -2383,7 +2455,9 @@ export class MockBackend {
             ? this.history.some((h) => h.id === target.id && h.transcript)
             : target.kind === "separation"
               ? this.separated.has(`${target.id}.${target.output}`)
-              : target.kind === "binDir" || target.kind === "dataDir";
+              : target.kind === "captionedVideo"
+                ? this.captioned.has(`${target.id}.${target.language}`)
+                : target.kind === "binDir" || target.kind === "dataDir";
     if (!known) throw commandError("unknown", "there is nothing to open for this item");
     return null;
   }

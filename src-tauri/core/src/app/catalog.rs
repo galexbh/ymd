@@ -39,7 +39,8 @@ impl App {
             .path_of(target)?
             .ok_or_else(|| CommandError::unknown("there is nothing to open for this item"))?;
         Ok(match target {
-            OpenTarget::Separation { folder: true, .. } => Shown::InItsFolder(path),
+            OpenTarget::Separation { folder: true, .. }
+            | OpenTarget::CaptionedVideo { folder: true, .. } => Shown::InItsFolder(path),
             _ => Shown::Opened(path),
         })
     }
@@ -52,6 +53,10 @@ impl App {
             OpenTarget::History { id } => history.file_of(*id)?,
             OpenTarget::Transcript { id } => {
                 transcribe::text_of(history, *id)?.as_deref().map(text)
+            }
+            OpenTarget::CaptionedVideo { id, language, .. } => {
+                let made = transcribe::video_of(history, *id, language.as_deref())?;
+                made.as_deref().map(text)
             }
             OpenTarget::Separation { id, output, .. } => separate::file_of(history, *id, *output)?
                 .as_deref()

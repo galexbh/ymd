@@ -21,11 +21,11 @@ Pasa a otro idioma los subtítulos y el texto de un archivo. Parte de lo que hac
 | F10 | **Traductor** en **Add-ons**, con los idiomas descargados. Quitarlo los borra                                                                                                                 | `addons.test.tsx`, `languages_are_added_one_by_one_and_leave_with_the_translator`                                                |
 | F11 | Si la traducción falla, el original se guarda igual y **Reintentar** solo traduce                                                                                                             | `a_translator_that_misbehaves_leaves_the_original`, `a_language_nobody_translates_is_told_and_nothing_else`                      |
 
-**Fuera de alcance:** doblar la voz, dos idiomas a la vez en pantalla, quemar subtítulos en el video, traducir títulos, letras de canciones.
+**Fuera de alcance:** doblar la voz, dos idiomas a la vez en pantalla, traducir títulos, letras de canciones.
 
 ## Etapas
 
-`queued → captions → audio → transcribing → translating → saving → done`. Un archivo que ya tiene su texto va de `queued` a `translating`.
+`queued → captions → audio → transcribing → translating → saving → done`. Un archivo que ya tiene su texto va de `queued` a `translating`. Si se pidió también el video con los subtítulos puestos, se hace después de `saving` y lleva la traducción: [transcribir.md](transcribir.md).
 
 - **Qué texto se traduce** si ya lo tiene: el original, que es el que recuerda el Catálogo. Una traducción no cambia lo que recuerda, así que da igual cuántas haya, de cuándo sean o si se borran. Su idioma está en el nombre del archivo. Si la persona dice otro idioma, el texto no sirve y se hace de nuevo.
 - **Qué texto se abre:** el último que hizo ymd, original o traducción.

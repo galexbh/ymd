@@ -96,6 +96,39 @@ test("a video in another language: installs the translator and goes on", async (
   }
 });
 
+test("a video with its text gets the captions in the picture", async ({ page, app }) => {
+  await app.open({ scenario: "ready" });
+  await page.getByTestId("nav-catalog").click();
+  const video = row(page, "Conferencia: El futuro");
+  const ask = async () => {
+    await choose(page, video, "Transcribir");
+    const dialog = page.getByRole("dialog", { name: "Transcribir" });
+    await dialog.getByRole("checkbox", { name: /^Guardar también el video/ }).check();
+    await expect(dialog).toContainText("Este archivo ya tiene su texto.");
+    await expect(dialog.getByLabel("Idioma hablado")).toBeHidden();
+    await dialog.getByRole("button", { name: "Hacer el video" }).click();
+    await expect(dialog).toBeHidden();
+  };
+  await ask();
+  const status = video.getByRole("status");
+  await expect(status).toContainText("Poniendo los subtítulos");
+  await video.getByRole("button", { name: /^Cancelar el video de / }).click();
+  await expect(status).toBeHidden();
+
+  await ask();
+  await expect(page.getByText("Video con subtítulos guardado")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Abrir video" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Abrir carpeta" })).toBeVisible();
+  // There is one now, and it is not replaced without asking.
+  await ask();
+  const notice = page.getByTestId(/^catalog-transcript-/);
+  await expect(notice).toContainText("(subtítulos es).mp4");
+  await notice.getByRole("button", { name: "Descartar" }).click();
+  await expect(notice).toHaveCount(0);
+  await more(video).click();
+  await expect(page.getByRole("menuitem", { name: "Abrir texto" })).toBeVisible();
+});
+
 test("the dialog fits the smallest window with every field", async ({ page, app }) => {
   await page.setViewportSize({ width: 880, height: 560 });
   await app.open({ scenario: "ready" });

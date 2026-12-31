@@ -204,6 +204,7 @@ describe("mock backend — transcripts", () => {
       language: null,
       useCaptions: true,
       translateTo: null,
+      video: false,
     });
     expect(run).toMatchObject({ itemId: item.id, title: item.title, stage: "queued" });
     // asking again answers with the same run
@@ -214,6 +215,7 @@ describe("mock backend — transcripts", () => {
           language: "en",
           useCaptions: true,
           translateTo: null,
+          video: false,
         })
       ).runId,
     ).toBe(run.runId);
@@ -225,6 +227,31 @@ describe("mock backend — transcripts", () => {
     await api.openItem({ kind: "transcript", id: item.id });
   });
 
+  it("makes the video once the text is saved, and only that when the text is there", async () => {
+    const be = installMockBackend({ scenario: "ready", clock: "manual" });
+    const seen = await listen();
+    const item = await entry((h) => free(h) && h.kind === "video");
+    const ask = { itemId: item.id, language: null, useCaptions: true, translateTo: null };
+    await api.transcriptStart({ ...ask, video: true });
+    await be.manualClock.advanceAsync(9000);
+    const stages = () => [...new Set(seen.splice(0).map((j) => j.stage))];
+    expect(stages()).toEqual(["queued", "captions", "saving", "burning", "done"]);
+    const target = { kind: "captionedVideo", id: item.id, folder: false } as const;
+    await api.openItem({ ...target, language: "es" });
+    await expect(api.openItem({ ...target, language: "en" })).rejects.toMatchObject({
+      code: "unknown",
+    });
+
+    const { runId } = await api.transcriptStart({ ...ask, video: true });
+    await be.manualClock.advanceAsync(10);
+    const [run] = await api.transcriptsList();
+    expect(run).toMatchObject({ stage: "conflict", onlyVideo: true });
+    expect(run.conflicts[0]).toMatch(/ \(subtítulos es\)\.mp4$/);
+    await api.transcriptResolve(runId, true);
+    await be.manualClock.advanceAsync(9000);
+    expect(stages()).toEqual(["queued", "conflict", "burning", "done"]);
+  });
+
   it("waits for an answer when the files are there", async () => {
     const be = installMockBackend({ scenario: "ready", clock: "manual" });
     const item = await entry((h) => h.transcript);
@@ -233,6 +260,7 @@ describe("mock backend — transcripts", () => {
       language: "pt",
       useCaptions: true,
       translateTo: null,
+      video: false,
     });
     await be.manualClock.advanceAsync(5000);
     const [run] = await api.transcriptsList();
@@ -252,6 +280,7 @@ describe("mock backend — transcripts", () => {
       language: null,
       useCaptions: true,
       translateTo: null,
+      video: false,
     });
     await be.manualClock.advanceAsync(5000);
     expect((await api.transcriptsList())[0]).toMatchObject({
@@ -264,6 +293,7 @@ describe("mock backend — transcripts", () => {
       language: null,
       useCaptions: true,
       translateTo: null,
+      video: false,
     });
     expect(second.runId).not.toBe(first.runId);
 
@@ -276,6 +306,7 @@ describe("mock backend — transcripts", () => {
         language: null,
         useCaptions: true,
         translateTo: null,
+        video: false,
       }),
     ).rejects.toMatchObject({
       code: "file_changed",
@@ -291,6 +322,7 @@ describe("mock backend — transcripts", () => {
       language: null,
       useCaptions: true,
       translateTo: null,
+      video: false,
     });
     await be.manualClock.advanceAsync(3500);
     expect((await api.transcriptsList())[0]).toMatchObject({
@@ -318,7 +350,7 @@ describe("mock backend — transcripts", () => {
     const be = installMockBackend({ scenario: "complete", clock: "manual" });
     const seen = await listen();
     const item = await entry(free);
-    const ask = { itemId: item.id, useCaptions: false, translateTo: null };
+    const ask = { itemId: item.id, useCaptions: false, translateTo: null, video: false };
     await api.transcriptStart({ ...ask, language: "ja" });
     await be.manualClock.advanceAsync(1);
     expect(seen.slice(-1)[0].error?.code).toBe("language_unsupported");
@@ -336,6 +368,7 @@ describe("mock backend — transcripts", () => {
       language: null,
       useCaptions: true,
       translateTo: null,
+      video: false,
     });
     await be.manualClock.advanceAsync(5000);
     const [run] = await api.transcriptsList();

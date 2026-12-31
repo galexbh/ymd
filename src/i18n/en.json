@@ -157,6 +157,10 @@
       "title": "The text is already in that language",
       "action": "It is saved. If it is really in another one, choose it."
     },
+    "video_failed": {
+      "title": "Couldn’t make the video with its captions",
+      "action": "The text is already saved. Retry and, if it fails again, copy the technical detail if you need to report it."
+    },
     "separator_missing": {
       "title": "The Separator is missing",
       "action": "Install it in Add-ons and try again."
@@ -402,8 +406,10 @@
     "jobsMixedBody": "Open ymd to see what failed in the Ledger.",
     "transcriptDone": "Text saved",
     "translationDone": "Translation saved",
+    "captionedDone": "Video with captions saved",
     "untranslated": "“{{title}}” was left untranslated",
     "transcriptFailed": "Couldn’t transcribe “{{title}}”",
+    "captionedFailed": "Couldn’t make the video of “{{title}}”",
     "transcriptConflict": "Confirm whether to replace files",
     "separationDone": "Separation saved",
     "separationFailed": "Couldn’t separate “{{title}}”",
@@ -668,7 +674,8 @@
       "audio": "Preparing the audio",
       "transcribing": "Transcribing",
       "translating": "Translating",
-      "saving": "Saving the text"
+      "saving": "Saving the text",
+      "burning": "Adding the captions"
     },
     "dialog": {
       "any": {
@@ -686,8 +693,11 @@
       "captionsOnly": "{{language}} (captions only)",
       "useCaptions": "Use the site’s captions if there are any",
       "useCaptionsHint": "It is faster. Unchecked, the text is made on your computer even if the site has them.",
+      "video": "Also save the video with its captions in the picture",
+      "videoHint": "Any TV or phone shows them.",
       "review": "Automatic text can get names and figures wrong, so give it a check.",
       "kept": "This file already has its text. ymd translates it, with any corrections you made, and saves the translation separately, without touching the original.",
+      "keptVideo": "This file already has its text. ymd uses it, with any corrections you made.",
       "keptLanguageHint": "Choose it if ymd doesn’t recognize the language of the text.",
       "translateTo": "Translate to",
       "noTranslation": "Don’t translate",
@@ -706,6 +716,15 @@
     "localFailed": "Retry. If it fails again, remove the Transcriber in Add-ons, install it again, and copy the technical detail if you need to report it.",
     "progressNamed": "Progress of the transcription of {{title}}",
     "translationNamed": "Progress of the translation of {{title}}",
+    "captioned": {
+      "make": "Make the video",
+      "open": "Open video",
+      "cancel": "Cancel the video",
+      "cancelNamed": "Cancel the video of {{title}}",
+      "queued": "Waiting to make the video",
+      "progressNamed": "Progress of the captioned video of {{title}}",
+      "saved": "The text is already saved: only the video is missing."
+    },
     "install": {
       "action": "Install and continue",
       "body": {
