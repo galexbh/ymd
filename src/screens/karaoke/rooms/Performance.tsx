@@ -19,13 +19,14 @@ import { restedIn, sungIn, useRoomStage } from "../../../store/roomStage";
 import { delayOf, lagOf, microphoneOf, useSinging } from "../../../store/singing";
 import { Icon, cx } from "../../../ui";
 import { NotesBoard } from "../NotesBoard";
-import { Head, Level, Lyrics, Sync, Volume } from "../parts";
+import { Head, Level, Lyrics, Sync, Volume, WholeScreen } from "../parts";
 import { firstOf } from "../ranking";
 import { phaseOf } from "../singer";
 import type { Scene } from "../stage/show";
 import { Theater } from "../stage/Theater";
 import { useStage } from "../stage/useStage";
 import { useStreak } from "../stage/useStreak";
+import { useWholeScreen } from "../useWholeScreen";
 import { Answers } from "./Answers";
 import { leaveRoom, useAsk } from "./ask";
 import { answer } from "./invitation";
@@ -207,15 +208,20 @@ export function Performance({
   const isMute = doubt === "nobody" || !!other?.muted;
   const hears = doubt === "youMayNot" ? WifiOff : isMute ? EarOff : mine ? Mic : Ear;
 
+  const screen = useRef<HTMLElement>(null);
   const [leaving, setLeaving] = useState(false);
   const out = () => {
     if (over) onBack(false);
     else if (singing && (phase === "playing" || phase === "counting")) player.pause();
     else setLeaving(!leaving);
   };
+  const asks = over || leaving || !plays;
+  // Whoever calls at the door is answered in the bar.
+  const { whole, rests, toggle, takes } = useWholeScreen(screen, asks || !!knock, doubt);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (takes(e)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         out();
@@ -232,8 +238,6 @@ export function Performance({
     return () => window.removeEventListener("keydown", onKey);
   });
   // What was pressed goes away with its sheet, and the keys still have to work.
-  const screen = useRef<HTMLElement>(null);
-  const asks = over || leaving || !plays;
   useEffect(() => {
     // With somebody else's turn there may be nothing to press.
     const lost = document.activeElement === document.body;
@@ -326,6 +330,8 @@ export function Performance({
       data-testid="room-stage"
       data-phase={phase}
       data-mine={mine || undefined}
+      data-whole={whole || undefined}
+      data-rests={rests || undefined}
     >
       <p className="visually-hidden" role="status">
         {said}
@@ -455,7 +461,8 @@ export function Performance({
             : singing && plays
               ? t("karaoke.screen.pause")
               : t("karaoke.room.sing.out")}
-          <kbd aria-hidden="true">{t("karaoke.screen.esc")}</kbd>
+          {!whole && <kbd aria-hidden="true">{t("karaoke.screen.esc")}</kbd>}
+          {whole && singing && plays && <kbd aria-hidden="true">{t("karaoke.screen.space")}</kbd>}
         </button>
         {singing && (
           <button
@@ -514,6 +521,7 @@ export function Performance({
             )}
           </div>
         )}
+        <WholeScreen whole={whole} onToggle={toggle} />
       </footer>
     </section>
   );

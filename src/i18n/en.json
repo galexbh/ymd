@@ -896,6 +896,8 @@
       "leave": "Leave",
       "space": "Space",
       "esc": "Esc",
+      "whole": "Full screen",
+      "leaveWhole": "Leave full screen",
       "time": "{{at}} of {{total}}",
       "music": "Music",
       "voice": "Original voice",

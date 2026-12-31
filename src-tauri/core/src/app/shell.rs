@@ -4,11 +4,11 @@
 use crate::model::{
     CmdResult, DepProgress, DepsReport, Job, JobId, KaraokePrep, QueueSchedule, Room, RoomServer,
     SeparationJob, SingState, SingVoice, SoundCheck, TelegramSend, TelegramStatus, TranscriptJob,
-    EVT_CLOSING_WITH_ROOM, EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS, EVT_HIDDEN_TO_TRAY,
-    EVT_JOB_REMOVED, EVT_JOB_UPDATE, EVT_KARAOKE_CHECK, EVT_KARAOKE_PREP, EVT_KARAOKE_SING,
-    EVT_KARAOKE_SONGS, EVT_KARAOKE_VOICE, EVT_OPEN_URL, EVT_QUEUE_SCHEDULE, EVT_ROOM_SERVER,
-    EVT_ROOM_UPDATE, EVT_SEPARATION_UPDATE, EVT_TELEGRAM_SEND, EVT_TELEGRAM_STATUS,
-    EVT_TRANSCRIPT_UPDATE,
+    EVT_CLOSING_WITH_ROOM, EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS, EVT_FULL_SCREEN,
+    EVT_HIDDEN_TO_TRAY, EVT_JOB_REMOVED, EVT_JOB_UPDATE, EVT_KARAOKE_CHECK, EVT_KARAOKE_PREP,
+    EVT_KARAOKE_SING, EVT_KARAOKE_SONGS, EVT_KARAOKE_VOICE, EVT_OPEN_URL, EVT_QUEUE_SCHEDULE,
+    EVT_ROOM_SERVER, EVT_ROOM_UPDATE, EVT_SEPARATION_UPDATE, EVT_TELEGRAM_SEND,
+    EVT_TELEGRAM_STATUS, EVT_TRANSCRIPT_UPDATE,
 };
 use serde::Serialize;
 use std::path::Path;
@@ -53,6 +53,7 @@ pub enum Event<'a> {
     OpenUrl,
     HiddenToTray,
     ClosingWithRoom,
+    FullScreen(bool),
 }
 
 impl Event<'_> {
@@ -77,6 +78,7 @@ impl Event<'_> {
             Self::OpenUrl => EVT_OPEN_URL,
             Self::HiddenToTray => EVT_HIDDEN_TO_TRAY,
             Self::ClosingWithRoom => EVT_CLOSING_WITH_ROOM,
+            Self::FullScreen(_) => EVT_FULL_SCREEN,
         }
     }
 }
@@ -98,6 +100,7 @@ mod tests {
             to_value(Event::JobRemoved(&id)).unwrap(),
             json!(id.to_string())
         );
+        assert_eq!(to_value(Event::FullScreen(true)).unwrap(), json!(true));
         // What Tauri sends for `()`.
         for event in [Event::OpenUrl, Event::KaraokeSongs] {
             assert_eq!(to_value(event).unwrap(), to_value(()).unwrap());

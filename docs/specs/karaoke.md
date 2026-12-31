@@ -166,16 +166,19 @@ karaoke_devices()                     → SoundDevices
 karaoke_check(request)                → SoundCheck
 karaoke_sing(request)                 → SingState
 karaoke_order(runId, order)           → boolean
+full_screen(on)
 karaoke://prep                        KaraokePrep
 karaoke://songs                       (sin datos: hay que volver a pedir la lista)
 karaoke://sing                        SingState
 karaoke://voice                       SingVoice
 karaoke://check                       SoundCheck
+app://full-screen                     boolean
 ```
 
 - La interfaz manda el id de la entrada, nunca una ruta. La carpeta de una canción se busca en Rust.
 - `karaoke_options` y `karaoke_prepare` son las únicas que preguntan al sitio. A LRCLIB solo le preguntan `karaoke_find` y preparar una letra suya, que se pide por su número: ymd no guarda lo que se buscó.
 - `karaoke_order` dice si la canción recibe la orden. No la recibe si ya terminó, ni para seguir sonando mientras nadie ve la ventana.
+- `full_screen` es un comando propio, como `hide_window`: así la página no recibe el permiso de Tauri para cambiar la ventana. `app://full-screen` dice cómo quedó, también si lo hizo el sistema o la bandeja.
 - `karaoke_check` prueba un micrófono antes de cantar. Ocupa el mismo sitio que la canción, así que nunca hay dos micrófonos abiertos. Recibe `alive` y `stop` con `karaoke_order`.
 - `after` es la canción que se cerró sola en una pausa larga: la nueva sigue donde iba, con sus puntos. Si la letra cambió mientras tanto, los puntos eran de la otra y la canción empieza de nuevo. `seek` los empieza de cero.
 - `last` da cada frase una vez, en orden. `best` y `last.line` son posiciones en `KaraokeLyrics.lines`.
@@ -192,6 +195,23 @@ karaoke://check                       SoundCheck
 - **El micrófono se abre con `play`** y se cierra con cada pausa. Si falla a mitad de la canción, se pausa: nadie pierde puntos por un cable.
 - La línea siguiente sube 200 ms antes de cantarse, sin quitar la actual hasta la mitad de su última palabra.
 - Cerrar la ventana, salir de ymd o que ymd se corte termina el programa: ya nadie le puede dar órdenes.
+
+## Pantalla completa
+
+Para cantar frente a una televisión. Es la misma en la pantalla de cantar y en la de una sala.
+
+| #   | Requisito                                                                                                                                                                                         | Prueba                                                                             |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| P1  | El botón del final de la barra, F y F11 ponen la ventana en pantalla completa, en el monitor donde está, y la devuelven. Una tecla que se deja pulsada cuenta una vez                             | `wholeScreen.test.tsx`                                                             |
+| P2  | **Esc** sale primero de la pantalla completa y después de la canción o, en una sala, la pausa. «Esc» se lee junto al botón solo cuando hace lo que dice ese botón                                 | `wholeScreen.test.tsx`, el de cantar y el de las salas                             |
+| P3  | Los botones de la ventana no están y la barra de arriba no la arrastra                                                                                                                            | `wholeScreen.test.tsx`, `singing.spec.ts`                                          |
+| P4  | La letra crece al 4,1 % del ancho, y la siguiente al 2,3 %, sin pasar del 7,3 % del alto. Una línea de más de 40 caracteres va un cuarto más pequeña, para que quepa en dos                       | `singing.spec.ts`, a 1280×720, 1920×1080 y 3840×2160                               |
+| P5  | La barra y el cursor se esconden a los 3 s sin mover el ratón ni usar el teclado. Vuelven con el ratón, con una tecla o si el foco llega a la barra, y se quedan mientras el teclado esté en ella | `wholeScreen.test.tsx`, `singing.spec.ts`                                          |
+| P6  | La barra no se esconde en una pausa, al terminar ni si algo falló. En una sala, tampoco mientras alguien pide entrar, y vuelve un momento si puede que no te oigan                                | `wholeScreen.test.tsx`, el de cantar y el de las salas                             |
+| P7  | La barra conserva su sitio: al esconderse o volver no mueve nada, y no tapa la letra ni las notas. Con movimiento reducido no hay transición                                                      | `singing.spec.ts`                                                                  |
+| P8  | Sigue entre turnos, en los resultados y con **Otra vez**. Al dejar la pantalla de cantar, de la forma que sea, la ventana recupera su tamaño y su sitio                                           | `wholeScreen.test.tsx`, el de cantar y el de las salas                             |
+| P9  | Al esconder la ventana en la bandeja deja antes la pantalla completa, porque en Windows devolverle el tamaño también la muestra                                                                   | `wholeScreen.test.tsx`; en la ventana real, a mano                                 |
+| P10 | Si el sistema la saca de la pantalla completa, la página lo sabe. En Linux, Tauri solo recuerda lo que pidió, así que se compara el tamaño de la ventana con el del monitor                       | `a_window_smaller_than_the_screen_does_not_take_all_of_it`, `wholeScreen.test.tsx` |
 
 ## Puntos
 

@@ -2,7 +2,7 @@
 //! keep running and «Descargar con ymd» answers at once); «Salir» in the icon's menu quits.
 //! When the tray cannot be created (some Linux desktops), the X closes ymd as before.
 
-use crate::shell::{focus_main, tell};
+use crate::shell::{focus_main, set_full_screen, tell};
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -161,6 +161,13 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 }
 
 fn hide<R: Runtime>(window: &Window<R>, state: &Arc<App>, first_time: bool) {
+    // Before hiding it: what gives it back its size also shows it. macOS has no Karaoke, and there it
+    // takes a while to leave.
+    if cfg!(not(target_os = "macos")) {
+        if let Err(e) = set_full_screen(window, false) {
+            log::warn!("tray: the window goes on taking the whole screen: {e}");
+        }
+    }
     let _ = window.hide();
     state.karaoke.in_view(false);
     if first_time {

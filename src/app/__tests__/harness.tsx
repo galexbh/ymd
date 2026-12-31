@@ -7,6 +7,7 @@ import { installMockBackend, type MockBackend, type MockBackendOptions } from ".
 import { useToasts } from "../../ui";
 import { resetCharactersStore } from "../../store/characters";
 import { resetDepsStore } from "../../store/deps";
+import { resetFullScreenStore } from "../../store/fullScreen";
 import { resetHistoryStore } from "../../store/history";
 import { resetJobsStore } from "../../store/jobs";
 import { resetKaraokeStore } from "../../store/karaoke";
@@ -37,6 +38,7 @@ export function resetStores() {
   resetCharactersStore();
   resetRoomsStore();
   resetRoomStageStore();
+  resetFullScreenStore();
   resetTelegramStore();
   resetPendingStore();
   resetNav();

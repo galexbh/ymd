@@ -4,6 +4,7 @@ import {
   EVT_DEPS_CHANGED,
   EVT_DEPS_PROGRESS,
   EVT_CLOSING_WITH_ROOM,
+  EVT_FULL_SCREEN,
   EVT_HIDDEN_TO_TRAY,
   EVT_JOB_REMOVED,
   EVT_JOB_UPDATE,
@@ -78,4 +79,7 @@ export const events = {
   /** The window's X was pressed with the own room open: ask what to do with it. */
   onClosingWithRoom: (cb: () => void): Promise<UnlistenFn> =>
     listen(EVT_CLOSING_WITH_ROOM, () => cb()),
+  /** The window takes the whole screen, or not any more: the system can do it too. */
+  onFullScreen: (cb: (on: boolean) => void): Promise<UnlistenFn> =>
+    listen<boolean>(EVT_FULL_SCREEN, (e) => cb(e.payload)),
 };

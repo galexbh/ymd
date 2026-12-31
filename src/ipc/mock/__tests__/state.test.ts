@@ -822,6 +822,21 @@ describe("mock backend — clipboard plugin", () => {
     expect((await api.settingsSet({ ...s, trayHintShown: false })).trayHintShown).toBe(true);
   });
 
+  it("the window tells only the changes of the whole screen, and leaves it in the tray", async () => {
+    const be = installMockBackend({ clock: "manual" });
+    const told: boolean[] = [];
+    const stop = await events.onFullScreen((on) => told.push(on));
+    await api.fullScreen(true);
+    await api.fullScreen(true);
+    expect(told).toEqual([true]);
+    expect(be.simulateWindowClose()).toBe(true);
+    expect(told).toEqual([true, false]);
+    expect(be.snapshot().fullScreen).toBe(false);
+    await api.fullScreen(false);
+    expect(told).toEqual([true, false]);
+    stop();
+  });
+
   it("settings carry notifyDownloads (default on, missing → on)", async () => {
     installMockBackend({ clock: "manual" });
     const s = await api.settingsGet();

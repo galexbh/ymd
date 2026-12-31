@@ -204,6 +204,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         // Before the plugin below: another `ymd` can hand over its link while this one starts.
         .manage(open_url::PendingUrl::default())
+        .manage(shell::FullScreen::default())
         // First: a second `ymd` (e.g. `ymd --open-url` from the cookie-bridge host) hands its
         // argv to this one and exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -284,6 +285,7 @@ pub fn run() {
             commands::karaoke::karaoke_check,
             commands::karaoke::karaoke_sing,
             commands::karaoke::karaoke_order,
+            commands::karaoke::full_screen,
             commands::karaoke::karaoke_characters,
             commands::karaoke::karaoke_character_sheet,
             commands::karaoke::karaoke_gallery,

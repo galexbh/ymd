@@ -896,6 +896,8 @@
       "leave": "Salir",
       "space": "Espacio",
       "esc": "Esc",
+      "whole": "Pantalla completa",
+      "leaveWhole": "Salir de pantalla completa",
       "time": "{{at}} de {{total}}",
       "music": "Música",
       "voice": "Voz original",

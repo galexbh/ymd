@@ -234,6 +234,7 @@ The one screen that is not the app's world: the side panel goes away and the son
 - How each line went is a paper tag over the notes, with its word: gold, pink, lilac or grey. The points are the one large figure of the bar above.
 - That colour and the bar above follow the song between two notices of the program: here time is what is shown, and it can be known. It is the exception to progress that is never estimated.
 - With reduced motion, words change whole and nothing slides, but the notes still come: they are the song. The tag of a line stays until the next one.
+- In the whole screen it is read from a sofa: the lyrics grow with the width, and the bar below and the cursor go away while nobody touches anything. The bar keeps its room, so nothing moves when it comes back, and its edge fades into the band before the lyrics.
 
 #### The stage
 With a microphone, a theater of cut paper takes the upper part, and a character acts with who sings. It is the only thing in ymd that moves for the sake of it, so it has limits:

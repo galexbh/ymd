@@ -1,8 +1,9 @@
 //! The window's side of [`Shell`]: Tauri and its plugins.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, Runtime, Window, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalSize, Runtime, Window, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use ymd_core::app::{App, Event, Shell};
 use ymd_core::model::{CmdResult, CommandError};
@@ -78,8 +79,49 @@ pub fn in_view(visible: tauri::Result<bool>, minimized: tauri::Result<bool>) -> 
     visible.unwrap_or(false) && !minimized.unwrap_or(true)
 }
 
+/// Whether the main window takes the whole screen, as its page was told the last time.
+#[derive(Default)]
+pub struct FullScreen(AtomicBool);
+
+/// Makes a window take the whole screen where it is, or gives it back the size and the place it had.
+pub fn set_full_screen<R: Runtime>(window: &Window<R>, on: bool) -> tauri::Result<()> {
+    window.set_fullscreen(on)?;
+    let asked = window.clone();
+    // If its size is the same, no event tells it.
+    window.run_on_main_thread(move || tell_full_screen(&asked))
+}
+
+/// Tells the page when its window begins or stops taking the whole screen: the system can do it too.
+/// Always in the thread of the window, so that what is told last is how it is.
+fn tell_full_screen<R: Runtime>(window: &Window<R>) {
+    let Some(told) = window.try_state::<FullScreen>() else {
+        return;
+    };
+    // One that doesn't answer is gone.
+    let full = is_full_screen(window).unwrap_or(false);
+    if told.0.swap(full, Ordering::Relaxed) != full {
+        tell(window.app_handle(), Event::FullScreen(full));
+    }
+}
+
+fn is_full_screen<R: Runtime>(window: &Window<R>) -> tauri::Result<bool> {
+    let asked = window.is_fullscreen()?;
+    // On Linux, Tauri only knows what it asked for, and not that the system took it out since.
+    if !asked || !cfg!(target_os = "linux") {
+        return Ok(asked);
+    }
+    let size = window.inner_size()?;
+    let screen = window.current_monitor()?;
+    Ok(screen.is_none_or(|screen| covers(size, *screen.size())))
+}
+
+fn covers(window: PhysicalSize<u32>, screen: PhysicalSize<u32>) -> bool {
+    window.width >= screen.width && window.height >= screen.height
+}
+
 /// `on_window_event` hook: Karaoke pauses when the main window is hidden or minimized, without
-/// waiting for its page to notice. Hiding it to the tray may give no event: `tray` tells it.
+/// waiting for its page to notice. Hiding it to the tray may give no event: `tray` tells it. And the
+/// page knows when it takes the whole screen.
 ///
 /// It waits in the thread of the window for whoever is telling how the song goes. That is a moment,
 /// as long as Tauri's `tracing` feature is off: with it, `emit` waits for this same thread.
@@ -87,6 +129,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let seen = match event {
         _ if window.label() != "main" => return,
         WindowEvent::Resized(_) | WindowEvent::Focused(_) => {
+            tell_full_screen(window);
             in_view(window.is_visible(), window.is_minimized())
         }
         WindowEvent::Destroyed => false,
@@ -118,5 +161,13 @@ mod tests {
         assert!(!in_view(Ok(true), Ok(true)));
         assert!(!in_view(gone(), Ok(false)));
         assert!(!in_view(Ok(true), gone()));
+    }
+
+    #[test]
+    fn a_window_smaller_than_the_screen_does_not_take_all_of_it() {
+        let screen = PhysicalSize::new(1920, 1080);
+        assert!(covers(screen, screen));
+        assert!(!covers(PhysicalSize::new(1920, 1048), screen));
+        assert!(!covers(PhysicalSize::new(1180, 1080), screen));
     }
 }

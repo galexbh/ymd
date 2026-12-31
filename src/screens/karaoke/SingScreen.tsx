@@ -16,7 +16,7 @@ import { delayOf, lagOf, turnOf, useSinging } from "../../store/singing";
 import { Button, ErrorNotice, Icon, type NoticeAction } from "../../ui";
 import { useErrorFixes } from "../shared/errorFixes";
 import { NotesBoard } from "./NotesBoard";
-import { Head, Level, Lyrics, Sync, Volume } from "./parts";
+import { Head, Level, Lyrics, Sync, Volume, WholeScreen } from "./parts";
 import { Sheet } from "./Sheet";
 import { mixOf, phaseOf, type Singer } from "./singer";
 import { NextTurn, Results } from "./Turns";
@@ -27,6 +27,7 @@ import { Theater } from "./stage/Theater";
 import { useStage } from "./stage/useStage";
 import { useStreak } from "./stage/useStreak";
 import { useSinger } from "./useSinger";
+import { useWholeScreen } from "./useWholeScreen";
 import s from "./sing.module.css";
 
 const leave = () => useNav.getState().navigate("karaoke");
@@ -127,10 +128,12 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
   useEffect(() => {
     if (!stopped) screen.current?.focus({ preventScroll: true });
   }, [stopped]);
+  const { whole, rests, toggle, takes: isOfScreen } = useWholeScreen(screen, stopped);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isOfScreen(e)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         leave();
@@ -144,7 +147,7 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [phase, singer]);
+  });
 
   const noMicrophone = why === "microphone" || why === "permission";
   const first = phase === "over" && next === undefined ? firstOf(ranking(cast, done)) : [];
@@ -172,6 +175,8 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
       aria-label={t("karaoke.screen.label", { title })}
       data-testid="sing"
       data-phase={phase}
+      data-whole={whole || undefined}
+      data-rests={rests || undefined}
     >
       <Head
         title={title}
@@ -289,7 +294,7 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
         <button type="button" className={s.key} onClick={leave}>
           <Icon icon={DoorOpen} size={16} />
           {t("karaoke.screen.leave")}
-          <kbd aria-hidden="true">{t("karaoke.screen.esc")}</kbd>
+          {!whole && <kbd aria-hidden="true">{t("karaoke.screen.esc")}</kbd>}
         </button>
         {!stopped && (
           <button
@@ -314,6 +319,7 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
           <Sync />
           <Volumes singer={singer} hasVoice={hasVoice} />
         </div>
+        <WholeScreen whole={whole} onToggle={toggle} />
       </footer>
     </section>
   );
