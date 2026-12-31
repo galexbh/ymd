@@ -64,6 +64,15 @@ use tokio::sync::{watch, Semaphore};
 
 /// The longest a song can be, in milliseconds. The program takes no more.
 pub const LONGEST: u64 = 20 * 60 * 1000;
+
+/// An error when a song of `total` milliseconds is over [`LONGEST`].
+fn not_too_long(total: u64) -> CmdResult<()> {
+    if total <= LONGEST {
+        return Ok(());
+    }
+    let why = format!("it lasts {} minutes", total / 60_000);
+    Err(CommandError::new(ErrorCode::SongTooLong, why))
+}
 /// The longest name that who sings can have.
 const NAME_CHARS: usize = 40;
 
@@ -223,19 +232,31 @@ impl Karaoke {
             .ok_or_else(|| changed("it is no longer in the catalog"))
     }
 
-    /// What there is to choose from before preparing a song. It asks the site for it; if that cannot
-    /// be, pasting the lyrics is what is left.
+    /// What there is to choose from before preparing a song, or an error if it is too long. It asks the
+    /// site for it; if that cannot be, pasting the lyrics is what is left.
     pub async fn options(self: &Arc<Self>, item_id: i64) -> CmdResult<KaraokeOptions> {
         let item = self.recording(item_id).await?;
         let me = Arc::clone(self);
         let prepared = blocking(move || Ok(me.env.history().has_song(item_id)?)).await?;
         let hears = matches!(self.env.transcriber().await, Transcriber::Ready(_));
-        let site = self.look_at_the_site(&item).await;
-        let site = site.unwrap_or_else(|e| {
-            log::warn!("karaoke: the site cannot be asked: {:?}", e.code);
+        let tools = self.env.tools().await;
+        let found = match self.length(&item, &tools).await {
+            Ok(total) => {
+                not_too_long(total)?;
+                self.look_at_the_site(&item, &tools, total).await
+            }
+            Err(e) => Err(e),
+        };
+        let has_site = item.site().is_some();
+        let site = found.unwrap_or_else(|e| {
+            log::warn!(
+                "karaoke: nobody knows what there is for a song: {:?}",
+                e.code
+            );
             Default::default()
         });
         Ok(KaraokeOptions {
+            site: has_site,
             written: site.written,
             draft: hears || site.heard,
             prepared,

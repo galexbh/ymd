@@ -106,6 +106,13 @@ struct Task {
     gone: Gone,
 }
 
+impl Task {
+    /// Where its files go.
+    fn places(&self) -> impl Iterator<Item = &Path> {
+        self.outputs.iter().map(|(_, path)| path.as_path())
+    }
+}
+
 /// Everything a run needs to put its files in their place.
 struct Ready {
     item: Recording,
@@ -440,19 +447,37 @@ impl Separations {
         drop(turn);
     }
 
-    /// What can be told before working for minutes: whether there is something to work with, and
-    /// whether the names are taken.
-    async fn look_first(&self, task: Task) -> CmdResult<Result<Task, Saved>> {
+    /// What can be told before working for minutes: whether the files can be saved, whether there is
+    /// something to work with, and whether the names are taken.
+    async fn look_first(self: &Arc<Self>, task: Task) -> CmdResult<Result<Task, Saved>> {
+        let me = Arc::clone(self);
+        // Before the program: nobody should install it to be told this.
+        let looked = blocking(move || {
+            if let Some(folder) = task.media.parent() {
+                place::accepts(folder)?;
+            }
+            let listed = place::listed(task.places(), me.env.history())?;
+            if !listed.is_empty() {
+                return Err(me.in_catalog(&task.run_id, listed));
+            }
+            Ok(task)
+        });
+        let task = looked.await?;
         self.engine(&task).await?;
         blocking(move || {
-            let files = task.outputs.iter().map(|(_, path)| path.as_path());
-            let taken = place::in_the_way(files, &task.agreed);
+            let taken = place::in_the_way(task.places(), &task.agreed);
             if taken.is_empty() {
                 return Ok(Ok(task));
             }
             Ok(Err(Saved::Conflict(taken, Waiting::Work(Box::new(task)))))
         })
         .await
+    }
+
+    /// Says which files of the catalog are where the ones of a run would go.
+    fn in_catalog(&self, run_id: &JobId, names: Vec<String>) -> CommandError {
+        self.runs.with(run_id, |job, _| job.conflicts = names);
+        place::in_catalog()
     }
 
     /// The program and the model for the quality a run asks for.
@@ -590,8 +615,10 @@ impl Separations {
                 return Err(changed("the file is not the one there was at the start"));
             }
             let wanted = || me.runs.any(|job| job.run_id == run_id);
-            match place::put(&ready.drafts, &ready.agreed, &run_id.to_string(), &wanted) {
+            let (tag, history) = (run_id.to_string(), me.env.history());
+            match place::put(&ready.drafts, &ready.agreed, &tag, &wanted, history) {
                 Ok(()) => {}
+                Err(Failure::Listed(names)) => return Err(me.in_catalog(&run_id, names)),
                 Err(Failure::Taken(names)) => {
                     return Ok(Saved::Conflict(names, Waiting::Files(Box::new(ready))))
                 }

@@ -24,7 +24,10 @@ export function TranscribeDialog({
   const locale = currentLocale();
   const about = useId();
   const [language, setLanguage] = useState("");
-  const [useCaptions, setUseCaptions] = useState(true);
+  // No site has captions for it.
+  const own = item.url === null;
+  const [wantsCaptions, setUseCaptions] = useState(true);
+  const useCaptions = wantsCaptions && !own;
   // Not for every system. Without it there is only what the site has.
   const transcriber = useDeps((st) => !!depById(st.report, "transcriber")?.canInstall);
   const translator = useDeps((st) => !!depById(st.report, "translator")?.canInstall);
@@ -37,6 +40,11 @@ export function TranscribeDialog({
   const kept = item.transcript && translateTo !== "";
   // Or it goes in the video as it is, and there is nothing to ask about it.
   const onlyVideo = item.transcript && video && !kept;
+  // Its text is all there is, and nobody said what for.
+  const idle = own && !transcriber && !kept && !onlyVideo;
+  const translates = kept || (idle && translator);
+  const makesVideo = onlyVideo || (idle && !translator);
+  const from = own ? "own" : transcriber ? "any" : "site";
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<CommandError | null>(null);
   const options = useMemo(() => {
@@ -67,7 +75,7 @@ export function TranscribeDialog({
       await useTranscripts.getState().start({
         itemId: item.id,
         language: (!onlyVideo && language) || null,
-        useCaptions: useCaptions || !transcriber,
+        useCaptions: useCaptions || (!own && !transcriber),
         translateTo: translateTo || null,
         video,
       });
@@ -92,14 +100,15 @@ export function TranscribeDialog({
           </Button>
           <Button
             variant="primary"
-            leadingIcon={kept ? Languages : Captions}
+            leadingIcon={translates ? Languages : Captions}
             loading={starting}
+            disabled={idle}
             onClick={() => void start()}
           >
             {t(
-              kept
+              translates
                 ? "transcript.translate"
-                : onlyVideo
+                : makesVideo
                   ? "transcript.captioned.make"
                   : "transcript.action",
             )}
@@ -111,20 +120,20 @@ export function TranscribeDialog({
         <div id={about} className={s.dialog}>
           <p className={s.dialogTitle}>{item.title}</p>
           <p>
-            {kept
+            {translates
               ? t("transcript.dialog.kept")
-              : onlyVideo
+              : makesVideo
                 ? t("transcript.dialog.keptVideo")
-                : t(`transcript.dialog.${transcriber ? "any" : "site"}.${item.kind}`)}
+                : t(`transcript.dialog.${from}.${item.kind}`)}
           </p>
         </div>
-        {!onlyVideo && (
+        {!makesVideo && (
           <Select
             label={t("transcript.dialog.language")}
             hint={
-              kept
+              translates
                 ? t("transcript.dialog.keptLanguageHint")
-                : t(`transcript.dialog.${transcriber ? "any" : "site"}.languageHint`)
+                : t(`transcript.dialog.${from}.languageHint`)
             }
             options={options}
             value={language}
@@ -137,13 +146,15 @@ export function TranscribeDialog({
         {translator && (
           <Select
             label={t("transcript.dialog.translateTo")}
-            hint={t(`transcript.dialog.${kept ? "keptHint" : "translateHint"}`)}
+            hint={t(
+              `transcript.dialog.${translates ? "keptHint" : own ? "own.translateHint" : "translateHint"}`,
+            )}
             options={targets}
             value={translateTo}
             onChange={(e) => setTranslateTo(e.target.value)}
           />
         )}
-        {transcriber && !kept && !onlyVideo && (
+        {transcriber && !own && !kept && !onlyVideo && (
           <Checkbox
             checked={useCaptions}
             onCheckedChange={(on) => {
@@ -162,9 +173,9 @@ export function TranscribeDialog({
             description={t("transcript.dialog.videoHint")}
           />
         )}
-        {!onlyVideo && (
+        {!makesVideo && (
           <p className={s.dialogNote}>
-            {t(`transcript.dialog.${translateTo ? "reviewTranslation" : "review"}`)}
+            {t(`transcript.dialog.${translateTo || translates ? "reviewTranslation" : "review"}`)}
           </p>
         )}
         {error && <ErrorNotice code={error.code} detail={error.detail} />}

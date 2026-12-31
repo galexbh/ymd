@@ -41,6 +41,10 @@ mod fake;
 mod limits;
 use limits::{limits_of, quits_with, CALM, TOO_LONG};
 
+#[path = "support/own.rs"]
+mod own;
+use own::own;
+
 #[path = "support/running.rs"]
 mod running;
 use running::is_running;
@@ -99,8 +103,10 @@ impl KaraokeEnv for FakeEnv {
     }
     fn tools(&self) -> Later<'_, Tools> {
         Box::pin(async {
+            // One of its own, in the tests that look at what it is told.
+            let own = self.root.join("bin").join(exe_name("yt-dlp"));
             Tools {
-                ytdlp: Some(FAKE.into()),
+                ytdlp: Some(if own.exists() { own } else { FAKE.into() }),
                 ffmpeg_dir: Some(self.ffmpeg.clone()),
                 ..Tools::default()
             }
@@ -1181,7 +1187,8 @@ async fn a_section_does_not_take_what_the_site_has() {
     let info = json!({ "language": "es", "subtitles": { "es": h.track("written", &subtitles) } });
     let url = h.publish("part", info);
     let item = h.save_from("part", &url, 100.02, json!({ "start": 10.0, "end": 110.0 }));
-    assert_eq!(h.karaoke.options(item).await.unwrap().written, None);
+    let options = h.karaoke.options(item).await.unwrap();
+    assert_eq!((options.site, options.written), (false, None));
     let prep = h.prepare(item, From::Written).await;
     assert_eq!(h.error(&prep).await.0, ErrorCode::NoLyrics);
     assert!(
@@ -1503,6 +1510,53 @@ async fn a_song_that_is_too_long_is_refused_before_any_work() {
     assert_eq!(h.error(&prep).await.0, ErrorCode::SongTooLong);
     let stages: Vec<_> = h.told_of(&prep).iter().map(|prep| prep.stage).collect();
     assert_eq!(stages, [Stage::Queued, Stage::Lyrics, Stage::Error]);
+}
+
+/// F8. Whoever chooses it knows before looking for its lyrics.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_long_song_is_told_before_anything() {
+    let h = harness();
+    let url = h.publish("long", json!({}));
+    let item = h.save_from("long", &url, 1201.0, Value::Null);
+    let error = h.karaoke.options(item).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::SongTooLong);
+    assert!(
+        !h.root.join("site/long.json.argv").exists(),
+        "the site was asked"
+    );
+    // One that nobody can measure is still offered: preparing it says why it can't be.
+    let item = h.save("gone");
+    std::fs::remove_file(h.root.join("Música/gone")).unwrap();
+    let options = h.karaoke.options(item).await.unwrap();
+    assert!(options.site && options.draft);
+}
+
+/// S6 and F8. What is left is a program that listens, LRCLIB and pasting them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_own_file_asks_no_site() {
+    let h = harness();
+    let item = h.save("mine");
+    assert!(h.karaoke.options(item).await.unwrap().site);
+    own(&h.root.join("history.sqlite3"), item);
+    fake::put(&h.root.join("bin").join(exe_name("yt-dlp")));
+    // What it is told, a line each time.
+    std::fs::write(h.root.join("bin/yt-dlp.argv"), "").unwrap();
+
+    let options = h.karaoke.options(item).await.unwrap();
+    assert_eq!((options.site, options.written), (false, None));
+    assert!(options.draft);
+    let prep = h.prepare(item, From::Written).await;
+    assert_eq!(h.error(&prep).await.0, ErrorCode::NoLyrics);
+    let prep = h.prepare(item, From::Draft).await;
+    h.until(&prep, Stage::Done).await;
+
+    // Without that program, the site is not the one to ask.
+    *h.env.transcriber.lock().unwrap() = Transcriber::Missing;
+    assert!(!h.karaoke.options(item).await.unwrap().draft);
+    let prep = h.pasted(item).await;
+    assert_eq!(h.error(&prep).await.0, ErrorCode::TranscriberMissing);
+    assert_eq!(h.lines("bin/yt-dlp.argv"), [""; 0]);
+    h.is_idle().await;
 }
 
 /// The song stops by itself when the window is not there, so nobody else may say that it is.

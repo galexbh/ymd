@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { MicVocal, Search, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "../../i18n";
@@ -17,6 +17,8 @@ import s from "./karaoke.module.css";
 interface Song {
   id: number;
   title: string;
+  /** its page, if whoever asks knows: null when there is none */
+  url?: string | null;
 }
 /** What a person wrote is on the site of the song or in LRCLIB. */
 type Way = "search" | "pasted" | "draft";
@@ -30,6 +32,7 @@ function Asking({ item, onClose }: { item: Song; onClose: () => void }) {
   const { t } = useTranslation();
   const about = useId();
   const from = useId();
+  const close = useRef<HTMLButtonElement>(null);
   const [options, setOptions] = useState<KaraokeOptions | null>(null);
   const [unknown, setUnknown] = useState<CommandError | null>(null);
   const [failed, setFailed] = useState<CommandError | null>(null);
@@ -63,6 +66,14 @@ function Asking({ item, onClose }: { item: Song; onClose: () => void }) {
     };
   }, [item.id]);
 
+  // Of a file without a link nothing is said about a site.
+  const own = item.url === null || options?.site === false;
+  // There is nothing to choose for a song that can't be prepared.
+  const tooLong = unknown?.code === "song_too_long";
+  // What had the focus is gone by then.
+  useEffect(() => {
+    if (tooLong) close.current?.focus();
+  }, [tooLong]);
   const looking = !options && !unknown;
   const canDraft = hears || !!options?.draft;
   const written = options?.written;
@@ -121,74 +132,82 @@ function Asking({ item, onClose }: { item: Song; onClose: () => void }) {
       title={t("karaoke.prepare.title")}
       describedBy={about}
       footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            {t("common.cancel")}
+        tooLong ? (
+          <Button ref={close} variant="secondary" onClick={onClose}>
+            {t("karaoke.prepare.close")}
           </Button>
-          <Button
-            variant="primary"
-            leadingIcon={MicVocal}
-            loading={starting}
-            disabled={!lyrics}
-            onClick={() => void start()}
-          >
-            {t(missing ? "karaoke.prepare.startMissing" : "karaoke.prepare.start")}
-          </Button>
-        </>
+        ) : (
+          <>
+            <Button variant="ghost" onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant="primary"
+              leadingIcon={MicVocal}
+              loading={starting}
+              disabled={!lyrics}
+              onClick={() => void start()}
+            >
+              {t(missing ? "karaoke.prepare.startMissing" : "karaoke.prepare.start")}
+            </Button>
+          </>
+        )
       }
     >
       <div id={about} className={s.about}>
         <p className={s.dialogTitle}>{item.title}</p>
-        <p>{t("karaoke.prepare.about")}</p>
-        {missing && (
+        {!tooLong && <p>{t("karaoke.prepare.about")}</p>}
+        {!tooLong && missing && (
           <p>
             {t("karaoke.prepare.missing", { size: formatBytes(separator.size, currentLocale()) })}
           </p>
         )}
       </div>
-      <fieldset className={s.ways} aria-busy={looking}>
-        <legend className={s.waysTitle}>{t("karaoke.prepare.from")}</legend>
-        {way(
-          "search",
-          <span role="status">
-            {looking
-              ? t("karaoke.prepare.looking")
-              : written && !elsewhere
-                ? t("karaoke.prepare.search.site", {
-                    language: languageWord(written, currentLocale()),
-                  })
-                : t(`karaoke.prepare.search.${written ? "elsewhere" : "hint"}`)}
-          </span>,
-          false,
-          kind === "search" && (
-            <>
-              {written && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className={s.elsewhere}
-                  leadingIcon={elsewhere ? Undo2 : Search}
-                  onClick={() => setElsewhere(!elsewhere)}
-                >
-                  {t(`karaoke.prepare.search.${elsewhere ? "back" : "other"}`)}
-                </Button>
-              )}
-              {(!written || elsewhere) && <FindLyrics finder={finder} />}
-            </>
-          ),
-        )}
-        {way(
-          "pasted",
-          t("karaoke.prepare.pasted.hint"),
-          false,
-          kind === "pasted" && <LyricsField rows={5} value={text} onChange={setText} />,
-        )}
-        {way(
-          "draft",
-          t(`karaoke.prepare.draft.${looking || canDraft ? "hint" : "unavailable"}`),
-          !canDraft,
-        )}
-      </fieldset>
+      {!tooLong && (
+        <fieldset className={s.ways} aria-busy={looking}>
+          <legend className={s.waysTitle}>{t("karaoke.prepare.from")}</legend>
+          {way(
+            "search",
+            <span role="status">
+              {looking && !own
+                ? t("karaoke.prepare.looking")
+                : written && !elsewhere
+                  ? t("karaoke.prepare.search.site", {
+                      language: languageWord(written, currentLocale()),
+                    })
+                  : t(`karaoke.prepare.search.${written || own ? "elsewhere" : "hint"}`)}
+            </span>,
+            false,
+            kind === "search" && (
+              <>
+                {written && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={s.elsewhere}
+                    leadingIcon={elsewhere ? Undo2 : Search}
+                    onClick={() => setElsewhere(!elsewhere)}
+                  >
+                    {t(`karaoke.prepare.search.${elsewhere ? "back" : "other"}`)}
+                  </Button>
+                )}
+                {(!written || elsewhere) && <FindLyrics finder={finder} />}
+              </>
+            ),
+          )}
+          {way(
+            "pasted",
+            t("karaoke.prepare.pasted.hint"),
+            false,
+            kind === "pasted" && <LyricsField rows={5} value={text} onChange={setText} />,
+          )}
+          {way(
+            "draft",
+            t(`karaoke.prepare.draft.${looking || canDraft ? "hint" : "unavailable"}`),
+            !canDraft,
+          )}
+        </fieldset>
+      )}
       {problem && <ErrorNotice code={problem.code} detail={problem.detail} />}
     </Dialog>
   );

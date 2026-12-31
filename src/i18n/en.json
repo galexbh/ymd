@@ -129,6 +129,10 @@
       "title": "The file’s folder can’t be written to",
       "action": "Check that the folder is not read-only and try again."
     },
+    "in_catalog": {
+      "title": "The result would replace a file in the catalog",
+      "action": "If you no longer want it, delete it from the catalog and try again."
+    },
     "transcriber_missing": {
       "title": "The Transcriber is missing",
       "action": "Install it in Add-ons and transcribe the file again."
@@ -631,6 +635,7 @@
       "size": "Size"
     },
     "missing": "File moved or deleted",
+    "own": "Your file",
     "more": "More actions",
     "moreNamed": "More actions for {{title}}",
     "redownload": "Download again",
@@ -687,6 +692,12 @@
         "video": "ymd looks for the captions the site already has and saves, next to the video, an .srt file to watch them and a .txt one to read.",
         "audio": "ymd looks for the captions the site already has and saves the text in a .txt file next to the audio.",
         "languageHint": "Choose it if the file is dubbed or if ymd can’t find the captions."
+      },
+      "own": {
+        "video": "ymd turns the speech into text on your computer. It saves, next to the video, an .srt file with the captions and a .txt one to read.",
+        "audio": "ymd turns the speech into text on your computer. It saves the text in a .txt file next to the audio.",
+        "languageHint": "Choose it if the text comes out in another language. 25 European languages are understood, among them Spanish, English and Portuguese.",
+        "translateHint": "It saves both languages, in separate files. It is translated on your computer."
       },
       "language": "Spoken language",
       "detect": "Detect",
@@ -843,6 +854,7 @@
       "missing": "It also needs the Separator. It downloads {{size}}, only once.",
       "start": "Prepare",
       "startMissing": "Download and prepare",
+      "close": "Close",
       "search": {
         "name": "Find the lyrics",
         "site": "The site has them: a person wrote them, in {{language}}. You can sing as soon as the song is ready.",

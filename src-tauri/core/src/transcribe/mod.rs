@@ -380,6 +380,7 @@ impl Transcripts {
             .await?
             .ok_or_else(|| changed("it is no longer in the catalog"))?;
         let video = req.video && item.kind == MediaKind::Video;
+        let use_captions = req.use_captions && item.url.is_some();
         let job = TranscriptJob {
             run_id: JobId::new_v4(),
             item_id: item.id,
@@ -387,7 +388,7 @@ impl Transcripts {
             stage: Stage::Queued,
             progress: None,
             // Known already, so that trying again after any failure doesn't ask the site.
-            source: (!req.use_captions).then_some(TranscriptSource::Local),
+            source: (!use_captions).then_some(TranscriptSource::Local),
             skipped: None,
             language: language.clone(),
             translate_to: translate_to.clone(),
@@ -418,7 +419,7 @@ impl Transcripts {
             media: PathBuf::from(&item.filepath),
             item,
             language,
-            use_captions: req.use_captions,
+            use_captions,
             translate_to,
             video,
             text: text.flatten(),
@@ -531,20 +532,18 @@ impl Transcripts {
             .take_out(|job| job.stage != Stage::Saving && which(job));
     }
 
-    async fn run(self: Arc<Self>, mut task: Task, ticket: Ticket) {
+    async fn run(self: Arc<Self>, task: Task, ticket: Ticket) {
         let (run_id, dir, gone) = (task.run_id, task.dir.clone(), task.gone.clone());
-        if task.video {
-            // It keeps its place in the queue meanwhile, and gives it up to ask.
-            let looked = tokio::select! {
-                looked = self.look_first(task) => looked,
-                () = gone.clone().wait() => return,
-            };
-            task = match looked {
-                Ok(Ok(task)) => task,
-                Ok(Err(conflict)) => return self.finish(&run_id, Ok(conflict)),
-                Err(e) => return self.finish(&run_id, Err(e.into())),
-            };
-        }
+        // It keeps its place in the queue meanwhile, and gives it up to ask.
+        let looked = tokio::select! {
+            looked = self.look_first(task) => looked,
+            () = gone.clone().wait() => return,
+        };
+        let task = match looked {
+            Ok(Ok(task)) => task,
+            Ok(Err(conflict)) => return self.finish(&run_id, Ok(conflict)),
+            Err(e) => return self.finish(&run_id, Err(e.into())),
+        };
         let turn = tokio::select! {
             turn = ticket => turn,
             () = gone.wait() => return,
@@ -573,16 +572,27 @@ impl Transcripts {
         self.finish(&run_id, result);
     }
 
-    /// What can be told of a video before working for minutes: whether its text is there already, and
-    /// whether the names are taken.
+    /// What can be told before working for minutes: whether the folder takes files and, with a video to
+    /// make, whether its text is there already and whether the names are taken.
     async fn look_first(self: &Arc<Self>, mut task: Task) -> CmdResult<Result<Task, Saved>> {
         let me = Arc::clone(self);
         let looked = blocking(move || {
+            if let Some(folder) = task.media.parent() {
+                place::accepts(folder)?;
+            }
+            if !task.video {
+                return Ok((task, Vec::new()));
+            }
             if !task.text.as_ref().is_some_and(|text| text.file.is_file()) {
                 task.text = me.text_for(&task)?;
             }
             let names = task.names();
-            let taken = place::in_the_way(names.iter().map(PathBuf::as_path), &task.agreed);
+            let names = || names.iter().map(PathBuf::as_path);
+            let listed = place::listed(names(), me.env.history())?;
+            if !listed.is_empty() {
+                return Err(me.in_catalog(&task.run_id, listed));
+            }
+            let taken = place::in_the_way(names(), &task.agreed);
             Ok((task, taken))
         });
         let (task, taken) = looked.await?;
@@ -596,6 +606,12 @@ impl Transcripts {
             return Ok(Ok(task));
         }
         Ok(Err(Saved::Conflict(taken, Waiting::Work(Box::new(task)))))
+    }
+
+    /// Says which files of the catalog are where the ones of a run would go.
+    fn in_catalog(&self, run_id: &JobId, names: Vec<String>) -> CommandError {
+        self.runs.with(run_id, |job, _| job.conflicts = names);
+        place::in_catalog()
     }
 
     /// The text the file has, when the video can be made from it as it is. May block.
@@ -998,10 +1014,10 @@ impl Transcripts {
         duration: u64,
     ) -> Result<Found, Miss> {
         let none = |why| CommandError::new(ErrorCode::NoCaptions, why);
-        if task.item.clip {
+        let Some(url) = task.item.site() else {
             let why = "it is a section, and the captions are for the whole video";
             return Err(none(why).into());
-        }
+        };
         let me = Arc::clone(self);
         // yt-dlp gets a throwaway copy of the jar (deleted when `_jar` drops).
         let (auth_args, _jar) = blocking(move || {
@@ -1010,7 +1026,8 @@ impl Transcripts {
         .await?;
         let settings = self.env.settings();
         let request = captions::Request {
-            item: &task.item,
+            url,
+            video_id: task.item.video_id.as_deref(),
             spoken: task.language.as_deref(),
             translate_to: task.translate_to.as_deref(),
             duration,
@@ -1117,19 +1134,24 @@ impl Transcripts {
             let task = &ready.task;
             me.is_the_same(task, ready.stamp)?;
             let agreed = task.agreed_of(&ready.drafts);
-            match place::put(&ready.drafts, &agreed, &task.run_id.to_string(), &|| true) {
+            let (tag, history) = (task.run_id.to_string(), me.env.history());
+            match place::put(&ready.drafts, &agreed, &tag, &|| true, history) {
                 Ok(()) => {}
+                Err(Failure::Listed(names)) => return Err(me.in_catalog(&task.run_id, names)),
                 Err(Failure::Taken(mut names)) => {
-                    // One question for all.
+                    // One question for all. Of a file of the catalog there is none: with the text
+                    // saved, the run says so.
                     let video = ready.captions.as_ref();
                     let video = video.map(|text| task.place(text.language.as_deref()));
-                    names.extend(place::taken(video.as_deref().into_iter()));
+                    let video = || video.as_deref().into_iter();
+                    if place::listed(video(), history)?.is_empty() {
+                        names.extend(place::taken(video()));
+                    }
                     return Ok(Err(Saved::Conflict(names, Waiting::Files(Box::new(ready)))));
                 }
                 Err(Failure::Error(e)) => return Err(e),
             }
             if let Some(text) = &ready.text {
-                let history = me.env.history();
                 history
                     .set_transcript(task.item.id, text)
                     .inspect_err(|_| {
@@ -1226,8 +1248,10 @@ impl Transcripts {
             me.is_the_same(&task, stamp)?;
             let wanted = || me.runs.any(|job| job.run_id == run_id);
             let agreed = task.agreed_of(&drafts);
-            match place::put(&drafts, &agreed, &run_id.to_string(), &wanted) {
+            let (tag, history) = (run_id.to_string(), me.env.history());
+            match place::put(&drafts, &agreed, &tag, &wanted, history) {
                 Ok(()) => {}
+                Err(Failure::Listed(names)) => return Err(me.in_catalog(&run_id, names)),
                 // Somebody made it in these minutes. With a yes, the video is made again.
                 Err(Failure::Taken(names)) => {
                     return Ok(Saved::Conflict(names, Waiting::Work(Box::new(task))))

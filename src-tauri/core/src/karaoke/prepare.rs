@@ -15,7 +15,8 @@
 
 use super::timing::{self, voice, Heard, Known};
 use super::{
-    closing, engine, library, lrclib, lyrics, no_voice, original, unavailable, Karaoke, LONGEST,
+    closing, engine, library, lrclib, lyrics, no_voice, not_too_long, original, unavailable,
+    Karaoke,
 };
 use crate::addon::files::{fits, Stamp};
 use crate::addon::media::{self, Samples};
@@ -329,10 +330,7 @@ impl Karaoke {
         let stamp = self.begin(task).await?;
         let tools = self.env.tools().await;
         let total = media::duration(&task.media, &tools, gone()).await?;
-        if total > LONGEST {
-            let why = format!("it lasts {} minutes", total / 60_000);
-            return Err(CommandError::new(ErrorCode::SongTooLong, why).into());
-        }
+        not_too_long(total)?;
         // The song, the two tracks, and what is made to listen to them and to sing.
         let needed = tracks::track_size(total).saturating_mul(4);
         let folder = task.dir.clone();
@@ -492,20 +490,19 @@ impl Karaoke {
         stamp.await?.ok_or(Stop::Canceled)
     }
 
-    /// Asks the site what it has for a song. Nothing when it is a section: what the site has is for
-    /// the whole of it.
+    /// Asks the site what it has for a song. Nothing when there is none to ask.
     pub(super) async fn look_at_the_site(
         self: &Arc<Self>,
         item: &Recording,
+        tools: &Tools,
+        total: u64,
     ) -> CmdResult<captions::Lyrics> {
-        if item.clip {
+        let Some(url) = item.site() else {
             return Ok(captions::Lyrics::default());
-        }
-        let tools = self.env.tools().await;
-        let total = self.length(item, &tools).await?;
+        };
         let site = Site::new(self).await?;
         let dir = self.env.tmp_dir();
-        captions::lyrics(&site.ask(item, total, &dir, &tools), self.closed()).await
+        captions::lyrics(&site.ask(item, url, total, &dir, tools), self.closed()).await
     }
 
     /// Finds the words, or who will say them. All it takes is asking the site, so it goes before
@@ -522,16 +519,15 @@ impl Karaoke {
         }
         let gone = || task.gone.clone().wait();
         let transcriber = self.env.transcriber().await;
-        let whole = |what: &str| {
-            if task.item.clip {
-                return Err(CommandError::new(ErrorCode::NoLyrics, what));
-            }
-            Ok(())
+        let page = || {
+            let why = "it is a section or has no link: no site has its captions";
+            let none = || CommandError::new(ErrorCode::NoLyrics, why);
+            task.item.site().ok_or_else(none)
         };
         if let From::Written = from {
-            whole("it is a section, and the captions are for the whole song")?;
+            let url = page()?;
             let site = Site::new(self).await?;
-            let request = site.ask(&task.item, total, &task.dir, tools);
+            let request = site.ask(&task.item, url, total, &task.dir, tools);
             let written = captions::written(&request, gone).await;
             let written = written.map_err(|e| self.why(task, e))?;
             let language = written.language;
@@ -575,10 +571,10 @@ impl Karaoke {
         let ear = match transcriber {
             Transcriber::Ready(engine) => Ear::Transcriber(engine, None),
             Transcriber::Missing | Transcriber::Unavailable => {
-                let heard = match whole("it is a section") {
-                    Ok(()) => {
+                let heard = match page() {
+                    Ok(url) => {
                         let site = Site::new(self).await?;
-                        let request = site.ask(&task.item, total, &task.dir, tools);
+                        let request = site.ask(&task.item, url, total, &task.dir, tools);
                         captions::heard(&request, gone).await
                     }
                     Err(e) => Err(e),
@@ -724,12 +720,14 @@ impl Site {
     fn ask<'a>(
         &'a self,
         item: &'a Recording,
+        url: &'a str,
         duration: u64,
         dir: &'a Path,
         tools: &'a Tools,
     ) -> captions::Request<'a> {
         captions::Request {
-            item,
+            url,
+            video_id: item.video_id.as_deref(),
             spoken: None,
             translate_to: None,
             duration,

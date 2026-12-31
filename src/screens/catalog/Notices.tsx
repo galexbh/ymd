@@ -138,11 +138,46 @@ export function ConflictNotice({
       ]}
     >
       <p>{t("transcript.conflict.body", { count })}</p>
-      <ul className={s.conflicts}>
-        {names.map((name) => (
-          <li key={name}>{name}</li>
-        ))}
-      </ul>
+      <Names names={names} />
     </Notice>
   );
 }
+
+/** A file of the catalog has the name of what was going to be saved. There is nothing to ask: it is
+ * not replaced. */
+export function InCatalogNotice({
+  about,
+  names,
+  onRetry,
+  onDismiss,
+  children,
+}: {
+  about: string;
+  names: string[];
+  onRetry: () => void;
+  onDismiss: () => void;
+  children?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Notice
+      tone="error"
+      title={t("error.in_catalog.title")}
+      about={about}
+      actions={[{ label: t("common.retry"), primary: true, onClick: onRetry }]}
+      onDismiss={onDismiss}
+    >
+      {children}
+      <p>{t("error.in_catalog.action")}</p>
+      <Names names={names} />
+    </Notice>
+  );
+}
+
+const Names = ({ names }: { names: string[] }) => (
+  <ul className={s.conflicts}>
+    {names.map((name) => (
+      <li key={name}>{name}</li>
+    ))}
+  </ul>
+);

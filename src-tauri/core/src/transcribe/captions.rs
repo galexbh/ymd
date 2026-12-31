@@ -14,7 +14,6 @@ use super::cues::{self, Cue};
 use super::engine::Words;
 use super::sentences;
 use crate::deps::Tools;
-use crate::history::Recording;
 use crate::model::{CmdResult, CommandError, ErrorCode, NetworkSettings, TranscriptSource};
 use crate::process::run;
 use crate::ytdlp::args::{self, CaptionSpec, CAPTION_FORMATS, CAPTION_MAX_BYTES, CAPTION_NAME};
@@ -67,7 +66,10 @@ impl From<CommandError> for Miss {
 }
 
 pub struct Request<'a> {
-    pub item: &'a Recording,
+    /// The page of the video.
+    pub url: &'a str,
+    /// The id the site gave it, if it was written down.
+    pub video_id: Option<&'a str>,
     /// The language the person says is spoken.
     pub spoken: Option<&'a str>,
     /// The language to translate to.
@@ -85,7 +87,7 @@ fn none(why: impl Into<String>) -> CommandError {
     CommandError::new(ErrorCode::NoCaptions, why)
 }
 
-/// Downloads and reads the captions of `req.item`. `cancel` makes a future that ends when they
+/// Downloads and reads the captions of a video. `cancel` makes a future that ends when they
 /// are no longer wanted.
 pub async fn fetch<F>(req: &Request<'_>, cancel: impl Fn() -> F) -> Result<Found, Miss>
 where
@@ -124,7 +126,7 @@ pub struct Lyrics {
     pub heard: bool,
 }
 
-/// Looks for the words of `req.item`, without downloading them.
+/// Looks for the words of a song, without downloading them.
 pub async fn lyrics(req: &Request<'_>, cancel: impl Future<Output = ()>) -> CmdResult<Lyrics> {
     let (_, info) = about(req, cancel).await?;
     same_length(&info, req.duration).map_err(none)?;
@@ -161,10 +163,10 @@ async fn about<'a>(
 ) -> CmdResult<(&'a Path, Value)> {
     let missing = || CommandError::new(ErrorCode::BinaryMissing, "yt-dlp is not installed");
     let ytdlp = req.tools.ytdlp.as_deref().ok_or_else(missing)?;
-    let args = args::info_args(&req.item.url, req.tools, req.network, req.auth_args);
+    let args = args::info_args(req.url, req.tools, req.network, req.auth_args);
     let answer = ask(ytdlp, req.tools, &args, cancel).await?;
     let info = crate::addon::blocking(move || probe::json_of(&answer.stdout)).await?;
-    same_video(&info, req.item.video_id.as_deref()).map_err(none)?;
+    same_video(&info, req.video_id).map_err(none)?;
     Ok((ytdlp, info))
 }
 

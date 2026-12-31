@@ -129,7 +129,8 @@ fn is_damaged(e: &anyhow::Error) -> bool {
 #[derive(Debug, Clone)]
 pub struct Recording {
     pub id: i64,
-    pub url: String,
+    /// `None` for a file of the person: there is no site to ask.
+    pub url: Option<String>,
     pub title: String,
     pub filepath: String,
     pub kind: MediaKind,
@@ -139,6 +140,14 @@ pub struct Recording {
     pub clip: bool,
     /// The one it was downloaded with; `None` before v2.
     pub preset_id: Option<String>,
+}
+
+impl Recording {
+    /// The page whose captions are the ones of this file: a section has other times, and a file of the
+    /// person has no page.
+    pub fn site(&self) -> Option<&str> {
+        self.url.as_deref().filter(|_| !self.clip)
+    }
 }
 
 impl History {
@@ -355,7 +364,7 @@ impl History {
             .or(job.total_bytes);
         let completed_at = normalize_time(job.finished_at.as_deref());
         let kind = kind_str(job.kind);
-        let haystack = haystack(title, url, filepath, job.seq);
+        let haystack = haystack(title, url, filepath, Some(job.seq));
 
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -541,6 +550,22 @@ impl History {
         )?)
     }
 
+    /// Those of `files` that are the file of an entry. The disk says which are the same: a name can
+    /// be written in capitals, and a folder can have two paths. May block (disk).
+    pub fn entries_among<'f>(&self, files: &[&'f Path]) -> anyhow::Result<Vec<&'f Path>> {
+        if files.is_empty() {
+            return Ok(Vec::new());
+        }
+        let entries = {
+            let conn = self.conn();
+            let mut stmt = conn.prepare("SELECT filepath FROM downloads")?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            rows.collect::<Result<Vec<String>, _>>()?
+        };
+        let is_entry = |file: &&&Path| entries.iter().any(|e| same_file(Path::new(e), file));
+        Ok(files.iter().filter(is_entry).copied().collect())
+    }
+
     /// The recorded download `id`, to transcribe it.
     pub fn recording(&self, id: i64) -> anyhow::Result<Option<Recording>> {
         Ok(self
@@ -553,7 +578,7 @@ impl History {
                     let kind: String = r.get(4)?;
                     Ok(Recording {
                         id: r.get(0)?,
-                        url: r.get(1)?,
+                        url: link(r, 1)?,
                         title: r.get(2)?,
                         filepath: r.get(3)?,
                         kind: parse_kind(&kind),
@@ -642,6 +667,13 @@ fn is_there(file: &Option<String>) -> bool {
     file.as_deref().is_some_and(|f| Path::new(f).is_file())
 }
 
+/// The link in a column. A file of the person has none, which is kept as an empty one: no download
+/// gets in without its link.
+fn link(r: &Row, column: usize) -> rusqlite::Result<Option<String>> {
+    let link: String = r.get(column)?;
+    Ok((!link.is_empty()).then_some(link))
+}
+
 /// The item and the path of its transcript. Whether the files are there is for the caller to
 /// fill in, once it has let go of the database.
 fn history_item(r: &Row) -> rusqlite::Result<(HistoryItem, Option<String>)> {
@@ -652,7 +684,7 @@ fn history_item(r: &Row) -> rusqlite::Result<(HistoryItem, Option<String>)> {
         id: r.get(0)?,
         seq: seq.and_then(|s| u64::try_from(s).ok()),
         preset_id: r.get(11)?,
-        url: r.get(1)?,
+        url: link(r, 1)?,
         title: r.get(2)?,
         filepath: r.get(3)?,
         kind: parse_kind(&kind),
@@ -667,17 +699,27 @@ fn history_item(r: &Row) -> rusqlite::Result<(HistoryItem, Option<String>)> {
     Ok((item, r.get(12)?))
 }
 
+/// Whether both paths lead to the same file. Only the ones with the same name are looked for in the
+/// disk: that of another entry can be off, and takes seconds to say so.
+fn same_file(a: &Path, b: &Path) -> bool {
+    let name = |path: &Path| Some(path.file_name()?.to_string_lossy().to_lowercase());
+    let real = |path: &Path| path.canonicalize().ok();
+    a == b || (name(a) == name(b) && real(a).zip(real(b)).is_some_and(|(a, b)| a == b))
+}
+
 /// Ids repeat between sites, so both must agree when both are known.
 fn same_site(a: Option<&str>, b: Option<&str>) -> bool {
     a.zip(b).is_none_or(|(a, b)| a.eq_ignore_ascii_case(b))
 }
 
 /// The wanted video whose id appears whole in the item's link or file name. Short ids are left
-/// out: they could be any word or number of a title.
+/// out: they could be any word or number of a title. A file without a link is no download, whatever
+/// its name says.
 fn mentioned<'v>(item: &HistoryItem, wanted: &HashMap<&str, &'v MediaRef>) -> Option<&'v MediaRef> {
     const MIN_ID: usize = 8;
+    let url = item.url.as_deref()?;
     let name = Path::new(&item.filepath).file_name()?.to_str()?;
-    [item.url.as_str(), name]
+    [url, name]
         .into_iter()
         .flat_map(|text| text.split(|c: char| !(c.is_ascii_alphanumeric() || "-_".contains(c))))
         .filter(|word| word.len() >= MIN_ID)
@@ -756,9 +798,10 @@ fn parse_kind(s: &str) -> MediaKind {
     }
 }
 
-fn haystack(title: &str, url: &str, filepath: &str, seq: u64) -> String {
+fn haystack(title: &str, url: &str, filepath: &str, seq: Option<u64>) -> String {
     // The accession number is searchable bare ("42") and zero-padded ("000042").
-    format!("{title}\n{url}\n{filepath}\n{seq} {seq:06}").to_lowercase()
+    let number = seq.map_or_else(String::new, |seq| format!("{seq} {seq:06}"));
+    format!("{title}\n{url}\n{filepath}\n{number}").to_lowercase()
 }
 
 /// Escapes `\`, `%` and `_` for `LIKE ... ESCAPE '\'`.
@@ -835,6 +878,13 @@ mod tests {
         assert_eq!(h.saved_by(2).unwrap(), Some(3));
         assert_eq!(h.saved_by(3).unwrap(), None);
         assert!(h.saved_by(u64::MAX).is_err());
+    }
+
+    #[test]
+    fn a_file_without_a_number_is_not_found_by_one() {
+        let own = haystack("Mi Canción", "", "C:/a.wav", None);
+        assert_eq!(own, "mi canción\n\nc:/a.wav\n");
+        assert!(haystack("", "", "", Some(42)).ends_with("42 000042"));
     }
 
     #[test]

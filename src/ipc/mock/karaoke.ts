@@ -165,6 +165,7 @@ export class MockKaraoke {
   /** Whether somebody sings in the songs that are prepared. */
   private originals = true;
   private noFind: ErrorCode | null = null;
+  private readonly tooLong = new Set<number>();
   private nextRun = 1;
   characters: MockCharacters;
 
@@ -202,6 +203,11 @@ export class MockKaraoke {
   /** What looking for lyrics fails with from now on; null = it works. */
   setFindFails(code: ErrorCode | null): void {
     this.noFind = code;
+  }
+
+  /** The file of that entry lasts more than a song can. */
+  setTooLong(itemId: number): void {
+    this.tooLong.add(itemId);
   }
 
   /** Whether somebody sings in the songs that are prepared from now on. */
@@ -432,11 +438,16 @@ export class MockKaraoke {
   private async options(itemId: number): Promise<KaraokeOptions> {
     const item = this.host.item(itemId);
     if (!item) throw commandError("file_changed", "it is no longer in the catalog");
-    await new Promise<void>((resolve) => this.host.clock.setTimeout(resolve, LOOK_MS));
-    const site = item.extractor === "youtube";
+    if (this.tooLong.has(itemId)) throw commandError("song_too_long", "it lasts 94 minutes");
+    const site = item.url !== null;
+    if (site) {
+      await new Promise<void>((resolve) => this.host.clock.setTimeout(resolve, LOOK_MS));
+    }
+    const youtube = item.extractor === "youtube";
     return {
-      written: site && item.kind === "audio" ? "es" : null,
-      draft: site || this.host.installed("transcriber"),
+      site,
+      written: youtube && item.kind === "audio" ? "es" : null,
+      draft: youtube || this.host.installed("transcriber"),
       prepared: this.songs.some((p) => p.song.itemId === itemId),
     };
   }

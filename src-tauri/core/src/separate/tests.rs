@@ -41,7 +41,7 @@ fn what_nobody_waits_for_is_removed_where_it_may_block() {
     let ready = Ready {
         item: Recording {
             id: 1,
-            url: String::new(),
+            url: None,
             title: String::new(),
             filepath: String::new(),
             kind: MediaKind::Audio,

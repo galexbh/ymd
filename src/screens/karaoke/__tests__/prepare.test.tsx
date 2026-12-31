@@ -100,6 +100,7 @@ describe("the dialog", () => {
 
   it("chooses nothing for whoever has a choice and no lyrics on the site", async () => {
     vi.spyOn(api, "karaokeOptions").mockResolvedValue({
+      site: true,
       written: null,
       draft: true,
       prepared: false,
@@ -138,6 +139,7 @@ describe("the dialog", () => {
 
   it("says why there is no draft for a song of another site", async () => {
     vi.spyOn(api, "karaokeOptions").mockResolvedValue({
+      site: true,
       written: null,
       draft: false,
       prepared: false,
@@ -164,6 +166,7 @@ describe("looking for the lyrics in LRCLIB", () => {
   /** The dialog of a song whose site has none. */
   async function looking(app: App) {
     vi.spyOn(api, "karaokeOptions").mockResolvedValue({
+      site: true,
       written: null,
       draft: true,
       prepared: false,

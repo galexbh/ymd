@@ -129,6 +129,10 @@
       "title": "No se puede guardar en la carpeta del archivo",
       "action": "Revisa que la carpeta no sea de solo lectura y vuelve a intentarlo."
     },
+    "in_catalog": {
+      "title": "El resultado reemplazaría un archivo del catálogo",
+      "action": "Si ya no lo quieres, bórralo del catálogo y vuelve a intentarlo."
+    },
     "transcriber_missing": {
       "title": "Falta el Transcriptor",
       "action": "Instálalo en Add-ons y vuelve a transcribir el archivo."
@@ -631,6 +635,7 @@
       "size": "Tamaño"
     },
     "missing": "Archivo movido o borrado",
+    "own": "Archivo tuyo",
     "more": "Más acciones",
     "moreNamed": "Más acciones de {{title}}",
     "redownload": "Volver a descargar",
@@ -687,6 +692,12 @@
         "video": "ymd busca los subtítulos que ya tiene el sitio y guarda, junto al video, un archivo .srt para verlos y uno .txt para leer.",
         "audio": "ymd busca los subtítulos que ya tiene el sitio y guarda el texto en un archivo .txt junto al audio.",
         "languageHint": "Elígelo si el archivo está doblado o si ymd no encuentra los subtítulos."
+      },
+      "own": {
+        "video": "ymd convierte la voz en texto en tu equipo. Guarda, junto al video, un archivo .srt con los subtítulos y uno .txt para leer.",
+        "audio": "ymd convierte la voz en texto en tu equipo. Guarda el texto en un archivo .txt junto al audio.",
+        "languageHint": "Elígelo si el texto sale en otro idioma. Se entienden 25 idiomas europeos, entre ellos español, inglés y portugués.",
+        "translateHint": "Guarda los dos idiomas, en archivos separados. Se traduce en tu equipo."
       },
       "language": "Idioma hablado",
       "detect": "Detectar",
@@ -843,6 +854,7 @@
       "missing": "También hace falta el Separador. Se descargan {{size}}, una sola vez.",
       "start": "Preparar",
       "startMissing": "Descargar y preparar",
+      "close": "Cerrar",
       "search": {
         "name": "Buscar la letra",
         "site": "El sitio la tiene: la escribió una persona, en {{language}}. Podrás cantar en cuanto la canción esté lista.",

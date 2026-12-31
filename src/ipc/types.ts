@@ -308,6 +308,8 @@ export type ErrorCode =
   /** the file, or its catalog entry, changed or is gone */
   | "file_changed"
   | "folder_not_writable"
+  /** what it makes would take the place of a file of the catalog: `conflicts` of the run says which */
+  | "in_catalog"
   /** no captions that can be used, and the transcriber is not installed */
   | "transcriber_missing"
   /** the transcriber does not know the language that is spoken */
@@ -460,7 +462,8 @@ export interface HistoryItem {
   seq: number | null;
   /** preset id (builtins are translated by id); null before schema v2 */
   presetId: string | null;
-  url: string;
+  /** null for a file of the person, that no site has */
+  url: string | null;
   title: string;
   filepath: string;
   kind: MediaKind;
@@ -567,7 +570,7 @@ export interface TranscriptJob {
   onlyVideo: boolean;
   /** with `translator_missing`: `translatorInstall` gets it */
   missing: MissingModels | null;
-  /** names (never paths) of the files in the way, in `conflict` */
+  /** names (never paths) of the files in the way, in `conflict` or with `in_catalog` */
   conflicts: string[];
   error: JobError | null;
 }
@@ -613,7 +616,7 @@ export interface SeparationJob {
   eta: number | null;
   /** with `separator_missing`, bytes to download: `separatorInstall` gets it */
   missing: number | null;
-  /** names (never paths) of the files in the way, in `conflict` */
+  /** names (never paths) of the files in the way, in `conflict` or with `in_catalog` */
   conflicts: string[];
   error: JobError | null;
 }
@@ -671,6 +674,8 @@ export interface SongMark {
 
 /** What there is to choose from before preparing a song. */
 export interface KaraokeOptions {
+  /** there is a site to ask: there is none for a section, nor for a file without a link */
+  site: boolean;
   /** the language of the captions somebody wrote, if the site has them */
   written: string | null;
   /** there is a way to make a draft */

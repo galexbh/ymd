@@ -28,7 +28,8 @@ const TXT: &str = "Vídeo – 1.5 [id].es.txt";
 #[test]
 fn a_video_gets_two_files_and_a_song_only_the_text() {
     let dir = tempfile::tempdir().unwrap();
-    put(&drafts_in(dir.path()), &[], "run", &|| true).unwrap();
+    let catalog = crate::history::History::open_in_memory().unwrap();
+    put(&drafts_in(dir.path()), &[], "run", &|| true, &catalog).unwrap();
     assert_eq!(names(dir.path()), [SRT, TXT]);
     assert_eq!(
         std::fs::read_to_string(dir.path().join(TXT)).unwrap(),

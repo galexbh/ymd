@@ -29,6 +29,14 @@ mod fake;
 mod limits;
 use limits::{limits_of, quits_with, CALM, TOO_LONG};
 
+#[path = "support/closed.rs"]
+mod closed;
+use closed::Closed;
+
+#[path = "support/own.rs"]
+mod own;
+use own::own;
+
 #[path = "support/running.rs"]
 mod running;
 use running::is_running;
@@ -790,6 +798,58 @@ async fn a_language_that_is_not_one_is_refused() {
         };
         assert!(h.transcripts.start(req).await.is_err(), "{odd}");
     }
+}
+
+/// F10. Not even the site is asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_that_takes_no_files_is_told_first() {
+    let h = harness();
+    let item = h.save("a.mp4", &h.publish("a", site(&h)), |_| {});
+    let closed = Closed::new(&h.root.join("Vídeos"));
+    for job in [h.start(&item).await, h.burn(&item, None).await] {
+        let failed = h.until(&job, Stage::Error).await.error.unwrap();
+        assert_eq!(failed.code, ErrorCode::FolderNotWritable);
+        assert!(failed.detail.starts_with("Vídeos: "), "{failed:?}");
+        assert_eq!(h.stages(&job), [Stage::Queued, Stage::Error]);
+    }
+    assert!(h.argv("a").is_empty(), "the site was asked");
+    assert_eq!(h.files(), ["a.mp4"]);
+
+    drop(closed);
+    h.until(&h.start(&item).await, Stage::Done).await;
+    assert_eq!(h.files(), ["a.es.srt", "a.es.txt", "a.mp4"]);
+    h.tmp_is_empty().await;
+}
+
+/// S6 and F7. There is none, whatever the request says.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_own_file_asks_no_site() {
+    let h = harness();
+    let item = h.save_speech("a.mp4", &hello());
+    own(&h.root.join("history.sqlite3"), item.id);
+    assert_eq!(h.item("a.mp4").unwrap().url, None);
+    let ytdlp = h.root.join(ymd_core::paths::exe_name("yt-dlp"));
+    fake::put(&ytdlp);
+    // What it is told, a line each time.
+    std::fs::write(h.root.join("yt-dlp.argv"), "").unwrap();
+    h.env.tools.lock().unwrap().ytdlp = Some(ytdlp);
+
+    // What it lacks is not what the site has.
+    *h.env.transcriber.lock().unwrap() = Transcriber::Missing;
+    let job = h.start(&item).await;
+    assert_eq!(job.source, Some(TranscriptSource::Local));
+    let failed = h.until(&job, Stage::Error).await;
+    assert_eq!(failed.error.unwrap().code, ErrorCode::TranscriberMissing);
+    assert_eq!(failed.skipped, None);
+
+    let h = with_transcriber(h);
+    let job = h.start(&item).await;
+    let done = h.until(&job, Stage::Done).await;
+    assert_eq!(done.skipped, None);
+    assert!(!h.stages(&job).contains(&Stage::Captions));
+    assert_eq!(h.files(), ["a.mp4", "a.srt", "a.txt"]);
+    assert_eq!(h.lines("yt-dlp.argv"), [""; 0]);
+    h.tmp_is_empty().await;
 }
 
 // ───────────────────────────── Transcriber ─────────────────────────────
@@ -1963,6 +2023,50 @@ async fn a_video_in_the_way_is_asked_about_before_working() {
     h.transcripts.resolve(&working.run_id, true).await.unwrap();
     h.until(&working, Stage::Done).await;
     assert_eq!(h.made(late).1, ORIGINAL);
+    h.tmp_is_empty().await;
+}
+
+/// F11. The video would take the place of another one that the person has in the catalog.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_result_never_takes_the_place_of_an_entry() {
+    let h = harness();
+    let name = "Uno (subtítulos es).mp4";
+    let item = h.save_film("Uno.mp4", "");
+    let theirs = h.save_film(name, "theirs");
+    let body = h.read(name);
+    let refused = async |job: &TranscriptJob| {
+        let failed = h.until(job, Stage::Error).await;
+        assert_eq!(failed.error.unwrap().code, ErrorCode::InCatalog);
+        assert_eq!(failed.conflicts, [name]);
+        assert_eq!(h.read(name), body);
+        failed.only_video
+    };
+    // Its name is known from the start.
+    let job = h.burn_from(&item, Some("es"), None).await;
+    assert!(!refused(&job).await);
+    assert_eq!(h.stages(&job), [Stage::Queued, Stage::Error]);
+    assert_eq!(h.files(), [name, "Uno.mp4"]);
+
+    // Or once the text is there, which stays. The question about a text says nothing of the video.
+    std::fs::write(h.video("Uno.es.txt"), "mine").unwrap();
+    let job = h.burn(&item, None).await;
+    let asked = h.until(&job, Stage::Conflict).await;
+    assert_eq!(asked.conflicts, ["Uno.es.txt"]);
+    h.transcripts.resolve(&job.run_id, true).await.unwrap();
+    assert!(refused(&job).await);
+    assert_eq!(h.read("Uno.es.srt"), ORIGINAL);
+
+    // It gets in the catalog later than the yes.
+    h.env.history.delete(theirs.id).unwrap();
+    let slowly = format!("slowly {}", h.half_way().to_string_lossy());
+    h.film("Uno.mp4", &slowly);
+    let job = h.burn(&item, None).await;
+    h.until(&job, Stage::Conflict).await;
+    h.transcripts.resolve(&job.run_id, true).await.unwrap();
+    h.until_half_way().await;
+    h.save_film(name, "theirs");
+    std::fs::remove_file(h.half_way()).unwrap();
+    assert!(refused(&job).await);
     h.tmp_is_empty().await;
 }
 

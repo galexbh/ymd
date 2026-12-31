@@ -508,6 +508,14 @@ impl Words {
                 "El archivo cambió o ya no está",
                 "The file changed or is gone",
             ),
+            E::FolderNotWritable => (
+                "No se puede guardar en la carpeta del archivo",
+                "The file’s folder can’t be written to",
+            ),
+            E::InCatalog => (
+                "El resultado reemplazaría un archivo del catálogo",
+                "The result would replace a file in the catalog",
+            ),
             E::TelegramTooLarge => (
                 "El archivo es muy grande para tu bot",
                 "The file is too large for your bot",
@@ -609,6 +617,8 @@ mod tests {
                 ErrorCode::PermissionDenied,
                 ErrorCode::BinaryMissing,
                 ErrorCode::FileChanged,
+                ErrorCode::FolderNotWritable,
+                ErrorCode::InCatalog,
                 ErrorCode::TelegramTooLarge,
                 ErrorCode::TelegramUnreachable,
                 ErrorCode::TelegramFailed,

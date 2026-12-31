@@ -6,7 +6,7 @@ import { depById, isPresent, useDeps } from "../../store/deps";
 import { useSeparations } from "../../store/separations";
 import { ErrorNotice, Notice, formatBytes, type NoticeAction } from "../../ui";
 import { useErrorFixes } from "../shared/errorFixes";
-import { AddonNotice, ConflictNotice } from "./Notices";
+import { AddonNotice, ConflictNotice, InCatalogNotice } from "./Notices";
 import { useSeparationOptions } from "./useSeparationOptions";
 
 interface Props {
@@ -44,6 +44,16 @@ export function SeparationNotice({ run, item, backToRow }: Props) {
     backToRow();
     void retry(run).catch(() => {});
   };
+  if (code === "in_catalog") {
+    return (
+      <InCatalogNotice
+        about={item.title}
+        names={run.conflicts}
+        onRetry={again}
+        onDismiss={dismiss}
+      />
+    );
+  }
   if (code === "separate_failed" && run.quality === "best") {
     const fast = () => {
       backToRow();
@@ -75,7 +85,7 @@ export function SeparationNotice({ run, item, backToRow }: Props) {
   const place = code === "folder_not_writable" || code === "disk_full";
   const actions = place
     ? [folder, { label: t("common.retry"), onClick: again }]
-    : fixes(code, useless ? undefined : again, item.url);
+    : fixes(code, useless ? undefined : again, item.url ?? undefined);
   return (
     <ErrorNotice
       code={code}

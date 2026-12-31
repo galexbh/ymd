@@ -339,7 +339,7 @@ async fn success_video_reaches_done_with_file() {
     assert_eq!(Some(&saved[0].2.path), done.filepath.as_ref());
     assert_eq!(saved[0].2.video_id.as_deref(), Some("dQw4w9WgXcQ"));
     // One video keeps the link the user gave.
-    assert_eq!(h.catalog()[0].url, "fake://success");
+    assert_eq!(h.catalog()[0].url.as_deref(), Some("fake://success"));
 
     let stages: Vec<JobStage> = h.events_of(&job.id).iter().map(|(_, j)| j.stage).collect();
     assert_eq!(stages.first(), Some(&JobStage::Queued));
@@ -429,7 +429,7 @@ async fn playlist_goes_to_its_folder() {
     let entry = |n: u32| {
         (
             format!("Fake Item {n}"),
-            format!("https://www.youtube.com/watch?v=fakeid{n:05}"),
+            Some(format!("https://www.youtube.com/watch?v=fakeid{n:05}")),
             Some(done.seq),
             true,
         )

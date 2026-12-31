@@ -26,7 +26,7 @@ Aprobada el 2026-12-31. Lo que lleva archivo y línea se leyó en `fa873e5`. Lo 
 | F4  | La misma ruta dos veces es una sola entrada, también si se agrega dos veces a la vez: se busca y se anota en una transacción. Si ya estaba, también como descarga, no cambia: ymd dice «Ya estaba en el Catálogo» y lo busca                                                     | `the_same_file_is_one_entry`                                                                             |
 | F5  | Lo que no se puede agregar sale en un solo aviso, con el nombre y el motivo de cada uno. Los demás se agregan                                                                                                                                                                    | `what_is_refused_does_not_stop_the_rest`                                                                 |
 | F6  | El menú ⋯ no tiene **Volver a descargar**. En la columna **Preajuste** dice «Archivo tuyo», y en **N.º**, «—»                                                                                                                                                                    | `ownFiles.test.tsx`                                                                                      |
-| F7  | **Transcribir** no ofrece **Usar los subtítulos del sitio si los hay** ni habla del sitio: va directo al Transcriptor. Traducir funciona igual que hoy. En un sistema sin Transcriptor, **Transcribir** solo sale si ya hay un texto que traducir                                | `ownFiles.test.tsx`, `an_own_file_asks_no_site`                                                          |
+| F7  | **Transcribir** no ofrece **Usar los subtítulos del sitio si los hay** ni habla del sitio: va directo al Transcriptor. Traducir funciona igual que hoy. En un sistema sin Transcriptor, **Transcribir** solo sale si ya hay un texto que traducir o que poner en el video        | `ownFiles.test.tsx`, `an_own_file_asks_no_site`                                                          |
 | F8  | **Cantar** ofrece **Buscar la letra** (en LRCLIB), **Pegar la letra** y el borrador. Si dura más de 20 minutos lo dice al abrir el diálogo, antes de elegir la letra o descargar algo                                                                                            | `a_long_song_is_told_before_anything`                                                                    |
 | F9  | **Enviar a Telegram** funciona igual. En el chat, debajo del archivo solo sale **Otros formatos**: **Video** y **Música** necesitan el enlace                                                                                                                                    | `an_own_file_has_only_other_formats`                                                                     |
 | F10 | Los resultados van junto al original, con los nombres de siempre. Si la carpeta no acepta archivos, lo dice antes de trabajar. Es un aviso temprano, no una garantía: la carpeta puede llenarse o desconectarse después, y los errores de hoy al guardar siguen ahí              | `a_folder_that_takes_no_files_is_told_first`                                                             |
@@ -154,21 +154,22 @@ La nube se reconoce en Windows por los atributos del archivo (`FILE_ATTRIBUTE_RE
 
 ```
 HistoryItem.url       string | null     null: archivo propio
-KaraokeOptions.site   boolean           si hay un sitio al que preguntar
+KaraokeOptions.site   boolean           si hay un sitio al que preguntar: tampoco lo hay para un tramo
 FilesAdded            items: HistoryItem[], already: HistoryItem[],
                       refused: { name: string, error: JobError }[]
-ErrorCode             + "not_media" | "file_in_cloud"
+ErrorCode             + "in_catalog" | "not_media" | "file_in_cloud"
 
 files_add()           → FilesAdded | null   null: cerró el diálogo
 files_add_dropped()   → FilesAdded          lo último que se soltó, una vez
 files://dropped       sin datos
 ```
 
-| Código                           | Título                                        | Qué hacer                                                                          |
-| -------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `not_media`                      | No es un audio ni un video que ymd pueda leer | Ábrelo en otro programa para comprobar que no esté dañado                          |
-| `file_in_cloud`                  | El archivo solo está en la nube               | En el Explorador, elige «Mantener siempre en este dispositivo» y agrégalo otra vez |
-| `folder_not_writable`, ya existe | No se puede guardar en la carpeta del archivo | Se añade: «o copia el archivo a otra carpeta»                                      |
+| Código                           | Título                                            | Qué hacer                                                                          |
+| -------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `in_catalog`, con los nombres    | El resultado reemplazaría un archivo del catálogo | Si ya no lo quieres, bórralo del catálogo y vuelve a intentarlo                    |
+| `not_media`                      | No es un audio ni un video que ymd pueda leer     | Ábrelo en otro programa para comprobar que no esté dañado                          |
+| `file_in_cloud`                  | El archivo solo está en la nube                   | En el Explorador, elige «Mantener siempre en este dispositivo» y agrégalo otra vez |
+| `folder_not_writable`, ya existe | No se puede guardar en la carpeta del archivo     | Se añade: «o copia el archivo a otra carpeta»                                      |
 
 Otros textos que cambian: la descripción del Catálogo («Lo que ymd descargó y lo que tú agregaste»), **¿Vaciar el catálogo?** («Los archivos se quedan en tus carpetas») y **¿Limpiar los faltantes?** («ya no está donde estaba»). **Transcribir** y **Preparar la canción** ganan una versión sin «el sitio».
 

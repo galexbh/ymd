@@ -4,6 +4,15 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Cambios
+
+- **Transcriptor y Separador**: si la carpeta del archivo no acepta archivos nuevos, ymd lo dice al empezar. Antes lo sabías al guardar, tras minutos de trabajo.
+- **Karaoke**: si una canción dura más de 20 minutos, **Cantar** lo dice al abrirse, antes de que busques la letra o descargues algo.
+
+### Correcciones
+
+- **Transcriptor y Separador**: un resultado ya no puede reemplazar un archivo que está en tu catálogo. Si tiene el mismo nombre, ymd dice cuál es y no hace el trabajo. Los demás se siguen reemplazando solo con tu permiso.
+
 ## [0.23.0] - 2026-12-31
 
 ### Novedades

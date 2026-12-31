@@ -2,6 +2,8 @@
 //! Cloudflare does (`rooms/server.rs`). Nothing here connects to anywhere else, and nothing sounds.
 #![cfg(feature = "test-support")]
 
+#[path = "support/own.rs"]
+mod own;
 #[path = "rooms/server.rs"]
 mod server;
 #[path = "rooms/way.rs"]
