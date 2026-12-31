@@ -22,6 +22,7 @@ import { useKaraoke } from "../store/karaoke";
 import { sections, useNav, type Route } from "../store/nav";
 import { useRoomStage } from "../store/roomStage";
 import { ClosingWithRoom } from "./ClosingWithRoom";
+import { DropFiles } from "./DropFiles";
 import { openExternal, osPlatform } from "./native";
 import { SHORTCUTS, keysOf, useShortcutHelp } from "./shortcuts";
 import { WindowControls } from "./WindowControls";
@@ -206,6 +207,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {!(singing && whole) && <WindowControls />}
       <ShortcutHelp />
       <ClosingWithRoom />
+      <DropFiles singing={singing} />
       <ToastRegion high={inRoom} />
     </div>
   );

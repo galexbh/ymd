@@ -664,6 +664,7 @@
     "clearMissing": "Clear missing ({{count}})",
     "add": {
       "action": "Add files",
+      "drop": "Drop to add to the Catalog",
       "added_one": "{{count}} file added",
       "added_other": "{{count}} files added",
       "already_one": "It was already in the catalog",

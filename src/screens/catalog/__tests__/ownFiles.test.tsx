@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { calls, choose, openMore, renderApp } from "../../../app/__tests__/harness";
 import { api } from "../../../ipc/commands";
 import type { MockBackendOptions } from "../../../ipc/mock";
+import type { PickedFile } from "../../../ipc/mock/fixtures";
 import type { HistoryItem } from "../../../ipc/types";
+import { useHistory } from "../../../store/history";
+import { useKaraoke } from "../../../store/karaoke";
 import { useNav } from "../../../store/nav";
 import { useToasts } from "../../../ui";
 
@@ -327,6 +330,137 @@ describe("Cantar", () => {
     await app.user.click(close);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(calls(app.be, "karaoke_prepare")).toEqual([]);
+  });
+});
+
+describe("files that are dropped on the window", () => {
+  const signal = () => screen.queryByText("Suelta para agregar al Catálogo");
+  const rows = () => screen.queryAllByTestId(/^catalog-row-/).map((r) => r.textContent);
+  const songs = [{ name: "Ensayo.mp3" }, { name: "foto.jpg", refused: "not_media" as const }];
+
+  /** Files are dragged over the window, or not any more. */
+  const drag = (be: App["be"], over = true) => act(async () => be.dragFiles(over));
+  const drop = (be: App["be"], files: PickedFile[] = songs) => act(async () => be.dropFiles(files));
+  /** Nothing is said nor changes, and what was dropped is not added later. */
+  async function isIgnored({ be }: Pick<App, "be">) {
+    const before = [useNav.getState().route, useNav.getState().seq];
+    const { length } = be.snapshot().history;
+    await drag(be);
+    expect(signal()).toBeNull();
+    await drop(be);
+    expect([useNav.getState().route, useNav.getState().seq]).toEqual(before);
+    expect(useToasts.getState().toasts).toEqual([]);
+    expect(calls(be, "files_add_dropped")).toEqual([]);
+    expect(await api.filesAddDropped()).toEqual({ items: [], already: [], refused: [] });
+    expect(be.snapshot().history).toHaveLength(length);
+  }
+
+  it("are added as with the button, and the Catálogo opens", async () => {
+    const { be } = await renderApp({ route: "settings" });
+    await drag(be);
+    expect(signal()).toBeVisible();
+    await drop(be);
+    expect(signal()).toBeNull();
+    expect(useNav.getState().route).toBe("catalog");
+    expect(screen.getByRole("heading", { name: "Catálogo" })).toHaveFocus();
+    expect(calls(be, "files_add_dropped").map((c) => c.args)).toEqual([{}]);
+    await waitFor(() => expect(rows()[0]).toContain("Ensayo"));
+    expect(screen.getByText("1 archivo agregado")).toBeVisible();
+    expect(screen.getByText("foto.jpg no es un audio ni un video.")).toBeVisible();
+  });
+
+  it("show whatever was being looked for in the Catálogo", async () => {
+    const { be, user } = await renderApp({ route: "catalog" });
+    const search = screen.getByRole("searchbox", { name: "Buscar en el catálogo" });
+    await user.type(search, "volcanes");
+    await waitFor(() => expect(useHistory.getState().search).toBe("volcanes"));
+    await drop(be);
+    await waitFor(() => expect(rows()[0]).toContain("Ensayo"));
+    expect(search).toHaveValue("");
+  });
+
+  it("can be taken out of the window", async () => {
+    const { be } = await renderApp();
+    await drag(be);
+    expect(signal()).toBeVisible();
+    await drag(be, false);
+    expect(signal()).toBeNull();
+    expect(useNav.getState().route).toBe("receive");
+  });
+
+  it("are all added when some come while others are read", async () => {
+    const { be } = await renderApp({ route: "catalog", seedHistory: false });
+    const button = () => screen.getByRole("button", { name: "Agregar archivos" });
+    const real = api.filesAddDropped;
+    let read = () => {};
+    const slow = new Promise<void>((resolve) => (read = resolve));
+    vi.spyOn(api, "filesAddDropped").mockImplementationOnce(async () => {
+      const added = await real();
+      await slow;
+      return added;
+    });
+    await drop(be, [{ name: "Una.mp3" }, { name: "foto.jpg", refused: "not_media" }]);
+    expect(button()).toBeDisabled();
+    await drop(be, [{ name: "Otra.mp3" }, { name: "clase.mp4", refused: "file_damaged" }]);
+    // The first ones are not over yet.
+    expect(button()).toBeDisabled();
+    await act(async () => read());
+    expect(button()).toBeEnabled();
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    // What is said of some does not hide what is said of the others.
+    expect(screen.getByText("clase.mp4 está dañado o incompleto.")).toBeVisible();
+    expect(screen.getByText("foto.jpg no es un audio ni un video.")).toBeVisible();
+    // With the next ones, both are old.
+    await drop(be, [{ name: "La última.mp3" }]);
+    expect(screen.queryByText(/clase.mp4|foto.jpg/)).toBeNull();
+  });
+
+  it("offer to install ffmpeg when there is none", async () => {
+    const { be } = await renderApp();
+    await act(() => api.depsRemove("ffmpeg"));
+    await drop(be);
+    expect(screen.getByRole("button", { name: "Instalar ffmpeg" })).toBeVisible();
+    expect(useNav.getState().route).toBe("catalog");
+  });
+
+  it("are forgotten while a question waits for its answer", async () => {
+    const app = await renderApp({ route: "catalog" });
+    await app.user.click(screen.getByRole("button", { name: "Vaciar catálogo" }));
+    await isIgnored(app);
+    expect(screen.getByRole("dialog", { name: "¿Vaciar el catálogo?" })).toBeVisible();
+    // Then they can.
+    await app.user.click(screen.getByRole("button", { name: "Cancelar" }));
+    await drag(app.be);
+    expect(signal()).toBeVisible();
+  });
+
+  it("are forgotten in the first steps with ymd, and nowhere else", async () => {
+    const app = await renderApp({ settings: { language: "es", onboarded: false } });
+    expect(screen.getByTestId("onboarding")).toBeVisible();
+    await isIgnored(app);
+    act(() => useNav.getState().navigate("settings"));
+    await drag(app.be);
+    expect(signal()).toBeVisible();
+  });
+
+  it("are forgotten while somebody sings", async () => {
+    const app = await renderApp({ karaoke: "songs", route: "karaoke" });
+    const [song] = useKaraoke.getState().songs!;
+    act(() => useNav.getState().openSong("sing", song.itemId));
+    await app.tick(0);
+    await isIgnored(app);
+    // The song is over with the files still over the window.
+    await drag(app.be);
+    act(() => useNav.getState().openSong("lyrics", song.itemId));
+    expect(signal()).toBeVisible();
+  });
+
+  it("say nothing of a link or a text", async () => {
+    const { be } = await renderApp();
+    await drop(be, []);
+    expect(useNav.getState().route).toBe("receive");
+    expect(calls(be, "files_add_dropped")).toEqual([]);
+    expect(calls(be, "files_forget_dropped")).toEqual([]);
   });
 });
 

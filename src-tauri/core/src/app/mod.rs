@@ -48,6 +48,7 @@ pub struct App {
     /// The server of the rooms of the person.
     pub cloud: Arc<Cloud>,
     pub rooms: Arc<Rooms>,
+    dropped: own::Dropped,
 }
 
 impl App {
@@ -89,6 +90,7 @@ impl App {
             telegram,
             cloud,
             rooms,
+            dropped: own::Dropped::default(),
             core,
         })
     }

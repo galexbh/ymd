@@ -4,10 +4,10 @@
 use crate::model::{
     CmdResult, DepProgress, DepsReport, Job, JobId, KaraokePrep, QueueSchedule, Room, RoomServer,
     SeparationJob, SingState, SingVoice, SoundCheck, TelegramSend, TelegramStatus, TranscriptJob,
-    EVT_CLOSING_WITH_ROOM, EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS, EVT_FULL_SCREEN,
-    EVT_HIDDEN_TO_TRAY, EVT_JOB_REMOVED, EVT_JOB_UPDATE, EVT_KARAOKE_CHECK, EVT_KARAOKE_PREP,
-    EVT_KARAOKE_SING, EVT_KARAOKE_SONGS, EVT_KARAOKE_VOICE, EVT_OPEN_URL, EVT_QUEUE_SCHEDULE,
-    EVT_ROOM_SERVER, EVT_ROOM_UPDATE, EVT_SEPARATION_UPDATE, EVT_TELEGRAM_SEND,
+    EVT_CLOSING_WITH_ROOM, EVT_DEPS_CHANGED, EVT_DEPS_PROGRESS, EVT_FILES_DROPPED, EVT_FILES_OVER,
+    EVT_FULL_SCREEN, EVT_HIDDEN_TO_TRAY, EVT_JOB_REMOVED, EVT_JOB_UPDATE, EVT_KARAOKE_CHECK,
+    EVT_KARAOKE_PREP, EVT_KARAOKE_SING, EVT_KARAOKE_SONGS, EVT_KARAOKE_VOICE, EVT_OPEN_URL,
+    EVT_QUEUE_SCHEDULE, EVT_ROOM_SERVER, EVT_ROOM_UPDATE, EVT_SEPARATION_UPDATE, EVT_TELEGRAM_SEND,
     EVT_TELEGRAM_STATUS, EVT_TRANSCRIPT_UPDATE,
 };
 use serde::Serialize;
@@ -54,6 +54,8 @@ pub enum Event<'a> {
     HiddenToTray,
     ClosingWithRoom,
     FullScreen(bool),
+    FilesOver(bool),
+    FilesDropped,
 }
 
 impl Event<'_> {
@@ -79,6 +81,8 @@ impl Event<'_> {
             Self::HiddenToTray => EVT_HIDDEN_TO_TRAY,
             Self::ClosingWithRoom => EVT_CLOSING_WITH_ROOM,
             Self::FullScreen(_) => EVT_FULL_SCREEN,
+            Self::FilesOver(_) => EVT_FILES_OVER,
+            Self::FilesDropped => EVT_FILES_DROPPED,
         }
     }
 }
@@ -102,7 +106,7 @@ mod tests {
         );
         assert_eq!(to_value(Event::FullScreen(true)).unwrap(), json!(true));
         // What Tauri sends for `()`.
-        for event in [Event::OpenUrl, Event::KaraokeSongs] {
+        for event in [Event::OpenUrl, Event::KaraokeSongs, Event::FilesDropped] {
             assert_eq!(to_value(event).unwrap(), to_value(()).unwrap());
         }
     }

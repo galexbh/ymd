@@ -6,7 +6,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ### Novedades
 
-- **Catálogo**: agrega audios y videos que ya tienes, con **Agregar archivos**, y úsalos como los que descargas: transcribir, traducir, separar la voz, cantar y enviar a Telegram. ymd solo anota dónde están: no los mueve, copia ni borra. Los resultados quedan junto al original.
+- **Catálogo**: agrega audios y videos que ya tienes, con **Agregar archivos** o soltándolos en la ventana, y úsalos como los que descargas: transcribir, traducir, separar la voz, cantar y enviar a Telegram. ymd solo anota dónde están: no los mueve, copia ni borra. Los resultados quedan junto al original.
 
 ### Cambios
 

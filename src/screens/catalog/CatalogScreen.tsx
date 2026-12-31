@@ -64,12 +64,11 @@ import {
   formatEta,
   formatFiledDate,
   formatPercent,
-  useToasts,
   type MenuItem,
 } from "../../ui";
 import { currentLocale } from "../../i18n";
 import { openItem, showInFolder } from "../../app/native";
-import { toCommandError } from "../../ipc/commands";
+import { api } from "../../ipc/commands";
 import { PAGE_SIZE, useHistory } from "../../store/history";
 import { useNav } from "../../store/nav";
 import { useReceive } from "../../store/receive";
@@ -86,7 +85,7 @@ import screen from "../shared/screen.module.css";
 import { PrepareDialog } from "../karaoke/PrepareDialog";
 import { PrepNotice } from "../karaoke/PrepNotice";
 import { focusUrlField } from "../receive/ingest";
-import { tellAdded } from "./added";
+import { useAddFiles } from "./added";
 import { AddonNotice, ConflictNotice, InCatalogNotice } from "./Notices";
 import { SeparateDialog } from "./SeparateDialog";
 import { SeparationNotice } from "./SeparationNotice";
@@ -113,30 +112,20 @@ export function CatalogScreen() {
     const id = setTimeout(() => useHistory.getState().setSearch(query), 250);
     return () => clearTimeout(id);
   }, [query]);
+  // What is added shows, whatever was being looked for.
+  useEffect(
+    () =>
+      useHistory.subscribe((now, was) => {
+        if (now.adding < was.adding) setQuery(now.search);
+      }),
+    [],
+  );
 
   const missingOnly = confirm === "missing";
   const filtered = !!h.search.trim() || h.kind !== null;
   const isEmpty = h.status === "ready" && h.items.length === 0 && !filtered;
 
-  const fixes = useErrorFixes();
-  const addFiles = async () => {
-    asked.current = true;
-    try {
-      const added = await h.addFiles();
-      if (!added) return;
-      setQuery(useHistory.getState().search);
-      tellAdded(t, added);
-    } catch (e) {
-      const { code, detail } = toCommandError(e);
-      const isMissing = code === "ffmpeg_missing";
-      useToasts.getState().push({
-        tone: "error",
-        title: t(isMissing ? "error.ffmpeg_missing.title" : "catalog.add.failed"),
-        body: isMissing ? t("error.ffmpeg_missing.action") : detail,
-        actions: isMissing ? fixes(code) : undefined,
-      });
-    }
-  };
+  const add = useAddFiles();
   // Nobody can press it while it works, and with the first file it goes from the card to the header:
   // the focus stays on it.
   const addRef = useRef<HTMLButtonElement>(null);
@@ -150,9 +139,12 @@ export function CatalogScreen() {
     <Button
       ref={addRef}
       leadingIcon={FilePlus}
-      loading={h.adding}
+      loading={h.adding > 0}
       data-testid="catalog-add"
-      onClick={() => void addFiles()}
+      onClick={() => {
+        asked.current = true;
+        void add(api.filesAdd);
+      }}
     >
       {t("catalog.add.action")}
     </Button>

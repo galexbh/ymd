@@ -1464,3 +1464,7 @@ export const EVT_HIDDEN_TO_TRAY = "app://hidden-to-tray";
 export const EVT_CLOSING_WITH_ROOM = "app://closing-with-room";
 /** The window begins or stops taking the whole screen, whoever asked for it; payload `boolean`. */
 export const EVT_FULL_SCREEN = "app://full-screen";
+/** Files are dragged over the window, or not any more; payload `boolean`. Nothing of which ones. */
+export const EVT_FILES_OVER = "files://over";
+/** Files that were dropped on the window are waiting (`files_add_dropped`); no payload. */
+export const EVT_FILES_DROPPED = "files://dropped";

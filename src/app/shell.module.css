@@ -110,6 +110,40 @@
   transform: scaleX(-1);
 }
 
+/* ───────── files dragged over the window ───────── */
+.drop {
+  position: fixed;
+  /* clear of the title and of the window buttons */
+  inset: var(--space-1);
+  z-index: var(--z-toast);
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-md);
+  pointer-events: none;
+  animation: appear var(--dur-fast) var(--ease-out);
+}
+/* over whatever is on screen, as the bar of Registro */
+.dropNote {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: calc(100% - var(--space-8));
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-full);
+  background: var(--glass-bar);
+  font-weight: var(--weight-medium);
+}
+.dropNote svg {
+  flex: none;
+  color: var(--accent);
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
 /* ───────── rail: a floating glass panel ───────── */
 .rail {
   z-index: var(--z-rail);

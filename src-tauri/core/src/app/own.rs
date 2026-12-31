@@ -1,7 +1,7 @@
 //! The files of the person: a sound or a video that they already have becomes an entry of the
 //! catalog. ymd only notes where it is: it does not move, copy, rename or delete it.
 
-use super::{blocking, App};
+use super::{blocking, App, Event};
 use crate::addon::media::{self, About};
 use crate::addon::Stop;
 use crate::deps::Tools;
@@ -12,6 +12,7 @@ use std::fs::Metadata;
 use std::future::Future;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf, Prefix};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// How many files are added at once. The window says it (`too_many_files`).
@@ -19,7 +20,47 @@ pub const MOST: usize = 50;
 /// Characters of a title.
 const TITLE_CHARS: usize = 256;
 
+/// What was dropped on the window waits here until its page asks for it, or says that it can't be
+/// now. What is dropped next takes its place.
+#[derive(Default)]
+pub struct Dropped(Mutex<Vec<PathBuf>>);
+
+impl Dropped {
+    fn replace(&self, files: Vec<PathBuf>) -> Vec<PathBuf> {
+        let mut waiting = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::replace(&mut *waiting, files)
+    }
+}
+
 impl App {
+    /// Something is dragged over the window, or nothing any more. Its page only knows whether there
+    /// are files: a link of the browser is none, and on Linux it comes among the paths as it is.
+    pub fn files_over(&self, paths: &[PathBuf]) {
+        let some = paths.iter().any(|path| path.is_absolute());
+        self.core.shell.emit(Event::FilesOver(some));
+    }
+
+    /// Something was dropped on the window. Its page asks for the files without knowing which ones.
+    pub fn files_dropped(&self, paths: &[PathBuf]) {
+        let files = paths.iter().filter(|path| path.is_absolute());
+        let files: Vec<_> = files.cloned().collect();
+        let some = !files.is_empty();
+        self.dropped.replace(files);
+        self.core.shell.emit(Event::FilesOver(false));
+        if some {
+            self.core.shell.emit(Event::FilesDropped);
+        }
+    }
+
+    /// Adds what was dropped the last time to the catalog, once.
+    pub async fn add_dropped(&self) -> CmdResult<FilesAdded> {
+        self.add_files(self.dropped.replace(Vec::new())).await
+    }
+
+    pub fn forget_dropped(&self) {
+        self.dropped.replace(Vec::new());
+    }
+
     /// «Agregar archivos»: adds the ones that `ask` brings, or `None` if it brings nothing. Without
     /// FFmpeg nobody can tell what they are, so it does not ask.
     pub async fn add_picked(

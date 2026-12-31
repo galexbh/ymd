@@ -3,7 +3,9 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, PhysicalSize, Runtime, Window, WindowEvent};
+use tauri::{
+    AppHandle, DragDropEvent, Emitter, Manager, PhysicalSize, Runtime, Window, WindowEvent,
+};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use ymd_core::app::{App, Event, Shell};
 use ymd_core::model::{CmdResult, CommandError};
@@ -133,10 +135,25 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             in_view(window.is_visible(), window.is_minimized())
         }
         WindowEvent::Destroyed => false,
+        WindowEvent::DragDrop(drag) => return dragged(window, drag),
         _ => return,
     };
     if let Some(state) = window.try_state::<Arc<App>>() {
         state.karaoke.in_view(seen);
+    }
+}
+
+/// Files that somebody drags over the window, or drops on it. Which ones, only ymd knows.
+fn dragged(window: &Window, drag: &DragDropEvent) {
+    let Some(app) = window.try_state::<Arc<App>>() else {
+        return;
+    };
+    match drag {
+        DragDropEvent::Enter { paths, .. } => app.files_over(paths),
+        DragDropEvent::Drop { paths, .. } => app.files_dropped(paths),
+        DragDropEvent::Leave => app.files_over(&[]),
+        // Where they are, many times a second.
+        _ => {}
     }
 }
 

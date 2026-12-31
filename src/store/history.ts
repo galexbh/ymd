@@ -15,8 +15,9 @@ interface HistoryState {
   missing: number;
   status: "idle" | "loading" | "ready" | "error";
   error: CommandError | null;
-  /** the person is choosing files of theirs, or ymd is reading them */
-  adding: boolean;
+  /** how many times the person is choosing files of theirs, or ymd is reading them: some can be
+   * dropped while others are read */
+  adding: number;
   setSearch: (s: string) => void;
   setKind: (k: MediaKind | null) => void;
   setPage: (p: number) => void;
@@ -24,8 +25,8 @@ interface HistoryState {
   remove: (id: number) => Promise<void>;
   clearAll: () => Promise<void>;
   clearMissing: () => Promise<void>;
-  /** Asks for files of the person and adds them, and shows them: null when they choose none. */
-  addFiles: () => Promise<FilesAdded | null>;
+  /** Adds the files of the person that `ask` brings, and shows them: null when they choose none. */
+  addFiles: (ask: () => Promise<FilesAdded | null>) => Promise<FilesAdded | null>;
 }
 
 let token = 0;
@@ -39,7 +40,7 @@ export const useHistory = create<HistoryState>((set, get) => ({
   missing: 0,
   status: "idle",
   error: null,
-  adding: false,
+  adding: 0,
 
   setSearch: (search) => {
     set({ search, page: 0 });
@@ -98,10 +99,10 @@ export const useHistory = create<HistoryState>((set, get) => ({
     await get().refresh();
   },
 
-  addFiles: async () => {
-    set({ adding: true });
+  addFiles: async (ask) => {
+    set({ adding: get().adding + 1 });
     try {
-      const added = await api.filesAdd();
+      const added = await ask();
       if (!added) return null;
       const { items, already } = added;
       const [found, ...others] = already;
@@ -110,7 +111,7 @@ export const useHistory = create<HistoryState>((set, get) => ({
       void get().refresh();
       return added;
     } finally {
-      set({ adding: false });
+      set({ adding: get().adding - 1 });
     }
   },
 }));
@@ -126,6 +127,6 @@ export function resetHistoryStore() {
     missing: 0,
     status: "idle",
     error: null,
-    adding: false,
+    adding: 0,
   });
 }
