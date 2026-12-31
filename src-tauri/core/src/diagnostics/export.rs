@@ -32,6 +32,8 @@ pub struct InfoInput<'a> {
     pub locale: Option<String>,
     pub settings: &'a Settings,
     pub deps: Option<&'a DepsReport>,
+    /// How many there are. Their names are of the person.
+    pub albums: Option<u64>,
 }
 
 fn cookie_kind(c: &CookieSource) -> &'static str {
@@ -146,6 +148,9 @@ pub fn info_text(i: &InfoInput) -> String {
     for (k, v) in rows {
         let _ = writeln!(out, "  {k:<22}{v}");
     }
+    let _ = writeln!(out);
+    let albums = i.albums.map_or_else(|| "unknown".into(), |n| n.to_string());
+    let _ = writeln!(out, "Albums in the catalog: {albums}");
     let _ = writeln!(out);
     let _ = writeln!(
         out,
@@ -273,6 +278,7 @@ mod tests {
             locale: Some("es-HN".into()),
             settings: &settings(),
             deps: Some(&report()),
+            albums: Some(3),
         })
     }
 
@@ -312,6 +318,7 @@ mod tests {
             locale: None,
             settings: &s,
             deps: None,
+            albums: None,
         });
         for want in [
             "proxy                 set",
@@ -338,6 +345,7 @@ mod tests {
             "JS runtime: node 24.21.0 (installed by ymd)",
             "cookie source         browser",
             "speed limit (MB/s)    none",
+            "Albums in the catalog: 3",
             "custom tools folder   true",
             "custom file name      true",
         ] {

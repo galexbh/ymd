@@ -153,6 +153,22 @@
       "title": "El disco del archivo no responde",
       "action": "Comprueba que esté conectado y vuelve a intentarlo."
     },
+    "album_name_invalid": {
+      "title": "Escribe un nombre",
+      "action": "El nombre de un álbum tiene entre 1 y 60 caracteres."
+    },
+    "album_name_taken": {
+      "title": "Ya hay un álbum con ese nombre",
+      "action": "Elige otro nombre."
+    },
+    "album_gone": {
+      "title": "Ese álbum ya no existe",
+      "action": "Elige otro álbum."
+    },
+    "too_many_albums": {
+      "title": "No caben más álbumes",
+      "action": "Borra uno para crear otro."
+    },
     "transcriber_missing": {
       "title": "Falta el Transcriptor",
       "action": "Instálalo en Add-ons y vuelve a transcribir el archivo."
@@ -690,6 +706,38 @@
         "disk_unreachable_other": "El disco no responde: no se pudieron leer {{names}}.",
         "unknown_one": "No se pudo leer {{names}}.",
         "unknown_other": "No se pudieron leer {{names}}."
+      }
+    },
+    "album": {
+      "list": "Álbumes",
+      "new": "Nuevo álbum",
+      "all": "Ver todos",
+      "allNamed": "Ver todos los álbumes",
+      "search": "Buscar un álbum",
+      "none": "Ningún álbum coincide.",
+      "back": "Todo el catálogo",
+      "files_one": "{{count}} archivo",
+      "files_other": "{{count}} archivos",
+      "about_one": "{{count}} archivo. Sigue en su carpeta.",
+      "about_other": "{{count}} archivos. Siguen en su carpeta.",
+      "aboutEmpty": "Todavía no tiene archivos.",
+      "name": "Nombre",
+      "create": "Crear",
+      "save": "Guardar",
+      "created": "Álbum creado: {{name}}",
+      "how": "Agrega archivos desde el menú ⋯ de su fila.",
+      "rename": "Cambiar nombre",
+      "delete": "Borrar álbum",
+      "add": "Agregar a un álbum",
+      "remove": "Quitar de este álbum",
+      "stays": "El archivo no se mueve de su carpeta.",
+      "confirm": {
+        "title": "¿Borrar «{{name}}»?",
+        "body": "Sus archivos se quedan en el catálogo y en tus carpetas."
+      },
+      "empty": {
+        "title": "Este álbum está vacío",
+        "body": "Agrega archivos desde el menú ⋯ de su fila en el catálogo."
       }
     },
     "pages": "Páginas del catálogo",

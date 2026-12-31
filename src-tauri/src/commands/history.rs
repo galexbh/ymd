@@ -3,8 +3,10 @@ use std::path::PathBuf;
 use tauri::WebviewWindow;
 use tauri_plugin_dialog::DialogExt;
 use ymd_core::addon::media::EXTENSIONS;
+use ymd_core::history::albums::AlbumName;
 use ymd_core::model::{
-    CmdResult, CommandError, FilesAdded, HistoryPage, HistoryQuery, MediaRef, OwnedItem,
+    Album, AlbumItemsChange, CmdResult, CommandError, FilesAdded, HistoryPage, HistoryQuery,
+    MediaRef, OwnedItem,
 };
 
 #[tauri::command]
@@ -40,6 +42,37 @@ pub async fn history_clear_missing(state: State<'_>) -> CmdResult<()> {
 pub async fn history_owned(state: State<'_>, videos: Vec<MediaRef>) -> CmdResult<Vec<OwnedItem>> {
     let h = state.core.history.clone();
     blocking(move || h.owned(&videos)).await
+}
+
+#[tauri::command]
+pub async fn albums_list(state: State<'_>) -> CmdResult<Vec<Album>> {
+    let h = state.core.history.clone();
+    blocking(move || h.albums()).await
+}
+
+#[tauri::command]
+pub async fn album_create(state: State<'_>, name: String) -> CmdResult<Album> {
+    let h = state.core.history.clone();
+    blocking(move || h.create_album(&AlbumName::new(&name)?)).await
+}
+
+#[tauri::command]
+pub async fn album_rename(state: State<'_>, id: i64, name: String) -> CmdResult<()> {
+    let h = state.core.history.clone();
+    blocking(move || h.rename_album(id, &AlbumName::new(&name)?)).await
+}
+
+/// Its entries stay in the catalog, and no file is touched.
+#[tauri::command]
+pub async fn album_delete(state: State<'_>, id: i64) -> CmdResult<()> {
+    let h = state.core.history.clone();
+    blocking(move || h.delete_album(id)).await
+}
+
+#[tauri::command]
+pub async fn album_items_change(state: State<'_>, change: AlbumItemsChange) -> CmdResult<()> {
+    let h = state.core.history.clone();
+    blocking(move || h.change_album_items(&change)).await
 }
 
 /// «Agregar archivos»: asks for sounds and videos of the person, and adds them to the catalog. `None`

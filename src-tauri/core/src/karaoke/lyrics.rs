@@ -10,6 +10,7 @@ use crate::model::{
     CmdResult, CommandError, ErrorCode, LyricLine, LyricLineEdit, LyricWord, LyricsMarks,
     LyricsSource,
 };
+pub use crate::text::plain;
 use crate::transcribe::cues::{self, Cue};
 use std::time::Duration;
 
@@ -42,16 +43,6 @@ fn none() -> CommandError {
     CommandError::new(ErrorCode::NoLyrics, "there are no words in the lyrics")
 }
 
-/// Letters that take no room and turn the text around or hide in it. The two that join letters are
-/// not here: some languages need them.
-fn is_hidden(c: char) -> bool {
-    matches!(
-        c,
-        '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}'
-    ) || ('\u{202a}'..='\u{202e}').contains(&c)
-        || ('\u{2060}'..='\u{206f}').contains(&c)
-}
-
 /// A line as it is sung: its words with a space between them. What goes in brackets is not sung,
 /// be it `[Chorus]` or the time of the line.
 pub fn clean(line: &str) -> String {
@@ -70,19 +61,6 @@ pub fn clean(line: &str) -> String {
     }
     text.push_str(rest);
     plain(&text.replace(['♪', '♫'], " "))
-}
-
-/// A text in one line, with nothing in it that cannot be seen and a space between its words.
-pub fn plain(text: &str) -> String {
-    let seen = |word: &&str| word.contains(|c| !matches!(c, '\u{200c}' | '\u{200d}'));
-    text.chars()
-        .filter(|c| !is_hidden(*c))
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect::<String>()
-        .split_whitespace()
-        .filter(seen)
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// Whether they can be worked with: not too much, whoever they come from, and at least one word.

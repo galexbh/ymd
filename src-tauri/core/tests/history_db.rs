@@ -2,8 +2,9 @@
 
 use pretty_assertions::assert_eq;
 use std::path::Path;
+use ymd_core::history::albums::AlbumName;
 use ymd_core::history::songs::{Lyrics, Song};
-use ymd_core::history::{History, Newer, SCHEMA_VERSION};
+use ymd_core::history::{History, Newer, Noted, Own, SCHEMA_VERSION};
 use ymd_core::model::*;
 use ymd_core::settings::builtin_presets;
 use ymd_core::ytdlp::progress::SavedFile;
@@ -44,6 +45,7 @@ fn q(search: Option<&str>, kind: Option<MediaKind>, limit: u32, offset: u32) -> 
     HistoryQuery {
         search: search.map(Into::into),
         kind,
+        album: None,
         limit,
         offset,
     }
@@ -1188,6 +1190,11 @@ fn a_song_stays_when_its_file_is_downloaded_again() {
 }
 
 /// A catalog of ymd 0.19 and earlier has everything but the songs.
+/// Leaves a new database without what v10 added.
+const BEFORE_ALBUMS: &str = "DROP TRIGGER entries_leave_their_albums; DROP TABLE album_items;
+    DROP TABLE albums; ALTER TABLE pending_jobs DROP COLUMN album_id;
+    ALTER TABLE pending_jobs DROP COLUMN album_name;";
+
 #[test]
 fn migrates_a_v6_database_and_keeps_its_entries() {
     let dir = tempfile::tempdir().unwrap();
@@ -1203,6 +1210,7 @@ fn migrates_a_v6_database_and_keeps_its_entries() {
     let conn = rusqlite::Connection::open(&path).unwrap();
     let back =
         "DROP TRIGGER songs_leave_with_their_entry; DROP TABLE songs; PRAGMA user_version = 6;";
+    conn.execute_batch(BEFORE_ALBUMS).unwrap();
     conn.execute_batch(back).unwrap();
     drop(conn);
 
@@ -1229,6 +1237,7 @@ fn migrates_a_v7_database_and_keeps_its_songs() {
     let conn = rusqlite::Connection::open(&path).unwrap();
     let back = "ALTER TABLE songs DROP COLUMN best; ALTER TABLE songs DROP COLUMN has_voice;
                 PRAGMA user_version = 7;";
+    conn.execute_batch(BEFORE_ALBUMS).unwrap();
     conn.execute_batch(back).unwrap();
     drop(conn);
 
@@ -1348,4 +1357,169 @@ fn a_catalog_of_a_newer_ymd_is_left_as_it_is() {
     assert!(left
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .all(|name| !name.contains(".bak-")));
+}
+
+// ───────────── albums ─────────────
+
+fn album(h: &History, name: &str, items: &[i64]) -> i64 {
+    let id = h.create_album(&AlbumName::new(name).unwrap()).unwrap().id;
+    let change = AlbumItemsChange {
+        item_ids: items.into(),
+        add: vec![id],
+        remove: vec![],
+    };
+    h.change_album_items(&change).unwrap();
+    id
+}
+
+/// `(name, how many entries)`.
+fn albums(h: &History) -> Vec<(String, u64)> {
+    let albums = h.albums().unwrap().into_iter();
+    albums.map(|album| (album.name, album.count)).collect()
+}
+
+fn first(h: &History) -> HistoryItem {
+    h.query(&q(None, None, 1, 0)).unwrap().items.remove(0)
+}
+
+/// F2.
+#[test]
+fn an_album_filters_with_the_rest() {
+    let h = seeded();
+    let [sale, talk, song, slash] = [2, 3, 4, 5].map(|n| h.saved_by(n).unwrap().unwrap());
+    let mixed = album(&h, "Mezcla", &[sale, talk, song, slash]);
+    let other = album(&h, "Otro", &[song]);
+    let of = |album: i64, search: Option<&str>, kind: Option<MediaKind>, limit, offset| {
+        let page = h.query(&HistoryQuery {
+            album: Some(album),
+            ..q(search, kind, limit, offset)
+        });
+        let page = page.unwrap();
+        let titles = titles(&page).into_iter().map(String::from);
+        (titles.collect::<Vec<_>>(), page.total)
+    };
+    let all = [
+        "Back\\slash",
+        "Canción ÁRBOL",
+        "snake_case talk",
+        "50% off sale",
+    ];
+    let some = |titles: &[&str], total: u64| {
+        let titles = titles.iter().map(|title| title.to_string());
+        (titles.collect::<Vec<_>>(), total)
+    };
+    assert_eq!(of(mixed, None, None, 50, 0), some(&all, 4));
+    assert_eq!(of(mixed, None, None, 2, 2), some(&all[2..], 4));
+    // «5000 off» and «snakeXcase» are not in it.
+    assert_eq!(of(mixed, Some("off"), None, 50, 0), some(&all[3..], 1));
+    let audio = Some(MediaKind::Audio);
+    assert_eq!(of(mixed, None, audio, 50, 0), some(&all[..2], 2));
+    assert_eq!(of(mixed, Some("árbol"), audio, 50, 0), some(&all[1..2], 1));
+    assert_eq!(of(mixed, Some("árbol"), Some(MediaKind::Video), 50, 0).1, 0);
+    assert_eq!(of(other, None, None, 50, 0), some(&all[1..2], 1));
+    // One that is not there has nothing.
+    assert_eq!(of(99, None, None, 50, 0), some(&[], 0));
+
+    let page = h.query(&q(None, None, 50, 0)).unwrap();
+    let of_each: Vec<_> = page.items.iter().map(|item| &*item.albums).collect();
+    let (one, two) = (&[mixed][..], &[mixed, other][..]);
+    assert_eq!(of_each, [&[], &[], one, two, one, one, &[]]);
+}
+
+/// F5.
+#[test]
+fn deleting_an_album_keeps_its_entries() {
+    let h = seeded();
+    let id = first(&h).id;
+    let (gone, stays) = (album(&h, "Una", &[id]), album(&h, "Dos", &[id]));
+    h.delete_album(gone).unwrap();
+    assert_eq!(h.query(&q(None, None, 50, 0)).unwrap().total, 7);
+    assert_eq!(first(&h).albums, [stays]);
+    // The next one does not get what was in it.
+    let next = album(&h, "Una", &[]);
+    assert_ne!(next, gone);
+    assert_eq!(albums(&h), [("Dos".into(), 1), ("Una".into(), 0)]);
+}
+
+/// F10: also what the song of an entry does not outlive, as a file that nobody knows what video is.
+#[test]
+fn downloading_again_keeps_the_albums() {
+    let h = seeded();
+    let old = h.saved_by(3).unwrap().unwrap();
+    let ids = [album(&h, "Una", &[old]), album(&h, "Dos", &[old])];
+    let again = job(20, Some("Talk"), Some("/out/snake.mp4"), MediaKind::Video);
+    record(&h, &again, &preset()).unwrap();
+    let new = first(&h);
+    assert_ne!(new.id, old);
+    assert_eq!((&*new.title, &*new.albums), ("Talk", &ids[..]));
+    assert_eq!(albums(&h), [("Dos".into(), 1), ("Una".into(), 1)]);
+    // Another file takes nothing of it.
+    let other = job(21, Some("Other"), Some("/out/other.mp4"), MediaKind::Video);
+    record(&h, &other, &preset()).unwrap();
+    assert_eq!(first(&h).albums, [0; 0]);
+
+    // Neither does adding it by hand: it is there already.
+    let own = Own {
+        filepath: "/out/snake.mp4".into(),
+        title: "Talk".into(),
+        kind: MediaKind::Video,
+        size: 1,
+    };
+    let noted = h.add_own(&[own]).unwrap().remove(0);
+    let Noted::Already(there) = noted else {
+        panic!("{noted:?}")
+    };
+    assert_eq!((there.id, &*there.albums), (new.id, &ids[..]));
+}
+
+/// F10: a section has no song, and it is as much of its albums as any other.
+#[test]
+fn a_clip_keeps_its_albums() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = History::open_in_memory().unwrap();
+    let path = dir.path().join("a [0.01-0.09].mp3");
+    std::fs::write(&path, b"x").unwrap();
+    let download = |clip: Option<Clip>| {
+        let mut job = job(1, None, None, MediaKind::Audio);
+        job.clip = clip;
+        let file = saved(&path, "aaaaaaaaaaa");
+        h.record(&job, &preset(), &file).unwrap();
+        first(&h)
+    };
+    let part = Some(Clip {
+        start: 1.0,
+        end: 9.0,
+    });
+    let id = album(&h, "Una", &[download(part).id]);
+    assert_eq!(download(part).albums, [id]);
+    assert_eq!(download(None).albums, [id]);
+    // Whoever asks for it by its video is told too.
+    let known = h.owned(&[video(None, "aaaaaaaaaaa")]).unwrap();
+    assert_eq!(known[0].item.albums, [id]);
+    assert_eq!(download(part).albums, [id]);
+    assert_eq!(albums(&h), [("Una".into(), 1)]);
+}
+
+/// F13: whichever way it goes. The albums stay, because the person gave them their name.
+#[test]
+fn an_entry_leaves_its_albums() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = History::open_in_memory().unwrap();
+    let ids = [1, 2, 3].map(|n| {
+        let path = dir.path().join(format!("{n}.mp4"));
+        std::fs::write(&path, b"x").unwrap();
+        let job = job(n, Some("Una"), path.to_str(), MediaKind::Video);
+        record(&h, &job, &preset()).unwrap();
+        first(&h).id
+    });
+    album(&h, "Todo", &ids);
+    let count = |h: &History| albums(h)[0].1;
+    assert_eq!(count(&h), 3);
+    h.delete(ids[0]).unwrap();
+    assert_eq!(count(&h), 2);
+    std::fs::remove_file(dir.path().join("2.mp4")).unwrap();
+    h.clear_missing().unwrap();
+    assert_eq!(count(&h), 1);
+    h.clear().unwrap();
+    assert_eq!(albums(&h), [("Todo".into(), 0)]);
 }

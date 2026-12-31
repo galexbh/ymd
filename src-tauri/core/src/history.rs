@@ -16,12 +16,18 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
+pub mod albums;
 pub mod songs;
 
 pub const LIMIT_MIN: u32 = 1;
 pub const LIMIT_MAX: u32 = 500;
 /// Largest size (bytes) the WAL file is truncated back to after a checkpoint.
 pub const JOURNAL_SIZE_LIMIT: i64 = 4 * 1024 * 1024;
+/// How much of the catalog SQLite keeps in memory, if there is that much. With its own limit, 2 MB,
+/// a large catalog was read from the disk again in each query.
+const CACHE_KIB: i64 = 8 * 1024;
+/// From how many entries on it is worth looking for those of an album in the whole catalog.
+const MANY: i64 = 500;
 /// Unfinished downloads older than this are forgotten at start-up (row and partial files).
 pub const PENDING_MAX_AGE_DAYS: i64 = 14;
 
@@ -99,6 +105,27 @@ const MIGRATIONS: &[&str] = &[
     // v9: whether the original of a song has a voice. Nobody looked at it before, so those that
     // were already there have one, until they are prepared again.
     "ALTER TABLE songs ADD COLUMN has_voice INTEGER NOT NULL DEFAULT 1;",
+    // v10: the albums, and which entries are in each one. `name_key` is the name in lowercase, to
+    // compare them. An entry or an album that goes leaves no trace here, whoever deletes it. A
+    // download that is not over will remember its album, or the name of the one it makes.
+    "CREATE TABLE albums (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT NOT NULL,
+        name_key   TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE album_items (
+        album_id INTEGER NOT NULL,
+        item_id  INTEGER NOT NULL,
+        PRIMARY KEY (album_id, item_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX album_items_by_item ON album_items(item_id);
+    CREATE TRIGGER entries_leave_their_albums AFTER DELETE ON downloads
+        BEGIN DELETE FROM album_items WHERE item_id = OLD.id; END;
+    CREATE TRIGGER albums_leave_their_entries AFTER DELETE ON albums
+        BEGIN DELETE FROM album_items WHERE album_id = OLD.id; END;
+    ALTER TABLE pending_jobs ADD COLUMN album_id INTEGER;
+    ALTER TABLE pending_jobs ADD COLUMN album_name TEXT;",
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -184,6 +211,7 @@ impl History {
             [],
             |r| r.get(0),
         )?;
+        conn.pragma_update(None, "cache_size", -CACHE_KIB)?;
         Self::init(conn)
     }
 
@@ -406,7 +434,9 @@ impl History {
                 job.clip.is_some(),
             ],
         )?;
-        songs::replace_entries(&tx, filepath, tx.last_insert_rowid())?;
+        let id = tx.last_insert_rowid();
+        albums::inherit(&tx, filepath, id)?;
+        songs::replace_entries(&tx, filepath, id)?;
         tx.execute(
             "UPDATE last_number SET seq = MAX(seq, ?1)",
             [job.seq as i64],
@@ -461,7 +491,8 @@ impl History {
             item.exists = true;
             Ok((item, transcript, is_new))
         });
-        let items = items.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut items = items.collect::<rusqlite::Result<Vec<_>>>()?;
+        albums::fill(&tx, items.iter_mut().map(|(item, ..)| item))?;
         tx.commit()?;
         drop(conn);
         let noted = items.into_iter().map(|(mut item, transcript, is_new)| {
@@ -474,7 +505,8 @@ impl History {
         Ok(noted.collect())
     }
 
-    /// Search title/url/filepath (case-insensitive), filter by kind, newest first; fills `exists`.
+    /// Search title/url/filepath (case-insensitive), filter by kind and album, newest first; fills
+    /// `exists`.
     pub fn query(&self, q: &HistoryQuery) -> anyhow::Result<HistoryPage> {
         self.page(q, &mut Drives::default())
     }
@@ -490,22 +522,34 @@ impl History {
             .map(|s| format!("%{}%", escape_like(&s.to_lowercase())));
         let kind = q.kind.map(kind_str);
 
-        const WHERE: &str = "WHERE (?1 IS NULL OR haystack LIKE ?1 ESCAPE '\\')
-                               AND (?2 IS NULL OR kind = ?2)";
+        const FILTER: &str = "(?1 IS NULL OR haystack LIKE ?1 ESCAPE '\\')
+                              AND (?2 IS NULL OR kind = ?2)";
+        let of_album = "album_items JOIN downloads ON id = item_id WHERE album_id = ?3";
+        let all = "downloads WHERE ?3 IS NULL";
+        let from = q.album.map_or(all, |_| of_album);
         let conn = self.conn();
         let total: i64 = conn.query_row(
-            &format!("SELECT COUNT(*) FROM downloads {WHERE}"),
-            params![pattern, kind],
+            &format!("SELECT COUNT(*) FROM {from} AND {FILTER}"),
+            params![pattern, kind, q.album],
             |r| r.get(0),
         )?;
+        // With many in the album, a page is found sooner from the newest entry on.
+        let from = match q.album {
+            Some(_) if total > MANY => {
+                "downloads WHERE EXISTS
+                    (SELECT 1 FROM album_items WHERE album_id = ?3 AND item_id = id)"
+            }
+            _ => from,
+        };
         let mut stmt = conn.prepare(&format!(
-            "SELECT {ITEM_COLUMNS} FROM downloads {WHERE}
+            "SELECT {ITEM_COLUMNS} FROM {from} AND {FILTER}
              ORDER BY completed_at DESC, id DESC
-             LIMIT ?3 OFFSET ?4"
+             LIMIT ?4 OFFSET ?5"
         ))?;
-        let rows = stmt.query_map(params![pattern, kind, limit, offset], history_item)?;
+        let rows = stmt.query_map(params![pattern, kind, q.album, limit, offset], history_item)?;
         let mut items = rows.collect::<Result<Vec<_>, _>>()?;
         drop(stmt);
+        albums::fill(&conn, items.iter_mut().map(|(item, _)| item))?;
         drop(conn);
         for (it, transcript) in &mut items {
             let mut on = |file: &str| drives.connected(Path::new(file));
@@ -565,6 +609,7 @@ impl History {
                 item,
             });
         }
+        albums::fill(&self.conn(), owned.iter_mut().map(|o| &mut o.item))?;
         Ok(owned)
     }
 
@@ -750,8 +795,8 @@ fn link(r: &Row, column: usize) -> rusqlite::Result<Option<String>> {
     Ok((!link.is_empty()).then_some(link))
 }
 
-/// The item and the path of its transcript. Whether the files are there is for the caller to
-/// fill in, once it has let go of the database.
+/// The item and the path of its transcript. Its albums are for the caller to fill in, and whether
+/// the files are there, once it has let go of the database.
 fn history_item(r: &Row) -> rusqlite::Result<(HistoryItem, Option<String>)> {
     let kind: String = r.get(4)?;
     let size: Option<i64> = r.get(6)?;
@@ -771,6 +816,7 @@ fn history_item(r: &Row) -> rusqlite::Result<(HistoryItem, Option<String>)> {
         completed_at: r.get(9)?,
         exists: false,
         transcript: false,
+        albums: Vec::new(),
     };
     Ok((item, r.get(12)?))
 }
@@ -992,6 +1038,7 @@ mod tests {
         let all = HistoryQuery {
             search: None,
             kind: None,
+            album: None,
             limit: 10,
             offset: 0,
         };

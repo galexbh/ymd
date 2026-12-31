@@ -1,8 +1,9 @@
 // App start-up: settings first (theme + language), then live jobs and dependencies.
 import { useEffect } from "react";
 import i18n from "../i18n";
-import type { Job } from "../ipc/types";
+import type { Job, JobStage } from "../ipc/types";
 import { type Toast, useToasts } from "../ui";
+import { useAlbums } from "../store/albums";
 import { connectDeps } from "../store/deps";
 import { connectFullScreen } from "../store/fullScreen";
 import { useHistory } from "../store/history";
@@ -25,8 +26,19 @@ import { connectTranscriptNotice } from "./transcriptNotice";
 import { connectTrayNotice } from "./trayNotice";
 import { connectAppUpdates } from "./updateNotice";
 
+/** Where a download stops, for good or not. */
+const STOPPED: readonly JobStage[] = ["done", "error", "paused", "canceled"];
+
 export function announce(job: Job, prev: Job | undefined) {
-  if (job.stage !== "done" || !prev || prev.stage === "done") return;
+  if (!prev || prev.stage === job.stage || !STOPPED.includes(job.stage)) return;
+  // the catalog gains rows when something is filed, and a list that did not get to its end may have
+  // filed some: only re-query when it is on screen (the catalog refreshes itself on every visit),
+  // not once per finished job while in the tray
+  if (useNav.getState().route === "catalog" && useHistory.getState().status !== "idle") {
+    void useHistory.getState().refresh();
+    void useAlbums.getState().load();
+  }
+  if (job.stage !== "done") return;
   const title = job.title ?? job.url;
   const list = job.playlistCount !== null && job.playlistCount > 1;
   const how: Pick<Toast, "tone" | "title" | "body"> = job.notFiled
@@ -43,11 +55,6 @@ export function announce(job: Job, prev: Job | undefined) {
         ]
       : undefined,
   });
-  // the catalog gains rows when something is filed; only re-query when it is on screen (the
-  // catalog refreshes itself on every visit), not once per finished job while in the tray
-  if (useNav.getState().route === "catalog" && useHistory.getState().status !== "idle") {
-    void useHistory.getState().refresh();
-  }
 }
 
 export function useBootstrap() {

@@ -399,6 +399,7 @@ impl Ymd {
         let all = HistoryQuery {
             search: None,
             kind: None,
+            album: None,
             limit: 10,
             offset: 0,
         };

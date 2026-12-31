@@ -8,6 +8,7 @@ import { useToasts } from "../../ui";
 import { resetCharactersStore } from "../../store/characters";
 import { resetDepsStore } from "../../store/deps";
 import { resetFullScreenStore } from "../../store/fullScreen";
+import { resetAlbumsStore } from "../../store/albums";
 import { resetHistoryStore } from "../../store/history";
 import { resetJobsStore } from "../../store/jobs";
 import { resetKaraokeStore } from "../../store/karaoke";
@@ -30,6 +31,7 @@ export function resetStores() {
   resetDepsStore();
   resetReceiveStore();
   resetClipboardStore();
+  resetAlbumsStore();
   resetHistoryStore();
   resetTranscriptsStore();
   resetSeparationsStore();

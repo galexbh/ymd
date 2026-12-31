@@ -30,9 +30,10 @@ describe("mock backend — dependencies", () => {
     expect(r.jsRuntime).toBeNull();
     expect(r.binDir).toBe("C:\\Users\\ana\\AppData\\Local\\ymd\\bin");
     expect((await api.settingsGet()).onboarded).toBe(false);
-    expect((await api.historyQuery({ search: null, kind: null, limit: 50, offset: 0 })).total).toBe(
-      0,
-    );
+    expect(
+      (await api.historyQuery({ search: null, kind: null, album: null, limit: 50, offset: 0 }))
+        .total,
+    ).toBe(0);
   });
 
   it("ready: yt-dlp + ffmpeg installed, node detected", async () => {
@@ -184,7 +185,7 @@ describe("mock backend — dependencies", () => {
 });
 
 describe("mock backend — transcripts", () => {
-  const all = { search: null, kind: null, limit: 100, offset: 0 };
+  const all = { search: null, kind: null, album: null, limit: 100, offset: 0 };
   const entry = async (which: (h: HistoryItem) => boolean) =>
     (await api.historyQuery(all)).items.find(which)!;
   const free = (h: HistoryItem) => h.exists && !h.transcript && h.extractor === "youtube";
@@ -420,7 +421,13 @@ describe("mock backend — the API of Telegram", () => {
 describe("mock backend — history", () => {
   it("is seeded with ~25 mixed items, some missing on disk", async () => {
     installMockBackend({ clock: "manual" });
-    const page = await api.historyQuery({ search: null, kind: null, limit: 100, offset: 0 });
+    const page = await api.historyQuery({
+      search: null,
+      kind: null,
+      album: null,
+      limit: 100,
+      offset: 0,
+    });
     expect(page.total).toBe(25);
     expect(page.items.some((i) => i.kind === "audio")).toBe(true);
     expect(page.items.some((i) => i.kind === "video")).toBe(true);
@@ -436,7 +443,7 @@ describe("mock backend — history", () => {
       kind: "video" | "audio" | null = null,
       limit = 50,
       offset = 0,
-    ) => api.historyQuery({ search, kind, limit, offset });
+    ) => api.historyQuery({ search, kind, album: null, limit, offset });
     expect((await q("MASA MADRE")).items.map((i) => i.title)).toEqual([
       "Cómo hacer pan de masa madre en casa",
     ]);
@@ -456,22 +463,36 @@ describe("mock backend — history", () => {
     expect(await api.historyMissing()).toBe(4);
     await api.historyClearMissing();
     expect(await api.historyMissing()).toBe(0);
-    const page = await api.historyQuery({ search: null, kind: null, limit: 50, offset: 0 });
+    const page = await api.historyQuery({
+      search: null,
+      kind: null,
+      album: null,
+      limit: 50,
+      offset: 0,
+    });
     expect(page.total).toBe(21);
     expect(page.items.every((i) => i.exists)).toBe(true);
   });
 
   it("deletes one item or clears all", async () => {
     installMockBackend({ clock: "manual" });
-    const { items } = await api.historyQuery({ search: null, kind: null, limit: 1, offset: 0 });
+    const { items } = await api.historyQuery({
+      search: null,
+      kind: null,
+      album: null,
+      limit: 1,
+      offset: 0,
+    });
     await api.historyDelete(items[0].id);
-    expect((await api.historyQuery({ search: null, kind: null, limit: 50, offset: 0 })).total).toBe(
-      24,
-    );
+    expect(
+      (await api.historyQuery({ search: null, kind: null, album: null, limit: 50, offset: 0 }))
+        .total,
+    ).toBe(24);
     await api.historyClear();
-    expect((await api.historyQuery({ search: null, kind: null, limit: 50, offset: 0 })).total).toBe(
-      0,
-    );
+    expect(
+      (await api.historyQuery({ search: null, kind: null, album: null, limit: 50, offset: 0 }))
+        .total,
+    ).toBe(0);
   });
 });
 
@@ -654,7 +675,13 @@ describe("mock backend — auth", () => {
 describe("mock backend — diagnostics", () => {
   it("open_item opens ymd's folders and what it knows by id, and nothing else", async () => {
     installMockBackend({ clock: "manual" });
-    const { items } = await api.historyQuery({ search: null, kind: null, limit: 1, offset: 0 });
+    const { items } = await api.historyQuery({
+      search: null,
+      kind: null,
+      album: null,
+      limit: 1,
+      offset: 0,
+    });
     await api.openItem({ kind: "binDir" });
     await api.openItem({ kind: "dataDir" });
     await api.openItem({ kind: "history", id: items[0].id });

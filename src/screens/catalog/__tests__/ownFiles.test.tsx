@@ -54,6 +54,7 @@ describe("a file of the person, in the Catálogo", () => {
       "Separar voz",
       "Cantar",
       "Enviar a Telegram",
+      "Agregar a un álbum",
       "Borrar del catálogo",
     ]);
     const other = app.be.snapshot().history.find((h) => h.url && h.exists)!;
@@ -72,7 +73,13 @@ describe("a file of the person, in the Catálogo", () => {
   it("does not count as something that was downloaded already", async () => {
     const { video } = await catalog();
     expect(video.url).toBeNull();
-    const { items } = await api.historyQuery({ search: null, kind: null, limit: 3, offset: 0 });
+    const { items } = await api.historyQuery({
+      search: null,
+      kind: null,
+      album: null,
+      limit: 3,
+      offset: 0,
+    });
     expect(items.map((item) => item.seq)).toEqual([null, null, null]);
     expect(await api.historyOwned([{ id: "Ana", site: null }])).toEqual([]);
   });

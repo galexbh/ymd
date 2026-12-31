@@ -1,0 +1,183 @@
+/* The albums: a line of tiles over the list, «Ver todos» and their dialogs. */
+.strip {
+  /* the smallest tile: `AlbumStrip` counts how many fit */
+  --tile: calc(11rem * var(--font-scale));
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ruler {
+  position: absolute;
+  width: var(--tile);
+  visibility: hidden;
+}
+.tiles {
+  display: flex;
+  flex: 1;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.end {
+  flex: none;
+}
+
+.tile,
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+.tile {
+  flex: 1 1 var(--tile);
+  max-width: calc(12.5rem * var(--font-scale));
+  min-height: calc(3.125rem * var(--density) * var(--font-scale));
+  padding: var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  font: inherit;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard);
+}
+/* with «Ver todos» after them, they take all the room */
+.tiles[data-full] .tile {
+  max-width: none;
+}
+.tile:hover {
+  background: var(--control-hover);
+}
+.tile[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--card);
+}
+.cover {
+  flex: none;
+}
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.name,
+.count {
+  overflow: hidden;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.name {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.count {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+/* «Ver todos»: hidden and out of the way while they all fit, but as wide as it is */
+.all {
+  position: relative;
+  flex: none;
+}
+.all[data-away] {
+  position: absolute;
+}
+/* solid, so the list reads the same over anything */
+.finder {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + var(--space-1));
+  z-index: var(--z-tooltip);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: min(20rem, calc(100vw - 2rem));
+  padding: var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-overlay);
+}
+.options {
+  max-height: min(20rem, 50vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.option {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+}
+.option[data-current] {
+  background: var(--tint);
+}
+.option[data-active] {
+  background: var(--surface-hover);
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.check {
+  flex: none;
+  color: var(--accent);
+}
+.status {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.about {
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+/* it scrolls by itself, so the name of a new one is always at hand */
+.choices {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: min(16rem, 40vh);
+  /* room for the ring of the focus */
+  margin: calc(-1 * var(--space-1));
+  padding: var(--space-1);
+  overflow-y: auto;
+}
+.choice {
+  overflow-wrap: anywhere;
+}
+.create {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+/* next to the field, under its label, also with an error below */
+.create > button {
+  flex: none;
+  margin-block-start: calc(var(--text-sm) * var(--leading-normal) + var(--space-1));
+}
+.createName {
+  flex: 1;
+  min-width: 0;
+}
+.stays {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+@media (forced-colors: active) {
+  .tile[aria-pressed="true"],
+  .option[data-active] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

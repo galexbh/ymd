@@ -167,6 +167,7 @@ impl Harness {
         let all = HistoryQuery {
             search: None,
             kind: None,
+            album: None,
             limit: 100,
             offset: 0,
         };

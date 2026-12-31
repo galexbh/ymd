@@ -14,15 +14,16 @@ use ymd_core::auth::keychain::SecretStore;
 use ymd_core::deps::catalog::Platform;
 use ymd_core::deps::manifest::{Entry, Manifest};
 use ymd_core::deps::{karaoke, separator};
+use ymd_core::history::albums::AlbumName;
 use ymd_core::history::songs::{Lyrics, Song};
 use ymd_core::history::{History, PENDING_MAX_AGE_DAYS};
 use ymd_core::karaoke::characters::LIMIT;
 use ymd_core::model::{
-    CmdResult, CookieSource, DepId, DepState, EnqueueRequest, ErrorCode, FilesAdded, HistoryItem,
-    Job, JobId, JobStage, KaraokeLyricsFrom, KaraokePrepRequest, KaraokeStage, Language, LyricLine,
-    LyricsMarks, LyricsSource, MediaKind, OpenTarget, PendingJob, SeparateRequest,
-    SeparationOutput, SeparationQuality, SeparationStage, Settings, SiteCredential,
-    TranscribeRequest, TranscriptStage,
+    AlbumItemsChange, CmdResult, CookieSource, DepId, DepState, EnqueueRequest, ErrorCode,
+    FilesAdded, HistoryItem, Job, JobId, JobStage, KaraokeLyricsFrom, KaraokePrepRequest,
+    KaraokeStage, Language, LyricLine, LyricsMarks, LyricsSource, MediaKind, OpenTarget,
+    PendingJob, SeparateRequest, SeparationOutput, SeparationQuality, SeparationStage, Settings,
+    SiteCredential, TranscribeRequest, TranscriptStage,
 };
 use ymd_core::paths::exe_name;
 use ymd_core::rooms::RoomsEnv;
@@ -1360,6 +1361,83 @@ async fn the_diagnostics_say_nothing_of_the_person() {
         let text = std::io::read_to_string(zip.by_name(&name).unwrap()).unwrap();
         for private in ["Un título", &*home.root.to_string_lossy()] {
             assert!(!text.contains(private), "{name}: {text}");
+        }
+    }
+}
+
+/// S4: only how many there are.
+#[tokio::test]
+async fn the_diagnosis_does_not_name_albums() {
+    let home = Home::new();
+    let (app, _) = home.open();
+    let history = &app.core.history;
+    let name = |text| AlbumName::new(text).unwrap();
+    history.create_album(&name("Boda de Ana")).unwrap();
+    history.create_album(&name("Terapia")).unwrap();
+    // What went wrong with one can end in a log.
+    let taken = history.create_album(&name("terapia")).unwrap_err();
+    let gone = history.rename_album(99, &name("Boda de Eva")).unwrap_err();
+    for why in [taken, gone].map(|e| format!("{e:?}").to_lowercase()) {
+        assert!(!why.contains("terapia") && !why.contains("boda"), "{why}");
+    }
+    let out = home.root.join("informe.zip");
+    let made = app.export_diagnostics(out, "11".into()).await.unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(made).unwrap()).unwrap();
+    for n in 0..zip.len() {
+        let text = std::io::read_to_string(zip.by_index(n).unwrap()).unwrap();
+        assert!(
+            !text.contains("Boda") && !text.contains("Terapia"),
+            "{text}"
+        );
+    }
+    let info = std::io::read_to_string(zip.by_name("info.txt").unwrap()).unwrap();
+    assert!(info.contains("Albums in the catalog: 2"), "{info}");
+}
+
+/// S2. The file is downloaded again to have everything that could take the name: the arguments of
+/// yt-dlp, a file and a folder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_name_is_never_a_path_nor_an_argument() {
+    let home = Home::new();
+    let argv = home.root.join("bin").join("yt-dlp.argv");
+    std::fs::write(&argv, "").unwrap();
+    let (app, _) = home.open();
+    let history = &app.core.history;
+    let download = || async {
+        let job = app.jobs.enqueue(request("fake://success")).await.unwrap();
+        until(&app, &job.id, JobStage::Done).await;
+        let id = history.saved_by(job.seq).unwrap().unwrap();
+        (id, history.file_of(id).unwrap().unwrap())
+    };
+    let (id, file) = download().await;
+    let odd = r"..\..\x --exec";
+    let album = history.create_album(&AlbumName::new(odd).unwrap()).unwrap();
+    assert_eq!(album.name, odd);
+    let change = AlbumItemsChange {
+        item_ids: vec![id],
+        add: vec![album.id],
+        remove: vec![],
+    };
+    history.change_album_items(&change).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    let before = std::fs::read_to_string(&argv).unwrap().lines().count();
+    let (again, same) = download().await;
+    assert!(again != id && same == file);
+    assert_eq!(history.albums().unwrap()[0].count, 1);
+    let argv = std::fs::read_to_string(&argv).unwrap();
+    assert!(
+        argv.lines().count() > before && !argv.contains("--exec"),
+        "{argv}"
+    );
+    let mut folders = vec![home.root.clone()];
+    while let Some(folder) = folders.pop() {
+        for file in std::fs::read_dir(folder).unwrap() {
+            let file = file.unwrap();
+            let name = file.file_name().to_string_lossy().into_owned();
+            assert!(!name.contains("--exec") && name != "x", "{name}");
+            if file.file_type().unwrap().is_dir() {
+                folders.push(file.path());
+            }
         }
     }
 }

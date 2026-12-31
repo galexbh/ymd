@@ -26,6 +26,8 @@ import {
   type CookieTestResult,
   type DepId,
   type DepProgress,
+  type Album,
+  type AlbumItemsChange,
   type DepsReport,
   type DepStatus,
   type EnqueueRequest,
@@ -99,6 +101,8 @@ import {
   rng,
   safeFileName,
   clipNameSuffix,
+  ALBUM_SEED,
+  MORE_ALBUMS,
   seedHistory,
   seedOwnFiles,
   ownEntry,
@@ -160,6 +164,8 @@ export interface MockBackendOptions {
   karaoke?: "empty" | "songs";
   /** Three files of the person, without a link, first in the catalog. Default false. */
   ownFiles?: boolean;
+  /** The albums at the start: four, or more than fit in a line. Default "none". */
+  albums?: "none" | "some" | "many";
   /** The server of the rooms at the start, and whether others do things by themselves in one.
    * Default: no server, and nobody does. */
   rooms?: RoomsOptions;
@@ -311,6 +317,9 @@ interface SimJob {
 
 /** `MOST` in Rust. */
 const OWN_FILES_MAX = 50;
+/** `NAME_CHARS` and `MOST` of the albums in Rust. */
+const ALBUM_NAME_CHARS = 60;
+const ALBUMS_MAX = 500;
 /** What Karaoke can prepare. */
 const SONG_MAX_SECONDS = 20 * 60;
 
@@ -466,6 +475,9 @@ export class MockBackend {
   private scheduleTimer: TimerId | null = null;
   private history: HistoryItem[] = [];
   private nextHistoryId = 1;
+  /** which entries are in each one, the entries say */
+  private albums: Pick<Album, "id" | "name">[] = [];
+  private nextAlbumId = 1;
   /** the video each simulated download is of, by its catalog id */
   private videoIds = new Map<number, string>();
   /** transcripts under way, waiting for an answer or failed, in order */
@@ -613,6 +625,14 @@ export class MockBackend {
       if (options.ownFiles) {
         this.history.unshift(...seedOwnFiles(this.clock.now(), this.platform, this.history.length));
       }
+      if (options.albums === "some" || options.albums === "many") {
+        for (const { name, titles } of ALBUM_SEED) {
+          const { id } = this.albumCreate(name);
+          const items = this.history.filter((h) => titles.includes(h.title));
+          items.forEach((item) => item.albums.push(id));
+        }
+      }
+      if (options.albums === "many") MORE_ALBUMS.forEach((name) => this.albumCreate(name));
       this.nextHistoryId = this.history.length + 1;
       // accession numbers continue from the archive, like the real backend
       this.seq = Math.max(0, ...this.history.map((h) => h.seq ?? 0));
@@ -925,6 +945,7 @@ export class MockBackend {
       jobs: [...this.jobs.values()].map((j) => clone(j.job)),
       queueStartAt: this.scheduleString(),
       history: clone(this.history),
+      albums: this.albumsList(),
       transcripts: clone(this.transcripts),
       separations: clone(this.separations),
       karaoke: this.karaoke.snapshot(),
@@ -1041,6 +1062,16 @@ export class MockBackend {
       case "files_forget_dropped":
         this.dropped = [];
         return null;
+      case "albums_list":
+        return this.albumsList();
+      case "album_create":
+        return this.albumCreate(a.name as string);
+      case "album_rename":
+        return this.albumRename(a.id as number, a.name as string);
+      case "album_delete":
+        return this.albumDelete(a.id as number);
+      case "album_items_change":
+        return this.albumItemsChange(a.change as AlbumItemsChange);
       // transcripts
       case "transcript_start":
         return this.transcriptStart(a.req as TranscribeRequest);
@@ -1737,7 +1768,8 @@ export class MockBackend {
       return;
     }
     if (!j.clip) this.videoIds.set(this.nextHistoryId, it.id);
-    // one entry per file
+    // one entry per file: the new one goes in the albums of the one it replaces
+    const { albums } = this.history.find((h) => h.filepath === filepath) ?? { albums: [] };
     this.history = this.history.filter((h) => h.filepath !== filepath);
     this.history.unshift({
       id: this.nextHistoryId++,
@@ -1754,6 +1786,7 @@ export class MockBackend {
       completedAt: new Date(this.clock.now()).toISOString(),
       exists: true,
       transcript: false,
+      albums,
     });
     this.forgetRuns();
   }
@@ -1878,10 +1911,12 @@ export class MockBackend {
   private historyQuery(q: Partial<HistoryQuery> | undefined): HistoryPage {
     const search = (q?.search ?? "").trim().toLowerCase();
     const kind = q?.kind ?? null;
+    const album = q?.album ?? null;
     const limit = Math.max(0, q?.limit ?? 50);
     const offset = Math.max(0, q?.offset ?? 0);
     const rows = this.history
       .filter((h) => !kind || h.kind === kind)
+      .filter((h) => album === null || h.albums.includes(album))
       .filter(
         (h) =>
           !search ||
@@ -1892,6 +1927,67 @@ export class MockBackend {
       )
       .sort((a, b) => b.completedAt.localeCompare(a.completedAt) || b.id - a.id);
     return { items: clone(rows.slice(offset, offset + limit)), total: rows.length };
+  }
+
+  private albumsList(): Album[] {
+    const newest = [...this.history].sort((a, b) => b.id - a.id);
+    return this.albums
+      .map(({ id, name }) => {
+        const items = newest.filter((h) => h.albums.includes(id));
+        const cover = items.find((h) => h.thumbnail)?.thumbnail ?? null;
+        return { id, name, count: items.length, cover };
+      })
+      .sort((a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1));
+  }
+
+  /** Like `AlbumName::new`; `id` is the album that has the name already. */
+  private albumName(text: string, id: number | null = null): string {
+    const seen = text.replace(/\p{Cc}/gu, " ").replace(/(?![\u200c\u200d])\p{Cf}/gu, "");
+    const name = [...seen.split(/\s+/).filter(Boolean).join(" ")].slice(0, ALBUM_NAME_CHARS);
+    const clean = name.join("").trimEnd();
+    if (!clean) throw commandError("album_name_invalid", "there is nothing to read in the name");
+    const same = (a: Pick<Album, "name">) => a.name.toLowerCase() === clean.toLowerCase();
+    if (this.albums.some((a) => a.id !== id && same(a))) {
+      throw commandError("album_name_taken", "another album has that name");
+    }
+    return clean;
+  }
+
+  private albumCreate(text: string): Album {
+    const name = this.albumName(text);
+    if (this.albums.length >= ALBUMS_MAX) {
+      throw commandError("too_many_albums", `there are ${ALBUMS_MAX} albums already`);
+    }
+    const album = { id: this.nextAlbumId++, name };
+    this.albums.push(album);
+    return { ...album, count: 0, cover: null };
+  }
+
+  private albumOf(id: number): Pick<Album, "id" | "name"> {
+    const album = this.albums.find((a) => a.id === id);
+    if (!album) throw commandError("album_gone", "the album is no longer there");
+    return album;
+  }
+
+  private albumRename(id: number, text: string): null {
+    const name = this.albumName(text, id);
+    this.albumOf(id).name = name;
+    return null;
+  }
+
+  private albumDelete(id: number): null {
+    this.albums = this.albums.filter((a) => a.id !== id);
+    for (const h of this.history) h.albums = h.albums.filter((album) => album !== id);
+    return null;
+  }
+
+  private albumItemsChange({ itemIds, add, remove }: AlbumItemsChange): null {
+    add.forEach((id) => this.albumOf(id));
+    for (const h of this.history.filter((item) => itemIds.includes(item.id))) {
+      const stays = h.albums.filter((id) => !remove.includes(id) && !add.includes(id));
+      h.albums = [...stays, ...add].sort((a, b) => a - b);
+    }
+    return null;
   }
 
   /** Like `App::add_files`. */
