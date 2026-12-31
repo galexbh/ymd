@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
@@ -201,20 +202,59 @@ impl Server {
     }
 }
 
+/// What somebody who comes asks for, if they get to say it.
+async fn head_of(stream: &mut TcpStream) -> Option<String> {
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(stream.read_u8().await.ok()?);
+    }
+    Some(String::from_utf8(head).unwrap())
+}
+
+async fn welcome(mut stream: TcpStream, head: &str) -> WebSocketStream<TcpStream> {
+    let accept = accept(header(head, "Sec-WebSocket-Key").unwrap());
+    let text = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Accept: {accept}\r\n\r\n"
+    );
+    let _ = stream.write_all(text.as_bytes()).await;
+    WebSocketStream::from_raw_socket(stream, Role::Server, None).await
+}
+
+/// A server for one person, that says a lot at once and takes its time to read. It ends with whether
+/// they said that they leave.
+pub async fn late_reader() -> (String, JoinHandle<bool>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let reads = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let head = head_of(&mut stream).await.unwrap();
+        let mut socket = welcome(stream, &head).await;
+        let long = json!({ "t": "here", "more": "x".repeat(1000) }).to_string();
+        // More than what ymd keeps for whoever looks at it.
+        for _ in 0..400 {
+            socket.send(Message::text(&*long)).await.unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        while let Some(Ok(said)) = socket.next().await {
+            if said == Message::text(r#"{"t":"leave"}"#) {
+                return true;
+            }
+        }
+        false
+    });
+    (origin, reads)
+}
+
 /// Reads who comes, and answers or lets them in.
 async fn meet(
     mut stream: TcpStream,
     shared: Arc<Mutex<Shared>>,
     asks: mpsc::UnboundedSender<Happens>,
 ) {
-    let mut head = Vec::new();
-    while !head.ends_with(b"\r\n\r\n") {
-        let Ok(byte) = stream.read_u8().await else {
-            return;
-        };
-        head.push(byte);
-    }
-    let head = String::from_utf8(head).unwrap();
+    let Some(head) = head_of(&mut stream).await else {
+        return;
+    };
     let answer = {
         let mut shared = shared.lock().unwrap();
         if shared.down {
@@ -391,17 +431,11 @@ impl Room {
 
     async fn connects(
         &mut self,
-        mut stream: TcpStream,
+        stream: TcpStream,
         head: &str,
         asks: mpsc::UnboundedSender<Happens>,
     ) -> (u64, mpsc::UnboundedSender<Message>) {
-        let accept = accept(header(head, "Sec-WebSocket-Key").unwrap());
-        let text = format!(
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
-             Sec-WebSocket-Accept: {accept}\r\n\r\n"
-        );
-        let _ = stream.write_all(text.as_bytes()).await;
-        let socket = WebSocketStream::from_raw_socket(stream, Role::Server, None).await;
+        let socket = welcome(stream, head).await;
         let (mut sink, mut said) = socket.split();
         let (send, mut sends) = mpsc::unbounded_channel::<Message>();
         self.last_socket += 1;

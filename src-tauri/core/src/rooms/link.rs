@@ -375,7 +375,7 @@ impl Line {
 
     /// Talks until the connection is lost, or somebody leaves.
     async fn talk(&mut self, socket: Socket) -> Ended {
-        let (mut sink, stream) = socket.split();
+        let (mut sink, mut stream) = socket.split();
         self.queue.up(Instant::now());
         if self.news.send(News::Up).await.is_err() {
             return Ended::Left;
@@ -408,14 +408,14 @@ impl Line {
             biased;
             () = left(&mut self.leaves) => Ended::Left,
             ended = says.all(&mut sink, self.patience.heartbeat) => ended,
-            ended = hears.all(stream, &self.patience) => ended,
+            ended = hears.all(&mut stream, &self.patience) => ended,
         };
         match ended {
             Ended::Lost if self.news.send(News::Lost).await.is_err() => Ended::Left,
             Ended::Lost | Ended::TooMuch => ended,
             Ended::Left => {
                 // If there is no time for it, the server sees that there is nobody.
-                let _ = timeout(self.patience.goodbye, goodbye(&mut sink)).await;
+                let _ = timeout(self.patience.goodbye, goodbye(&mut sink, &mut stream)).await;
                 ended
             }
         }
@@ -451,10 +451,14 @@ async fn refused(mut answer: reqwest::Response) -> Refused {
 
 type Sink = SplitSink<Socket, Message>;
 
-async fn goodbye(sink: &mut Sink) -> Option<()> {
+async fn goodbye(sink: &mut Sink, stream: &mut SplitStream<Socket>) -> Option<()> {
     let leave = serde_json::to_string(&ToServer::Leave).ok()?;
     sink.send(Message::text(leave)).await.ok()?;
-    sink.close().await.ok()
+    sink.close().await.ok()?;
+    // The server closes when it has read it. To close before, with something that was not heard, is to
+    // cut the connection: what was just said can be lost, and the others wait for whoever left.
+    while let Some(Ok(_)) = stream.next().await {}
+    Some(())
 }
 
 struct Says<'a> {
@@ -526,7 +530,7 @@ struct Hears<'a> {
 
 impl Hears<'_> {
     /// Hears what there is until there is no more, or there is too much.
-    async fn all(mut self, mut stream: SplitStream<Socket>, patience: &Patience) -> Ended {
+    async fn all(mut self, stream: &mut SplitStream<Socket>, patience: &Patience) -> Ended {
         let mut pace = Pace::new(HEARD_EVERY_SECOND, HEARD_AT_ONCE);
         loop {
             let message = tokio::select! {

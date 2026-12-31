@@ -1,7 +1,7 @@
 //! Coming into a room, being in it, losing it and leaving it.
 
 use super::hostile::Guest;
-use super::server::{a_moment, Answer, Server, KEY};
+use super::server::{a_moment, late_reader, Answer, Server, KEY};
 use super::way::Way;
 use super::ymd::{hurry, together, Ymd};
 use pretty_assertions::assert_eq;
@@ -325,6 +325,23 @@ async fn the_room_ends_when_the_host_leaves() {
     caro.rooms.leave().await;
     assert!(caro.rooms.room().is_none());
     caro.opens().await;
+}
+
+/// Whoever leaves with something unheard is not taken for somebody who lost the connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn who_leaves_is_heard_however_much_they_did_not_hear() {
+    let (origin, reads) = late_reader().await;
+    let invitation = Invitation::fresh(ServerName::parse("a.b.workers.dev").unwrap()).unwrap();
+    let key = RoomKey::new(&invitation.room, &invitation.secret);
+    let address = format!("{origin}/v1/rooms/{}", invitation.room.text());
+    let entry = Entry::Host(KEY.into());
+    let queue = Arc::new(Queue::default());
+    let (link, mut news) = Link::open(address, entry, key, queue, hurry()).unwrap();
+    // Nobody hears the rest.
+    assert!(matches!(news.recv().await, Some(News::Up)));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    link.leave().await;
+    assert!(reads.await.unwrap(), "it was not told that they leave");
 }
 
 /// S1 and F6 without a word: a network that goes away tells nobody. It is noticed because nothing is
