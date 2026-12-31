@@ -256,6 +256,8 @@ export const api = {
   roomJoin: (invitation: string, me: RoomMe) => invoke<Room>("room_join", { invitation, me }),
   /** if it is of the host, it is over for everybody */
   roomLeave: () => invoke<void>("room_leave"),
+  /** hides the window as its X does, once the person said what to do with their room */
+  hideWindow: () => invoke<void>("hide_window"),
   /** `RoomKnock.call`. Only the host, as all of these until `roomSkip` */
   roomAdmit: (call: number) => invoke<void>("room_admit", { call }),
   roomRefuse: (call: number) => invoke<void>("room_refuse", { call }),

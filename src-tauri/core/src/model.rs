@@ -2187,6 +2187,9 @@ pub const EVT_DEPS_CHANGED: &str = "deps://changed";
 pub const EVT_OPEN_URL: &str = "app://open-url";
 /// The window's X hid ymd to the tray for the first time (show the notice once); no payload.
 pub const EVT_HIDDEN_TO_TRAY: &str = "app://hidden-to-tray";
+/// The window's X would leave the person's own room open behind it: they say what to do with it, and
+/// `hide_window` comes next. No payload.
+pub const EVT_CLOSING_WITH_ROOM: &str = "app://closing-with-room";
 
 #[cfg(test)]
 mod tests {

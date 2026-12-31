@@ -1,8 +1,10 @@
 use super::karaoke::look;
 use super::State;
-use tauri::WebviewWindow;
+use crate::tray;
+use tauri::{WebviewWindow, Window};
 use ymd_core::model::{
-    CmdResult, Room, RoomMe, RoomServer, RoomSheet, RoomSingRequest, SingDifficulty, SingState,
+    CmdResult, CommandError, Room, RoomMe, RoomServer, RoomSheet, RoomSingRequest, SingDifficulty,
+    SingState,
 };
 
 /// The server to open rooms in, if there is one, and how it goes when it is on its way. It does not
@@ -82,6 +84,12 @@ pub async fn room_join(state: State<'_>, invitation: String, me: RoomMe) -> CmdR
 pub async fn room_leave(state: State<'_>) -> CmdResult<()> {
     state.rooms.leave().await;
     Ok(())
+}
+
+/// Hides the window as its X does, once the person said what to do with their room.
+#[tauri::command]
+pub async fn hide_window(window: Window, state: State<'_>) -> CmdResult<()> {
+    tray::hide_after_asking(&window, &state).map_err(CommandError::unknown)
 }
 
 /// Lets in whoever calls (`RoomKnock::call`). Only the host, as all of these until `room_skip`.

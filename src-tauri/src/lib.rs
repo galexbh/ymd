@@ -316,6 +316,7 @@ pub fn run() {
             commands::rooms::room_read,
             commands::rooms::room_join,
             commands::rooms::room_leave,
+            commands::rooms::hide_window,
             commands::rooms::room_admit,
             commands::rooms::room_refuse,
             commands::rooms::room_put_out,

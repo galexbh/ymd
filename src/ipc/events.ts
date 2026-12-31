@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   EVT_DEPS_CHANGED,
   EVT_DEPS_PROGRESS,
+  EVT_CLOSING_WITH_ROOM,
   EVT_HIDDEN_TO_TRAY,
   EVT_JOB_REMOVED,
   EVT_JOB_UPDATE,
@@ -74,4 +75,7 @@ export const events = {
   onOpenUrl: (cb: () => void): Promise<UnlistenFn> => listen(EVT_OPEN_URL, () => cb()),
   /** The window's X hid ymd to the tray for the first time. */
   onHiddenToTray: (cb: () => void): Promise<UnlistenFn> => listen(EVT_HIDDEN_TO_TRAY, () => cb()),
+  /** The window's X was pressed with the own room open: ask what to do with it. */
+  onClosingWithRoom: (cb: () => void): Promise<UnlistenFn> =>
+    listen(EVT_CLOSING_WITH_ROOM, () => cb()),
 };

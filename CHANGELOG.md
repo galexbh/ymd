@@ -4,6 +4,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Cambios
+
+- **Karaoke**: si cierras la ventana con tu sala en línea abierta, ymd pregunta si también la cierras. Antes solo se escondía en la bandeja, y la sala seguía abierta, gastando el tiempo gratis de tu cuenta de Cloudflare.
+
 ## [0.22.0] - 2026-12-30
 
 ### Novedades

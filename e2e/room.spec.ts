@@ -437,6 +437,31 @@ test("a guest gets the song, and hears who sings", async ({ page, app }) => {
   await expect(page.getByRole("slider", { name: "Voz de Ana" })).toBeVisible();
 });
 
+test("the X asks what to do with the own room, also over the stage", async ({ page, app }) => {
+  await room(page, app);
+  await song(page, 1);
+  await button(page, "Empezar").click();
+  await expect(stage(page)).toBeVisible();
+  const x = () => mock(page, (be) => void be.simulateWindowClose());
+  const question = page.getByRole("dialog", { name: "¿Cerrar también tu sala?" });
+  await x();
+  await expect(question).toBeVisible();
+  // The keys are of the question, and not of the stage behind it.
+  await page.keyboard.press("Escape");
+  await expect(question).toBeHidden();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(stage(page)).toBeVisible();
+  await x();
+  await question.getByRole("button", { name: "Dejarla abierta" }).press("Enter");
+  await expect(question).toBeHidden();
+  await expect(stage(page)).toBeVisible();
+  await x();
+  await question.getByRole("button", { name: "Cerrar la sala" }).click();
+  await expect(question).toBeHidden();
+  await expect(stage(page)).toBeHidden();
+  await expect(button(page, "Cantar en línea")).toBeVisible();
+});
+
 test("the wings are still while nothing happens", async ({ page, app }) => {
   await page.addInitScript(() => {
     const counts = { frames: 0, timers: 0 };

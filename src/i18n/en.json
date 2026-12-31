@@ -1004,6 +1004,11 @@
       "leave": "Leave the room",
       "close": "Close the room",
       "closeHint": "It ends for everybody, and the invitation stops working. You can create another one whenever you want.",
+      "behind": {
+        "title": "Close your room too?",
+        "body": "If you leave it open, it keeps using up today’s free time.",
+        "keep": "Leave it open"
+      },
       "left": {
         "minutes_one": "{{count}} min left",
         "minutes_other": "{{count}} min left",

@@ -309,7 +309,11 @@ async fn the_room_ends_when_the_host_leaves() {
         Ymd::new("Beto", &server),
         Ymd::new("Caro", &server),
     );
+    assert!(!ana.rooms.is_hosting());
     together(&[&ana, &beto, &caro]).await;
+    // Only hers would go on spending hours of her account behind a hidden window.
+    assert!(ana.rooms.is_hosting());
+    assert!(!beto.rooms.is_hosting());
     let again = ana.rooms.open(ana.me()).await.unwrap_err();
     assert_eq!(again.detail, "there is a room already");
     // A guest only leaves.
@@ -317,6 +321,7 @@ async fn the_room_ends_when_the_host_leaves() {
     ana.until("Beto left", |room| room.people.len() == 2).await;
     ana.rooms.leave().await;
     assert!(ana.rooms.room().is_none());
+    assert!(!ana.rooms.is_hosting());
     caro.until("over", |room| room.phase == OVER).await;
     let before = server.requests().len();
     tokio::time::sleep(Duration::from_millis(500)).await;
