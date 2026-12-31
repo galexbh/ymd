@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { INCLUDED } from "../../../../store/characters";
 import { REST } from "../gestures";
-import { REACH, aloneIn, layoutOf, type Box, type Spot } from "../layout";
+import { REACH, aloneIn, evenIn, layoutOf, type Box, type Spot } from "../layout";
 import { assemble } from "../skeleton";
 
 // What is left for the theater in each window: 880×560, 1180×760, 1920×1080, and with large text.
@@ -45,6 +45,20 @@ describe.each(cases)("a stage of $w×$h with $waiting who wait", ({ w, h, waitin
     const across = [lead, ...layout.waiting].map((spot) => spot.x).sort((a, b) => a - b);
     const gaps = across.slice(1).map((x, i) => x - across[i]);
     expect(Math.min(...gaps, w)).toBeGreaterThan(0.05 * w);
+  });
+});
+
+describe.each(SIZES)("those who are even, in a stage of %i×%i", (w, h) => {
+  it.each([2, 3, 4])("%i fit one after the other, in the half that the results leave", (count) => {
+    const { front, behind } = evenIn(layoutOf(w, h, 3), count);
+    expect([front.length, behind.length]).toEqual([count, 4 - count]);
+    expect(new Set(front.map((spot) => `${spot.y} ${spot.h}`)).size).toBe(1);
+    expect(front[0].x - REACH.left * front[0].h).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...[...front, ...behind].map(right))).toBeLessThanOrEqual(0.49 * w);
+    front.slice(1).forEach((spot, i) => {
+      expect(spot.x - REACH.left * spot.h).toBeGreaterThanOrEqual(right(front[i]) - 0.01);
+    });
+    for (const spot of behind) expect(spot.h).toBeLessThan(front[0].h);
   });
 });
 

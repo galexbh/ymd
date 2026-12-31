@@ -6,6 +6,7 @@ import { api } from "../../../../ipc/commands";
 import type { SingOrder } from "../../../../ipc/types";
 import { useSinging } from "../../../../store/singing";
 import { Singer } from "../../singer";
+import { Show } from "../show";
 
 const drawn = { pictures: 0 };
 /** How many frames of the screen are lost for each one that is seen. */
@@ -89,6 +90,17 @@ describe("the stage", () => {
     await wait(0);
     expect(theater()).toHaveAttribute("data-scene", "results");
     expect(screen.getAllByRole("img", { name: /de 5 estrellas$/ }).length).toBeGreaterThan(1);
+  });
+
+  it("gives the same place to those who are even", async () => {
+    const goes = vi.spyOn(Show.prototype, "go");
+    const be = await sing(["Ana", "Luis"]);
+    await toTheEnd(be);
+    press("Empezar");
+    await wait(300 + 3 * 600 + 50);
+    await toTheEnd(be);
+    expect(screen.getByRole("group", { name: "Resultados" })).toHaveTextContent("Hay empate");
+    expect(goes).toHaveBeenLastCalledWith({ at: "results", first: [0, 1], record: true });
   });
 
   it("goes on by itself between two turns, and then it rests", async () => {

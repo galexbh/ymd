@@ -164,16 +164,37 @@ describe("the turns", () => {
       [false, "bow"],
     ] as const) {
       const show = stage(2);
-      show.go({ at: "results", who: 1, record });
+      show.go({ at: "results", first: [1], record });
       expect([show.leading, gesture(show, 1)]).toEqual([1, does]);
       run(show, 2);
       expect([show.lights, show.bloom, show.curtain]).toEqual([1, 1, 0]);
     }
   });
 
+  it("those who are even share the front, all as big, in the order of their turns", () => {
+    const show = stage(4);
+    show.go({ at: "results", first: [1, 3], record: false });
+    expect(show.front.map((one) => one.seat)).toEqual([1, 3]);
+    expect([0, 1, 2, 3].map((seat) => gesture(show, seat))).toEqual([null, "bow", null, "bow"]);
+    run(show, 3);
+    const [other, one, another, two] = show.actors.map((actor) => actor.spot);
+    expect([two.h, two.y]).toEqual([expect.closeTo(one.h), expect.closeTo(one.y)]);
+    expect(one.x).toBeLessThan(two.x);
+    for (const behind of [other, another]) expect(behind.h).toBeLessThan(0.7 * one.h);
+    expect(other.x).not.toBeCloseTo(another.x);
+    // The next song is again of only one, and the other one listens.
+    const leads = vi.spyOn(show.actors[3].puppet, "lead");
+    show.go({ at: "closed", who: 1 });
+    expect(leads).toHaveBeenLastCalledWith(false);
+    show.go({ at: "song", who: 1 });
+    run(show, 3, { ms: 750, voice: 1, pitch: 0 });
+    expect(show.front.map((actor) => actor.seat)).toEqual([1]);
+    expect(show.actors[3].spot.h).toBeLessThan(show.actors[1].spot.h / 2);
+  });
+
   it("after a while nothing moves, and nothing is drawn", () => {
     const show = stage(2);
-    show.go({ at: "results", who: 0, record: false });
+    show.go({ at: "results", first: [0], record: false });
     run(show, 5);
     expect(show.moves).toBe(true);
     run(show, 8);
@@ -200,5 +221,8 @@ describe("with less motion", () => {
     show.go({ at: "turn", who: 1 });
     expect([show.leading, show.curtain, show.inFront]).toEqual([1, 1, true]);
     expect(show.changed).toHaveBeenCalledTimes(2);
+    show.go({ at: "results", first: [0, 1], record: false });
+    const [one, two] = show.actors.map(({ spot, puppet }) => [spot.h, puppet.pose.joy]);
+    expect(two).toEqual(one);
   });
 });

@@ -169,13 +169,14 @@ export class Painter {
       x.fillStyle = this.ink.bare;
       x.fillRect(0, 0, layout.w, layout.h);
     }
-    const lead = show.actors[show.leading];
-    for (const actor of show.actors) if (actor !== lead) this.act(actor, layout);
-    if (scenery && lead) scenery.light(x, lead.spot.x * layout.w, show.lights);
+    const { front } = show;
+    const act = () => front.forEach((actor) => this.act(actor, layout));
+    for (const actor of show.actors) if (!front.includes(actor)) this.act(actor, layout);
+    for (const { spot } of front) scenery?.light(x, spot.x * layout.w, show.lights);
     const inFront = scenery !== null && show.inFront;
-    if (lead && !inFront) this.act(lead, layout);
+    if (!inFront) act();
     scenery?.front(x, show);
-    if (lead && inFront) this.act(lead, layout);
+    if (inFront) act();
   }
 
   private act({ seat, spot, puppet }: Actor, layout: Layout): void {

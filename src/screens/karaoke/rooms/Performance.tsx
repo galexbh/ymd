@@ -20,6 +20,7 @@ import { delayOf, lagOf, microphoneOf, useSinging } from "../../../store/singing
 import { Icon, cx } from "../../../ui";
 import { NotesBoard } from "../NotesBoard";
 import { Head, Level, Lyrics, Sync, Volume } from "../parts";
+import { firstOf } from "../ranking";
 import { phaseOf } from "../singer";
 import type { Scene } from "../stage/show";
 import { Theater } from "../stage/Theater";
@@ -45,6 +46,7 @@ import {
 } from "./table";
 import { useCover } from "./useCover";
 import { useLate } from "./useLate";
+import { listed } from "./words";
 import k from "../sing.module.css";
 import s from "./singing.module.css";
 
@@ -257,10 +259,14 @@ export function Performance({
   // The same list while they are the same: another one is drawn again.
   const [characters, setCharacters] = useState(cast);
   if (cast.join() !== characters.join()) setCharacters(cast);
-  const best = over ? (ranked[0]?.seat ?? 0) : at;
-  const who = seats.indexOf(best);
+  const winners = firstOf(ranked).map((one) => one.seat);
+  /** whose name goes over the stage: at the end, whoever won, or all those who are even */
+  const leads = !over ? [at] : winners.length > 0 ? winners : [0];
+  const who = seats.indexOf(at);
+  // The stage has no room for more of them.
+  const first = leads.map((one) => seats.indexOf(one)).filter((seat) => seat >= 0);
   const scene: Scene = over
-    ? { at: "results", who, record: false }
+    ? { at: "results", first, record: false }
     : phase === "next"
       ? { at: "turn", who }
       : { at: !here || ["gone", "opening", "failed"].includes(phase) ? "closed" : "song", who };
@@ -296,7 +302,6 @@ export function Performance({
 
   const named = (id: number, name: string) =>
     id === me ? t("karaoke.room.sing.youNamed", { name }) : name;
-  const lead = turns[best];
   const comes = next &&
     !over && [
       next.who === me
@@ -329,7 +334,7 @@ export function Performance({
         singer={player}
         still={kept ? Math.max(0, kept.ms - lag) : over || here ? null : 0}
         who={{
-          name: named(lead.who, lead.name),
+          name: listed(leads.map((one) => named(turns[one].who, turns[one].name))),
           note: [t(`karaoke.before.${difficulty}`), ...(comes || [])].join(" · "),
         }}
         points={over ? (ranked[0]?.points ?? 0) : (score?.points ?? 0)}

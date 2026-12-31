@@ -80,10 +80,10 @@ export function Results({
         </p>
       )}
       <ol id={about} className={s.results}>
-        {ranked.map((one, i) => {
+        {ranked.map((one) => {
           const best = one.best === null ? undefined : lines[one.best];
           return (
-            <li key={i}>
+            <li key={one.seat} value={one.place}>
               <span className={s.singer}>
                 <b>{one.name}</b>
                 <Stars points={one.points} size={14} />

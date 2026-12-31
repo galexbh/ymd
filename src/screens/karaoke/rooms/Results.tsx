@@ -59,9 +59,9 @@ export function RoomResults({
         className={cx(k.results, s.table)}
         tabIndex={ranked.length > FIT ? 0 : undefined}
       >
-        {ranked.map((one, i) => (
-          <li key={one.seat}>
-            <span className={s.place}>{i + 1}</span>
+        {ranked.map((one) => (
+          <li key={one.seat} value={one.place}>
+            <span className={s.place}>{one.place}</span>
             <span className={s.face}>
               <Portrait character={faces[one.seat]} size={30} />
             </span>
