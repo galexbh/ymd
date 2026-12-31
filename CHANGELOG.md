@@ -8,6 +8,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 - **Telegram**: el botón **Video** ofrece también los preajustes de video que creaste en **Ajustes → Preajustes**, después de las calidades del sitio. Antes solo salían los de audio, en **Música**. Si uno no cabe por Telegram ni en su formato más ligero, no aparece.
 
+### Seguridad
+
+- **Add-ons**: un archivo que por dentro es una lista de otros ya no hace que FFmpeg los abra. Pasaba al transcribir, separar la voz, preparar una canción o enviar a Telegram, y solo con archivos de la misma carpeta o de una de dentro.
+
 ## [0.22.1] - 2026-12-31
 
 ### Cambios
