@@ -182,6 +182,24 @@ describe("the turns", () => {
     expect(rows.map((one) => one.getAttribute("value"))).toEqual(["1", "1", "3"]);
     // With the focus on a button, this is what a screen reader says.
     expect(results).toHaveAccessibleDescription(/^Hay empate Ana\s*7\s477/);
+    // Above there are those who share it, and not the last one who sang.
+    expect(within(stage()).getByRole("banner")).toHaveTextContent("Ana y Luis");
+    expect(points()).toBe(7477);
+  });
+
+  it("whoever wins is above, also when another one sang last", async () => {
+    const { be } = await sing(["Ana", "Sam"]);
+    await toTheEnd(be);
+    be.karaoke.setPerson({ sings: ["almost"] });
+    press("Empezar");
+    await wait(OPENS);
+    expect(within(stage()).getByRole("banner")).toHaveTextContent("Sam");
+    await toTheEnd(be);
+    const won = points();
+    expect(screen.getByRole("group", { name: "Resultados" })).toHaveTextContent("Gana Ana");
+    expect(within(stage()).getByRole("banner")).toHaveTextContent("Ana");
+    expect(within(stage()).getByRole("banner")).not.toHaveTextContent("Sam");
+    expect(won).toBeGreaterThan(7000);
   });
 
   it("a turn can be skipped, also the last one", async () => {

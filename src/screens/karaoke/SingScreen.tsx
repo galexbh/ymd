@@ -21,6 +21,7 @@ import { Sheet } from "./Sheet";
 import { mixOf, phaseOf, type Singer } from "./singer";
 import { NextTurn, Results } from "./Turns";
 import { firstOf, ranking, type Take } from "./ranking";
+import { listed } from "./rooms/words";
 import type { Scene } from "./stage/show";
 import { Theater } from "./stage/Theater";
 import { useStage } from "./stage/useStage";
@@ -178,14 +179,15 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
         singer={singer}
         who={
           scored && {
-            name: scored.name,
+            // At the end, those who are at the front of the stage.
+            name: best ? listed(first.map((one) => one.name)) : scored.name,
             note: [
               t(`karaoke.before.${scored.difficulty}`),
               ...(next === undefined ? [] : [t("karaoke.screen.after", { name: next })]),
             ].join(" · "),
           }
         }
-        points={score?.points ?? 0}
+        points={(best ?? score)?.points ?? 0}
         streak={theater ? streak.count : null}
       />
       <div
