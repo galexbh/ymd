@@ -4,11 +4,13 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-31
+
 ### Novedades
 
-- **Telegram**: el botón **Video** ofrece también los preajustes de video que creaste en **Ajustes → Preajustes**, después de las calidades del sitio. Antes solo salían los de audio, en **Música**. Si uno no cabe por Telegram ni en su formato más ligero, no aparece.
 - **Transcriptor**: guarda también el video con los subtítulos puestos en la imagen, para verlos en cualquier tele o teléfono. Es una casilla al transcribir un video. Si ya tiene su texto, se usa ese, con tus correcciones, y si pides una traducción, el video la lleva. Queda junto al original, del mismo tamaño.
 - **Karaoke**: canta en pantalla completa, para verlo en una tele, con el botón al final de la barra o la tecla **F**. La letra crece, y la barra y el cursor se esconden a los 3 segundos. **Esc** sale primero de la pantalla completa. También en las salas en línea.
+- **Telegram**: el botón **Video** ofrece también los preajustes de video que creaste en **Ajustes → Preajustes**, después de las calidades del sitio. Antes solo salían los de audio, en **Música**. Si uno no cabe por Telegram ni en su formato más ligero, no aparece.
 
 ### Seguridad
 
@@ -543,7 +545,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.22.1...HEAD
+[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/Sakuori/ymd/releases/tag/v0.23.0
 [0.22.1]: https://github.com/Sakuori/ymd/releases/tag/v0.22.1
 [0.22.0]: https://github.com/Sakuori/ymd/releases/tag/v0.22.0
 [0.21.0]: https://github.com/Sakuori/ymd/releases/tag/v0.21.0
