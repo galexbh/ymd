@@ -3219,15 +3219,59 @@ async fn the_real_programs_prepare_and_sing() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs YMD_TEST_KARAOKE and a song that it prepared"]
 async fn the_real_program_listens_and_gives_points() {
-    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
-    let (Some(program), Some(song), Some(voice), Some(lines)) = (
-        var("YMD_TEST_KARAOKE"),
-        var("YMD_TEST_SONG"),
-        var("YMD_TEST_VOICE"),
-        var("YMD_TEST_LYRICS_JSON"),
-    ) else {
+    let Some(voice) = path_of("YMD_TEST_VOICE") else {
         return;
     };
+    let Some((h, item)) = real_song(voice) else {
+        return;
+    };
+    let (score, ..) = real_turn(&h, item, None).await;
+    assert!(score.points >= 9500 && score.record, "{score:?}");
+    assert_eq!(h.songs().await[0].best[0].points, score.points);
+}
+
+/// Who sings in the key that sounds has the points, and who goes on in the one before does not. Run
+/// with the same as the test before, and with `YMD_TEST_VOICE_HIGHER`: that voice, three semitones
+/// higher.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs YMD_TEST_KARAOKE and a song that it prepared"]
+async fn the_real_program_sings_in_another_key() {
+    let voices = (path_of("YMD_TEST_VOICE"), path_of("YMD_TEST_VOICE_HIGHER"));
+    let (Some(usual), Some(higher)) = voices else {
+        return;
+    };
+    let songs = [higher, usual.clone(), usual].map(real_song);
+    let [Some((with, a)), Some((without, b)), Some((half, c))] = songs else {
+        return;
+    };
+    let key = SongKey::try_from(3).unwrap();
+    for (h, item) in [(&with, a), (&without, b)] {
+        h.karaoke.set_key(item, key).await.unwrap();
+    }
+    let ((with, _), (without, _), (half, places)) = tokio::join!(
+        real_turn(&with, a, None),
+        real_turn(&without, b, None),
+        real_turn(&half, c, Some((9500, key))),
+    );
+    assert!(with.points >= 9500, "{with:?}");
+    assert!(without.points < 500, "{without:?}");
+    assert!((4000..6000).contains(&half.points), "{half:?}");
+    // It went on where it was.
+    let steps = places.windows(2).map(|two| two[1] - two[0]);
+    assert!(
+        steps.clone().all(|step| (-100..1000).contains(&step)),
+        "{places:?}"
+    );
+}
+
+fn path_of(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).map(PathBuf::from)
+}
+
+/// The song that the real program prepared, with a file in the place of the microphone and no sound.
+fn real_song(voice: PathBuf) -> Option<(Harness, i64)> {
+    let program = path_of("YMD_TEST_KARAOKE")?;
+    let (song, lines) = (path_of("YMD_TEST_SONG")?, path_of("YMD_TEST_LYRICS_JSON")?);
     let h = harness_with(shared(), Patience::default(), NOBODY.into());
     *h.env.karaoke.lock().unwrap() = Program::Ready(program);
     let mut pretend = [
@@ -3278,7 +3322,16 @@ async fn the_real_program_listens_and_gives_points() {
         },
     };
     assert!(h.env.history.save_song(item, &song).unwrap());
+    Some((h, item))
+}
 
+/// Sings it to the end, in another key from a place on if it is asked. What it says is the points and
+/// every place that the song said.
+async fn real_turn(
+    h: &Harness,
+    item: i64,
+    mut change: Option<(i64, SongKey)>,
+) -> (SingScore, Vec<i64>) {
     let mut ask = turn(item, "Ana");
     // With a file, no microphone is opened, and it cannot be told which.
     ask.turn.as_mut().unwrap().microphone = None;
@@ -3292,8 +3345,11 @@ async fn the_real_program_listens_and_gives_points() {
             break last;
         }
         assert!(started.elapsed() < Duration::from_secs(60), "{last:?}");
+        if let Some((_, key)) = change.take_if(|(ms, _)| i64::try_from(last.ms).unwrap() >= *ms) {
+            h.karaoke.set_key(item, key).await.unwrap();
+        }
         h.order(&song, SingOrder::Alive);
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
     };
     let told: Vec<_> = h.states(&song);
     let lines: Vec<_> = told.iter().filter_map(|s| s.score.as_ref()?.last).collect();
@@ -3311,7 +3367,8 @@ async fn the_real_program_listens_and_gives_points() {
             .collect::<std::collections::BTreeMap<_, _>>()
     );
     assert_eq!((ended.phase, ended.error), (SingPhase::Ended, None));
-    assert!(score.points >= 9500 && score.record, "{score:?}");
-    assert_eq!(h.songs().await[0].best[0].points, score.points);
     h.is_free().await;
+    let playing = told.iter().filter(|s| s.phase == SingPhase::Playing);
+    let places = playing.map(|s| i64::try_from(s.ms).unwrap()).collect();
+    (score, places)
 }
