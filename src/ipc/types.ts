@@ -728,6 +728,8 @@ export interface KaraokeSong {
   /** How many semitones lower (negative) or higher than the original it sounds, up to `KEY_MAX`. In an
    * online room it always is the original. */
   key: number;
+  /** the `Album.id` of those it is in */
+  albums: number[];
 }
 
 /** How far from the melody a note can be. */
@@ -1490,7 +1492,7 @@ export const EVT_QUEUE_SCHEDULE = "queue://schedule";
 export const EVT_TRANSCRIPT_UPDATE = "transcript://update";
 export const EVT_SEPARATION_UPDATE = "separation://update";
 export const EVT_KARAOKE_PREP = "karaoke://prep";
-/** No payload: the songs changed, and are read again. */
+/** No payload: the songs changed, or the albums they are in, and are read again. */
 export const EVT_KARAOKE_SONGS = "karaoke://songs";
 export const EVT_KARAOKE_SING = "karaoke://sing";
 export const EVT_KARAOKE_VOICE = "karaoke://voice";

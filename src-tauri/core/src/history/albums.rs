@@ -11,6 +11,7 @@ use crate::model::{
 use crate::text::plain;
 use anyhow::bail;
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use std::collections::HashMap;
 
 /// Characters of a name. The window has the same limit (`NAME_CHARS`).
 pub const NAME_CHARS: usize = 60;
@@ -215,6 +216,20 @@ pub(super) fn fill<'i>(
         item.albums = albums.collect::<Result<_, _>>()?;
     }
     Ok(())
+}
+
+/// The albums of the entries that can be sung, by entry. All of them at once: so are they shown.
+pub(super) fn of_songs(conn: &Connection) -> rusqlite::Result<HashMap<i64, Vec<i64>>> {
+    let mut stmt = conn.prepare(
+        "SELECT item_id, album_id FROM songs JOIN album_items USING (item_id)
+         ORDER BY item_id, album_id",
+    )?;
+    let mut albums: HashMap<i64, Vec<i64>> = HashMap::new();
+    for place in stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
+        let (item, album) = place?;
+        albums.entry(item).or_default().push(album);
+    }
+    Ok(albums)
 }
 
 /// The entry that takes the place of those of `filepath` goes in their albums, whatever it is: a

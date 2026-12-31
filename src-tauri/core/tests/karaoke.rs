@@ -21,15 +21,17 @@ use ymd_core::deps::karaoke::Karaoke as Program;
 use ymd_core::deps::separator::{self, Separator};
 use ymd_core::deps::transcriber::{self, Transcriber};
 use ymd_core::deps::Tools;
+use ymd_core::history::albums::AlbumName;
 use ymd_core::history::songs::{Lyrics, Song};
 use ymd_core::history::History;
 use ymd_core::karaoke::{Karaoke, KaraokeEnv, Patience};
 use ymd_core::model::{
-    ErrorCode, HistoryQuery, Job, JobId, JobStage, KaraokeLyrics, KaraokeLyricsFrom as From,
-    KaraokePrep, KaraokePrepRequest, KaraokeSong, KaraokeStage as Stage, LineVerdict, LyricLine,
-    LyricLineEdit, LyricWord, LyricsMarks, LyricsSource, Settings, SingDifficulty, SingOrder,
-    SingPause, SingPhase, SingRequest, SingScore, SingState, SingTurn, SingVerdict, SingVoice,
-    SongKey, SongMark, SoundCheck, SoundCheckKind, SoundCheckPhase, SoundCheckRequest,
+    AlbumItemsChange, ErrorCode, HistoryQuery, Job, JobId, JobStage, KaraokeLyrics,
+    KaraokeLyricsFrom as From, KaraokePrep, KaraokePrepRequest, KaraokeSong, KaraokeStage as Stage,
+    LineVerdict, LyricLine, LyricLineEdit, LyricWord, LyricsMarks, LyricsSource, Settings,
+    SingDifficulty, SingOrder, SingPause, SingPhase, SingRequest, SingScore, SingState, SingTurn,
+    SingVerdict, SingVoice, SongKey, SongMark, SoundCheck, SoundCheckKind, SoundCheckPhase,
+    SoundCheckRequest,
 };
 use ymd_core::paths::exe_name;
 use ymd_core::ytdlp::progress::SavedFile;
@@ -2610,7 +2612,8 @@ impl MakeWriter<'_> for Logged {
     }
 }
 
-/// S2: whatever happens, the logs have nothing of a voice, of who sings nor of their microphones.
+/// S2: whatever happens, the logs have nothing of a voice, of who sings nor of their microphones. S4
+/// of the albums: nor of the name of one, which its programs are not told either.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nothing_of_who_sings_is_logged() {
     let logged = Logged::default();
@@ -2622,7 +2625,21 @@ async fn nothing_of_who_sings_is_logged() {
     tracing_log::LogTracer::init().unwrap();
 
     let h = harness();
-    let item = h.ready("a.mp3").await;
+    let argv = h.path("argv");
+    let ready = [&*format!("argv {argv}"), READY, "song 100000", DONE];
+    h.does("prepare", &ready.join("\n"));
+    let item = h.save("a.mp3");
+    let secret = AlbumName::new("Terapia de Zoraida").unwrap();
+    let album = h.env.history.create_album(&secret).unwrap().id;
+    let change = AlbumItemsChange {
+        item_ids: vec![item],
+        add: vec![album],
+        remove: vec![],
+    };
+    h.env.history.change_album_items(&change).unwrap();
+    let run = h.pasted(item).await;
+    h.until(&run, Stage::Done).await;
+    assert_eq!(h.songs().await[0].albums, [album]);
     let device = json!({ "id": "usb-zoraida", "name": "El de Zoraida", "default": true });
     let found = json!({ "type": "devices", "protocol": 1, "microphones": [device], "outputs": [] });
     let found = found.to_string();
@@ -2657,7 +2674,8 @@ async fn nothing_of_who_sings_is_logged() {
         h.checked(&check, phase).await;
         h.is_free().await;
 
-        h.does("sing", &sings(&[&voice, FIRST, SECOND, end]));
+        let song = sings(&[&voice, FIRST, SECOND, end]);
+        h.does("sing", &format!("argv {argv}\n{song}"));
         let mut ask = turn(item, "Zoraida");
         ask.turn.as_mut().unwrap().microphone = microphone.clone();
         let song = h.karaoke.sing(ask).await.unwrap();
@@ -2671,12 +2689,15 @@ async fn nothing_of_who_sings_is_logged() {
         h.is_free().await;
     }
     assert_eq!(h.songs().await[0].best[0].name, "Zoraida");
+    let argv = h.lines("argv");
+    assert_eq!(argv.len(), 4, "to prepare it and to sing it three times");
+    assert!(argv.iter().all(|argv| !argv.contains("erapia")), "{argv:?}");
 
     let logged = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
     for written in ["song finished", "microphone tried", "\"error\""] {
         assert!(logged.contains(written), "{written} is not in the log");
     }
-    for private in ["oraida", "7.0918", "0.60918"] {
+    for private in ["oraida", "erapia", "7.0918", "0.60918"] {
         let line = logged.lines().find(|line| line.contains(private));
         assert_eq!(line, None, "{private}");
     }

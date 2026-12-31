@@ -1659,6 +1659,46 @@ fn a_clip_keeps_its_albums() {
     assert_eq!(albums(&h), [("Una".into(), 1)]);
 }
 
+/// F12: Karaoke knows the albums of each song, whatever is done with the song, its entry or them.
+#[test]
+fn a_song_says_which_albums_it_is_in() {
+    let h = History::open_in_memory().unwrap();
+    let download = |id: &str| {
+        let path = Path::new("/m").join(format!("{id}.mp3"));
+        let job = job(1, None, None, MediaKind::Audio);
+        h.record(&job, &preset(), &saved(&path, id)).unwrap();
+        first(&h).id
+    };
+    let [one, two, alone, unsung] =
+        ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc", "ddddddddddd"].map(&download);
+    for id in [one, two, alone] {
+        assert!(h.save_song(id, &song()).unwrap());
+    }
+    let sing = album(&h, "Para cantar", &[two, unsung, one]);
+    let party = album(&h, "Fiesta", &[two]);
+    let places = || {
+        let songs = h.songs().unwrap().into_iter();
+        let mut places: Vec<_> = songs.map(|song| (song.item_id, song.albums)).collect();
+        places.sort();
+        places
+    };
+    let wanted = [(one, vec![sing]), (two, vec![sing, party]), (alone, vec![])];
+    assert_eq!(places(), wanted);
+    // Neither preparing one again nor downloading it again takes it out.
+    assert!(h.save_song(one, &song()).unwrap());
+    let again = download("bbbbbbbbbbb");
+    assert_ne!(again, two);
+    let wanted = [
+        (one, vec![sing]),
+        (alone, vec![]),
+        (again, vec![sing, party]),
+    ];
+    assert_eq!(places(), wanted);
+    h.delete_album(sing).unwrap();
+    let wanted = [(one, vec![]), (alone, vec![]), (again, vec![party])];
+    assert_eq!(places(), wanted);
+}
+
 /// F13: whichever way it goes. The albums stay, because the person gave them their name.
 #[test]
 fn an_entry_leaves_its_albums() {

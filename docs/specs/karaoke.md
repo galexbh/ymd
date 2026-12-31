@@ -125,7 +125,7 @@ Tarda medio segundo en una canción de 4 minutos. La más larga que se acepta, d
 ## Contrato IPC
 
 ```
-KaraokeSong           itemId, title, thumbnail, ms, source, marks, reviewed, missing, best: SongMark[], hasVoice, key: de -6 a 6
+KaraokeSong           itemId, title, thumbnail, ms, source, marks, reviewed, missing, best: SongMark[], hasVoice, key: de -6 a 6, albums: id[]
 SongMark              difficulty, points, name
 KaraokeOptions        written, draft, prepared
 KaraokePrepRequest    itemId, lyrics: { kind: "written" } | { kind: "found", id } | { kind: "pasted", text } | { kind: "draft" }
@@ -169,7 +169,7 @@ karaoke_sing(request)                 → SingState
 karaoke_order(runId, order)           → boolean
 full_screen(on)
 karaoke://prep                        KaraokePrep
-karaoke://songs                       (sin datos: hay que volver a pedir la lista)
+karaoke://songs                       (sin datos: las canciones, o sus álbumes, son otros y hay que volver a pedir la lista)
 karaoke://sing                        SingState
 karaoke://voice                       SingVoice
 karaoke://check                       SoundCheck

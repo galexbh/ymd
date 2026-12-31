@@ -1984,6 +1984,7 @@ export class MockBackend {
   private albumDelete(id: number): null {
     this.albums = this.albums.filter((a) => a.id !== id);
     for (const h of this.history) h.albums = h.albums.filter((album) => album !== id);
+    this.karaoke.albumsChanged();
     return null;
   }
 
@@ -1994,6 +1995,7 @@ export class MockBackend {
       const stays = h.albums.filter((id) => !remove.includes(id) && !add.includes(id));
       h.albums = [...stays, ...add].sort((a, b) => a - b);
     }
+    this.karaoke.albumsChanged();
     return null;
   }
 

@@ -670,6 +670,39 @@ async fn a_song_of_karaoke_goes_with_its_entry() {
     assert_eq!(shell.payloads("karaoke://songs").len(), 1);
 }
 
+/// F12: who changes the albums in the catalog sees it in Karaoke, that hears of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn karaoke_hears_that_the_albums_change() {
+    let home = Home::new();
+    let (app, shell) = home.open();
+    let item_id = file_in(&app, &home, "a.mp3");
+    let history = &app.core.history;
+    let song = song_in(JobId::new_v4());
+    assert!(history.save_song(item_id, &song).unwrap());
+    let name = AlbumName::new("Para cantar").unwrap();
+    let album = history.create_album(&name).unwrap().id;
+    let change = |add: i64| AlbumItemsChange {
+        item_ids: vec![item_id],
+        add: vec![add],
+        remove: vec![],
+    };
+    let told = || shell.payloads("karaoke://songs").len();
+    let albums = || async { app.karaoke.songs().await.unwrap().remove(0).albums };
+
+    let into = change(album);
+    let changed = app.change_albums(move |h| h.change_album_items(&into));
+    changed.await.unwrap();
+    assert_eq!((told(), albums().await), (1, vec![album]));
+    // What could not be done changes nothing.
+    let nowhere = change(99);
+    let failed = app.change_albums(move |h| h.change_album_items(&nowhere));
+    assert_eq!(failed.await.unwrap_err().code, ErrorCode::AlbumGone);
+    assert_eq!(told(), 1);
+    let deleted = app.change_albums(move |h| h.delete_album(album));
+    deleted.await.unwrap();
+    assert_eq!((told(), albums().await), (2, vec![]));
+}
+
 /// The files of the add-on go; what was prepared with it stays for when it is installed again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn removing_karaoke_leaves_the_songs() {

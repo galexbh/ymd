@@ -999,6 +999,11 @@ export const ALBUM_SEED: { name: string; titles: string[] }[] = [
       "Canciones de cuna para dormir",
       "Synthwave Night Drive Mix",
       "Marimba tradicional — en vivo",
+      // Those of `SONG_SEED`, with `karaoke: "songs"`.
+      "Taller Kirie - Noche de papel",
+      "Los de Abril - Cometa roja",
+      "Lado B - Cinta azul",
+      "Kilómetro Nueve - Camino a la sierra (en vivo en el Teatro de la Estación)",
     ],
   },
   {
@@ -1015,7 +1020,7 @@ export const ALBUM_SEED: { name: string; titles: string[] }[] = [
     name: "Curso de cocina",
     titles: ["Cómo hacer pan de masa madre en casa", "Receta: baleadas hondureñas auténticas"],
   },
-  { name: "Familia", titles: ["Cumpleaños de Ana"] },
+  { name: "Familia", titles: ["Cumpleaños de Ana", "Gato en Casa - Ventana al sur"] },
 ];
 
 /** With `albums: "many"` there are these too: more than fit in the strip. */

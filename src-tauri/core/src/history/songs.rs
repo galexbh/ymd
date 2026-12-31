@@ -3,7 +3,7 @@
 //! A song is of its entry and leaves with it, whichever way the entry goes: a trigger of the
 //! database takes its row, and the folder with its sound is deleted by whoever put it there.
 
-use super::{Drives, History};
+use super::{albums, Drives, History};
 use crate::diagnostics::wire_name;
 use crate::model::{
     JobId, KaraokeSong, LyricLine, LyricsMarks, LyricsSource, SingDifficulty, SongKey, SongMark,
@@ -97,7 +97,7 @@ fn are_saved(saved: &str, lines: &[LyricLine]) -> bool {
 impl History {
     /// Every song, from the last one that was prepared.
     pub fn songs(&self) -> anyhow::Result<Vec<KaraokeSong>> {
-        let rows = {
+        let (rows, mut places) = {
             let conn = self.conn();
             let mut stmt = conn.prepare(
                 "SELECT item_id, title, thumbnail, filepath, ms, source, marks, reviewed, best,
@@ -111,7 +111,8 @@ impl History {
                 let texts: (String, String) = (r.get(3)?, r.get(8)?);
                 Ok((song, texts, lyrics, (r.get(9)?, r.get(10)?)))
             })?;
-            rows.collect::<Result<Vec<_>, _>>()?
+            let rows = rows.collect::<Result<Vec<_>, _>>()?;
+            (rows, albums::of_songs(&conn)?)
         };
         let mut drives = Drives::default();
         rows.into_iter()
@@ -137,6 +138,7 @@ impl History {
                     best: best.collect(),
                     has_voice,
                     key,
+                    albums: places.remove(&item_id).unwrap_or_default(),
                 })
             })
             .collect()

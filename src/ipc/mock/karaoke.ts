@@ -100,7 +100,7 @@ const copy = <T>(v: T): T => structuredClone(v);
 type Asked = KaraokePrepRequest["lyrics"] | { kind: "room" };
 
 interface Prepared {
-  song: Omit<KaraokeSong, "missing">;
+  song: Omit<KaraokeSong, "missing" | "albums">;
   lines: LyricLine[];
 }
 
@@ -430,10 +430,15 @@ export class MockKaraoke {
   }
 
   private list(): KaraokeSong[] {
-    return this.songs.map(({ song }) => ({
-      ...song,
-      missing: !this.host.item(song.itemId)?.exists,
-    }));
+    return this.songs.map(({ song }) => {
+      const item = this.host.item(song.itemId);
+      return { ...song, missing: !item?.exists, albums: [...(item?.albums ?? [])] };
+    });
+  }
+
+  /** The albums of the catalog are others. */
+  albumsChanged(): void {
+    this.host.emit(EVT_KARAOKE_SONGS, null);
   }
 
   private find(itemId: number): Prepared {
