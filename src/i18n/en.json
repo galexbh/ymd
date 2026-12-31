@@ -127,11 +127,31 @@
     },
     "folder_not_writable": {
       "title": "The file’s folder can’t be written to",
-      "action": "Check that the folder is not read-only and try again."
+      "action": "Check that the folder is not read-only and try again, or copy the file to another folder and add it from there."
     },
     "in_catalog": {
       "title": "The result would replace a file in the catalog",
       "action": "If you no longer want it, delete it from the catalog and try again."
+    },
+    "not_media": {
+      "title": "It isn’t an audio or video file that ymd can read",
+      "action": "Choose an audio or video file."
+    },
+    "file_damaged": {
+      "title": "The file is damaged or incomplete",
+      "action": "Open it in another program to check it."
+    },
+    "file_in_cloud": {
+      "title": "The file is only in the cloud",
+      "action": "In File Explorer, choose “Always keep on this device” and add it again."
+    },
+    "too_many_files": {
+      "title": "Up to 50 files can be added at once",
+      "action": "Add the rest afterwards."
+    },
+    "disk_unreachable": {
+      "title": "The file’s drive doesn’t respond",
+      "action": "Check that it is connected and try again."
     },
     "transcriber_missing": {
       "title": "The Transcriber is missing",
@@ -621,7 +641,7 @@
     }
   },
   "catalog": {
-    "description": "Everything ymd has archived.",
+    "description": "What ymd downloaded and what you added.",
     "search": "Search the catalog",
     "searchPlaceholder": "Title, link, folder or No.",
     "kind": "Type",
@@ -642,13 +662,42 @@
     "delete": "Delete from catalog",
     "clearAll": "Empty catalog",
     "clearMissing": "Clear missing ({{count}})",
+    "add": {
+      "action": "Add files",
+      "added_one": "{{count}} file added",
+      "added_other": "{{count}} files added",
+      "already_one": "It was already in the catalog",
+      "already_other": "{{count}} files were already in the catalog",
+      "failed": "The files couldn’t be added",
+      "refused_one": "{{count}} file wasn’t added",
+      "refused_other": "{{count}} files weren’t added",
+      "more": "{{count}} more",
+      "why": {
+        "not_media_one": "{{names}} isn’t an audio or video file.",
+        "not_media_other": "{{names}} aren’t audio or video files.",
+        "file_damaged_one": "{{names}} is damaged or incomplete.",
+        "file_damaged_other": "{{names}} are damaged or incomplete.",
+        "file_in_cloud_one": "{{names}} is only in the cloud: in File Explorer, choose “Always keep on this device” and add it again.",
+        "file_in_cloud_other": "{{names}} are only in the cloud: in File Explorer, choose “Always keep on this device” and add them again.",
+        "file_changed_one": "{{names}} is no longer in its folder.",
+        "file_changed_other": "{{names}} are no longer in their folder.",
+        "permission_denied_one": "There is no permission to read {{names}}.",
+        "permission_denied_other": "There is no permission to read {{names}}.",
+        "too_many_files_one": "Up to 50 can be added at once: {{names}} is left.",
+        "too_many_files_other": "Up to 50 can be added at once: {{names}} are left.",
+        "disk_unreachable_one": "The drive doesn’t respond: {{names}} couldn’t be read.",
+        "disk_unreachable_other": "The drive doesn’t respond: {{names}} couldn’t be read.",
+        "unknown_one": "{{names}} couldn’t be read.",
+        "unknown_other": "{{names}} couldn’t be read."
+      }
+    },
     "pages": "Catalog pages",
     "of": "of",
     "prev": "Previous page",
     "next": "Next page",
     "empty": {
       "title": "The catalog is empty",
-      "body": "Every archived download is noted here with its date, size and location, so you can find it later.",
+      "body": "Every download is noted here. You can also add an audio or video file you already have.",
       "action": "Go to the counter"
     },
     "noResults": {
@@ -657,13 +706,13 @@
     },
     "confirm": {
       "title": "Empty the catalog?",
-      "body": "All catalog entries are deleted. Downloaded files stay in your folders.",
+      "body": "All catalog entries are deleted. The files stay in your folders.",
       "action": "Empty catalog"
     },
     "confirmMissing": {
       "title": "Clear the missing ones?",
-      "body_one": "{{count}} entry whose file is no longer where ymd saved it is removed from the catalog. If a file is on a drive that isn't connected, its entry stays.",
-      "body_other": "{{count}} entries whose file is no longer where ymd saved it are removed from the catalog. If a file is on a drive that isn't connected, its entry stays.",
+      "body_one": "{{count}} entry whose file is no longer where it was is removed from the catalog. If a file is on a drive that isn't connected, its entry stays.",
+      "body_other": "{{count}} entries whose file is no longer where it was are removed from the catalog. If a file is on a drive that isn't connected, its entry stays.",
       "action": "Clear"
     }
   },
@@ -694,7 +743,7 @@
         "languageHint": "Choose it if the file is dubbed or if ymd can’t find the captions."
       },
       "own": {
-        "video": "ymd turns the speech into text on your computer. It saves, next to the video, an .srt file with the captions and a .txt one to read.",
+        "video": "ymd turns the speech into text on your computer. It saves, next to the video, the captions (.srt) and the text (.txt).",
         "audio": "ymd turns the speech into text on your computer. It saves the text in a .txt file next to the audio.",
         "languageHint": "Choose it if the text comes out in another language. 25 European languages are understood, among them Spanish, English and Portuguese.",
         "translateHint": "It saves both languages, in separate files. It is translated on your computer."

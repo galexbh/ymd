@@ -4,8 +4,8 @@
 //!   the real side of the `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `CharacterEnv`,
 //!   `TelegramEnv`, `CloudEnv` and `RoomsEnv` ports.
 //! - [`App`] has the queue, the add-ons, Telegram and the rooms on top of it. Its methods are the
-//!   use cases, by subject: [`accounts`], [`catalog`], [`diagnostics`], [`queue`], [`settings`],
-//!   [`start`] and [`tools`].
+//!   use cases, by subject: [`accounts`], [`catalog`], [`diagnostics`], [`own`], [`queue`],
+//!   [`settings`], [`start`] and [`tools`].
 //! - What only a window can do goes through [`Shell`]. The commands of the app receive,
 //!   call a method of these and answer: a rule there could not be tested without a window.
 
@@ -13,6 +13,7 @@ pub mod accounts;
 pub mod catalog;
 pub mod core;
 pub mod diagnostics;
+pub mod own;
 pub mod queue;
 pub mod rooms;
 pub mod settings;

@@ -61,7 +61,9 @@
 //! `.argv` file.
 //!
 //! Named `ffprobe`, it prints the number the file it is asked about starts with: its duration. Asked
-//! for JSON, it adds a title, a cover and, unless the file says `mute`, sound.
+//! for JSON, it adds a title, a cover and, unless the file says `mute`, sound. A file may also say
+//! `by <artist>` or `untagged`, that it is only known by its name (`noise`), why it is not read
+//! (`unreadable <why>`), or `asleep`, and then there is no answer.
 //! Named `ffmpeg`, it takes the audio out of that file: what comes after its first line, or
 //! nothing at all from a file that says `mute`. Asked for anything else, it writes its argv as a
 //! JSON line, or fails with what the file says after `unsavable`. If the file says `swollen <n>`,
@@ -155,7 +157,18 @@ fn ffprobe(argv: &[String]) -> i32 {
     let file = file.strip_prefix("file:").unwrap_or(file);
     let json = arg_value(argv, "-of") == Some("json");
     match std::fs::read_to_string(file) {
-        Ok(text) if json => say(&about(&text).to_string()),
+        Ok(text) if json => {
+            if text.lines().any(|line| line == "asleep") {
+                sleep_forever();
+            }
+            let mut lines = text.lines();
+            if let Some(why) = lines.find_map(|line| line.strip_prefix("unreadable ")) {
+                say("{\n\n}");
+                say_err(why);
+                return 1;
+            }
+            say(&about(&text).to_string());
+        }
         Ok(text) => say(text.split_whitespace().next().unwrap_or("N/A")),
         Err(e) => {
             say_err(&format!("{file}: {e}"));
@@ -184,8 +197,22 @@ fn about(text: &str) -> serde_json::Value {
     if !text.ends_with("mute") {
         streams.push(sound);
     }
+    let mut tags = serde_json::json!({ "TITLE": "Una canción" });
+    for line in text.lines() {
+        if let Some(artist) = line.strip_prefix("by ") {
+            tags["ARTIST"] = artist.into();
+        }
+        if line == "untagged" {
+            tags = serde_json::json!({ "encoder": "Lavf" });
+        }
+    }
+    let score = if text.lines().any(|line| line == "noise") {
+        1
+    } else {
+        100
+    };
     let duration = text.split_whitespace().next();
-    let format = serde_json::json!({ "duration": duration, "tags": { "TITLE": "Una canción" } });
+    let format = serde_json::json!({ "duration": duration, "tags": tags, "probe_score": score });
     serde_json::json!({ "streams": streams, "format": format })
 }
 

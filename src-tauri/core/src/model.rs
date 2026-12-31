@@ -594,6 +594,16 @@ pub enum ErrorCode {
     FolderNotWritable,
     /// What it makes would take the place of a file of the catalog: `conflicts` of the run says which.
     InCatalog,
+    /// It is neither a sound nor a video.
+    NotMedia,
+    /// By its name it is one of them, but it cannot be read.
+    FileDamaged,
+    /// The file is only in the cloud: reading it would download it.
+    FileInCloud,
+    /// It came after as many files as can be added at once.
+    TooManyFiles,
+    /// The disk of the file, or that of one before it, does not answer.
+    DiskUnreachable,
     /// The file has no captions that can be used and the transcriber is not installed.
     TranscriberMissing,
     /// The transcriber does not know the language that is spoken.
@@ -829,6 +839,24 @@ pub struct HistoryQuery {
 pub struct HistoryPage {
     pub items: Vec<HistoryItem>,
     pub total: u64,
+}
+
+/// What became of the files that the person chose to add to the catalog.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilesAdded {
+    pub items: Vec<HistoryItem>,
+    /// Those that were there. They stay as they were.
+    pub already: Vec<HistoryItem>,
+    pub refused: Vec<RefusedFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefusedFile {
+    /// Without its folder.
+    pub name: String,
+    pub error: JobError,
 }
 
 /// A video as yt-dlp names it: its id is only unique within its site.

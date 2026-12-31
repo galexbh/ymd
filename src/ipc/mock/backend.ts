@@ -27,6 +27,7 @@ import {
   type DepsReport,
   type DepStatus,
   type EnqueueRequest,
+  type FilesAdded,
   type ErrorCode,
   type ExtensionStatus,
   type ExtensionSync,
@@ -98,6 +99,9 @@ import {
   clipNameSuffix,
   seedHistory,
   seedOwnFiles,
+  ownEntry,
+  PICKED,
+  type PickedFile,
   seedSongs,
   songEntry,
   siteFor,
@@ -303,6 +307,11 @@ interface SimJob {
   turn: number;
 }
 
+/** `MOST` in Rust. */
+const OWN_FILES_MAX = 50;
+/** What Karaoke can prepare. */
+const SONG_MAX_SECONDS = 20 * 60;
+
 export function commandError(code: ErrorCode, detail: string): CommandError {
   return { code, detail };
 }
@@ -474,6 +483,7 @@ export class MockBackend {
   /** the large model of the separator is there */
   private bestModel = false;
   private folderReadOnly = false;
+  private picked: PickedFile[] | null = PICKED;
   /** what each catalog entry has separated, as `id.output` */
   private readonly separated = new Set<string>();
   readonly karaoke: MockKaraoke;
@@ -789,6 +799,11 @@ export class MockBackend {
     else this.failDeps.delete(id);
   }
 
+  /** What the person chooses in «Agregar archivos»; null when they close the dialog. */
+  setPicked(files: PickedFile[] | null): void {
+    this.picked = files;
+  }
+
   /** Whether nothing can be saved in the folders of the catalog. */
   setFolderReadOnly(on: boolean): void {
     this.folderReadOnly = on;
@@ -998,6 +1013,8 @@ export class MockBackend {
         return null;
       case "history_owned":
         return this.owned(a.videos as MediaRef[]);
+      case "files_add":
+        return this.filesAdd();
       // transcripts
       case "transcript_start":
         return this.transcriptStart(a.req as TranscribeRequest);
@@ -1849,6 +1866,35 @@ export class MockBackend {
       )
       .sort((a, b) => b.completedAt.localeCompare(a.completedAt) || b.id - a.id);
     return { items: clone(rows.slice(offset, offset + limit)), total: rows.length };
+  }
+
+  /** Like `App::add_picked`. */
+  private filesAdd(): FilesAdded | null {
+    if (!["installed", "system"].includes(this.deps.get("ffmpeg")!.state)) {
+      throw commandError("ffmpeg_missing", "FFmpeg is not installed");
+    }
+    if (!this.picked) return null;
+    const added: FilesAdded = { items: [], already: [], refused: [] };
+    const now = this.clock.now();
+    this.picked.forEach((file, n) => {
+      const code = n >= OWN_FILES_MAX ? "too_many_files" : file.refused;
+      if (code) {
+        added.refused.push({ name: file.name, error: { code, detail: "it was refused" } });
+        return;
+      }
+      const item = ownEntry(file, 0, now, this.platform);
+      const there = this.history.find((h) => h.filepath === item.filepath);
+      if (there) added.already.push(clone(there));
+      else added.items.push(item);
+    });
+    // The first one that was chosen is the newest.
+    for (const item of [...added.items].reverse()) {
+      item.id = this.nextHistoryId++;
+      const file = this.picked.find(({ name }) => item.filepath.endsWith(name));
+      if ((file?.seconds ?? 0) > SONG_MAX_SECONDS) this.karaoke.setTooLong(item.id);
+      this.history.unshift(item);
+    }
+    return clone(added);
   }
 
   /** Like `History::owned`; the files of the first catalog carry their id, `… [id].ext`. */

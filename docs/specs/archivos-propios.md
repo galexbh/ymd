@@ -21,10 +21,10 @@ Aprobada el 2026-12-31. Lo que lleva archivo y línea se leyó en `fa873e5`. Lo 
 | #   | Requisito                                                                                                                                                                                                                                                                        | Prueba                                                                                                   |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | F1  | **Agregar archivos**, arriba en el Catálogo y también cuando está vacío, abre el diálogo del sistema. Se pueden elegir varios. Cerrarlo no cambia nada                                                                                                                           | `ownFiles.test.tsx`, `own-files.spec.ts`                                                                 |
-| F2  | Cada archivo queda como una entrada, la primera de la lista. El título sale de sus etiquetas («Artista - Título», o solo el título) y, si no las tiene, de su nombre. Es video si tiene imagen y no es la carátula                                                               | `the_title_comes_from_the_tags_or_the_name`, `a_cover_is_not_a_video`                                    |
+| F2  | Cada archivo queda como una entrada, la primera de la lista. El título sale de sus etiquetas («Artista - Título», o solo el título) y, si no las tiene, de su nombre. Es video si tiene imagen y no es la carátula; uno sin sonido también entra                                 | `the_title_comes_from_the_tags_or_the_name`, `a_cover_is_not_a_video`                                    |
 | F3  | El original no se toca nunca: ni al agregarlo, ni al trabajar con él, ni con **Borrar del catálogo**, **Vaciar catálogo** o **Limpiar faltantes**                                                                                                                                | `the_original_is_never_touched`: mismos bytes y misma fecha después de todo                              |
 | F4  | La misma ruta dos veces es una sola entrada, también si se agrega dos veces a la vez: se busca y se anota en una transacción. Si ya estaba, también como descarga, no cambia: ymd dice «Ya estaba en el Catálogo» y lo busca                                                     | `the_same_file_is_one_entry`                                                                             |
-| F5  | Lo que no se puede agregar sale en un solo aviso, con el nombre y el motivo de cada uno. Los demás se agregan                                                                                                                                                                    | `what_is_refused_does_not_stop_the_rest`                                                                 |
+| F5  | Lo que no se puede agregar sale en un solo aviso, con cada motivo una vez y los nombres de sus archivos, hasta cinco («… y 12 más»). Se queda hasta que se cierra. Los demás se agregan                                                                                          | `what_is_refused_does_not_stop_the_rest`                                                                 |
 | F6  | El menú ⋯ no tiene **Volver a descargar**. En la columna **Preajuste** dice «Archivo tuyo», y en **N.º**, «—»                                                                                                                                                                    | `ownFiles.test.tsx`                                                                                      |
 | F7  | **Transcribir** no ofrece **Usar los subtítulos del sitio si los hay** ni habla del sitio: va directo al Transcriptor. Traducir funciona igual que hoy. En un sistema sin Transcriptor, **Transcribir** solo sale si ya hay un texto que traducir o que poner en el video        | `ownFiles.test.tsx`, `an_own_file_asks_no_site`                                                          |
 | F8  | **Cantar** ofrece **Buscar la letra** (en LRCLIB), **Pegar la letra** y el borrador. Si dura más de 20 minutos lo dice al abrir el diálogo, antes de elegir la letra o descargar algo                                                                                            | `a_long_song_is_told_before_anything`                                                                    |
@@ -52,7 +52,7 @@ Aprobada el 2026-12-31. Lo que lleva archivo y línea se leyó en `fa873e5`. Lo 
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | S1  | Para agregar archivos, la ventana nunca dice una ruta. El diálogo lo abre Rust, y lo que se suelta lo recibe Rust. Los comandos nuevos no tienen parámetros y `capabilities/` no cambia                                                                                                                                                                    | `windowConfig.test.ts`, `commands_take_no_path`                                   |
 | S2  | Un archivo que por dentro es una lista no se abre: `-protocol_whitelist file` y una lista cerrada de formatos en cada lectura de un original, también de las descargas. Las opciones van justo antes del `-i` del original y de ninguno más, porque el Separador lee tres entradas en una misma orden (`separate/media.rs:270`) y las otras dos son de ymd | `a_list_in_disguise_is_not_opened` (FFmpeg real), `every_read_says_what_it_takes` |
-| S3  | La extensión y el contenido tienen que ser de audio o video, los dos. Así **Abrir archivo** nunca ejecuta un `.bat` o un `.exe` que por dentro parezca un MP3                                                                                                                                                                                              | `only_sound_and_video_get_in`                                                     |
+| S3  | La extensión y el contenido tienen que ser de audio o video, los dos. Un `.exe` llamado `.mp3` es, para FFprobe, un MP3 de un segundo: solo lo cree por el nombre, y lo dice (`probe_score` de 1; uno de verdad tiene 25 o más). Eso se rechaza. Así **Abrir archivo** nunca ejecuta un `.bat` o un `.exe` que por dentro parezca un MP3                   | `only_sound_and_video_get_in`                                                     |
 | S4  | Solo un archivo normal con ruta absoluta y que se pueda escribir como texto. Ni carpetas, ni `NUL`, ni `\\.\…`, ni tuberías                                                                                                                                                                                                                                | `a_device_is_not_a_file`                                                          |
 | S5  | Lista de argumentos, nunca una consola, y `file:` delante del nombre. Uno que empiece por `-` o lleve `:` o `%03d` es solo un nombre                                                                                                                                                                                                                       | Ya existe: `names_are_only_names`. Se amplía con esos                             |
 | S6  | Sin enlace, nada pregunta a un sitio: ni yt-dlp ni las cookies se usan. `url` pasa a ser opcional en Rust y en TypeScript, y el compilador obliga a decidir en cada sitio                                                                                                                                                                                  | `an_own_file_asks_no_site`: el yt-dlp falso no arranca                            |
@@ -92,16 +92,18 @@ Ninguna deja a la ventana leer un archivo. **Agregar archivos** sigue el último
 
 ## Rendimiento
 
+P1 a P3 se midieron con `real_ffmpeg_tells_the_files_apart`, el FFmpeg que instala ymd y un SSD NVMe.
+
 Todo lo que toca el disco va fuera del hilo de la ventana, también mirar si existe y probar la carpeta. Una red que no contesta puede tardar más de 30 s: ymd deja de esperar, aunque el sistema siga intentándolo.
 
-| #   | Requisito                                                                  | Meta, a medir                                                   |
-| --- | -------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| P1  | Agregar un archivo de un disco local                                       | 1 s. FFprobe tardó 82 ms de media en 5 lecturas de un MP4 corto |
-| P2  | Agregar 50                                                                 | 10 s, sin congelar la ventana                                   |
-| P3  | El tamaño no cuenta: no se copia, ni se lee entero, ni se calcula una suma | 10 GB tardan como 10 MB (a medir)                               |
-| P4  | En espera                                                                  | Nada nuevo: ni vigilar carpetas, ni procesos, ni conexiones     |
-| P5  | Dependencias e instalador                                                  | Ninguna dependencia nueva, 30 KB como mucho                     |
-| P6  | Las dos listas de S2                                                       | Sin diferencia apreciable en los tiempos de cada add-on         |
+| #   | Requisito                                                                  | Meta, a medir                                                                |
+| --- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| P1  | Agregar un archivo de un disco local                                       | 1 s. **Medido: 90 ms**                                                       |
+| P2  | Agregar 50                                                                 | 10 s, sin congelar la ventana. **Medido: 3,4 s**                             |
+| P3  | El tamaño no cuenta: no se copia, ni se lee entero, ni se calcula una suma | 10 GB tardan como 10 MB. **Medido: 99 y 114 ms en MP4, 106 y 105 ms en MP3** |
+| P4  | En espera                                                                  | Nada nuevo: ni vigilar carpetas, ni procesos, ni conexiones                  |
+| P5  | Dependencias e instalador                                                  | Ninguna dependencia nueva, 30 KB como mucho                                  |
+| P6  | Las dos listas de S2                                                       | Sin diferencia apreciable en los tiempos de cada add-on                      |
 
 ## Dónde quedan los resultados
 
@@ -141,14 +143,14 @@ De las columnas obligatorias (`history.rs:33`), faltan dos: `url` y `preset_name
 
 ### Módulos
 
-- **`addon/media.rs`**: `source(file)` da los argumentos para leer un original, con las dos listas y `file:`. Lo usan todas las lecturas: aquí, en `separate/media.rs`, `telegram/media.rs` y `telegram/captions.rs`. En el PR 3, `look` baja aquí desde `telegram/media.rs:87`, porque ya devuelve título, artista, duración e imagen. Gana si hay sonido, las etiquetas de la pista (Ogg las guarda ahí) y el motivo cuando falla.
+- **`addon/media.rs`**: `source(file)` da los argumentos para leer un original, con las dos listas y `file:`. Lo usan todas las lecturas: aquí, en `separate/media.rs`, `telegram/media.rs` y `telegram/captions.rs`. También `look(file)`, que dice título, artista, duración, imagen y si hay sonido, o por qué no se puede leer. Las etiquetas de la pista solo cuentan en Ogg, que las guarda ahí: en los demás son el nombre de la pista. Telegram lo usa, y sigue sin esos datos si falla. `EXTENSIONS` son las 47 extensiones que entran.
 - **`addon/files.rs`**: `accepts(dir)`, si la carpeta admite archivos, y la publicación que no reemplaza (S10). `Transcripts` y `Separations` lo miran antes de su turno.
-- **`app/own.rs`**: `App::add_files(paths)`. Comprueba (S3, S4, S7), pregunta a FFprobe de uno en uno y anota.
+- **`app/own.rs`**: `App::add_picked(ask)` mira que haya FFmpeg antes de abrir el diálogo, y `App::add_files(paths)` comprueba (S3, S4, S7), pregunta a FFprobe de uno en uno y anota.
 - **`history.rs`**: `History::add_own`, que busca antes la misma ruta, sin distinguir mayúsculas en Windows.
 - **`src-tauri/src/commands/history.rs`**: abre el diálogo, con el filtro de extensiones, y llama a `add_files`.
 - **`src-tauri/src/shell.rs`**: `WindowEvent::DragDrop` guarda las rutas y avisa, igual que un enlace del navegador espera en `PendingUrl`. Hoy soltar un archivo no hace nada: `dragDropEnabled` está activo y nadie escucha. `native.ts` solo lo nombra en un comentario.
 
-La nube se reconoce en Windows por los atributos del archivo (`FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` y `RECALL_ON_OPEN`), que la biblioteca estándar da sin abrirlo ni `unsafe` (supuesto: hay que probarlo con un archivo real de OneDrive). En macOS, iCloud queda fuera.
+La nube se reconoce en Windows por el atributo `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS`, que la biblioteca estándar da sin leer el archivo ni `unsafe`. `RECALL_ON_OPEN` no sirve: solo sale al listar una carpeta, y al preguntar por un archivo su número es el de `FILE_ATTRIBUTE_EA`, que lleva cualquiera con atributos extendidos. Falta probarlo con un archivo real de OneDrive. En macOS, iCloud queda fuera.
 
 ### Contrato IPC
 
@@ -157,7 +159,8 @@ HistoryItem.url       string | null     null: archivo propio
 KaraokeOptions.site   boolean           si hay un sitio al que preguntar: tampoco lo hay para un tramo
 FilesAdded            items: HistoryItem[], already: HistoryItem[],
                       refused: { name: string, error: JobError }[]
-ErrorCode             + "in_catalog" | "not_media" | "file_in_cloud"
+ErrorCode             + "in_catalog" | "not_media" | "file_damaged" | "file_in_cloud"
+                      | "too_many_files" | "disk_unreachable"
 
 files_add()           → FilesAdded | null   null: cerró el diálogo
 files_add_dropped()   → FilesAdded          lo último que se soltó, una vez
@@ -167,9 +170,14 @@ files://dropped       sin datos
 | Código                           | Título                                            | Qué hacer                                                                          |
 | -------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `in_catalog`, con los nombres    | El resultado reemplazaría un archivo del catálogo | Si ya no lo quieres, bórralo del catálogo y vuelve a intentarlo                    |
-| `not_media`                      | No es un audio ni un video que ymd pueda leer     | Ábrelo en otro programa para comprobar que no esté dañado                          |
+| `not_media`                      | No es un audio ni un video que ymd pueda leer     | Elige un archivo de audio o de video                                               |
+| `file_damaged`                   | El archivo está dañado o incompleto               | Ábrelo en otro programa para comprobarlo                                           |
 | `file_in_cloud`                  | El archivo solo está en la nube                   | En el Explorador, elige «Mantener siempre en este dispositivo» y agrégalo otra vez |
-| `folder_not_writable`, ya existe | No se puede guardar en la carpeta del archivo     | Se añade: «o copia el archivo a otra carpeta»                                      |
+| `too_many_files`                 | Se agregan hasta 50 archivos por vez              | Agrega después los que faltan                                                      |
+| `disk_unreachable`               | El disco del archivo no responde                  | Comprueba que esté conectado y vuelve a intentarlo                                 |
+| `folder_not_writable`, ya existe | No se puede guardar en la carpeta del archivo     | Se añade: «o copia el archivo a otra carpeta y agrégalo desde ahí»                 |
+
+El aviso de lo rechazado tiene una frase propia para cada código (`catalog.add.why`), con los nombres dentro: «vacaciones.jpg no es un audio ni un video». Uno que no está, o que no se puede leer por permisos, usa `file_changed` y `permission_denied`.
 
 Otros textos que cambian: la descripción del Catálogo («Lo que ymd descargó y lo que tú agregaste»), **¿Vaciar el catálogo?** («Los archivos se quedan en tus carpetas») y **¿Limpiar los faltantes?** («ya no está donde estaba»). **Transcribir** y **Preparar la canción** ganan una versión sin «el sitio».
 

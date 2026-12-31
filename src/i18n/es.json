@@ -127,11 +127,31 @@
     },
     "folder_not_writable": {
       "title": "No se puede guardar en la carpeta del archivo",
-      "action": "Revisa que la carpeta no sea de solo lectura y vuelve a intentarlo."
+      "action": "Revisa que la carpeta no sea de solo lectura y vuelve a intentarlo, o copia el archivo a otra carpeta y agrégalo desde ahí."
     },
     "in_catalog": {
       "title": "El resultado reemplazaría un archivo del catálogo",
       "action": "Si ya no lo quieres, bórralo del catálogo y vuelve a intentarlo."
+    },
+    "not_media": {
+      "title": "No es un audio ni un video que ymd pueda leer",
+      "action": "Elige un archivo de audio o de video."
+    },
+    "file_damaged": {
+      "title": "El archivo está dañado o incompleto",
+      "action": "Ábrelo en otro programa para comprobarlo."
+    },
+    "file_in_cloud": {
+      "title": "El archivo solo está en la nube",
+      "action": "En el Explorador, elige «Mantener siempre en este dispositivo» y agrégalo otra vez."
+    },
+    "too_many_files": {
+      "title": "Se agregan hasta 50 archivos por vez",
+      "action": "Agrega después los que faltan."
+    },
+    "disk_unreachable": {
+      "title": "El disco del archivo no responde",
+      "action": "Comprueba que esté conectado y vuelve a intentarlo."
     },
     "transcriber_missing": {
       "title": "Falta el Transcriptor",
@@ -621,7 +641,7 @@
     }
   },
   "catalog": {
-    "description": "Todo lo que ymd ha archivado.",
+    "description": "Lo que ymd descargó y lo que tú agregaste.",
     "search": "Buscar en el catálogo",
     "searchPlaceholder": "Título, enlace, carpeta o N.º",
     "kind": "Tipo",
@@ -642,13 +662,42 @@
     "delete": "Borrar del catálogo",
     "clearAll": "Vaciar catálogo",
     "clearMissing": "Limpiar faltantes ({{count}})",
+    "add": {
+      "action": "Agregar archivos",
+      "added_one": "{{count}} archivo agregado",
+      "added_other": "{{count}} archivos agregados",
+      "already_one": "Ya estaba en el catálogo",
+      "already_other": "{{count}} archivos ya estaban en el catálogo",
+      "failed": "No se pudieron agregar los archivos",
+      "refused_one": "No se agregó {{count}} archivo",
+      "refused_other": "No se agregaron {{count}} archivos",
+      "more": "{{count}} más",
+      "why": {
+        "not_media_one": "{{names}} no es un audio ni un video.",
+        "not_media_other": "{{names}} no son audios ni videos.",
+        "file_damaged_one": "{{names}} está dañado o incompleto.",
+        "file_damaged_other": "{{names}} están dañados o incompletos.",
+        "file_in_cloud_one": "{{names}} solo está en la nube: en el Explorador, elige «Mantener siempre en este dispositivo» y agrégalo otra vez.",
+        "file_in_cloud_other": "{{names}} solo están en la nube: en el Explorador, elige «Mantener siempre en este dispositivo» y agrégalos otra vez.",
+        "file_changed_one": "{{names}} ya no está en su carpeta.",
+        "file_changed_other": "{{names}} ya no están en su carpeta.",
+        "permission_denied_one": "No hay permiso para leer {{names}}.",
+        "permission_denied_other": "No hay permiso para leer {{names}}.",
+        "too_many_files_one": "Se agregan hasta 50 por vez: falta {{names}}.",
+        "too_many_files_other": "Se agregan hasta 50 por vez: faltan {{names}}.",
+        "disk_unreachable_one": "El disco no responde: no se pudo leer {{names}}.",
+        "disk_unreachable_other": "El disco no responde: no se pudieron leer {{names}}.",
+        "unknown_one": "No se pudo leer {{names}}.",
+        "unknown_other": "No se pudieron leer {{names}}."
+      }
+    },
     "pages": "Páginas del catálogo",
     "of": "de",
     "prev": "Página anterior",
     "next": "Página siguiente",
     "empty": {
       "title": "El catálogo está vacío",
-      "body": "Cada descarga archivada queda anotada aquí con su fecha, tamaño y ubicación, para que la encuentres después.",
+      "body": "Aquí queda anotada cada descarga. También puedes agregar un audio o un video que ya tengas.",
       "action": "Ir al mostrador"
     },
     "noResults": {
@@ -657,13 +706,13 @@
     },
     "confirm": {
       "title": "¿Vaciar el catálogo?",
-      "body": "Se borran todas las anotaciones del catálogo. Los archivos descargados se quedan en tus carpetas.",
+      "body": "Se borran todas las anotaciones del catálogo. Los archivos se quedan en tus carpetas.",
       "action": "Vaciar catálogo"
     },
     "confirmMissing": {
       "title": "¿Limpiar los faltantes?",
-      "body_one": "Se quita del catálogo {{count}} anotación cuyo archivo ya no está donde ymd lo guardó. Si un archivo está en un disco sin conectar, su anotación se conserva.",
-      "body_other": "Se quitan del catálogo {{count}} anotaciones cuyo archivo ya no está donde ymd lo guardó. Si un archivo está en un disco sin conectar, su anotación se conserva.",
+      "body_one": "Se quita del catálogo {{count}} anotación cuyo archivo ya no está donde estaba. Si un archivo está en un disco sin conectar, su anotación se conserva.",
+      "body_other": "Se quitan del catálogo {{count}} anotaciones cuyo archivo ya no está donde estaba. Si un archivo está en un disco sin conectar, su anotación se conserva.",
       "action": "Limpiar"
     }
   },
@@ -694,7 +743,7 @@
         "languageHint": "Elígelo si el archivo está doblado o si ymd no encuentra los subtítulos."
       },
       "own": {
-        "video": "ymd convierte la voz en texto en tu equipo. Guarda, junto al video, un archivo .srt con los subtítulos y uno .txt para leer.",
+        "video": "ymd convierte la voz en texto en tu equipo. Guarda, junto al video, los subtítulos (.srt) y el texto (.txt).",
         "audio": "ymd convierte la voz en texto en tu equipo. Guarda el texto en un archivo .txt junto al audio.",
         "languageHint": "Elígelo si el texto sale en otro idioma. Se entienden 25 idiomas europeos, entre ellos español, inglés y portugués.",
         "translateHint": "Guarda los dos idiomas, en archivos separados. Se traduce en tu equipo."

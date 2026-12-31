@@ -9,6 +9,7 @@ import {
   Clock,
   Download,
   ExternalLink,
+  FilePlus,
   FileText,
   FolderOpen,
   Languages,
@@ -63,10 +64,12 @@ import {
   formatEta,
   formatFiledDate,
   formatPercent,
+  useToasts,
   type MenuItem,
 } from "../../ui";
 import { currentLocale } from "../../i18n";
 import { openItem, showInFolder } from "../../app/native";
+import { toCommandError } from "../../ipc/commands";
 import { PAGE_SIZE, useHistory } from "../../store/history";
 import { useNav } from "../../store/nav";
 import { useReceive } from "../../store/receive";
@@ -83,6 +86,7 @@ import screen from "../shared/screen.module.css";
 import { PrepareDialog } from "../karaoke/PrepareDialog";
 import { PrepNotice } from "../karaoke/PrepNotice";
 import { focusUrlField } from "../receive/ingest";
+import { tellAdded } from "./added";
 import { AddonNotice, ConflictNotice, InCatalogNotice } from "./Notices";
 import { SeparateDialog } from "./SeparateDialog";
 import { SeparationNotice } from "./SeparationNotice";
@@ -112,6 +116,47 @@ export function CatalogScreen() {
 
   const missingOnly = confirm === "missing";
   const filtered = !!h.search.trim() || h.kind !== null;
+  const isEmpty = h.status === "ready" && h.items.length === 0 && !filtered;
+
+  const fixes = useErrorFixes();
+  const addFiles = async () => {
+    asked.current = true;
+    try {
+      const added = await h.addFiles();
+      if (!added) return;
+      setQuery(useHistory.getState().search);
+      tellAdded(t, added);
+    } catch (e) {
+      const { code, detail } = toCommandError(e);
+      const isMissing = code === "ffmpeg_missing";
+      useToasts.getState().push({
+        tone: "error",
+        title: t(isMissing ? "error.ffmpeg_missing.title" : "catalog.add.failed"),
+        body: isMissing ? t("error.ffmpeg_missing.action") : detail,
+        actions: isMissing ? fixes(code) : undefined,
+      });
+    }
+  };
+  // Nobody can press it while it works, and with the first file it goes from the card to the header:
+  // the focus stays on it.
+  const addRef = useRef<HTMLButtonElement>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (h.adding || !asked.current) return;
+    if (document.activeElement === document.body) addRef.current?.focus();
+    asked.current = isEmpty;
+  }, [h.adding, isEmpty]);
+  const addButton = (
+    <Button
+      ref={addRef}
+      leadingIcon={FilePlus}
+      loading={h.adding}
+      data-testid="catalog-add"
+      onClick={() => void addFiles()}
+    >
+      {t("catalog.add.action")}
+    </Button>
+  );
   const first = h.page * PAGE_SIZE;
   const last = Math.min(h.total, first + h.items.length);
 
@@ -139,6 +184,7 @@ export function CatalogScreen() {
             >
               {t("catalog.clearAll")}
             </Button>
+            {!isEmpty && addButton}
           </>
         }
       />
@@ -187,15 +233,18 @@ export function CatalogScreen() {
             icon={Library}
             title={t("catalog.empty.title")}
             actions={
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  useNav.getState().navigate("receive");
-                  focusUrlField();
-                }}
-              >
-                {t("catalog.empty.action")}
-              </Button>
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    useNav.getState().navigate("receive");
+                    focusUrlField();
+                  }}
+                >
+                  {t("catalog.empty.action")}
+                </Button>
+                {addButton}
+              </>
             }
           >
             <p>{t("catalog.empty.body")}</p>

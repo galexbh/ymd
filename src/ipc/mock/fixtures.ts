@@ -6,6 +6,7 @@ import type {
   BrowserInfo,
   DepId,
   DepLevel,
+  ErrorCode,
   FormatInfo,
   HistoryItem,
   KaraokeFound,
@@ -930,30 +931,58 @@ export function seedSongs(now: number, platform: MockPlatform, count: number): H
   );
 }
 
-/** Files of the person: no site has them, and one has the name of the voice of another. */
-export function seedOwnFiles(now: number, platform: MockPlatform, count: number): HistoryItem[] {
+/** A file of the person, for the dialog of «Agregar archivos» to bring. */
+export interface PickedFile {
+  /** with its extension; an audio without `kind` */
+  name: string;
+  kind?: MediaKind;
+  /** what its tags say, instead of its name */
+  title?: string;
+  /** how long it is */
+  seconds?: number;
+  /** why it is not added */
+  refused?: ErrorCode;
+}
+
+/** The catalog entry `id` of a file of the person: no site has it. */
+export function ownEntry(
+  { name, kind = "audio", title }: PickedFile,
+  id: number,
+  when: number,
+  platform: MockPlatform,
+): HistoryItem {
   const p = platformPaths(platform);
-  const files = [
-    ["Cumpleaños de Ana", "video", "mp4"],
-    ["Ensayo de la banda", "audio", "mp3"],
-    ["Ensayo de la banda (voz)", "audio", "mp3"],
-  ] as const;
-  return files.map(([title, kind, ext], i) => ({
-    id: count + files.length - i,
+  return {
+    id,
     seq: null,
     presetId: null,
     url: null,
-    title,
-    filepath: joinPath(p.sep, kind === "audio" ? p.audioDir : p.videoDir, `${title}.${ext}`),
+    title: title ?? name.replace(/\.[^.]+$/, ""),
+    filepath: joinPath(p.sep, kind === "audio" ? p.audioDir : p.videoDir, name),
     kind,
     presetName: "",
     size: kind === "audio" ? 9_400_000 : 38_000_000,
     thumbnail: null,
     extractor: null,
-    completedAt: new Date(now - (i + 1) * 60_000).toISOString(),
+    completedAt: new Date(when).toISOString(),
     exists: true,
     transcript: false,
-  }));
+  };
+}
+
+/** What the dialog brings when nobody says otherwise. */
+export const PICKED: PickedFile[] = [
+  { name: "Ensayo de la banda.mp3" },
+  { name: "Cumpleaños de Ana.mp4", kind: "video" },
+];
+
+/** Files of the person. One has the name of the voice of another. */
+export function seedOwnFiles(now: number, platform: MockPlatform, count: number): HistoryItem[] {
+  const [song, video] = PICKED;
+  const files = [video, song, { name: "Ensayo de la banda (voz).mp3" }];
+  return files.map((file, i) =>
+    ownEntry(file, count + files.length - i, now - (i + 1) * 60_000, platform),
+  );
 }
 
 /** The catalog entry `n` of a song that was downloaded then. */

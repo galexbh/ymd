@@ -18,7 +18,7 @@ Divide el sonido de un archivo en voz y música, y guarda lo que elija la person
 | F10 | Si ya hay archivos con esos nombres, una sola pregunta, y antes de empezar. El sí vale para los que nombra y ningún otro                                        | `files_in_the_way_are_asked_about_first`, `a_file_that_appears_meanwhile_is_asked_about_at_the_end`, `a_yes_is_only_for_the_files_it_named` |
 | F11 | **Separador** en **Add-ons**, con qué hace, espacio, licencias y que es para uso personal. Quitarlo borra también los modelos                                   | `addons.test.tsx`, `the_separator_arrives_with_its_large_model`                                                                             |
 
-**Fuera de alcance:** separar batería, bajo o guitarra (no hay modelo con licencia clara), letra en pantalla, archivos que no estén en el Catálogo.
+**Fuera de alcance:** separar batería, bajo o guitarra (no hay modelo con licencia clara) y letra en pantalla.
 
 ## Etapas
 

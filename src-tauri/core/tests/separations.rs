@@ -283,9 +283,16 @@ async fn a_song_gets_its_two_tracks_next_to_it() {
         "Canción – 1.mp3",
         &format!("argv {}\n{}", h.root.join("argv").display(), well()),
     );
+    let original = || {
+        let song = h.song("Canción – 1.mp3");
+        let modified = std::fs::metadata(&song).unwrap().modified().unwrap();
+        (std::fs::read(song).unwrap(), modified)
+    };
+    let before = original();
     let job = h.start(item, &[Vocals, Instrumental, Vocals]).await;
     assert_eq!(job.outputs, [Instrumental, Vocals]);
     h.until(&job, Stage::Done).await;
+    assert_eq!(original(), before);
 
     let events = h.events_of(&job);
     let mut stages: Vec<_> = events.iter().map(|e| e.stage).collect();

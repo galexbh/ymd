@@ -1,5 +1,11 @@
 use super::{blocking, State};
-use ymd_core::model::{CmdResult, HistoryPage, HistoryQuery, MediaRef, OwnedItem};
+use std::path::PathBuf;
+use tauri::WebviewWindow;
+use tauri_plugin_dialog::DialogExt;
+use ymd_core::addon::media::EXTENSIONS;
+use ymd_core::model::{
+    CmdResult, CommandError, FilesAdded, HistoryPage, HistoryQuery, MediaRef, OwnedItem,
+};
 
 #[tauri::command]
 pub async fn history_query(state: State<'_>, query: HistoryQuery) -> CmdResult<HistoryPage> {
@@ -34,4 +40,59 @@ pub async fn history_clear_missing(state: State<'_>) -> CmdResult<()> {
 pub async fn history_owned(state: State<'_>, videos: Vec<MediaRef>) -> CmdResult<Vec<OwnedItem>> {
     let h = state.core.history.clone();
     blocking(move || h.owned(&videos)).await
+}
+
+/// «Agregar archivos»: asks for sounds and videos of the person, and adds them to the catalog. `None`
+/// when the dialog is cancelled. The window never says which ones: this takes nothing from it.
+#[tauri::command]
+pub async fn files_add(window: WebviewWindow, state: State<'_>) -> CmdResult<Option<FilesAdded>> {
+    let english = state.core.english();
+    state.add_picked(ask_files(&window, english)).await
+}
+
+async fn ask_files(window: &WebviewWindow, english: bool) -> CmdResult<Option<Vec<PathBuf>>> {
+    let name = if english {
+        "Audio and video"
+    } else {
+        "Audio y video"
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let endings = endings();
+    let endings: Vec<_> = endings.iter().map(String::as_str).collect();
+    let dialog = window.dialog().file().add_filter(name, &endings);
+    // Over the window, which waits for it: there is never a second one.
+    #[cfg(any(windows, target_os = "macos"))]
+    let dialog = dialog.set_parent(window);
+    dialog.pick_files(move |picked| {
+        // Nobody waits for it when ymd closes.
+        let _ = tx.send(picked);
+    });
+    let Some(picked) = rx.await.ok().flatten() else {
+        return Ok(None);
+    };
+    let files = picked.into_iter().map(|file| {
+        let file = file.into_path();
+        file.map_err(|e| CommandError::unknown(format!("invalid file: {e}")))
+    });
+    files.collect::<CmdResult<Vec<_>>>().map(Some)
+}
+
+/// The endings that the dialog shows. The one of Linux tells `.MP3` from `.mp3`.
+fn endings() -> Vec<String> {
+    let upper = EXTENSIONS.iter().map(|known| known.to_uppercase());
+    let upper = upper.filter(|_| cfg!(target_os = "linux"));
+    let known = EXTENSIONS.iter().map(|known| known.to_string());
+    known.chain(upper).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    /// The path of a file of the person comes from the dialog, and never from the window.
+    #[test]
+    fn commands_take_no_path() {
+        let source = include_str!("history.rs");
+        let (_, files_add) = source.split_once("pub async fn files_add(").unwrap();
+        let (takes, _) = files_add.split_once(") ->").unwrap();
+        assert_eq!(takes, "window: WebviewWindow, state: State<'_>");
+    }
 }

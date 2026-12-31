@@ -843,9 +843,15 @@ async fn an_own_file_asks_no_site() {
     assert_eq!(failed.skipped, None);
 
     let h = with_transcriber(h);
+    let original = || {
+        let modified = std::fs::metadata(h.video("a.mp4")).unwrap().modified();
+        (h.read("a.mp4"), modified.unwrap())
+    };
+    let before = original();
     let job = h.start(&item).await;
     let done = h.until(&job, Stage::Done).await;
     assert_eq!(done.skipped, None);
+    assert_eq!(original(), before);
     assert!(!h.stages(&job).contains(&Stage::Captions));
     assert_eq!(h.files(), ["a.mp4", "a.srt", "a.txt"]);
     assert_eq!(h.lines("yt-dlp.argv"), [""; 0]);

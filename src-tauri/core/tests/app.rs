@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use ymd_core::app::catalog::Shown;
+use ymd_core::app::own::MOST;
 use ymd_core::app::{App, Event, Folders, Shell};
 use ymd_core::auth::keychain::SecretStore;
 use ymd_core::deps::catalog::Platform;
@@ -17,15 +18,18 @@ use ymd_core::history::songs::{Lyrics, Song};
 use ymd_core::history::{History, PENDING_MAX_AGE_DAYS};
 use ymd_core::karaoke::characters::LIMIT;
 use ymd_core::model::{
-    CmdResult, CookieSource, DepId, DepState, EnqueueRequest, ErrorCode, Job, JobId, JobStage,
-    KaraokeLyricsFrom, KaraokePrepRequest, KaraokeStage, Language, LyricLine, LyricsMarks,
-    LyricsSource, OpenTarget, PendingJob, SeparateRequest, SeparationOutput, SeparationQuality,
-    SeparationStage, Settings, SiteCredential, TranscribeRequest, TranscriptStage,
+    CmdResult, CookieSource, DepId, DepState, EnqueueRequest, ErrorCode, FilesAdded, HistoryItem,
+    Job, JobId, JobStage, KaraokeLyricsFrom, KaraokePrepRequest, KaraokeStage, Language, LyricLine,
+    LyricsMarks, LyricsSource, MediaKind, OpenTarget, PendingJob, SeparateRequest,
+    SeparationOutput, SeparationQuality, SeparationStage, Settings, SiteCredential,
+    TranscribeRequest, TranscriptStage,
 };
 use ymd_core::paths::exe_name;
 use ymd_core::rooms::RoomsEnv;
 use ymd_core::ytdlp::progress::SavedFile;
 
+#[path = "support/child.rs"]
+mod child;
 #[path = "support/fake.rs"]
 mod fake;
 
@@ -794,6 +798,393 @@ async fn a_song_is_not_prepared_without_the_program() {
     let voices = separator::program(system).unwrap().1.bytes + separator::fast_model().bytes;
     assert_eq!(last["error"]["code"], json!("karaoke_missing"));
     assert_eq!(last["missing"], json!(program.bytes + voices));
+}
+
+// ───────────────────────────── The files of the person ─────────────────────────────
+
+/// With an FFmpeg where ymd looks for it.
+fn home_with_ffmpeg() -> Home {
+    let home = Home::new();
+    for name in ["ffmpeg", "ffprobe"] {
+        fake::put(&home.root.join("bin").join(exe_name(name)));
+    }
+    home
+}
+
+/// A file of the person, that says `what` to FFprobe. Its folder is none of those of ymd.
+fn theirs(home: &Home, name: &str, what: &str) -> PathBuf {
+    let folder = home.root.join("Mis cosas");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join(name);
+    std::fs::write(&file, what).unwrap();
+    file
+}
+
+fn catalog(app: &App) -> Vec<HistoryItem> {
+    let all = json!({ "search": null, "kind": null, "limit": 100, "offset": 0 });
+    let all = serde_json::from_value(all).unwrap();
+    app.core.history.query(&all).unwrap().items
+}
+
+fn titles(items: &[HistoryItem]) -> Vec<&str> {
+    items.iter().map(|item| item.title.as_str()).collect()
+}
+
+fn why(added: &FilesAdded) -> Vec<(&str, ErrorCode)> {
+    let refused = added.refused.iter();
+    let refused = refused.map(|file| (file.name.as_str(), file.error.code));
+    refused.collect()
+}
+
+/// F2 and F5.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_refused_does_not_stop_the_rest() {
+    let home = home_with_ffmpeg();
+    let (app, _) = home.open();
+    file_in(&app, &home, "a.mp3");
+    let folder = home.root.join("Mis cosas/carpeta.mp3");
+    std::fs::create_dir_all(&folder).unwrap();
+    let whitelist = "unreadable [hls @ 0] Format not on whitelist 'mov,mp3'";
+    let files = vec![
+        theirs(&home, "fotos.jpg", "60.0"),
+        theirs(&home, "Ensayo.MP3", "60.0\nby Los Faroles"),
+        theirs(&home, "clase.mp4", "60.0\nunreadable moov atom not found"),
+        theirs(&home, "lista.mp3", whitelist),
+        theirs(&home, "programa.mp3", "60.0\nnoise"),
+        theirs(&home, "carátula.mp3", "60.0\nmute"),
+        theirs(&home, "sin fin.webm", "N/A\nfilm"),
+        folder,
+        home.root.join("Mis cosas/no está.mp3"),
+        "suelto.mp3".into(),
+        theirs(&home, "patio.final.mkv", "60.0\nfilm\nuntagged"),
+    ];
+    let sizes = [1, 10].map(|n| std::fs::metadata(&files[n]).unwrap().len());
+    let paths = [1, 10].map(|n| files[n].to_string_lossy().into_owned());
+    let added = app.add_files(files).await.unwrap();
+    assert_eq!(
+        why(&added),
+        [
+            ("fotos.jpg", ErrorCode::NotMedia),
+            ("clase.mp4", ErrorCode::FileDamaged),
+            ("lista.mp3", ErrorCode::NotMedia),
+            ("programa.mp3", ErrorCode::NotMedia),
+            ("carátula.mp3", ErrorCode::NotMedia),
+            ("sin fin.webm", ErrorCode::FileDamaged),
+            ("carpeta.mp3", ErrorCode::NotMedia),
+            ("no está.mp3", ErrorCode::FileChanged),
+            ("suelto.mp3", ErrorCode::NotMedia),
+        ]
+    );
+    assert_eq!(
+        titles(&added.items),
+        ["Los Faroles - Una canción", "patio.final"]
+    );
+    assert!(added.already.is_empty());
+    let kinds: Vec<_> = added.items.iter().map(|item| item.kind).collect();
+    assert_eq!(kinds, [MediaKind::Audio, MediaKind::Video]);
+    for (item, (path, size)) in added.items.iter().zip(paths.into_iter().zip(sizes)) {
+        assert_eq!((&item.filepath, item.size), (&path, Some(size)));
+        assert!(item.exists && !item.transcript);
+        // Nothing of what only a download has.
+        assert_eq!((&item.url, item.seq, &item.preset_id), (&None, None, &None));
+        assert_eq!((&item.extractor, &item.thumbnail), (&None, &None));
+        assert_eq!(item.preset_name, "");
+    }
+    // The first ones of the list, as they were chosen.
+    let all = catalog(&app);
+    assert_eq!(titles(&all[..2]), titles(&added.items));
+    assert_eq!(all.len(), 3);
+}
+
+/// F4.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_same_file_is_one_entry() {
+    let home = home_with_ffmpeg();
+    let (app, _) = home.open();
+    let download = file_in(&app, &home, "a.mp3");
+    let before = serde_json::to_value(&catalog(&app)[0]).unwrap();
+    let song = theirs(&home, "tema.mp3", "60.0");
+    // The same one, written in another way.
+    let mut again = vec![home.root.join("Mis cosas/./tema.mp3")];
+    if cfg!(windows) {
+        again.push(song.to_string_lossy().to_uppercase().into());
+        again.push(song.to_string_lossy().replace('\\', "/").into());
+    }
+    let twice = again.len();
+    let files = [vec![song.clone()], again].concat();
+    let added = app.add_files(files).await.unwrap();
+    assert_eq!((added.items.len(), added.already.len()), (1, twice));
+    let id = added.items[0].id;
+    assert!(added.already.iter().all(|item| item.id == id));
+
+    // Also one that was downloaded, which stays as it was.
+    let files = vec![home.root.join("Music/a.mp3"), song];
+    let added = app.add_files(files).await.unwrap();
+    assert!(added.items.is_empty() && added.refused.is_empty());
+    let already: Vec<_> = added.already.iter().map(|item| item.id).collect();
+    assert_eq!(already, [download, id]);
+    assert_eq!(serde_json::to_value(&added.already[0]).unwrap(), before);
+
+    // And at the same time.
+    let other = theirs(&home, "otro.mp3", "60.0");
+    let add = || app.add_files(vec![other.clone()]);
+    let all = tokio::join!(add(), add(), add());
+    let all = [all.0, all.1, all.2].map(|added| added.unwrap().items.len());
+    assert_eq!(all.iter().sum::<usize>(), 1);
+    assert_eq!(catalog(&app).len(), 3);
+}
+
+/// F3. The add-ons have it in their own tests.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_original_is_never_touched() {
+    let home = home_with_ffmpeg();
+    let (app, _) = home.open();
+    let song = theirs(&home, "tema.mp3", "60.0");
+    let long_ago = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    let file = std::fs::File::options().write(true).open(&song).unwrap();
+    file.set_modified(long_ago).unwrap();
+    drop(file);
+    let add = || async {
+        let added = app.add_files(vec![song.clone()]).await.unwrap();
+        assert_eq!(added.items.len(), 1);
+        added.items[0].id
+    };
+    let unchanged = |after: &str| {
+        let (what, about) = (std::fs::read(&song), std::fs::metadata(&song));
+        assert_eq!(what.unwrap(), b"60.0", "{after}");
+        assert_eq!(about.unwrap().modified().unwrap(), long_ago, "{after}");
+        let folder = std::fs::read_dir(song.parent().unwrap()).unwrap();
+        assert_eq!(folder.count(), 1, "{after}");
+    };
+    let id = add().await;
+    unchanged("adding it");
+    separation_that_fails(&app, id).await;
+    transcript_that_fails(&app, id).await;
+    unchanged("working with it");
+    app.forget(move |h| h.delete(id)).await.unwrap();
+    unchanged("Borrar del catálogo");
+    add().await;
+    app.forget(|h| h.clear()).await.unwrap();
+    unchanged("Vaciar catálogo");
+    add().await;
+    app.forget(|h| h.clear_missing()).await.unwrap();
+    assert_eq!(catalog(&app).len(), 1);
+    app.sweep_temporaries();
+    unchanged("Limpiar faltantes");
+    assert!(catalog(&app)[0].exists);
+}
+
+/// S8.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn there_is_a_limit_of_files() {
+    let home = home_with_ffmpeg();
+    let (app, _) = home.open();
+    // Those that cost nothing count too.
+    let mut files = vec![home.root.join("a.txt"); MOST - 1];
+    let named = |name| theirs(&home, name, "60.0\nuntagged");
+    files.extend(["uno.mp3", "dos.mp3", "tres.mp3"].map(named));
+    let added = app.add_files(files).await.unwrap();
+    assert_eq!(titles(&added.items), ["uno"]);
+    let left = [
+        ("dos.mp3", ErrorCode::TooManyFiles),
+        ("tres.mp3", ErrorCode::TooManyFiles),
+    ];
+    assert_eq!(why(&added)[MOST - 1..], left);
+    assert_eq!(catalog(&app).len(), 1);
+}
+
+/// S8. Each of the others would take as long to say nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_disk_that_does_not_answer_stops_there() {
+    let home = home_with_ffmpeg();
+    let (app, _) = home.open();
+    let files = [("uno.mp3", ""), ("dos.mp3", "asleep"), ("tres.mp3", "")];
+    let files = files.map(|(name, what)| theirs(&home, name, &format!("60.0\n{what}")));
+    let added = app
+        .add_files_in(files.to_vec(), Duration::from_secs(3))
+        .await;
+    let added = added.unwrap();
+    let left = [
+        ("dos.mp3", ErrorCode::DiskUnreachable),
+        ("tres.mp3", ErrorCode::DiskUnreachable),
+    ];
+    assert_eq!(why(&added), left);
+    // What was read before is not lost.
+    assert_eq!(catalog(&app)[0].filepath, files[0].to_string_lossy());
+    assert_eq!(catalog(&app).len(), 1);
+}
+
+/// F1 and F12.
+#[tokio::test]
+async fn closing_the_dialog_changes_nothing() {
+    let home = home_with_ffmpeg();
+    let (app, _) = home.open();
+    let added = app.add_picked(async { Ok(None) }).await.unwrap();
+    assert!(added.is_none() && catalog(&app).is_empty());
+    let song = theirs(&home, "tema.mp3", "60.0");
+    let added = app.add_picked(async { Ok(Some(vec![song])) }).await;
+    assert_eq!(titles(&added.unwrap().unwrap().items), ["Una canción"]);
+}
+
+/// The one that is in `PATH` also does.
+#[test]
+fn without_ffmpeg_nothing_is_picked() {
+    child::run_test_with_env("with_no_ffmpeg_at_all", &[("PATH", "".as_ref())]);
+}
+
+#[tokio::test]
+#[ignore = "without_ffmpeg_nothing_is_picked runs it with its environment"]
+async fn with_no_ffmpeg_at_all() {
+    if std::env::var_os("PATH").is_some_and(|path| !path.is_empty()) {
+        return;
+    }
+    let home = Home::new();
+    let (app, _) = home.open();
+    // macOS also looks in the folders of Homebrew.
+    if !cfg!(target_os = "macos") || app.core.tools().await.ffmpeg_dir.is_none() {
+        let ask = async { panic!("the dialog was opened") };
+        let refused = app.add_picked(ask).await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::FfmpegMissing);
+        let refused = app.add_files(vec!["/a.mp3".into()]).await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::FfmpegMissing);
+    }
+    println!("{}", child::DONE);
+}
+
+/// What a file is, and how long it takes to know, only FFmpeg says. It needs 10 GB free for a moment.
+/// Run with `YMD_TEST_FFMPEG`, the folder it is in:
+/// `cargo test -p ymd-core --features test-support --test app -- --ignored --nocapture real_ffmpeg`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs YMD_TEST_FFMPEG"]
+async fn real_ffmpeg_tells_the_files_apart() {
+    let Some(ffmpeg) = std::env::var_os("YMD_TEST_FFMPEG").map(PathBuf::from) else {
+        return;
+    };
+    let home = Home::new();
+    let bin = home.root.join("bin");
+    for name in ["ffmpeg", "ffprobe"].map(exe_name) {
+        std::fs::copy(ffmpeg.join(&name), bin.join(&name)).unwrap();
+    }
+    let (app, _) = home.open();
+    let folder = home.root.join("Mis cosas");
+    std::fs::create_dir(&folder).unwrap();
+    let run = |args: &[&str]| {
+        let mut ffmpeg = std::process::Command::new(bin.join(exe_name("ffmpeg")));
+        let ffmpeg = ffmpeg.current_dir(&folder).args(["-v", "error"]);
+        let out = ffmpeg.args(args).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {said}");
+    };
+    let film = ["-f", "lavfi", "-i", "testsrc=s=320x240:d=5:r=10"];
+    let sound = ["-f", "lavfi", "-i", "sine=duration=5"];
+    let tags = ["-metadata", "title=Ensayo", "-metadata", "artist=Ana"];
+    run(&[&film[..], &["-frames:v", "1", "cover.jpg"]].concat());
+    run(&[&sound[..], &tags, &["tags.mp3"]].concat());
+    run(&[&sound[..], &tags, &["tags.opus"]].concat());
+    let cover = ["-i", "cover.jpg", "-map", "0", "-map", "1", "-c:v", "copy"];
+    run(&[&sound[..], &cover, &["cover.mp3"]].concat());
+    let front = ["-movflags", "faststart"];
+    run(&[&film[..], &sound, &front, &["film.mp4"]].concat());
+    run(&[&film[..], &["silent.mkv"]].concat());
+    let made = |name: &str| std::fs::read(folder.join(name)).unwrap();
+    let write = |name: &str, what: &[u8]| std::fs::write(folder.join(name), what).unwrap();
+    write("picture.mp4", &made("cover.jpg"));
+    // What it needs to be read is at its end.
+    run(&[&film[..], &["whole.mp4"]].concat());
+    let whole = made("whole.mp4");
+    write("cut.mp4", &whole[..whole.len() / 2]);
+    write(
+        "text.mp3",
+        "Una lista de la compra.\n".repeat(500).as_bytes(),
+    );
+    write("captions.mp3", b"WEBVTT\n\n00:00.000 --> 00:01.000\nHola\n");
+    write("empty.mp3", b"");
+    for name in ["program.mp3", "program.aac", "program.flac", "program.mp4"] {
+        fake::put(&folder.join(name));
+    }
+
+    let files = |names: &[&str]| names.iter().map(|name| folder.join(name)).collect();
+    let good = [
+        "tags.mp3",
+        "tags.opus",
+        "cover.mp3",
+        "film.mp4",
+        "silent.mkv",
+    ];
+    let added = app.add_files(files(&good)).await.unwrap();
+    assert_eq!(added.refused, []);
+    let known: Vec<_> = added.items.iter().map(|i| (&*i.title, i.kind)).collect();
+    let expected = [
+        ("Ana - Ensayo", MediaKind::Audio),
+        ("Ana - Ensayo", MediaKind::Audio),
+        ("cover", MediaKind::Audio),
+        ("film", MediaKind::Video),
+        ("silent", MediaKind::Video),
+    ];
+    assert_eq!(known, expected);
+
+    let bad = [
+        ("picture.mp4", ErrorCode::NotMedia),
+        ("cut.mp4", ErrorCode::FileDamaged),
+        ("text.mp3", ErrorCode::FileDamaged),
+        ("captions.mp3", ErrorCode::NotMedia),
+        ("empty.mp3", ErrorCode::FileDamaged),
+        ("program.mp3", ErrorCode::NotMedia),
+        ("program.aac", ErrorCode::NotMedia),
+        ("program.flac", ErrorCode::NotMedia),
+        ("program.mp4", ErrorCode::FileDamaged),
+    ];
+    let added = app.add_files(files(&bad.map(|(name, _)| name))).await;
+    let added = added.unwrap();
+    for file in &added.refused {
+        println!("{}: {:?}", file.name, file.error);
+    }
+    assert!(added.items.is_empty());
+    assert_eq!(why(&added), bad);
+
+    // P1 to P3.
+    let started = Instant::now();
+    assert_eq!(
+        app.add_files(files(&["film.mp4"]))
+            .await
+            .unwrap()
+            .already
+            .len(),
+        1
+    );
+    let one = started.elapsed();
+    let names: Vec<String> = (0..MOST).map(|n| format!("{n}.mp4")).collect();
+    for name in &names {
+        write(name, &made("film.mp4"));
+    }
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let started = Instant::now();
+    assert_eq!(
+        app.add_files(files(&names)).await.unwrap().items.len(),
+        MOST
+    );
+    let most = started.elapsed();
+    println!("one: {one:?}, {MOST}: {most:?}");
+    assert!(one < Duration::from_secs(1) && most < Duration::from_secs(10));
+    for (from, name) in [("film.mp4", "large.mp4"), ("tags.mp3", "large.mp3")] {
+        for size in [10 << 20, 10 << 30] {
+            let large = folder.join(name);
+            write(name, &made(from));
+            std::fs::File::options()
+                .write(true)
+                .open(&large)
+                .unwrap()
+                .set_len(size)
+                .unwrap();
+            let started = Instant::now();
+            let added = app.add_files(vec![large.clone()]).await.unwrap();
+            let took = started.elapsed();
+            println!("{name} of {size} bytes: {took:?}");
+            assert_eq!(added.refused, []);
+            assert!(took < Duration::from_secs(1));
+            std::fs::remove_file(&large).unwrap();
+        }
+    }
 }
 
 /// Its entry is another one, and what was asked of the old one is not about this file.

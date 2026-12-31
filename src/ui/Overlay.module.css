@@ -106,6 +106,8 @@
 }
 .noticeBody {
   color: var(--text);
+  /* the name of a file may have no spaces */
+  overflow-wrap: anywhere;
 }
 .noticeDetail {
   margin-top: var(--space-1);

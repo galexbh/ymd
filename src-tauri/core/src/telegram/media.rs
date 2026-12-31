@@ -5,12 +5,10 @@
 
 use super::parcel::{Parcel, What};
 use crate::addon::files::fits;
-use crate::addon::media::{ask, source, LIMIT};
+use crate::addon::media::{self, ask, source, About, LIMIT};
 use crate::addon::Stop;
 use crate::deps::Tools;
 use crate::model::{CommandError, ErrorCode, MediaKind};
-use serde::Deserialize;
-use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -40,40 +38,6 @@ const PICTURE_MAX: usize = 200_000;
 /// Characters of a title. Telegram takes 1024 below a file.
 const TITLE_CHARS: usize = 256;
 
-/// What FFprobe knows of a file.
-#[derive(Debug, Default, PartialEq)]
-pub struct About {
-    pub title: Option<String>,
-    pub artist: Option<String>,
-    /// In seconds.
-    pub duration: Option<f64>,
-    /// Width and height of the video.
-    pub frame: Option<(u32, u32)>,
-}
-
-#[derive(Deserialize)]
-struct Probe {
-    #[serde(default)]
-    streams: Vec<Stream>,
-    format: Option<Format>,
-}
-
-#[derive(Deserialize)]
-struct Stream {
-    codec_type: Option<String>,
-    width: Option<u32>,
-    height: Option<u32>,
-    #[serde(default)]
-    disposition: HashMap<String, i64>,
-}
-
-#[derive(Deserialize)]
-struct Format {
-    duration: Option<String>,
-    #[serde(default)]
-    tags: HashMap<String, String>,
-}
-
 /// `file:` keeps a name with a colon from being read as another protocol.
 fn of(file: &Path) -> String {
     format!("file:{}", file.to_string_lossy())
@@ -83,48 +47,16 @@ fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|arg| (*arg).to_owned()).collect()
 }
 
-/// Nothing when FFprobe can't tell. Only being canceled stops it.
+/// What FFprobe knows of `file`: nothing when it can't tell. Only being canceled stops it.
 pub async fn look(
     file: &Path,
     tools: &Tools,
     cancel: impl Future<Output = ()>,
 ) -> Result<About, Stop> {
-    let entries = "format=duration:format_tags=title,artist\
-                   :stream=codec_type,width,height:stream_disposition=attached_pic";
-    let mut args = args(&["-v", "error", "-show_entries", entries, "-of", "json"]);
-    args.extend(source(file));
-    match ask("ffprobe", &args, LIMIT, tools, cancel).await {
-        Ok(done) => Ok(about(&done.stdout)),
-        Err(Stop::Canceled) => Err(Stop::Canceled),
+    match media::look(file, LIMIT, tools, cancel).await {
         Err(Stop::Failed(_)) => Ok(About::default()),
+        known => known,
     }
-}
-
-fn about(json: &[u8]) -> About {
-    let Ok(probe) = serde_json::from_slice::<Probe>(json) else {
-        return About::default();
-    };
-    let is_picture = |s: &Stream| s.disposition.get("attached_pic").is_some_and(|on| *on != 0);
-    let is_video = |s: &&Stream| s.codec_type.as_deref() == Some("video") && !is_picture(s);
-    let video = probe.streams.iter().find(is_video);
-    let frame = video.and_then(|s| s.width.zip(s.height));
-    let mut about = About {
-        frame,
-        ..About::default()
-    };
-    if let Some(format) = probe.format {
-        let secs = format.duration.and_then(|d| d.parse().ok());
-        about.duration = secs.filter(|s: &f64| s.is_finite() && *s > 0.0);
-        for (name, value) in format.tags {
-            let value = Some(value.trim().to_owned()).filter(|v| !v.is_empty());
-            match name.to_ascii_lowercase().as_str() {
-                "title" => about.title = value,
-                "artist" => about.artist = value,
-                _ => {}
-            }
-        }
-    }
-    about
 }
 
 /// The cover of an audio or a frame of a video, small enough for Telegram. Many have none.
@@ -333,25 +265,6 @@ pub struct Original<'a> {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
-
-    #[test]
-    fn what_ffprobe_says() {
-        let json = br#"{"streams":[
-            {"codec_type":"video","width":600,"height":600,"disposition":{"attached_pic":1}},
-            {"codec_type":"audio","disposition":{"attached_pic":0}},
-            {"codec_type":"video","width":1920,"height":1080,"disposition":{"attached_pic":0}}],
-            "format":{"duration":"61.500000","tags":{"TITLE":" Una ","artist":"Ana","x":"y"}}}"#;
-        let expected = About {
-            title: Some("Una".into()),
-            artist: Some("Ana".into()),
-            duration: Some(61.5),
-            frame: Some((1920, 1080)),
-        };
-        assert_eq!(about(json), expected);
-        assert_eq!(about(b"nothing it understands"), About::default());
-        let silent = br#"{"streams":[],"format":{"duration":"N/A","tags":{"title":"  "}}}"#;
-        assert_eq!(about(silent), About::default());
-    }
 
     #[test]
     fn parts_fit() {

@@ -259,6 +259,7 @@ pub fn run() {
             commands::history::history_missing,
             commands::history::history_clear_missing,
             commands::history::history_owned,
+            commands::history::files_add,
             commands::transcribe::transcript_start,
             commands::transcribe::transcript_resolve,
             commands::transcribe::transcript_cancel,

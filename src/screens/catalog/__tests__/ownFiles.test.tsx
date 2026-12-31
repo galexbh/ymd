@@ -7,6 +7,7 @@ import { api } from "../../../ipc/commands";
 import type { MockBackendOptions } from "../../../ipc/mock";
 import type { HistoryItem } from "../../../ipc/types";
 import { useNav } from "../../../store/nav";
+import { useToasts } from "../../../ui";
 
 const VIDEO = "Cumpleaños de Ana";
 const SONG = "Ensayo de la banda";
@@ -71,6 +72,162 @@ describe("a file of the person, in the Catálogo", () => {
     const { items } = await api.historyQuery({ search: null, kind: null, limit: 3, offset: 0 });
     expect(items.map((item) => item.seq)).toEqual([null, null, null]);
     expect(await api.historyOwned([{ id: "Ana", site: null }])).toEqual([]);
+  });
+});
+
+describe("Agregar archivos", () => {
+  const ADD = "Agregar archivos";
+  const button = () => screen.getByRole("button", { name: ADD });
+  const rows = () => screen.queryAllByTestId(/^catalog-row-/).map((r) => r.textContent);
+  const search = () => screen.getByRole("searchbox", { name: "Buscar en el catálogo" });
+  const header = () => screen.getByRole("button", { name: "Vaciar catálogo" }).parentElement!;
+  /** What a notice says, below its title. */
+  const said = (title: string) =>
+    screen.getByText(title).parentElement!.textContent.slice(title.length);
+
+  async function empty(opts: MockBackendOptions = {}) {
+    const app = await renderApp({ seedHistory: false, route: "catalog", ...opts });
+    await screen.findByText("El catálogo está vacío");
+    return app;
+  }
+  async function add({ user, tick }: Pick<App, "user" | "tick">) {
+    await user.click(button());
+    await tick(0);
+  }
+
+  it("puts what was chosen first, in that order, and says how many", async () => {
+    const app = await renderApp({ route: "catalog" });
+    const { be, user, tick } = app;
+    // Neither what was being looked for nor the type hides them.
+    await user.type(search(), "volcanes");
+    await user.click(screen.getByRole("radio", { name: "Video" }));
+    await tick(500);
+    await add(app);
+    expect(calls(be, "files_add").map((c) => c.args)).toEqual([{}]);
+    await waitFor(() => expect(rows()[0]).toContain(SONG));
+    expect(rows()[1]).toContain(VIDEO);
+    expect(rows()[0]).toContain("Archivo tuyo");
+    expect(search()).toHaveValue("");
+    expect(screen.getByRole("radio", { name: "Todo" })).toBeChecked();
+    expect(screen.getByText("2 archivos agregados")).toBeVisible();
+    expect(useToasts.getState().toasts).toHaveLength(1);
+    expect(button()).toHaveFocus();
+  });
+
+  it("changes nothing when the dialog is closed", async () => {
+    const app = await empty();
+    app.be.setPicked(null);
+    await add(app);
+    expect(calls(app.be, "files_add")).toHaveLength(1);
+    expect(screen.getByText("El catálogo está vacío")).toBeVisible();
+    expect(useToasts.getState().toasts).toEqual([]);
+    expect(button()).toBeEnabled();
+    expect(button()).toHaveFocus();
+  });
+
+  it("is in the card of an empty catalog and then in the header, never in both", async () => {
+    const app = await empty();
+    expect(header()).not.toContainElement(button());
+    app.be.setPicked([{ name: "Ensayo.mp3", title: "Los Faroles - Ensayo" }]);
+    await add(app);
+    expect(screen.getByText("1 archivo agregado")).toBeVisible();
+    await waitFor(() => expect(header()).toContainElement(button()));
+    expect(rows()[0]).toContain("Los Faroles - Ensayo");
+    expect(button()).toHaveFocus();
+    // One that is not found is not an empty catalog.
+    await app.user.type(search(), "nada de esto");
+    await app.tick(500);
+    await screen.findByText("Sin resultados");
+    expect(header()).toContainElement(button());
+  });
+
+  it("cannot be pressed again while it works", async () => {
+    const { user } = await empty();
+    let close = () => {};
+    const dialog = new Promise<null>((resolve) => (close = () => resolve(null)));
+    vi.spyOn(api, "filesAdd").mockReturnValue(dialog);
+    await user.click(button());
+    expect(button()).toBeDisabled();
+    expect(button()).toHaveAttribute("aria-busy", "true");
+    await act(async () => close());
+    expect(button()).toBeEnabled();
+  });
+
+  it("says once what was refused, with the names and the reason, until it is read", async () => {
+    const app = await empty();
+    app.be.setPicked([
+      { name: "vacaciones.jpg", refused: "not_media" },
+      { name: "Ensayo.mp3" },
+      { name: "clase.mp4", refused: "file_damaged" },
+      { name: "notas.txt", refused: "not_media" },
+    ]);
+    await add(app);
+    expect(screen.getByText("1 archivo agregado")).toBeVisible();
+    const title = "No se agregaron 3 archivos";
+    expect(said(title)).toBe(
+      "vacaciones.jpg y notas.txt no son audios ni videos. clase.mp4 está dañado o incompleto.",
+    );
+    // The good news leaves by itself; this one does not.
+    const [good, bad] = useToasts.getState().toasts;
+    expect([good.timeout, bad.timeout]).toEqual([undefined, 0]);
+    // The next time it is about other files.
+    app.be.setPicked([{ name: "nube.mp4", refused: "file_in_cloud" }]);
+    await add(app);
+    expect(screen.queryByText(title)).toBeNull();
+    expect(said("No se agregó 1 archivo")).toMatch(/^nube.mp4 solo está en la nube: .*agrégalo/);
+    app.be.setPicked([{ name: "Otro.mp3" }]);
+    await add(app);
+    expect(screen.queryByText("No se agregó 1 archivo")).toBeNull();
+  });
+
+  it("does not name them all when they are many", async () => {
+    const app = await empty();
+    const names = Array.from({ length: 58 }, (_, n) => `${n + 1}.mp3`);
+    app.be.setPicked(names.map((name, n) => (n < 49 ? { name, refused: "unknown" } : { name })));
+    await add(app);
+    expect(said("No se agregaron 57 archivos")).toBe(
+      "No se pudieron leer 1.mp3, 2.mp3, 3.mp3, 4.mp3, 5.mp3 y 44 más. " +
+        "Se agregan hasta 50 por vez: faltan 51.mp3, 52.mp3, 53.mp3, 54.mp3, 55.mp3 y 3 más.",
+    );
+  });
+
+  it("looks for the one that was there already", async () => {
+    const app = await catalog();
+    const { be, user, tick } = app;
+    be.setPicked([{ name: `${SONG} (voz).mp3` }]);
+    await user.click(screen.getByRole("radio", { name: "Video" }));
+    await tick(0);
+    await add(app);
+    expect(said("Ya estaba en el catálogo")).toBe(`${SONG} (voz)`);
+    expect(search()).toHaveValue(`${SONG} (voz)`);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(rows()[0]).toContain(`${SONG} (voz)`);
+    // With new ones, those are what is shown.
+    be.setPicked([{ name: `${SONG}.mp3` }, { name: "Nueva.mp3" }, { name: `${SONG} (voz).mp3` }]);
+    await add(app);
+    expect(said("2 archivos ya estaban en el catálogo")).toBe("");
+    await waitFor(() => expect(rows()[0]).toContain("Nueva"));
+    expect(search()).toHaveValue("");
+  });
+
+  it("offers to install ffmpeg when there is none", async () => {
+    const app = await empty();
+    await act(() => api.depsRemove("ffmpeg"));
+    await add(app);
+    expect(screen.getByText("Falta ffmpeg")).toBeVisible();
+    await app.user.click(screen.getByRole("button", { name: "Instalar ffmpeg" }));
+    await app.tick(0);
+    expect(useNav.getState().route).toBe("deps");
+    expect(calls(app.be, "deps_install")[0].args).toMatchObject({ id: "ffmpeg" });
+  });
+
+  it("says why when nothing could be added", async () => {
+    const app = await empty();
+    const why = { code: "unknown", detail: "database is locked" };
+    vi.spyOn(api, "filesAdd").mockRejectedValue(why);
+    await add(app);
+    expect(said("No se pudieron agregar los archivos")).toBe("database is locked");
+    expect(button()).toBeEnabled();
   });
 });
 
