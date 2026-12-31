@@ -4,6 +4,7 @@ import i18n from "../i18n";
 import type { Job } from "../ipc/types";
 import { type Toast, useToasts } from "../ui";
 import { connectDeps } from "../store/deps";
+import { connectFullScreen } from "../store/fullScreen";
 import { useHistory } from "../store/history";
 import { connectJobs, onJobChange } from "../store/jobs";
 import { connectBrowserLinks, connectClipboard } from "../store/clipboard";
@@ -70,6 +71,7 @@ export function useBootstrap() {
       connectKaraoke(),
       connectRooms(),
       connectTelegram(),
+      connectFullScreen(),
     ]).then((results) => {
       for (const r of results) {
         if (r.status === "rejected") {

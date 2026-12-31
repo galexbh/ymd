@@ -1,12 +1,13 @@
 // What a song has around it while it is sung, alone or in an online room: who sings and how they go,
 // the lyrics and when they come, how loud they are heard and how loud it sounds.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize, Minimize } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "../../i18n";
 import type { LyricLine, LyricsMarks } from "../../ipc/types";
+import { useFullScreen } from "../../store/fullScreen";
 import { LAG_MAX, LAG_STEP, lagOf, useSinging } from "../../store/singing";
-import { Icon, cx, formatDuration } from "../../ui";
+import { Icon, Tooltip, cx, formatDuration } from "../../ui";
 import { comesIn, lineAt, sung } from "./lines";
 import { formatPoints } from "./points";
 import type { Singer } from "./singer";
@@ -39,6 +40,8 @@ export function Head({
   streak: number | null;
 }) {
   const { t } = useTranslation();
+  // Dragged from here, a window that takes the whole screen would move.
+  const drags = useFullScreen((st) => !st.on);
   const known = still !== "unknown";
   const at = known ? still : 0;
   const second = usePlace(singer, (ms) => Math.floor(Math.min(at ?? ms, length) / 1000));
@@ -52,7 +55,7 @@ export function Head({
     return singer.onFrame(draw);
   }, [singer, length, at]);
   return (
-    <header className={s.head} data-tauri-drag-region="deep">
+    <header className={s.head} data-tauri-drag-region={drags ? "deep" : undefined}>
       {who && (
         <>
           <p className={s.who}>
@@ -103,6 +106,10 @@ export function Level({ singer }: { singer: Singer }) {
   return <div ref={level} className={s.level} aria-hidden="true" />;
 }
 
+/** In the whole screen, one with more letters than this does not fit in its width: it is smaller. */
+const WIDE = 40;
+const isLong = ({ words }: LyricLine) => words.map((word) => word.text).join(" ").length > WIDE;
+
 /** The line to sing and the one below. The words are painted as they are sung, straight on the
  * page: React only hears of another line or another second. */
 export function Lyrics({
@@ -152,7 +159,14 @@ export function Lyrics({
             )
           )}
           {line ? (
-            <p key={at} ref={words} className={s.line} data-marks={marks} data-testid="sing-line">
+            <p
+              key={at}
+              ref={words}
+              className={s.line}
+              data-marks={marks}
+              data-long={isLong(line) || undefined}
+              data-testid="sing-line"
+            >
               {line.words.map((word, i) => (
                 <span key={i} className={s.word} data-word={word.text}>
                   {word.text}
@@ -209,6 +223,35 @@ export function Sync({ className }: { className?: string }) {
       </output>
       {move(LAG_STEP, t("karaoke.screen.sync.later"), ChevronRight)}
     </div>
+  );
+}
+
+/** At the end of the bar: the song in the whole screen, to see it on a TV. */
+export function WholeScreen({ whole, onToggle }: { whole: boolean; onToggle: () => void }) {
+  const { t } = useTranslation();
+  const name = t(`karaoke.screen.${whole ? "leaveWhole" : "whole"}`);
+  return (
+    <Tooltip
+      align="end"
+      content={
+        <>
+          {name} <kbd className={s.tipKey}>F</kbd>
+        </>
+      }
+    >
+      <button
+        type="button"
+        className={s.whole}
+        aria-label={name}
+        aria-keyshortcuts="F"
+        // The space bar still has to stop the song after using it.
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={onToggle}
+        data-testid="sing-whole"
+      >
+        <Icon icon={whole ? Minimize : Maximize} size={16} />
+      </button>
+    </Tooltip>
   );
 }
 

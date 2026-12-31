@@ -1,8 +1,8 @@
 use super::State;
-use crate::shell::in_view;
+use crate::shell::{in_view, set_full_screen};
 use std::path::PathBuf;
 use tauri::ipc::Response;
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow, Window};
 use tauri_plugin_dialog::DialogExt;
 use ymd_core::model::{
     CharacterTrial, CmdResult, CommandError, DepsReport, GalleryCharacter, JobId, KaraokeCharacter,
@@ -149,6 +149,13 @@ pub fn karaoke_order(
 ) -> CmdResult<bool> {
     look(&window, &state);
     state.karaoke.order(&run_id, order)
+}
+
+/// The window takes the whole screen where it is, or gets back the size and the place it had. Once it
+/// is so, `app://full-screen` tells it.
+#[tauri::command]
+pub async fn full_screen(window: Window, on: bool) -> CmdResult<()> {
+    set_full_screen(&window, on).map_err(CommandError::unknown)
 }
 
 /// Those that can sing on the stage besides the ones of ymd.

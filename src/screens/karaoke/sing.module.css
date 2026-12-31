@@ -573,6 +573,88 @@
   background: var(--sing-ink);
 }
 
+.whole {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--sing-control);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+.whole:hover {
+  background: var(--sing-control-hover);
+}
+.tipKey {
+  color: var(--text-muted);
+  font: inherit;
+}
+
+/* ───────── in the whole screen, to read it from the sofa ───────── */
+.screen[data-whole] {
+  /* The rest of the letters come from the ones of the line. In a wide screen the height is what is
+     missing. */
+  --letter: max(1.875rem, min(4.1vw, 7.3vh));
+  /* without the buttons of the window */
+  --window-controls: 0px;
+  background: var(--sing-band);
+}
+.screen[data-whole] .head {
+  padding-inline-start: var(--space-6);
+  background: var(--sing-ground);
+}
+/* Two lines need more height, and it is the same for all, so the next one never moves. */
+.screen[data-whole] .stage[data-theater] .lines {
+  grid-template-rows: minmax(0, 1.8fr) minmax(0, 1fr);
+}
+.screen[data-whole] .line {
+  font-size: var(--letter);
+}
+/* What does not fit in the width goes in two, and both have to fit in the height. */
+.screen[data-whole] .line[data-long] {
+  font-size: calc(var(--letter) * 0.75);
+}
+.screen[data-whole] .next {
+  margin-block-start: calc(var(--letter) * 0.15);
+  font-size: calc(var(--letter) * 0.56);
+}
+.screen[data-whole] :is(.wait, .noMore, .opening) {
+  font-size: max(1rem, calc(var(--letter) * 0.3));
+  line-height: 1.2;
+}
+.screen[data-whole] .now {
+  gap: calc(var(--letter) * 0.15);
+}
+/* Two lines leave no room above them, but there is at their side. */
+.screen[data-whole] .now:has([data-long]) .wait {
+  position: absolute;
+  inset: var(--space-3) auto auto var(--space-6);
+}
+.screen[data-whole] .callout {
+  font-size: calc(var(--letter) * 1.5);
+}
+/* It keeps its room while nobody sees it, so nothing moves when it comes back. Its edge is soft, and
+   ends before the lyrics. */
+.screen[data-whole] .foot {
+  position: relative;
+  margin-block-start: calc(-1 * var(--space-3));
+  padding-block-start: calc(2 * var(--space-3));
+  background: linear-gradient(transparent, var(--sing-ground) 2.5rem);
+  transition: opacity var(--dur-base) var(--ease-standard);
+}
+.screen[data-rests],
+.screen[data-rests] * {
+  cursor: none;
+}
+.screen[data-rests] :is(.foot, .sync) {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* not by colour alone, for who asked for more contrast */
 @media (prefers-contrast: more), (forced-colors: active) {
   .word::after {
@@ -600,6 +682,7 @@
   }
   .key,
   .move,
+  .whole,
   .sheet,
   .failed {
     border: 1px solid;
