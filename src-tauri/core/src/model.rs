@@ -876,6 +876,15 @@ pub struct AlbumItemsChange {
     pub remove: Vec<i64>,
 }
 
+/// The albums that an entry is in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemAlbums {
+    /// `HistoryItem::id`.
+    pub id: i64,
+    pub albums: Vec<i64>,
+}
+
 /// What became of the files that the person chose to add to the catalog.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -884,6 +893,9 @@ pub struct FilesAdded {
     /// Those that were there. They stay as they were.
     pub already: Vec<HistoryItem>,
     pub refused: Vec<RefusedFile>,
+    /// The album that the first two are in now. `None` if none was asked for, or if it was deleted
+    /// meanwhile.
+    pub album: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2313,6 +2325,22 @@ mod tests {
         let query = json!({ "search": null, "kind": null, "album": 4, "limit": 1, "offset": 0 });
         let query: HistoryQuery = serde_json::from_value(query).unwrap();
         assert_eq!(query.album, Some(4));
+        let of = ItemAlbums {
+            id: 1,
+            albums: vec![4],
+        };
+        assert_eq!(
+            serde_json::to_value(of).unwrap(),
+            json!({ "id": 1, "albums": [4] })
+        );
+        let added = FilesAdded {
+            items: vec![],
+            already: vec![],
+            refused: vec![],
+            album: Some(4),
+        };
+        let said = json!({ "items": [], "already": [], "refused": [], "album": 4 });
+        assert_eq!(serde_json::to_value(added).unwrap(), said);
         let codes = [
             ErrorCode::AlbumNameInvalid,
             ErrorCode::AlbumNameTaken,

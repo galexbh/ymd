@@ -264,6 +264,7 @@ pub fn run() {
             commands::history::album_rename,
             commands::history::album_delete,
             commands::history::album_items_change,
+            commands::history::albums_of,
             commands::history::files_add,
             commands::history::files_add_dropped,
             commands::history::files_forget_dropped,

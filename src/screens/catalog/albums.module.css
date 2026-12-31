@@ -136,6 +136,23 @@
   font-size: var(--text-sm);
 }
 
+/* what is selected: with large text the buttons go under the count */
+.selection {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-1) var(--space-3);
+  max-width: 100%;
+}
+.selected {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+.selectionActions {
+  display: flex;
+  gap: var(--space-2);
+}
+
 .about {
   font-weight: var(--weight-semibold);
   overflow-wrap: anywhere;

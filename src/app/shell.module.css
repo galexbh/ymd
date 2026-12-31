@@ -41,7 +41,7 @@
   min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  /* what gets focus stops clear of the title strip and of the bar that floats in Registro */
+  /* what gets focus stops clear of the title strip and of a floating bar (`FloatingBar`) */
   scroll-padding-block: calc(var(--strip-h) + var(--space-2)) 5rem;
 }
 .main:focus {
@@ -117,6 +117,8 @@
   inset: var(--space-1);
   z-index: var(--z-toast);
   display: grid;
+  /* as wide as the window, whatever the note says */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   border: 2px solid var(--accent);
   border-radius: var(--radius-md);
@@ -133,6 +135,12 @@
   border-radius: var(--radius-full);
   background: var(--glass-bar);
   font-weight: var(--weight-medium);
+}
+/* the name of an album can be long */
+.dropNote > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .dropNote svg {
   flex: none;

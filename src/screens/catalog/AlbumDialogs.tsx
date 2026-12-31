@@ -1,10 +1,9 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toCommandError } from "../../ipc/commands";
-import type { Album, CommandError, HistoryItem } from "../../ipc/types";
+import type { Album, CommandError } from "../../ipc/types";
 import { ALBUM_NAME_CHARS, useAlbums } from "../../store/albums";
-import { useHistory } from "../../store/history";
 import { Button, Checkbox, Dialog, Notice, TextField, useToasts } from "../../ui";
 import s from "./albums.module.css";
 
@@ -134,12 +133,39 @@ function AlbumError({ error: { code, detail } }: { error: CommandError }) {
   );
 }
 
-/** Asks which albums an entry goes in: it can be in several, or in none. */
-export function ItemAlbumsDialog({ item, onClose }: { item: HistoryItem; onClose: () => void }) {
+/** How many of the entries are in an album. */
+type Share = "all" | "some" | "none";
+
+/** Asks which albums some entries go in: each one can be in several, or in none. */
+export function ItemAlbumsDialog({
+  items,
+  about,
+  onClose,
+  onSaved,
+}: {
+  items: readonly { id: number; albums: readonly number[] }[];
+  /** which ones they are */
+  about: string;
+  onClose: () => void;
+  /** Something changed: this is for who opened it to close. */
+  onSaved: () => void | Promise<void>;
+}) {
   const { t } = useTranslation();
-  const about = useId();
+  const aboutId = useId();
   const albums = useAlbums((st) => st.albums) ?? [];
-  const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set(item.albums));
+  const counts = useMemo(() => {
+    const found = new Map<number, number>();
+    for (const id of items.flatMap((item) => item.albums)) found.set(id, (found.get(id) ?? 0) + 1);
+    return found;
+  }, [items]);
+  const was = (id: number): Share => {
+    const count = counts.get(id);
+    if (!count) return "none";
+    return count === items.length ? "all" : "some";
+  };
+  // Only what is touched changes: the rest stays as each entry has it.
+  const [touched, setTouched] = useState<ReadonlyMap<number, "all" | "none">>(new Map());
+  const now = (id: number) => touched.get(id) ?? was(id);
   const [name, setName] = useState("");
   const [working, setWorking] = useState<"create" | "save" | null>(null);
   const [failed, setFailed] = useState<CommandError | null>(null);
@@ -149,8 +175,20 @@ export function ItemAlbumsDialog({ item, onClose }: { item: HistoryItem; onClose
   const madeBox = useRef<HTMLInputElement>(null);
   useEffect(() => madeBox.current?.scrollIntoView?.({ block: "nearest" }), [made]);
 
-  const put = (id: number, isIn: boolean) =>
-    setChosen((last) => new Set(isIn ? [...last, id] : [...last].filter((other) => other !== id)));
+  const touch = (id: number, share: Share) =>
+    setTouched((last) => {
+      const next = new Map(last);
+      if (share === "some") next.delete(id);
+      else next.set(id, share);
+      return next;
+    });
+  const press = (id: number) => {
+    const share = now(id);
+    if (share === "some") touch(id, "all");
+    else if (share === "all") touch(id, "none");
+    // With some of them in it, the third time is as it was.
+    else touch(id, was(id) === "some" ? "some" : "all");
+  };
   const run = async (what: "create" | "save", work: () => Promise<void>) => {
     setWorking(what);
     setFailed(null);
@@ -168,23 +206,23 @@ export function ItemAlbumsDialog({ item, onClose }: { item: HistoryItem; onClose
   const create = async () => {
     const { id } = await useAlbums.getState().create(name);
     setName("");
-    put(id, true);
+    touch(id, "all");
     setMade(id);
     return id;
   };
   const save = async () => {
     // A name that was left there is one more album.
     const extra = name.trim() ? await create() : null;
-    const isIn = (id: number) => id === extra || chosen.has(id);
     const there = useAlbums.getState().albums?.map(({ id }) => id) ?? [];
-    const add = there.filter((id) => isIn(id) && !item.albums.includes(id));
-    const remove = item.albums.filter((id) => !isIn(id));
-    if (add.length > 0 || remove.length > 0) {
-      await useAlbums.getState().change({ itemIds: [item.id], add, remove });
+    const become = (share: Share) => (id: number) => now(id) === share && was(id) !== share;
+    const add = there.filter((id) => id === extra || become("all")(id));
+    const remove = there.filter(become("none"));
+    if (add.length === 0 && remove.length === 0) {
+      onClose();
+      return;
     }
-    onClose();
-    // Afterwards: with the entry its row goes too, and this with it.
-    void useHistory.getState().refresh();
+    await useAlbums.getState().change({ itemIds: items.map(({ id }) => id), add, remove });
+    await onSaved();
   };
 
   return (
@@ -192,7 +230,7 @@ export function ItemAlbumsDialog({ item, onClose }: { item: HistoryItem; onClose
       open
       onClose={onClose}
       title={t("catalog.album.add")}
-      describedBy={about}
+      describedBy={aboutId}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -209,8 +247,8 @@ export function ItemAlbumsDialog({ item, onClose }: { item: HistoryItem; onClose
         </>
       }
     >
-      <p id={about} className={s.about}>
-        {item.title}
+      <p id={aboutId} className={s.about}>
+        {about}
       </p>
       {albums.length > 0 && (
         <div role="group" aria-label={t("catalog.album.list")} className={s.choices}>
@@ -219,8 +257,9 @@ export function ItemAlbumsDialog({ item, onClose }: { item: HistoryItem; onClose
               key={album.id}
               ref={album.id === made ? madeBox : undefined}
               label={<span className={s.choice}>{album.name}</span>}
-              checked={chosen.has(album.id)}
-              onCheckedChange={(isIn) => put(album.id, isIn)}
+              checked={now(album.id) === "all"}
+              indeterminate={now(album.id) === "some"}
+              onCheckedChange={() => press(album.id)}
             />
           ))}
         </div>
@@ -250,7 +289,7 @@ export function ItemAlbumsDialog({ item, onClose }: { item: HistoryItem; onClose
         </Button>
       </form>
       {failed && !ofTheName && <AlbumError error={failed} />}
-      <p className={s.stays}>{t("catalog.album.stays")}</p>
+      <p className={s.stays}>{t("catalog.album.stays", { count: items.length })}</p>
     </Dialog>
   );
 }

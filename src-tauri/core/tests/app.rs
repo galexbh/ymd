@@ -861,7 +861,7 @@ async fn what_is_refused_does_not_stop_the_rest() {
     ];
     let sizes = [1, 10].map(|n| std::fs::metadata(&files[n]).unwrap().len());
     let paths = [1, 10].map(|n| files[n].to_string_lossy().into_owned());
-    let added = app.add_files(files).await.unwrap();
+    let added = app.add_files(files, None).await.unwrap();
     assert_eq!(
         why(&added),
         [
@@ -913,14 +913,14 @@ async fn the_same_file_is_one_entry() {
     }
     let twice = again.len();
     let files = [vec![song.clone()], again].concat();
-    let added = app.add_files(files).await.unwrap();
+    let added = app.add_files(files, None).await.unwrap();
     assert_eq!((added.items.len(), added.already.len()), (1, twice));
     let id = added.items[0].id;
     assert!(added.already.iter().all(|item| item.id == id));
 
     // Also one that was downloaded, which stays as it was.
     let files = vec![home.root.join("Music/a.mp3"), song];
-    let added = app.add_files(files).await.unwrap();
+    let added = app.add_files(files, None).await.unwrap();
     assert!(added.items.is_empty() && added.refused.is_empty());
     let already: Vec<_> = added.already.iter().map(|item| item.id).collect();
     assert_eq!(already, [download, id]);
@@ -928,7 +928,7 @@ async fn the_same_file_is_one_entry() {
 
     // And at the same time.
     let other = theirs(&home, "otro.mp3", "60.0");
-    let add = || app.add_files(vec![other.clone()]);
+    let add = || app.add_files(vec![other.clone()], None);
     let all = tokio::join!(add(), add(), add());
     let all = [all.0, all.1, all.2].map(|added| added.unwrap().items.len());
     assert_eq!(all.iter().sum::<usize>(), 1);
@@ -946,7 +946,7 @@ async fn the_original_is_never_touched() {
     file.set_modified(long_ago).unwrap();
     drop(file);
     let add = || async {
-        let added = app.add_files(vec![song.clone()]).await.unwrap();
+        let added = app.add_files(vec![song.clone()], None).await.unwrap();
         assert_eq!(added.items.len(), 1);
         added.items[0].id
     };
@@ -984,7 +984,7 @@ async fn there_is_a_limit_of_files() {
     let mut files = vec![home.root.join("a.txt"); MOST - 1];
     let named = |name| theirs(&home, name, "60.0\nuntagged");
     files.extend(["uno.mp3", "dos.mp3", "tres.mp3"].map(named));
-    let added = app.add_files(files).await.unwrap();
+    let added = app.add_files(files, None).await.unwrap();
     assert_eq!(titles(&added.items), ["uno"]);
     let left = [
         ("dos.mp3", ErrorCode::TooManyFiles),
@@ -1002,7 +1002,7 @@ async fn a_disk_that_does_not_answer_stops_there() {
     let files = [("uno.mp3", ""), ("dos.mp3", "asleep"), ("tres.mp3", "")];
     let files = files.map(|(name, what)| theirs(&home, name, &format!("60.0\n{what}")));
     let added = app
-        .add_files_in(files.to_vec(), Duration::from_secs(3))
+        .add_files_in(files.to_vec(), None, Duration::from_secs(3))
         .await;
     let added = added.unwrap();
     let left = [
@@ -1020,10 +1020,10 @@ async fn a_disk_that_does_not_answer_stops_there() {
 async fn closing_the_dialog_changes_nothing() {
     let home = home_with_ffmpeg();
     let (app, _) = home.open();
-    let added = app.add_picked(async { Ok(None) }).await.unwrap();
+    let added = app.add_picked(async { Ok(None) }, None).await.unwrap();
     assert!(added.is_none() && catalog(&app).is_empty());
     let song = theirs(&home, "tema.mp3", "60.0");
-    let added = app.add_picked(async { Ok(Some(vec![song])) }).await;
+    let added = app.add_picked(async { Ok(Some(vec![song])) }, None).await;
     assert_eq!(titles(&added.unwrap().unwrap().items), ["Una canción"]);
 }
 
@@ -1048,23 +1048,23 @@ async fn what_is_dropped_waits_for_the_window() {
     let (yes, no) = (over(true), over(false));
     assert_eq!(told(), [yes.clone(), no.clone(), yes, no, dropped()]);
     assert!(catalog(&app).is_empty());
-    let added = app.add_dropped().await.unwrap();
+    let added = app.add_dropped(None).await.unwrap();
     assert_eq!(titles(&added.items), ["uno", "dos"]);
     assert!(added.refused.is_empty());
     let nothing = |added: FilesAdded| {
         added.items.is_empty() && added.already.is_empty() && added.refused.is_empty()
     };
-    assert!(nothing(app.add_dropped().await.unwrap()), "only once");
+    assert!(nothing(app.add_dropped(None).await.unwrap()), "only once");
 
     // The last ones, and not what could not be added when it was dropped.
     app.files_dropped(std::slice::from_ref(&three));
     app.files_dropped(std::slice::from_ref(&four));
-    let added = app.add_dropped().await.unwrap();
+    let added = app.add_dropped(None).await.unwrap();
     assert_eq!(titles(&added.items), ["cuatro"]);
     app.files_dropped(std::slice::from_ref(&three));
     app.forget_dropped();
     assert!(
-        nothing(app.add_dropped().await.unwrap()),
+        nothing(app.add_dropped(None).await.unwrap()),
         "it was forgotten"
     );
 
@@ -1077,8 +1077,70 @@ async fn what_is_dropped_waits_for_the_window() {
     let nobody = [over(false), over(false), over(false)];
     let before = [over(false), dropped()];
     assert_eq!(told(), [&before[..], &nobody[..]].concat());
-    assert!(nothing(app.add_dropped().await.unwrap()));
+    assert!(nothing(app.add_dropped(None).await.unwrap()));
     assert_eq!(catalog(&app).len(), 3);
+}
+
+/// F11 of the albums, S3 and S4: chosen or dropped, they go where the person sees them go.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn own_files_go_in_the_open_album() {
+    let home = home_with_ffmpeg();
+    let (app, _) = home.open();
+    let download = file_in(&app, &home, "a.mp3");
+    let history = &app.core.history;
+    let [family, other] = ["Familia", "Otro"].map(|name| {
+        let name = AlbumName::new(name).unwrap();
+        history.create_album(&name).unwrap().id
+    });
+    let put = AlbumItemsChange {
+        item_ids: vec![download],
+        add: vec![other],
+        remove: vec![],
+    };
+    history.change_album_items(&put).unwrap();
+    let named = |name| theirs(&home, name, "60.0\nuntagged");
+    let albums = |items: &[HistoryItem]| -> Vec<Vec<i64>> {
+        items.iter().map(|item| item.albums.clone()).collect()
+    };
+    let count = || {
+        let all = history.albums().unwrap();
+        all.iter().map(|album| album.count).collect::<Vec<_>>()
+    };
+
+    // New ones, one of them twice, and one that was there. What is refused is nowhere.
+    let downloaded = home.root.join("Music/a.mp3");
+    let one = named("uno.mp3");
+    let files = vec![one.clone(), named("foto.jpg"), downloaded, one.clone()];
+    let picked = app.add_picked(async { Ok(Some(files)) }, Some(family));
+    let added = picked.await.unwrap().unwrap();
+    assert_eq!(added.album, Some(family));
+    assert_eq!(why(&added), [("foto.jpg", ErrorCode::NotMedia)]);
+    assert_eq!(albums(&added.items), [[family]]);
+    // The one that was there is still in the other one.
+    assert_eq!(albums(&added.already), [vec![family], vec![family, other]]);
+    assert_eq!(count(), [2, 1]);
+
+    // Dropped, and with nobody asking for an album.
+    app.files_dropped(&[named("dos.mp3")]);
+    let added = app.add_dropped(Some(family)).await.unwrap();
+    assert_eq!((added.album, count()), (Some(family), vec![3, 1]));
+    app.files_dropped(&[named("tres.mp3")]);
+    let added = app.add_dropped(None).await.unwrap();
+    assert_eq!((added.album, albums(&added.items)), (None, vec![vec![]]));
+    assert_eq!(count(), [3, 1]);
+
+    // It is deleted while the person chooses: no file is lost, and it is said.
+    let files = vec![named("cuatro.mp3"), one];
+    let choose = async {
+        history.delete_album(family).unwrap();
+        Ok(Some(files))
+    };
+    let added = app.add_picked(choose, Some(family)).await.unwrap().unwrap();
+    assert_eq!(added.album, None);
+    assert_eq!(titles(&added.items), ["cuatro"]);
+    assert_eq!((added.already.len(), count()), (1, vec![1]));
+    assert_eq!(catalog(&app).len(), 5);
+    assert_eq!(catalog(&app)[0].albums, [0; 0]);
 }
 
 /// The one that is in `PATH` also does.
@@ -1098,12 +1160,15 @@ async fn with_no_ffmpeg_at_all() {
     // macOS also looks in the folders of Homebrew.
     if !cfg!(target_os = "macos") || app.core.tools().await.ffmpeg_dir.is_none() {
         let ask = async { panic!("the dialog was opened") };
-        let refused = app.add_picked(ask).await.unwrap_err();
+        let refused = app.add_picked(ask, None).await.unwrap_err();
         assert_eq!(refused.code, ErrorCode::FfmpegMissing);
-        let refused = app.add_files(vec!["/a.mp3".into()]).await.unwrap_err();
+        let refused = app
+            .add_files(vec!["/a.mp3".into()], None)
+            .await
+            .unwrap_err();
         assert_eq!(refused.code, ErrorCode::FfmpegMissing);
         app.files_dropped(&[home.root.join("a.mp3")]);
-        let refused = app.add_dropped().await.unwrap_err();
+        let refused = app.add_dropped(None).await.unwrap_err();
         assert_eq!(refused.code, ErrorCode::FfmpegMissing);
     }
     println!("{}", child::DONE);
@@ -1169,7 +1234,7 @@ async fn real_ffmpeg_tells_the_files_apart() {
         "film.mp4",
         "silent.mkv",
     ];
-    let added = app.add_files(files(&good)).await.unwrap();
+    let added = app.add_files(files(&good), None).await.unwrap();
     assert_eq!(added.refused, []);
     let known: Vec<_> = added.items.iter().map(|i| (&*i.title, i.kind)).collect();
     let expected = [
@@ -1192,7 +1257,7 @@ async fn real_ffmpeg_tells_the_files_apart() {
         ("program.flac", ErrorCode::NotMedia),
         ("program.mp4", ErrorCode::FileDamaged),
     ];
-    let added = app.add_files(files(&bad.map(|(name, _)| name))).await;
+    let added = app.add_files(files(&bad.map(|(name, _)| name)), None).await;
     let added = added.unwrap();
     for file in &added.refused {
         println!("{}: {:?}", file.name, file.error);
@@ -1203,7 +1268,7 @@ async fn real_ffmpeg_tells_the_files_apart() {
     // P1 to P3.
     let started = Instant::now();
     assert_eq!(
-        app.add_files(files(&["film.mp4"]))
+        app.add_files(files(&["film.mp4"]), None)
             .await
             .unwrap()
             .already
@@ -1218,7 +1283,11 @@ async fn real_ffmpeg_tells_the_files_apart() {
     let names: Vec<_> = names.iter().map(String::as_str).collect();
     let started = Instant::now();
     assert_eq!(
-        app.add_files(files(&names)).await.unwrap().items.len(),
+        app.add_files(files(&names), None)
+            .await
+            .unwrap()
+            .items
+            .len(),
         MOST
     );
     let most = started.elapsed();
@@ -1235,7 +1304,7 @@ async fn real_ffmpeg_tells_the_files_apart() {
                 .set_len(size)
                 .unwrap();
             let started = Instant::now();
-            let added = app.add_files(vec![large.clone()]).await.unwrap();
+            let added = app.add_files(vec![large.clone()], None).await.unwrap();
             let took = started.elapsed();
             println!("{name} of {size} bytes: {took:?}");
             assert_eq!(added.refused, []);

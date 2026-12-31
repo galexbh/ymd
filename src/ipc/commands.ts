@@ -18,6 +18,7 @@ import type {
   GalleryCharacter,
   HistoryPage,
   HistoryQuery,
+  ItemAlbums,
   Job,
   JobId,
   KaraokeCharacter,
@@ -127,11 +128,13 @@ export const api = {
   /** its entries stay in the catalog */
   albumDelete: (id: number) => invoke<void>("album_delete", { id }),
   albumItemsChange: (change: AlbumItemsChange) => invoke<void>("album_items_change", { change }),
-  /** asks for sounds and videos of the person and adds them; null when the dialog is cancelled. Which
-   * ones, only the dialog says */
-  filesAdd: () => invoke<FilesAdded | null>("files_add"),
-  /** adds what was dropped on the window the last time, once */
-  filesAddDropped: () => invoke<FilesAdded>("files_add_dropped"),
+  /** the albums of these entries; one that is gone is not in the answer */
+  albumsOf: (itemIds: number[]) => invoke<ItemAlbums[]>("albums_of", { itemIds }),
+  /** asks for sounds and videos of the person and adds them, also to `album`; null when the dialog is
+   * cancelled. Which ones, only the dialog says */
+  filesAdd: (album: number | null) => invoke<FilesAdded | null>("files_add", { album }),
+  /** adds what was dropped on the window the last time, also to `album`, once */
+  filesAddDropped: (album: number | null) => invoke<FilesAdded>("files_add_dropped", { album }),
   /** what was dropped is not going to be added */
   filesForgetDropped: () => invoke<void>("files_forget_dropped"),
 

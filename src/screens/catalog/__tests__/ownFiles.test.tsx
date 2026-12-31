@@ -113,7 +113,7 @@ describe("Agregar archivos", () => {
     await user.click(screen.getByRole("radio", { name: "Video" }));
     await tick(500);
     await add(app);
-    expect(calls(be, "files_add").map((c) => c.args)).toEqual([{}]);
+    expect(calls(be, "files_add").map((c) => c.args)).toEqual([{ album: null }]);
     await waitFor(() => expect(rows()[0]).toContain(SONG));
     expect(rows()[1]).toContain(VIDEO);
     expect(rows()[0]).toContain("Archivo tuyo");
@@ -358,7 +358,12 @@ describe("files that are dropped on the window", () => {
     expect([useNav.getState().route, useNav.getState().seq]).toEqual(before);
     expect(useToasts.getState().toasts).toEqual([]);
     expect(calls(be, "files_add_dropped")).toEqual([]);
-    expect(await api.filesAddDropped()).toEqual({ items: [], already: [], refused: [] });
+    expect(await api.filesAddDropped(null)).toEqual({
+      items: [],
+      already: [],
+      refused: [],
+      album: null,
+    });
     expect(be.snapshot().history).toHaveLength(length);
   }
 
@@ -370,7 +375,7 @@ describe("files that are dropped on the window", () => {
     expect(signal()).toBeNull();
     expect(useNav.getState().route).toBe("catalog");
     expect(screen.getByRole("heading", { name: "Catálogo" })).toHaveFocus();
-    expect(calls(be, "files_add_dropped").map((c) => c.args)).toEqual([{}]);
+    expect(calls(be, "files_add_dropped").map((c) => c.args)).toEqual([{ album: null }]);
     await waitFor(() => expect(rows()[0]).toContain("Ensayo"));
     expect(screen.getByText("1 archivo agregado")).toBeVisible();
     expect(screen.getByText("foto.jpg no es un audio ni un video.")).toBeVisible();
@@ -402,7 +407,7 @@ describe("files that are dropped on the window", () => {
     let read = () => {};
     const slow = new Promise<void>((resolve) => (read = resolve));
     vi.spyOn(api, "filesAddDropped").mockImplementationOnce(async () => {
-      const added = await real();
+      const added = await real(null);
       await slow;
       return added;
     });

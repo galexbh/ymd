@@ -7,7 +7,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 ### Novedades
 
 - **Catálogo**: agrega audios y videos que ya tienes, con **Agregar archivos** o soltándolos en la ventana, y úsalos como los que descargas: transcribir, traducir, separar la voz, cantar y enviar a Telegram. ymd solo anota dónde están: no los mueve, copia ni borra. Los resultados quedan junto al original.
-- **Catálogo**: agrupa tus archivos en álbumes, como «Familia» o «Para cantar». Crea uno con **Nuevo álbum** y agrega archivos desde el menú **⋯** de cada fila; el mismo archivo puede estar en varios. Los álbumes salen encima de la lista: al elegir uno ves solo lo suyo, y el buscador y el tipo siguen funcionando dentro. Ningún archivo se mueve de su carpeta, y borrar un álbum no borra lo que tiene.
+- **Catálogo**: agrupa tus archivos en álbumes, como «Familia» o «Para cantar». Crea uno con **Nuevo álbum** y agrega archivos desde el menú **⋯** de su fila, o varios a la vez con **Seleccionar**; el mismo archivo puede estar en varios. Con un álbum abierto, lo que agregas o sueltas en la ventana entra también en él. Los álbumes salen encima de la lista: al elegir uno ves solo lo suyo, y el buscador y el tipo siguen funcionando dentro. Ningún archivo se mueve de su carpeta, y borrar un álbum no borra lo que tiene.
 
 ### Cambios
 

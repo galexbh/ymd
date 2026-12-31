@@ -13,6 +13,7 @@ import {
   useJobs,
 } from "../../store/jobs";
 import { useShallow } from "zustand/react/shallow";
+import { FloatingBar } from "../shared/FloatingBar";
 import { JobsLedger } from "../shared/JobsLedger";
 import { ScreenHeader } from "../shared/ScreenHeader";
 import { ScheduleBanner, ScheduleControl } from "./QueueSchedule";
@@ -84,12 +85,12 @@ export function QueueScreen() {
         caption={t("nav.queue")}
         empty={counts[0] > 0 ? "filtered" : "teach"}
       />
-      <div className={`glass ${s.float}`} data-testid="queue-bar">
+      <FloatingBar data-testid="queue-bar">
         <TotalSpeed />
         <PauseControl />
         <span className={s.divider} aria-hidden="true" />
         <ScheduleControl />
-      </div>
+      </FloatingBar>
     </div>
   );
 }

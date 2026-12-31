@@ -65,6 +65,34 @@ describe("mock backend — albums", () => {
     expect(await api.albumsList()).toEqual(before);
   });
 
+  it("says the albums of what is there, and takes 500 at most", async () => {
+    installMockBackend({ albums: "some" });
+    const [item] = await page();
+    expect(await api.albumsOf([item.id, 9999])).toEqual([{ id: item.id, albums: item.albums }]);
+    const many = Array.from({ length: 501 }, (_, n) => n);
+    expect(await fails(api.albumsOf(many))).toBe("unknown");
+    expect(await fails(change(many, []))).toBe("unknown");
+    expect(await fails(change([], many))).toBe("unknown");
+    expect(await fails(change([], [], many))).toBe("unknown");
+  });
+
+  it("puts the files of the person in an album, if it is there", async () => {
+    installMockBackend({ albums: "some" });
+    const [album] = await api.albumsList();
+    const added = await api.filesAdd(album.id);
+    expect(added?.album).toBe(album.id);
+    expect(added?.items.map((h) => h.albums)).toEqual([[album.id], [album.id]]);
+    const other = await api.albumCreate("Otro");
+    const again = await api.filesAdd(other.id);
+    expect(again?.already.map((h) => h.albums)).toEqual([
+      [album.id, other.id],
+      [album.id, other.id],
+    ]);
+    expect((await api.filesAdd(99))?.album).toBeNull();
+    expect((await api.filesAdd(null))?.album).toBeNull();
+    expect((await page())[0].albums).toEqual([album.id, other.id]);
+  });
+
   it("stops at 500", async () => {
     installMockBackend();
     for (let n = 0; n < 500; n++) await api.albumCreate(`${n}`);

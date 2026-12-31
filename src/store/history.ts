@@ -6,6 +6,9 @@ import { useAlbums } from "./albums";
 
 export const PAGE_SIZE = 20;
 
+/** Brings files of the person, and adds them to the catalog and to an album. */
+export type AskFiles = (album: number | null) => Promise<FilesAdded | null>;
+
 interface HistoryState {
   search: string;
   kind: MediaKind | null;
@@ -29,8 +32,9 @@ interface HistoryState {
   remove: (id: number) => Promise<void>;
   clearAll: () => Promise<void>;
   clearMissing: () => Promise<void>;
-  /** Adds the files of the person that `ask` brings, and shows them: null when they choose none. */
-  addFiles: (ask: () => Promise<FilesAdded | null>) => Promise<FilesAdded | null>;
+  /** Adds the files of the person that `ask` brings, also to `album`, and shows them: null when they
+   * choose none. */
+  addFiles: (ask: AskFiles, album: number | null) => Promise<FilesAdded | null>;
 }
 
 let token = 0;
@@ -112,16 +116,19 @@ export const useHistory = create<HistoryState>((set, get) => ({
     await get().refresh();
   },
 
-  addFiles: async (ask) => {
+  addFiles: async (ask, into) => {
     set({ adding: get().adding + 1 });
     try {
-      const added = await ask();
+      const added = await ask(into);
       if (!added) return null;
       const { items, already } = added;
       const [found, ...others] = already;
-      const all = { kind: null, album: null, page: 0 };
+      // They are the first ones of the whole catalog too, if their album is not the open one now.
+      const album = added.album === get().album ? added.album : null;
+      const all = { kind: null, album, page: 0 };
       if (items.length > 0) set({ ...all, search: "" });
       else if (found && others.length === 0) set({ ...all, search: found.title });
+      if (into !== null) void useAlbums.getState().load();
       void get().refresh();
       return added;
     } finally {

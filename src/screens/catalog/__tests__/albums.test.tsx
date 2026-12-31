@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { calls, choose, more, openMore, renderApp } from "../../../app/__tests__/harness";
 import { api } from "../../../ipc/commands";
 import type { MockBackendOptions } from "../../../ipc/mock";
+import type { PickedFile } from "../../../ipc/mock/fixtures";
 import { useNav } from "../../../store/nav";
 import { useHistory } from "../../../store/history";
 import { useToasts } from "../../../ui";
@@ -106,7 +107,7 @@ describe("the albums of the catalog", () => {
 
   it("has nothing that empties the catalog while one is open", async () => {
     const app = await catalog();
-    const ofAll = [/^Limpiar faltantes/, "Vaciar catálogo", "Agregar archivos"];
+    const ofAll = [/^Limpiar faltantes/, "Vaciar catálogo"];
     ofAll.forEach((name) => screen.getByRole("button", { name }));
     await open(app, "Documentales");
     for (const name of ofAll) expect(screen.queryByRole("button", { name })).toBeNull();
@@ -136,30 +137,144 @@ describe("the albums of the catalog", () => {
     expect(asked()).toBe(2);
   });
 
-  // They do not go into it yet, so it can't look as if they did.
-  it("is left for the files that are dropped on the window", async () => {
-    const app = await catalog();
-    await open(app, "Documentales");
-    await act(async () => app.be.dropFiles([{ name: "Ensayo.mp3" }]));
-    expect(await screen.findByRole("heading", { level: 1, name: "Catálogo" })).toBeVisible();
-    await waitFor(() => expect(rows()[0]).toHaveTextContent("Ensayo"));
-    expect(albums(app)).toContainEqual(["Documentales", 5]);
-  });
-
-  it("stays open when nothing of what is dropped can be added", async () => {
-    const app = await catalog();
-    await open(app, "Documentales");
-    await act(async () => app.be.dropFiles([{ name: "foto.jpg", refused: "not_media" }]));
-    expect(await screen.findByText("foto.jpg no es un audio ni un video.")).toBeVisible();
-    expect(heading("Documentales")).toBeVisible();
-    expect(rows()).toHaveLength(5);
-  });
-
   it("goes back to the catalog when the open one is gone", async () => {
     await catalog();
     act(() => useHistory.getState().setAlbum(99));
     await waitFor(() => expect(useHistory.getState().album).toBeNull());
     await waitFor(() => expect(rows()).toHaveLength(20));
+  });
+});
+
+describe("files of the person with an album open", () => {
+  const ADD = "Agregar archivos";
+  const add = (app: App) => app.user.click(screen.getByRole("button", { name: ADD }));
+  const titles = () =>
+    rows().map((row) =>
+      within(row)
+        .getByRole("button", { name: /^Más acciones de / })
+        .getAttribute("aria-label")!
+        .replace("Más acciones de ", ""),
+    );
+  const told = () => useToasts.getState().toasts.map(({ title, body }) => [title, body]);
+  const drop = (app: App, ...files: PickedFile[]) =>
+    act(async () => {
+      app.be.dropFiles(files);
+    });
+  const drag = (app: App) => act(async () => app.be.dragFiles());
+
+  it("own_files_go_in_the_open_album", async () => {
+    const app = await catalog();
+    await open(app, "Documentales");
+    await app.user.type(screen.getByRole("searchbox"), "volcanes");
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    await add(app);
+    // They are the first ones, whatever was being looked for in it.
+    await waitFor(() => expect(rows()).toHaveLength(7));
+    expect(titles().slice(0, 2)).toEqual(["Ensayo de la banda", "Cumpleaños de Ana"]);
+    expect(heading("Documentales")).toBeVisible();
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(screen.getByRole("button", { name: ADD })).toHaveFocus();
+    expect(calls(app.be, "files_add").map((c) => c.args)).toEqual([{ album: 2 }]);
+    expect(albums(app)).toContainEqual(["Documentales", 7]);
+    await waitFor(() => expect(tiles()[1]).toBe("Documentales 7 archivos"));
+    expect(told()).toEqual([["2 archivos agregados a «Documentales»", undefined]]);
+  });
+
+  it("go in it too when they were in the catalog", async () => {
+    const app = await catalog({ ownFiles: true });
+    app.be.setPicked([{ name: "Ensayo de la banda.mp3" }]);
+    await open(app, "Familia");
+    expect(albums(app)).toContainEqual(["Familia", 1]);
+    await add(app);
+    // It is looked for, to be in sight.
+    await waitFor(() => expect(titles()).toEqual(["Ensayo de la banda"]));
+    expect(heading("Familia")).toBeVisible();
+    expect(albums(app)).toContainEqual(["Familia", 2]);
+    expect(told()).toEqual([["Ya estaba en el catálogo", "Ensayo de la banda está en «Familia»."]]);
+    // Again, with one that was in the album from the start: nothing is twice.
+    app.be.setPicked([
+      { name: "Ensayo de la banda.mp3" },
+      { name: "Cumpleaños de Ana.mp4", kind: "video" },
+    ]);
+    await add(app);
+    await waitFor(() => expect(told()).toHaveLength(2));
+    expect(told()[1]).toEqual(["2 archivos ya estaban en el catálogo", "Están en «Familia»."]);
+    expect(albums(app)).toContainEqual(["Familia", 2]);
+  });
+
+  it("are only in the catalog if it was deleted meanwhile, and it is said", async () => {
+    const app = await catalog();
+    await open(app, "Documentales");
+    const real = api.filesAdd;
+    vi.spyOn(api, "filesAdd").mockImplementationOnce(async (album) => {
+      await api.albumDelete(album!);
+      return real(album);
+    });
+    await add(app);
+    await waitFor(() => expect(heading("Catálogo")).toBeVisible());
+    await waitFor(() => expect(titles()[0]).toBe("Ensayo de la banda"));
+    expect(told()).toEqual([
+      ["2 archivos agregados", undefined],
+      ["Ese álbum ya no existe", "Lo que agregaste está en el catálogo."],
+    ]);
+    await waitFor(() => expect(tiles()).toHaveLength(3));
+    expect(screen.getByRole("button", { name: ADD })).toHaveFocus();
+  });
+
+  it("do not open it again when the person left it meanwhile", async () => {
+    const app = await catalog();
+    await open(app, "Documentales");
+    let choose = () => {};
+    const dialog = new Promise<void>((resolve) => (choose = resolve));
+    const real = api.filesAdd;
+    vi.spyOn(api, "filesAdd").mockImplementationOnce((album) => dialog.then(() => real(album)));
+    await add(app);
+    await open(app, "Para cantar");
+    await act(async () => choose());
+    await waitFor(() => expect(heading("Catálogo")).toBeVisible());
+    await waitFor(() => expect(titles()[0]).toBe("Ensayo de la banda"));
+    expect(albums(app)).toContainEqual(["Documentales", 7]);
+    expect(told()).toEqual([["2 archivos agregados a «Documentales»", undefined]]);
+  });
+
+  it("are dropped in it, and the signal says so", async () => {
+    const app = await catalog();
+    await open(app, "Documentales");
+    await drag(app);
+    expect(screen.getByText("Suelta para agregar a «Documentales»")).toBeVisible();
+    await drop(app, { name: "Ensayo.mp3" });
+    await waitFor(() => expect(titles()[0]).toBe("Ensayo"));
+    expect(heading("Documentales")).toBeVisible();
+    expect(rows()).toHaveLength(6);
+    // Neither the event nor what is asked says which files they are.
+    expect(calls(app.be, "files_add_dropped").map((c) => c.args)).toEqual([{ album: 2 }]);
+    expect(albums(app)).toContainEqual(["Documentales", 6]);
+    expect(told()).toEqual([["1 archivo agregado a «Documentales»", undefined]]);
+  });
+
+  it("dropped in another section go to the whole catalog, and it is left", async () => {
+    const app = await catalog();
+    await open(app, "Documentales");
+    act(() => useNav.getState().navigate("settings"));
+    await drag(app);
+    expect(screen.getByText("Suelta para agregar al Catálogo")).toBeVisible();
+    await drop(app, { name: "Ensayo.mp3" });
+    expect(await screen.findByRole("heading", { level: 1, name: "Catálogo" })).toBeVisible();
+    await waitFor(() => expect(titles()[0]).toBe("Ensayo"));
+    expect(calls(app.be, "files_add_dropped").map((c) => c.args)).toEqual([{ album: null }]);
+    expect(albums(app)).toContainEqual(["Documentales", 5]);
+    expect(told()).toEqual([["1 archivo agregado", undefined]]);
+  });
+
+  it("leave it open when nothing of what is dropped can be added", async () => {
+    const app = await catalog();
+    await open(app, "Documentales");
+    await drop(app, { name: "foto.jpg", refused: "not_media" });
+    expect(await screen.findByText("foto.jpg no es un audio ni un video.")).toBeVisible();
+    expect(heading("Documentales")).toBeVisible();
+    expect(rows()).toHaveLength(5);
+    expect(told()).toHaveLength(1);
+    expect(albums(app)).toContainEqual(["Documentales", 5]);
   });
 });
 
