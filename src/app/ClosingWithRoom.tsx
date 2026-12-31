@@ -24,14 +24,16 @@ export function ClosingWithRoom() {
   useEffect(() => {
     let alive = true;
     let off: (() => void) | null = null;
-    const ask = () => {
+    const ask = async () => {
+      // The one that is being opened may not be known here yet.
+      await useRooms.getState().load();
       const room = hosted(useRooms.getState().room);
       // It was just left from here, and ymd did not know yet.
       if (room === null) hide();
       setAsked(room);
     };
     void events
-      .onClosingWithRoom(ask)
+      .onClosingWithRoom(() => void ask())
       .then((un) => {
         if (alive) off = un;
         else un();

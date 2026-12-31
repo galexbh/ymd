@@ -134,7 +134,7 @@ export const useRooms = create<RoomsState>((set, get) => {
     load: async () => {
       try {
         const room = await api.room();
-        if (!room || get().room) return;
+        if (!room || get().room || room.roomId === left) return;
         noteInside(room);
         noteTurn(room, null);
         set({ room });

@@ -1,6 +1,7 @@
 // The window's X with the own room open: hidden in the tray, ymd would keep it open.
 import { act, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { api } from "../../ipc/commands";
 import { INVITATION } from "../../ipc/mock/rooms";
 import { useRooms } from "../../store/rooms";
 import { calls, renderApp } from "./harness";
@@ -87,14 +88,33 @@ describe("the window's X with the own room open", () => {
     expect(hides()).toBe(0);
   });
 
-  it("hides at once if the room was just left from here", async () => {
-    const { be, tick, x, hides } = await start();
+  it("asks for the one that is being opened, which the window does not know yet", async () => {
+    const { user, tick, x, hides } = await start();
     act(() => useRooms.setState({ room: null }));
     await x();
+    expect(question()).not.toBeNull();
+    expect(hides()).toBe(0);
+    await user.click(answer("Cerrar la sala"));
     await tick(0);
+    expect(useRooms.getState().room).toBeNull();
+    expect(hides()).toBe(1);
+  });
+
+  it("hides at once if the room was just left from here", async () => {
+    const { be, tick, x, hides } = await start();
+    const { room } = useRooms.getState();
+    // ymd did not get to it yet, neither for the X nor when it is asked which one there is.
+    const still = vi.spyOn(api, "room").mockResolvedValueOnce(room);
+    await act(() => useRooms.getState().leave());
+    vi.spyOn(be.rooms, "isHosting").mockReturnValueOnce(true);
+    await x();
+    await tick(0);
+    expect(still).toHaveBeenCalledOnce();
+    still.mockRestore();
+    expect(useRooms.getState().room).toBeNull();
     expect(question()).toBeNull();
     expect(hides()).toBe(1);
-    expect(calls(be, "room_leave")).toHaveLength(0);
+    expect(calls(be, "room_leave")).toHaveLength(1);
   });
 
   it("does not ask when the X quits ymd, which ends the room", async () => {
