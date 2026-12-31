@@ -1,11 +1,9 @@
 //! What the files of a separation are called: `song.mp3` → `song (instrumental).mp3`. The catalog
 //! doesn't remember them, so the name is also how ymd finds what a file has already.
 
+use crate::addon::files::{beside, last_of};
 use crate::model::{MediaKind, SeparationOutput as Output};
 use std::path::{Path, PathBuf};
-
-/// The most a name may take: UTF-16 units on Windows, bytes on the others.
-const NAME_MAX: usize = 255;
 
 /// In Spanish and in English. Both are found, whatever the language of ymd is now.
 fn words(output: Output) -> [&'static str; 2] {
@@ -79,41 +77,18 @@ pub fn place(media: &Path, output: Output, english: bool) -> PathBuf {
         label(output, english),
         Format::of(media, output).ext()
     );
-    let stem = media.file_stem().unwrap_or_default().to_string_lossy();
-    let stem = shortened(&stem, NAME_MAX - end.len());
-    media.with_file_name(format!("{stem}{end}"))
-}
-
-/// The start of `name` that fits in `limit`.
-fn shortened(name: &str, limit: usize) -> &str {
-    let mut taken = 0;
-    let fits = |c: &char| {
-        taken += if cfg!(windows) {
-            c.len_utf16()
-        } else {
-            c.len_utf8()
-        };
-        taken <= limit
-    };
-    let end = name.chars().take_while(fits).map(char::len_utf8).sum();
-    name.get(..end).unwrap_or(name)
+    beside(media, &end)
 }
 
 /// The last file there is of `output`, in either language. May block (disk).
 pub fn made(media: &Path, output: Output) -> Option<PathBuf> {
-    let there = [false, true]
-        .map(|english| place(media, output, english))
-        .into_iter()
-        .filter_map(|file| {
-            let meta = std::fs::metadata(&file).ok().filter(|m| m.is_file())?;
-            Some((meta.modified().ok(), file))
-        });
-    there.max_by_key(|(at, _)| *at).map(|(_, file)| file)
+    last_of([false, true].map(|english| place(media, output, english)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::addon::files::NAME_MAX;
     use pretty_assertions::assert_eq;
     use Output::{Instrumental, Karaoke, Vocals};
 

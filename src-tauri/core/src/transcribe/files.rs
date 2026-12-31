@@ -64,7 +64,7 @@ fn wrote(media: &Path, kind: MediaKind, language: Option<&str>) -> bool {
 }
 
 /// A text ymd wrote next to a video or a song.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Written {
     pub language: Option<String>,
     /// The one with all it has: the `.srt` of a video, or the `.txt` of a song.
@@ -92,6 +92,14 @@ pub fn original(media: &Path, kind: MediaKind, text: &Path) -> Option<Written> {
     written(media, kind, language_in(media, text)?.as_deref())
 }
 
+/// The [`original`], unless the person says that another language is spoken: then it is no good.
+/// May block (disk).
+pub fn kept(media: &Path, kind: MediaKind, text: &Path, spoken: Option<&str>) -> Option<Written> {
+    let other = |code: &str| spoken.is_some_and(|spoken| spoken != code);
+    let text = original(media, kind, text);
+    text.filter(|text| !text.language.as_deref().is_some_and(other))
+}
+
 /// What a text says. One that is not of ymd any more can be of any size: it reads the start.
 pub fn read(file: &Path) -> io::Result<String> {
     let mut body = Vec::new();
@@ -104,8 +112,8 @@ pub fn read(file: &Path) -> io::Result<String> {
 /// A transcript that is already there, to translate it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Kept {
-    pub language: Option<String>,
-    /// Its `.srt`, or the `.txt` of a song.
+    pub text: Written,
+    /// What is in its file.
     pub body: String,
 }
 
@@ -118,8 +126,7 @@ pub enum Earlier {
     Nothing,
 }
 
-/// Reads the [`original`]. `spoken` is the language the person says it is in; in another one it is
-/// no good.
+/// Reads the text that is [`kept`].
 pub fn earlier(
     media: &Path,
     kind: MediaKind,
@@ -127,9 +134,7 @@ pub fn earlier(
     spoken: Option<&str>,
     to: &str,
 ) -> io::Result<Earlier> {
-    let other = |code: &str| spoken.is_some_and(|spoken| spoken != code);
-    let text = original(media, kind, text);
-    let Some(text) = text.filter(|text| !text.language.as_deref().is_some_and(other)) else {
+    let Some(text) = kept(media, kind, text, spoken) else {
         return Ok(Earlier::Nothing);
     };
     if text.language.as_deref() == Some(to) {
@@ -137,7 +142,7 @@ pub fn earlier(
     }
     Ok(Earlier::Kept(Kept {
         body: read(&text.file)?,
-        language: text.language,
+        text,
     }))
 }
 

@@ -89,7 +89,7 @@ describe("Transcribir", () => {
     const { be, user, tick, video } = app;
     await transcribe(app, video, "pt");
     expect(calls(be, "transcript_start")[0].args).toEqual({
-      req: { itemId: video.id, language: "pt", useCaptions: true, translateTo: null },
+      req: { itemId: video.id, language: "pt", useCaptions: true, translateTo: null, video: false },
     });
     expect(within(row(video)).getByRole("status")).toHaveTextContent(
       `${video.title}: Buscando subtítulos`,
@@ -132,7 +132,7 @@ describe("Transcribir", () => {
     const { be, user, tick, bare } = app;
     await choose(app, bare.title, "Transcribir");
     const first = await screen.findByRole("dialog", { name: "Transcribir" });
-    expect(within(first).queryByRole("checkbox")).toBeNull();
+    expect(within(first).queryByRole("checkbox", { name: CAPTIONS })).toBeNull();
     expect(within(first).queryByText(/en tu equipo/)).toBeNull();
     await user.click(within(first).getByRole("button", { name: "Cancelar" }));
 
@@ -200,7 +200,7 @@ describe("Transcribir", () => {
     await user.click(within(await notice()).getByRole("button", { name: /^Reintentar: / }));
     await tick(0);
     expect(calls(be, "transcript_start")[1].args).toEqual({
-      req: { itemId: video.id, language: "en", useCaptions: true, translateTo: null },
+      req: { itemId: video.id, language: "en", useCaptions: true, translateTo: null, video: false },
     });
 
     be.failTranscript(video.id, "file_changed");
@@ -238,7 +238,7 @@ describe("Transcribir", () => {
 
     // The site was already asked: not again.
     expect(calls(be, "transcript_start")[1].args).toEqual({
-      req: { itemId: bare.id, language: "pt", useCaptions: false, translateTo: null },
+      req: { itemId: bare.id, language: "pt", useCaptions: false, translateTo: null, video: false },
     });
     await tick(2000);
     expect(within(row(bare)).getByRole("status")).toHaveTextContent("Transcribiendo");
@@ -359,7 +359,13 @@ describe("Transcribir", () => {
     await user.click(within(failed).getByRole("button", { name: /^Reintentar: / }));
     await tick(0);
     expect(calls(be, "transcript_start").slice(-1)[0].args).toEqual({
-      req: { itemId: video.id, language: null, useCaptions: false, translateTo: null },
+      req: {
+        itemId: video.id,
+        language: null,
+        useCaptions: false,
+        translateTo: null,
+        video: false,
+      },
     });
 
     be.failTranscript(video.id, "no_speech");
@@ -379,7 +385,13 @@ describe("Transcribir", () => {
     await user.click(within(await notice(video)).getByRole("button", { name: /^Reintentar: / }));
     await tick(0);
     expect(calls(be, "transcript_start").slice(-1)[0].args).toEqual({
-      req: { itemId: video.id, language: null, useCaptions: false, translateTo: null },
+      req: {
+        itemId: video.id,
+        language: null,
+        useCaptions: false,
+        translateTo: null,
+        video: false,
+      },
     });
   });
 

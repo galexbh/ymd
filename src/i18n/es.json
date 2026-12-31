@@ -157,6 +157,10 @@
       "title": "El texto ya está en ese idioma",
       "action": "Está guardado. Si en realidad está en otro, elígelo."
     },
+    "video_failed": {
+      "title": "No se pudo hacer el video con los subtítulos",
+      "action": "El texto ya está guardado. Reintenta y, si vuelve a fallar, copia el detalle técnico si necesitas reportarlo."
+    },
     "separator_missing": {
       "title": "Falta el Separador",
       "action": "Instálalo en Add-ons y vuelve a intentarlo."
@@ -402,8 +406,10 @@
     "jobsMixedBody": "Abre ymd para ver qué falló en el Registro.",
     "transcriptDone": "Texto guardado",
     "translationDone": "Traducción guardada",
+    "captionedDone": "Video con subtítulos guardado",
     "untranslated": "«{{title}}» quedó sin traducir",
     "transcriptFailed": "No se pudo transcribir «{{title}}»",
+    "captionedFailed": "No se pudo hacer el video de «{{title}}»",
     "transcriptConflict": "Confirma si quieres reemplazar archivos",
     "separationDone": "Separación guardada",
     "separationFailed": "No se pudo separar «{{title}}»",
@@ -668,7 +674,8 @@
       "audio": "Preparando el audio",
       "transcribing": "Transcribiendo",
       "translating": "Traduciendo",
-      "saving": "Guardando el texto"
+      "saving": "Guardando el texto",
+      "burning": "Poniendo los subtítulos"
     },
     "dialog": {
       "any": {
@@ -686,8 +693,11 @@
       "captionsOnly": "{{language}} (solo con subtítulos)",
       "useCaptions": "Usar los subtítulos del sitio si los hay",
       "useCaptionsHint": "Es más rápido. Sin marcar, el texto se hace en tu equipo aunque el sitio los tenga.",
+      "video": "Guardar también el video con los subtítulos puestos",
+      "videoHint": "Se ven en cualquier tele o teléfono.",
       "review": "El texto automático puede fallar en nombres y cifras: conviene revisarlo.",
       "kept": "Este archivo ya tiene su texto. ymd lo traduce, con las correcciones que le hayas hecho, y guarda la traducción aparte, sin tocar el original.",
+      "keptVideo": "Este archivo ya tiene su texto. ymd lo usa, con las correcciones que le hayas hecho.",
       "keptLanguageHint": "Elígelo si ymd no reconoce el idioma del texto.",
       "translateTo": "Traducir a",
       "noTranslation": "No traducir",
@@ -706,6 +716,15 @@
     "localFailed": "Reintenta. Si vuelve a fallar, quita el Transcriptor en Add-ons, instálalo de nuevo y copia el detalle técnico si necesitas reportarlo.",
     "progressNamed": "Avance de la transcripción de {{title}}",
     "translationNamed": "Avance de la traducción de {{title}}",
+    "captioned": {
+      "make": "Hacer el video",
+      "open": "Abrir video",
+      "cancel": "Cancelar el video",
+      "cancelNamed": "Cancelar el video de {{title}}",
+      "queued": "En cola para hacer el video",
+      "progressNamed": "Avance del video con subtítulos de {{title}}",
+      "saved": "El texto ya está guardado: solo falta el video."
+    },
     "install": {
       "action": "Instalar y seguir",
       "body": {

@@ -67,6 +67,7 @@ struct FakeEnv {
     cookies: Mutex<Option<PathBuf>>,
     /// Entries leave the catalog as soon as they are queued.
     leaving: AtomicBool,
+    english: AtomicBool,
 }
 
 impl TranscriptEnv for FakeEnv {
@@ -91,6 +92,9 @@ impl TranscriptEnv for FakeEnv {
             Some(jar) => vec!["--cookies".into(), jar.to_string_lossy().into_owned()],
             None => vec![],
         }
+    }
+    fn english(&self) -> bool {
+        self.english.load(Ordering::SeqCst)
     }
     fn tmp_dir(&self) -> PathBuf {
         self.root.join("tmp")
@@ -147,6 +151,7 @@ fn harness_with(limits: Limits) -> Harness {
         events: Mutex::default(),
         cookies: Mutex::default(),
         leaving: AtomicBool::default(),
+        english: AtomicBool::default(),
     });
     Harness {
         _dir: dir,
@@ -256,6 +261,7 @@ impl Harness {
             language: None,
             use_captions: false,
             translate_to: None,
+            video: false,
         };
         self.transcripts.start(req).await.unwrap()
     }
@@ -288,6 +294,7 @@ impl Harness {
             language: language.map(String::from),
             use_captions: true,
             translate_to: None,
+            video: false,
         };
         self.transcripts.start(req).await.unwrap()
     }
@@ -307,6 +314,7 @@ impl Harness {
             language: language.map(String::from),
             use_captions: true,
             translate_to: Some(to.into()),
+            video: false,
         };
         self.transcripts.start(req).await.unwrap()
     }
@@ -714,6 +722,7 @@ async fn an_entry_that_leaves_the_catalog_stops_its_transcript() {
         language: None,
         use_captions: true,
         translate_to: None,
+        video: false,
     };
     let e = h.transcripts.start(req).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::FileChanged);
@@ -750,6 +759,7 @@ async fn quitting_stops_everything() {
         language: None,
         use_captions: true,
         translate_to: None,
+        video: false,
     };
     assert!(h.transcripts.start(req).await.is_err());
 }
@@ -776,6 +786,7 @@ async fn a_language_that_is_not_one_is_refused() {
             language: Some(odd.into()),
             use_captions: true,
             translate_to: None,
+            video: false,
         };
         assert!(h.transcripts.start(req).await.is_err(), "{odd}");
     }
@@ -1599,9 +1610,410 @@ async fn nothing_is_translated_to_a_language_without_a_model() {
             language: None,
             use_captions: true,
             translate_to: Some(to.into()),
+            video: false,
         };
         assert!(h.transcripts.start(req).await.is_err(), "{to}");
     }
+}
+
+// ───────────────────────────── The video ─────────────────────────────
+
+impl Harness {
+    /// A video with a picture. `more` are lines for the fake FFmpeg.
+    fn save_film(&self, name: &str, more: &str) -> HistoryItem {
+        let item = self.save(name, &self.publish(name, site(self)), |_| {});
+        self.film(name, more);
+        item
+    }
+
+    fn film(&self, name: &str, more: &str) {
+        std::fs::write(self.video(name), format!("100.02 s\nfilm\n{more}\n")).unwrap();
+    }
+
+    /// Asks for the video with its captions in the picture.
+    async fn burn(&self, item: &HistoryItem, to: Option<&str>) -> TranscriptJob {
+        self.burn_from(item, None, to).await
+    }
+
+    async fn burn_from(
+        &self,
+        item: &HistoryItem,
+        language: Option<&str>,
+        to: Option<&str>,
+    ) -> TranscriptJob {
+        let req = TranscribeRequest {
+            item_id: item.id,
+            language: language.map(String::from),
+            use_captions: true,
+            translate_to: to.map(String::from),
+            video: true,
+        };
+        self.transcripts.start(req).await.unwrap()
+    }
+
+    fn stages(&self, job: &TranscriptJob) -> Vec<Stage> {
+        let mut stages: Vec<Stage> = self.events_of(job).iter().map(|e| e.stage).collect();
+        stages.dedup();
+        stages
+    }
+
+    /// Where the fake FFmpeg stops half way, as `slowly` for a video, until it is deleted.
+    fn half_way(&self) -> PathBuf {
+        self.root.join("half way")
+    }
+
+    async fn until_half_way(&self) {
+        let started = Instant::now();
+        while !self.half_way().exists() {
+            assert!(started.elapsed() < TOO_LONG);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// The argv FFmpeg got and the captions it read, which is what the fake one writes.
+    fn made(&self, name: &str) -> (Vec<String>, String) {
+        let made = self.read(name);
+        let (argv, captions) = made.split_once('\n').unwrap();
+        (serde_json::from_str(argv).unwrap(), captions.to_string())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_video_gets_its_captions_in_the_picture() {
+    let h = harness();
+    let slowly = format!("slowly {}", h.half_way().to_string_lossy());
+    let item = h.save_film("Año nuevo.mp4", &slowly);
+    let whole = h.read("Año nuevo.mp4");
+    let job = h.burn(&item, None).await;
+    assert!(job.video && !job.only_video);
+    h.until_half_way().await;
+    let half = h.transcripts.list().remove(0);
+    assert_eq!(half.stage, Stage::Burning);
+    // The text does not wait for the video, and nothing of the video is there until it is whole.
+    assert_eq!(
+        h.files(),
+        ["Año nuevo.es.srt", "Año nuevo.es.txt", "Año nuevo.mp4"]
+    );
+    assert_eq!(h.opens(&item), Some(h.video("Año nuevo.es.txt")));
+    // Nothing uses the add-ons any more, and it has the turn.
+    assert!(!h.transcripts.needs_transcriber() && !h.transcripts.needs_translator());
+    let next = h.save("Otro.mp4", &h.publish("b", site(&h)), |_| {});
+    let next = h.start(&next).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(h.stages(&next), [Stage::Queued]);
+
+    std::fs::remove_file(h.half_way()).unwrap();
+    let done = h.until(&job, Stage::Done).await;
+    assert!(done.only_video);
+    assert_eq!(done.language.as_deref(), Some("es"));
+    use Stage::*;
+    assert_eq!(h.stages(&job), [Queued, Captions, Saving, Burning, Done]);
+    let shares: Vec<_> = h
+        .events_of(&job)
+        .iter()
+        .filter_map(|e| e.progress)
+        .collect();
+    assert!(shares.is_sorted() && shares.contains(&0.5), "{shares:?}");
+
+    let (argv, captions) = h.made("Año nuevo (subtítulos es).mp4");
+    assert_eq!(captions, ORIGINAL);
+    // Any program can read the arguments of another.
+    assert!(!argv.concat().contains("Hola"), "{argv:?}");
+    assert_eq!(h.read("Año nuevo.mp4"), whole);
+    h.until(&next, Stage::Done).await;
+    h.tmp_is_empty().await;
+
+    // In English too, and without a language nobody knows.
+    h.env.english.store(true, Ordering::SeqCst);
+    let item = h.save_film("Uno.mp4", "");
+    for name in ["Uno.srt", "Uno.txt"] {
+        std::fs::write(h.video(name), ORIGINAL).unwrap();
+    }
+    let text = h.video("Uno.txt");
+    h.env.history.set_transcript(item.id, &text).unwrap();
+    let done = h.until(&h.burn(&item, None).await, Stage::Done).await;
+    assert_eq!(done.language, None);
+    assert_eq!(h.made("Uno (captions).mp4").1, ORIGINAL);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_video_has_the_translation() {
+    let h = harness().with_translator(&["es-en", "en-es"]);
+    let item = h.save_film("Uno.mp4", "");
+    let job = h.burn(&item, Some("en")).await;
+    h.until(&job, Stage::Done).await;
+    use Stage::*;
+    assert_eq!(
+        h.stages(&job),
+        [Queued, Captions, Translating, Saving, Burning, Done]
+    );
+    let shouted = ORIGINAL.replace("Hola a todos", "HOLA A TODOS");
+    assert_eq!(h.made("Uno (subtítulos en).mp4").1, shouted);
+    assert!(!h.files().contains(&"Uno (subtítulos es).mp4".into()));
+
+    // The text it has is translated again, with what was corrected.
+    let asked = h.argv("Uno.mp4").len();
+    for name in ["Uno.en.srt", "Uno.en.txt", "Uno (subtítulos en).mp4"] {
+        std::fs::remove_file(h.video(name)).unwrap();
+    }
+    std::fs::write(h.video("Uno.es.srt"), ORIGINAL.replace("todos", "todas")).unwrap();
+    let job = h.burn(&item, Some("en")).await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.stages(&job), [Queued, Translating, Saving, Burning, Done]);
+    let (_, captions) = h.made("Uno (subtítulos en).mp4");
+    assert!(captions.contains("HOLA A TODAS."), "{captions}");
+    assert_eq!(h.argv("Uno.mp4").len(), asked);
+
+    // Nothing to translate is no reason to be without the video.
+    let translated = h.translator_argv().len();
+    let job = h.burn(&item, Some("es")).await;
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.stages(&job), [Queued, Burning, Done]);
+    assert!(h
+        .made("Uno (subtítulos es).mp4")
+        .1
+        .contains("Hola a todas."));
+    let other = h.save_film("Dos.mp4", "");
+    h.until(&h.burn(&other, Some("es")).await, Stage::Done)
+        .await;
+    assert_eq!(h.made("Dos (subtítulos es).mp4").1, ORIGINAL);
+    assert_eq!(h.translator_argv().len(), translated);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_with_its_text_only_gets_the_video() {
+    let h = harness();
+    let item = h.save_film("Uno.mp4", "");
+    h.until(&h.start(&item).await, Stage::Done).await;
+    let asked = h.argv("Uno.mp4").len();
+    let fixed = ORIGINAL.replace("todos", "todas");
+    std::fs::write(h.video("Uno.es.srt"), &fixed).unwrap();
+
+    let job = h.burn(&item, None).await;
+    let done = h.until(&job, Stage::Done).await;
+    use Stage::*;
+    assert_eq!(h.stages(&job), [Queued, Burning, Done]);
+    // Who opens it has to say which one it is.
+    assert_eq!(done.language.as_deref(), Some("es"));
+    assert_eq!(h.made("Uno (subtítulos es).mp4").1, fixed);
+    assert_eq!(h.argv("Uno.mp4").len(), asked);
+    assert_eq!(h.read("Uno.es.srt"), fixed);
+
+    // One that was emptied has nothing to put there.
+    std::fs::write(h.video("Uno.es.srt"), "").unwrap();
+    std::fs::remove_file(h.video("Uno (subtítulos es).mp4")).unwrap();
+    let ended = h.until(&h.burn(&item, None).await, Stage::Error).await;
+    assert_eq!(ended.error.unwrap().code, ErrorCode::VideoFailed);
+
+    // In another language it is not that text, and the site is asked.
+    let job = h.burn_from(&item, Some("pt"), None).await;
+    h.until(&job, Stage::Error).await;
+    assert!(h.argv("Uno.mp4").len() > asked);
+
+    // A song has no picture.
+    let song = h.save("Canción.m4a", &h.publish("b", site(&h)), |job| {
+        job.kind = MediaKind::Audio;
+    });
+    let job = h.burn(&song, None).await;
+    assert!(!job.video);
+    h.until(&job, Stage::Done).await;
+    assert!(!h.files().iter().any(|name| name.contains("(subtítulos")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn canceling_the_video_leaves_the_text_and_nothing_else() {
+    let h = harness();
+    let slowly = format!("slowly {}", h.half_way().to_string_lossy());
+    let item = h.save_film("Uno.mp4", &slowly);
+    let left = ["Uno.es.srt", "Uno.es.txt", "Uno.mp4"];
+    let job = h.burn(&item, None).await;
+    h.until_half_way().await;
+    h.transcripts.cancel(&job.run_id);
+    assert_eq!(h.events_of(&job).pop().unwrap().stage, Stage::Canceled);
+    // Its folder can only go when FFmpeg is gone.
+    h.tmp_is_empty().await;
+    assert_eq!(h.files(), left);
+    assert!(h.item("Uno.mp4").unwrap().transcript);
+
+    // Also when its entry leaves, and when ymd does.
+    for stop in ["quit", "leave"] {
+        let h = harness();
+        let slowly = format!("slowly {}", h.half_way().to_string_lossy());
+        let item = h.save_film("Uno.mp4", &slowly);
+        let job = h.burn(&item, None).await;
+        h.until_half_way().await;
+        if stop == "quit" {
+            h.transcripts.shutdown().await;
+        } else {
+            h.env.history.delete(item.id).unwrap();
+            h.transcripts.forget_gone();
+        }
+        assert_eq!(h.events_of(&job).pop().unwrap().stage, Stage::Canceled);
+        h.tmp_is_empty().await;
+        assert_eq!(h.files(), left, "{stop}");
+    }
+}
+
+/// Once the text is being written it is too late for it, and not for the video.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn canceling_while_the_text_is_written_leaves_out_the_video() {
+    let h = harness();
+    let item = h.save_film("Uno.mp4", "");
+    std::fs::write(h.video("Uno.es.txt"), "mine").unwrap();
+    let job = h.burn(&item, None).await;
+    h.until(&job, Stage::Conflict).await;
+    let mut answer = std::pin::pin!(h.transcripts.resolve(&job.run_id, true));
+    tokio::select! {
+        biased;
+        ended = &mut answer => ended.unwrap(),
+        () = std::future::ready(()) => {
+            h.transcripts.cancel(&job.run_id);
+            answer.await.unwrap();
+        }
+    }
+    h.until(&job, Stage::Canceled).await;
+    assert!(h.transcripts.list().is_empty());
+    assert_eq!(h.read("Uno.es.txt"), "Hola a todos.\n");
+    assert_eq!(h.files(), ["Uno.es.srt", "Uno.es.txt", "Uno.mp4"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_video_that_fails_leaves_the_text_and_is_tried_alone() {
+    let h = harness().with_translator(&["es-en"]);
+    let item = h.save_film("Uno.mp4", "unsavable Conversion failed!");
+    let job = h.burn(&item, Some("en")).await;
+    let ended = h.until(&job, Stage::Error).await;
+    assert!(ended.only_video);
+    let error = ended.error.unwrap();
+    assert_eq!(error.code, ErrorCode::VideoFailed);
+    assert_eq!(error.detail, "FFmpeg: Conversion failed!");
+    let texts = ["Uno.en.srt", "Uno.en.txt", "Uno.es.srt", "Uno.es.txt"];
+    assert_eq!(h.files(), [&texts[..], &["Uno.mp4"]].concat());
+    h.tmp_is_empty().await;
+
+    // Neither the site nor the translator, and the translation can be corrected meanwhile.
+    let (asked, translated) = (h.argv("Uno.mp4").len(), h.translator_argv().len());
+    let fixed = h.read("Uno.en.srt").replace("TODOS", "TODAS");
+    std::fs::write(h.video("Uno.en.srt"), &fixed).unwrap();
+    h.film("Uno.mp4", "unsavable No space left on device");
+    // The store sends the language that was found out.
+    let job = h.burn_from(&item, Some("es"), Some("en")).await;
+    let ended = h.until(&job, Stage::Error).await;
+    assert_eq!(ended.error.unwrap().code, ErrorCode::DiskFull);
+    h.film("Uno.mp4", "");
+    let job = h.burn_from(&item, Some("es"), Some("en")).await;
+    h.until(&job, Stage::Done).await;
+    use Stage::*;
+    assert_eq!(h.stages(&job), [Queued, Burning, Done]);
+    assert_eq!(h.made("Uno (subtítulos en).mp4").1, fixed);
+    assert_eq!(h.argv("Uno.mp4").len(), asked);
+    assert_eq!(h.translator_argv().len(), translated);
+
+    // What was left is not for somebody who asks for something else.
+    let item = h.save_film("Dos.mp4", "unsavable Conversion failed!");
+    h.until(&h.burn(&item, Some("en")).await, Stage::Error)
+        .await;
+    h.film("Dos.mp4", "");
+    h.until(&h.burn(&item, None).await, Stage::Done).await;
+    assert_eq!(h.made("Dos (subtítulos es).mp4").1, ORIGINAL);
+
+    // Without a picture there is nothing to put them in.
+    let item = h.save("Tres.mp4", &h.publish("c", site(&h)), |_| {});
+    let ended = h.until(&h.burn(&item, None).await, Stage::Error).await;
+    assert_eq!(ended.error.unwrap().code, ErrorCode::VideoFailed);
+    assert!(h.item("Tres.mp4").unwrap().transcript);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_video_in_the_way_is_asked_about_before_working() {
+    let h = harness();
+    let name = "Uno (subtítulos es).mp4";
+    let item = h.save_film("Uno.mp4", "");
+    std::fs::write(h.video(name), "mine").unwrap();
+    // Nobody knows its language until the text is there, which is saved all the same.
+    let job = h.burn(&item, None).await;
+    let asked = h.until(&job, Stage::Conflict).await;
+    assert_eq!(asked.conflicts, [name]);
+    assert!(asked.only_video);
+    assert_eq!(h.opens(&item), Some(h.video("Uno.es.txt")));
+    h.transcripts.resolve(&job.run_id, false).await.unwrap();
+    h.until(&job, Stage::Canceled).await;
+    assert_eq!(h.files(), [name, "Uno.es.srt", "Uno.es.txt", "Uno.mp4"]);
+
+    // Now it is known, and the question does not wait for who has the turn.
+    let slowly = format!("slowly {}", h.half_way().to_string_lossy());
+    let other = h.save_film("Dos.mp4", &slowly);
+    let working = h.burn(&other, None).await;
+    h.until_half_way().await;
+    let job = h.burn(&item, None).await;
+    h.until(&job, Stage::Conflict).await;
+    assert_eq!(h.read(name), "mine");
+    h.transcripts.resolve(&job.run_id, true).await.unwrap();
+    assert_eq!(h.transcripts.job(&job.run_id).unwrap().stage, Stage::Queued);
+    // One that appears in the meantime is asked about at the end.
+    let late = "Dos (subtítulos es).mp4";
+    std::fs::write(h.video(late), "mine").unwrap();
+    std::fs::remove_file(h.half_way()).unwrap();
+    let asked = h.until(&working, Stage::Conflict).await;
+    assert_eq!(asked.conflicts, [late]);
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.made(name).1, ORIGINAL);
+    assert_eq!(h.read(late), "mine");
+    h.film("Dos.mp4", "");
+    h.transcripts.resolve(&working.run_id, true).await.unwrap();
+    h.until(&working, Stage::Done).await;
+    assert_eq!(h.made(late).1, ORIGINAL);
+    h.tmp_is_empty().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_video_and_its_text_are_one_question() {
+    let h = harness();
+    let all = ["Uno.es.srt", "Uno.es.txt", "Uno (subtítulos es).mp4"];
+    // With the language that is spoken, all the names are known from the start.
+    let item = h.save_film("Uno.mp4", "");
+    for name in all {
+        std::fs::write(h.video(name), "mine").unwrap();
+    }
+    let job = h.burn_from(&item, Some("es"), None).await;
+    let asked = h.until(&job, Stage::Conflict).await;
+    assert_eq!(asked.conflicts, all);
+    assert!(h.argv("Uno.mp4").is_empty(), "before asking the site");
+    h.transcripts.resolve(&job.run_id, true).await.unwrap();
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.read("Uno.es.srt"), ORIGINAL);
+    assert_eq!(h.made("Uno (subtítulos es).mp4").1, ORIGINAL);
+
+    // Without it, once the text is there.
+    let item = h.save_film("Dos.mp4", "");
+    let all = all.map(|name| name.replace("Uno", "Dos"));
+    for name in &all {
+        std::fs::write(h.video(name), "mine").unwrap();
+    }
+    let job = h.burn(&item, None).await;
+    let asked = h.until(&job, Stage::Conflict).await;
+    assert_eq!(asked.conflicts, all);
+    assert!(!asked.only_video);
+    h.transcripts.resolve(&job.run_id, true).await.unwrap();
+    h.until(&job, Stage::Done).await;
+    assert_eq!(h.read("Dos.es.txt"), "Hola a todos.\n");
+    assert_eq!(h.made("Dos (subtítulos es).mp4").1, ORIGINAL);
+}
+
+/// It is not the video those captions are for any more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_video_that_changes_while_it_works_is_left_as_it_is() {
+    let h = harness();
+    let slowly = format!("slowly {}", h.half_way().to_string_lossy());
+    let item = h.save_film("Uno.mp4", &slowly);
+    let job = h.burn(&item, None).await;
+    h.until_half_way().await;
+    h.film("Uno.mp4", "another one");
+    std::fs::remove_file(h.half_way()).unwrap();
+    let ended = h.until(&job, Stage::Error).await;
+    assert_eq!(ended.error.unwrap().code, ErrorCode::FileChanged);
+    assert!(ended.only_video);
+    assert_eq!(h.files(), ["Uno.es.srt", "Uno.es.txt", "Uno.mp4"]);
 }
 
 /// The samples keep the times of the file with the real FFmpeg, which leaves out the silence of a

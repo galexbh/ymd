@@ -278,6 +278,7 @@ async fn transcript_that_fails(app: &App, item_id: i64) -> JobId {
         language: None,
         use_captions: false,
         translate_to: None,
+        video: false,
     });
     let run_id = run.await.unwrap().run_id;
     wait_for("the transcript", || {
@@ -550,6 +551,7 @@ async fn the_tools_of_a_transcript_stay_while_it_works() {
         language: None,
         use_captions: true,
         translate_to: Some("en".into()),
+        video: false,
     });
     let run_id = run.await.unwrap().run_id;
     wait_for("the captions", || {
@@ -834,6 +836,11 @@ async fn only_what_ymd_knows_can_be_opened() {
         output: SeparationOutput::Vocals,
         folder,
     };
+    let captioned = |language: Option<&str>, folder| OpenTarget::CaptionedVideo {
+        id,
+        language: language.map(String::from),
+        folder,
+    };
     for unknown in [
         OpenTarget::Job {
             id: JobId::new_v4(),
@@ -842,6 +849,8 @@ async fn only_what_ymd_knows_can_be_opened() {
         OpenTarget::Transcript { id },
         voice(false),
         voice(true),
+        captioned(Some("es"), false),
+        captioned(None, true),
     ] {
         let why = app.shown(&unknown).expect_err("nothing to open").detail;
         assert!(why.contains("nothing to open"), "{why}");
@@ -858,6 +867,20 @@ async fn only_what_ymd_knows_can_be_opened() {
     let in_its_folder = Shown::InItsFolder(vocals.to_string_lossy().into_owned());
     assert_eq!(app.shown(&voice(true)).unwrap(), in_its_folder);
     assert_eq!(path(voice(false)), Some(vocals));
+    let video = music.join("a (subtítulos es).mp4");
+    std::fs::write(&video, "x").unwrap();
+    let in_its_folder = Shown::InItsFolder(video.to_string_lossy().into_owned());
+    assert_eq!(
+        app.shown(&captioned(Some("es"), true)).unwrap(),
+        in_its_folder
+    );
+    assert_eq!(path(captioned(Some("es"), false)), Some(video));
+    assert!(app.shown(&captioned(None, false)).is_err());
+    // The language is part of a name.
+    for odd in ["../es", "es).mp4", "español"] {
+        let why = app.shown(&captioned(Some(odd), false)).unwrap_err();
+        assert!(why.detail.contains("invalid language"), "{}", why.detail);
+    }
     let job = app.jobs.enqueue(request("fake://success")).await.unwrap();
     until(&app, &job.id, JobStage::Done).await;
     let saved = path(OpenTarget::Job { id: job.id }).unwrap();
@@ -951,6 +974,7 @@ async fn closing_keeps_what_can_go_on() {
         language: None,
         use_captions: false,
         translate_to: None,
+        video: false,
     });
     assert_eq!(late.await.unwrap_err().detail, "ymd is closing");
     let late = app.separations.start(SeparateRequest {

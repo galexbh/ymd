@@ -70,7 +70,7 @@ describe("Traducir", () => {
     await user.click(within(dialog).getByRole("button", { name: "Transcribir" }));
     await tick(1);
     expect(started(app)).toEqual([
-      { itemId: video.id, language: "es", useCaptions: true, translateTo: null },
+      { itemId: video.id, language: "es", useCaptions: true, translateTo: null, video: false },
     ]);
   });
 
@@ -98,9 +98,10 @@ describe("Traducir", () => {
     const app = await catalog({ scenario: "complete" });
     const { user, tick, done } = app;
     const dialog = await ask(app, done);
-    expect(within(dialog).getByRole("checkbox")).toBeVisible();
+    const site = { name: /^Usar los subtítulos del sitio si los hay/ };
+    expect(within(dialog).getByRole("checkbox", site)).toBeVisible();
     await user.selectOptions(within(dialog).getByLabelText("Traducir a"), "Inglés");
-    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    expect(within(dialog).queryByRole("checkbox", site)).toBeNull();
     expect(dialog).toHaveAccessibleDescription(/Este archivo ya tiene su texto/);
     await user.click(within(dialog).getByRole("button", { name: "Traducir" }));
     await tick(1);
@@ -141,6 +142,7 @@ describe("Traducir", () => {
       language: "es",
       useCaptions: true,
       translateTo: "fr",
+      video: false,
     });
     await tick(3000);
     expect(screen.getByText("Traducción guardada")).toBeInTheDocument();

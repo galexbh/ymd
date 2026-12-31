@@ -183,6 +183,9 @@ export type OpenTarget =
   | { kind: "history"; id: number }
   /** the text of a catalog entry */
   | { kind: "transcript"; id: number }
+  /** the video of a catalog entry with its captions in the picture, or the folder it is in;
+   * `language` is that of the captions, if it is known */
+  | { kind: "captionedVideo"; id: number; language: string | null; folder: boolean }
   /** what was separated from a catalog entry, or the folder it is in */
   | { kind: "separation"; id: number; output: SeparationOutput; folder: boolean }
   | { kind: "binDir" }
@@ -317,6 +320,7 @@ export type ErrorCode =
   | "translate_failed"
   /** the text is in the language it was going to be translated to; it is saved */
   | "same_language"
+  | "video_failed"
   /** the separator, or the model of the quality asked for, is not installed:
    * `SeparationJob.missing` says how much it takes */
   | "separator_missing"
@@ -505,6 +509,9 @@ export interface TranscribeRequest {
   useCaptions: boolean;
   /** language to translate it to ("es"); a file that has its text already is only translated */
   translateTo: string | null;
+  /** make also a video with the captions in the picture: the translation, if there is one. A file
+   * that has its text already gets it from that text */
+  video: boolean;
 }
 
 export type TranscriptStage =
@@ -519,6 +526,8 @@ export type TranscriptStage =
   /** into another language, also on this computer */
   | "translating"
   | "saving"
+  /** putting the captions in the picture of a new video; the text is saved */
+  | "burning"
   /** there are files with those names: `transcriptResolve` decides */
   | "conflict"
   | "done"
@@ -544,7 +553,7 @@ export interface TranscriptJob {
   itemId: number;
   title: string;
   stage: TranscriptStage;
-  /** from 0 to 1, in `transcribing` and `translating` */
+  /** from 0 to 1, in `transcribing`, `translating` and `burning` */
   progress: number | null;
   /** known before there is any text: a failed run says with it where it was */
   source: TranscriptSource | null;
@@ -552,6 +561,10 @@ export interface TranscriptJob {
   skipped: ErrorCode | null;
   language: string | null;
   translateTo: string | null;
+  /** it makes also a video with the captions in the picture */
+  video: boolean;
+  /** the text is saved, and that video is all that is left */
+  onlyVideo: boolean;
   /** with `translator_missing`: `translatorInstall` gets it */
   missing: MissingModels | null;
   /** names (never paths) of the files in the way, in `conflict` */

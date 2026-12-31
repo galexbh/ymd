@@ -29,8 +29,11 @@ export function TranscribeDialog({
   const transcriber = useDeps((st) => !!depById(st.report, "transcriber")?.canInstall);
   const translator = useDeps((st) => !!depById(st.report, "translator")?.canInstall);
   const [translateTo, setTranslateTo] = useState("");
+  const [video, setVideo] = useState(false);
   // The text it has is translated: nobody asks the site or listens to the file again.
   const kept = item.transcript && translateTo !== "";
+  // Or it goes in the video as it is, and there is nothing to ask about it.
+  const onlyVideo = item.transcript && video && !kept;
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<CommandError | null>(null);
   const options = useMemo(() => {
@@ -59,9 +62,10 @@ export function TranscribeDialog({
     try {
       await useTranscripts.getState().start({
         itemId: item.id,
-        language: language || null,
+        language: (!onlyVideo && language) || null,
         useCaptions: useCaptions || !transcriber,
         translateTo: translateTo || null,
+        video,
       });
       close();
     } catch (e) {
@@ -88,7 +92,13 @@ export function TranscribeDialog({
             loading={starting}
             onClick={() => void start()}
           >
-            {t(kept ? "transcript.translate" : "transcript.action")}
+            {t(
+              kept
+                ? "transcript.translate"
+                : onlyVideo
+                  ? "transcript.captioned.make"
+                  : "transcript.action",
+            )}
           </Button>
         </>
       }
@@ -99,23 +109,27 @@ export function TranscribeDialog({
           <p>
             {kept
               ? t("transcript.dialog.kept")
-              : t(`transcript.dialog.${transcriber ? "any" : "site"}.${item.kind}`)}
+              : onlyVideo
+                ? t("transcript.dialog.keptVideo")
+                : t(`transcript.dialog.${transcriber ? "any" : "site"}.${item.kind}`)}
           </p>
         </div>
-        <Select
-          label={t("transcript.dialog.language")}
-          hint={
-            kept
-              ? t("transcript.dialog.keptLanguageHint")
-              : t(`transcript.dialog.${transcriber ? "any" : "site"}.languageHint`)
-          }
-          options={options}
-          value={language}
-          onChange={(e) => {
-            setLanguage(e.target.value);
-            if (e.target.value === translateTo) setTranslateTo("");
-          }}
-        />
+        {!onlyVideo && (
+          <Select
+            label={t("transcript.dialog.language")}
+            hint={
+              kept
+                ? t("transcript.dialog.keptLanguageHint")
+                : t(`transcript.dialog.${transcriber ? "any" : "site"}.languageHint`)
+            }
+            options={options}
+            value={language}
+            onChange={(e) => {
+              setLanguage(e.target.value);
+              if (e.target.value === translateTo) setTranslateTo("");
+            }}
+          />
+        )}
         {translator && (
           <Select
             label={t("transcript.dialog.translateTo")}
@@ -125,7 +139,7 @@ export function TranscribeDialog({
             onChange={(e) => setTranslateTo(e.target.value)}
           />
         )}
-        {transcriber && !kept && (
+        {transcriber && !kept && !onlyVideo && (
           <Checkbox
             checked={useCaptions}
             onCheckedChange={(on) => {
@@ -136,9 +150,19 @@ export function TranscribeDialog({
             description={t("transcript.dialog.useCaptionsHint")}
           />
         )}
-        <p className={s.dialogNote}>
-          {t(`transcript.dialog.${translateTo ? "reviewTranslation" : "review"}`)}
-        </p>
+        {item.kind === "video" && (
+          <Checkbox
+            checked={video}
+            onCheckedChange={setVideo}
+            label={t("transcript.dialog.video")}
+            description={t("transcript.dialog.videoHint")}
+          />
+        )}
+        {!onlyVideo && (
+          <p className={s.dialogNote}>
+            {t(`transcript.dialog.${translateTo ? "reviewTranslation" : "review"}`)}
+          </p>
+        )}
         {error && <ErrorNotice code={error.code} detail={error.detail} />}
       </div>
     </Dialog>

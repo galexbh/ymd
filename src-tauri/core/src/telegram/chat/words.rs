@@ -300,6 +300,7 @@ impl Words {
                 self.at(self.pick("Traduciendo", "Translating"), job.progress)
             }
             TranscriptStage::Saving => self.pick("Guardando el texto", "Saving the text").into(),
+            TranscriptStage::Burning => self.at(self.burning(), job.progress),
             TranscriptStage::Conflict => self.in_the_way(),
             TranscriptStage::Done | TranscriptStage::Error | TranscriptStage::Canceled => {
                 return None
@@ -309,8 +310,11 @@ impl Words {
 
     /// The captions, on their way to the picture.
     pub fn putting_in(self, share: f64) -> String {
-        let word = self.pick("Poniendo los subtítulos", "Adding the captions");
-        self.at(word, Some(share))
+        self.at(self.burning(), Some(share))
+    }
+
+    fn burning(self) -> &'static str {
+        self.pick("Poniendo los subtítulos", "Adding the captions")
     }
 
     /// The captions came in a file of their own.
@@ -540,6 +544,10 @@ impl Words {
                 "El texto ya está en ese idioma",
                 "The text is already in that language",
             ),
+            E::VideoFailed => (
+                "No se pudo hacer el video con los subtítulos",
+                "Couldn’t make the video with its captions",
+            ),
             _ => (
                 "La descarga falló por un motivo inesperado",
                 "The download failed for an unexpected reason",
@@ -615,6 +623,7 @@ mod tests {
                 ErrorCode::TranslatorMissing,
                 ErrorCode::TranslateFailed,
                 ErrorCode::SameLanguage,
+                ErrorCode::VideoFailed,
                 ErrorCode::Unknown,
             ] {
                 let name = serde_json::to_value(code).unwrap();
@@ -654,7 +663,7 @@ mod tests {
         let job = serde_json::json!({
             "runId": crate::model::JobId::new_v4(), "itemId": 1, "title": "", "stage": stage,
             "progress": null, "source": null, "skipped": null, "language": null,
-            "translateTo": null, "missing": null, "conflicts": [], "error": null,
+            "translateTo": null, "video": false, "onlyVideo": false, "missing": null, "conflicts": [], "error": null,
         });
         let job = serde_json::from_value(job).unwrap();
         words.writing(&job).unwrap()

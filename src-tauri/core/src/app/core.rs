@@ -319,6 +319,9 @@ impl TranscriptEnv for Core {
     fn auth_args(&self) -> Vec<String> {
         Core::auth_args(self, None)
     }
+    fn english(&self) -> bool {
+        Core::english(self)
+    }
     fn tmp_dir(&self) -> PathBuf {
         self.paths().tmp_dir()
     }

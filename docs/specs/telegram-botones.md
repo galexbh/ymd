@@ -87,7 +87,7 @@ Un video de más de 30 cuadros por segundo baja a 30: sin eso, la animación tar
 
 - **`telegram/chat/menu.rs`**: los archivos con botones, sus menús y las calidades, que se recuerdan 10 minutos.
 - **`telegram/chat/errands.rs`**: lo que hay en **Otros formatos**. Usa los trabajos del Separador y del Transcriptor, los mismos de la ventana, y los sigue hasta el final.
-- **`telegram/captions.rs`**: elige el tamaño según lo que dura el video y lo que cabe, y pone los subtítulos con FFmpeg. Espera el mismo turno que los add-ons.
+- **`telegram/captions.rs`**: elige el tamaño según lo que dura el video y lo que cabe, y pone los subtítulos con FFmpeg, con el mismo código que el Catálogo (`transcribe/picture.rs`). Espera el mismo turno que los add-ons.
 - **`telegram/sends.rs`**: lo que se hizo con un archivo (`Piece`) va en la misma fila de envíos. La ventana no lo ve.
 - **`telegram/chat/fit.rs`**: calcula las calidades, el peso de cada una y si un preajuste propio puede caber, con las mismas reglas con que yt-dlp elige (`fit_format` en `ytdlp/args.rs`). Las dos tienen que cambiar juntas.
 - **`settings.rs`**: un formato pedido con un botón es un preajuste con otro identificador, que no sale en **Ajustes**. `other-<id>` es una copia de un preajuste de audio o de uno de la persona, y `fit-<altura>`, un MP4 de esa altura como mucho. Su marca va en el nombre del archivo, y con ella la descarga no mira el registro de yt-dlp.

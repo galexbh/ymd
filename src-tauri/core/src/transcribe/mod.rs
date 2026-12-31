@@ -10,27 +10,35 @@
 //!   language comes first, and a file that has its text already goes straight to `translating`.
 //!   When the translation fails the original is saved all the same, so trying again only
 //!   translates.
+//! - A video can have its captions in the picture too: `saving → burning → done`, once its text is
+//!   saved, so whatever happens to it leaves the text. It is made from what the file of the text
+//!   says, with what a person corrected, and one that has its text already goes straight there.
+//!   Files in its way, or in that of its text, are asked about before its turn if their names are
+//!   known by then. With an answer it goes to the end of the queue.
 //! - A run is in the list while there is something to do or to say about it: finished and
 //!   canceled ones leave it, and a failed one stays until it is tried again or dismissed.
 //! - Leaving the list is what stops the work: the run holds the only sender of a channel the
 //!   work watches (`Gone`). Canceling, quitting, and losing the catalog entry (deleted, or
-//!   replaced by a new download of the same file) all do that.
+//!   replaced by a new download of the same file) all do that. One that is writing its text ends
+//!   that first, which takes no time, and then stops.
 //! - Nothing is written unless the entry is still there and the file has not changed since the
 //!   start. The catalog is updated last.
 //! - The logs only get how a run ended and its error code: no titles, paths or text.
 //!
 //! [`captions`] gets them from the site, [`crate::addon::media`] asks FFmpeg about the file and for its audio,
 //! [`engine`] turns that audio into words, [`cues`] makes the text of the two files,
-//! [`sentences`] and [`translate`] put it in another language and [`files`] writes them.
+//! [`sentences`] and [`translate`] put it in another language, [`files`] writes them and
+//! [`picture`] makes the video.
 
 pub mod captions;
 pub mod cues;
 pub mod engine;
 pub mod files;
+pub mod picture;
 pub mod sentences;
 pub mod translate;
 
-use crate::addon::files::{self as place, Draft, Failure, Stamp};
+use crate::addon::files::{self as place, Body, Draft, Failure, Stamp};
 use crate::addon::program::Limits;
 use crate::addon::runs::{self, Job, Runs, Started, Ticket};
 use crate::addon::{blocking, changed, media, Gone, Stop, SHUTDOWN_LIMIT};
@@ -46,7 +54,8 @@ use crate::model::{
 };
 use captions::{Captions, Found, Miss};
 use cues::Cue;
-use files::Earlier;
+use files::{Earlier, Written};
+use picture::Film;
 use sentences::Sentence;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -74,6 +83,8 @@ pub trait TranscriptEnv: Send + Sync + 'static {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Translator> + Send + '_>>;
     /// Cookies and stored accounts. May wait for the keychain.
     fn auth_args(&self) -> Vec<String>;
+    /// Whether ymd speaks English: the name of the video with its captions does too.
+    fn english(&self) -> bool;
     fn tmp_dir(&self) -> PathBuf;
     fn history(&self) -> &History;
     fn emit(&self, job: &TranscriptJob);
@@ -91,7 +102,11 @@ impl Job for TranscriptJob {
             Ok(()) => Stage::Done,
             Err(Stop::Canceled) => Stage::Canceled,
             Err(Stop::Failed(e)) => {
-                self.error = Some(runs::reason(e, ErrorCode::TranscribeFailed));
+                let unknown = match self.only_video {
+                    true => ErrorCode::VideoFailed,
+                    false => ErrorCode::TranscribeFailed,
+                };
+                self.error = Some(runs::reason(e, unknown));
                 Stage::Error
             }
         };
@@ -107,20 +122,89 @@ struct Task {
     language: Option<String>,
     use_captions: bool,
     translate_to: Option<String>,
+    /// Whether to make a video with its captions in the picture.
+    video: bool,
+    /// The text for that video, once it is saved: the video is all that is left.
+    text: Option<Written>,
+    /// Whether the name of that video is in English.
+    english: bool,
+    /// Names of the files that may be replaced.
+    agreed: Vec<String>,
     /// Folder of its own, for whatever it leaves on the way.
     dir: PathBuf,
     gone: Gone,
 }
 
+impl Task {
+    /// Where the video with its captions goes.
+    fn place(&self, language: Option<&str>) -> PathBuf {
+        picture::place(&self.media, language, self.english)
+    }
+
+    /// The files it will write, those that can be told before it starts.
+    fn names(&self) -> Vec<PathBuf> {
+        if let Some(text) = &self.text {
+            return vec![self.place(text.language.as_deref())];
+        }
+        let language = self.translate_to.as_deref().or(self.language.as_deref());
+        let Some(language) = language else {
+            return Vec::new();
+        };
+        let named = |ext| files::named(&self.media, Some(language), ext);
+        vec![named("srt"), named("txt"), self.place(Some(language))]
+    }
+
+    /// Of the files that may be replaced, those of `drafts`: a yes to others says nothing of them.
+    fn agreed_of(&self, drafts: &[Draft]) -> Vec<String> {
+        let names = drafts.iter().map(|draft| place::name(&draft.path));
+        names.filter(|name| self.agreed.contains(name)).collect()
+    }
+}
+
 /// Everything a run needs to write its files.
 struct Ready {
-    item: Recording,
+    task: Task,
     stamp: Stamp,
     drafts: Vec<Draft>,
     /// The text the catalog remembers: the original. A translation of it changes nothing there.
     text: Option<PathBuf>,
+    /// The one among them that goes in the picture of the video, if there is one to make.
+    captions: Option<Written>,
     /// Why there is no translation among them, to tell it once they are saved.
     failed: Option<CommandError>,
+}
+
+/// What to go on with once there is an answer.
+enum Waiting {
+    /// Nothing is written yet, or only the video is left.
+    Work(Box<Task>),
+    Files(Box<Ready>),
+}
+
+/// What is kept with a run.
+#[derive(Default)]
+struct Kept {
+    /// While it waits in `conflict`.
+    waiting: Option<Waiting>,
+    /// So that trying again only makes the video.
+    left: Option<Left>,
+    /// Nobody wants it any more, but it was writing its text.
+    unwanted: bool,
+}
+
+/// The text that is saved, of a run that still has to make its video.
+struct Left {
+    spoken: Option<String>,
+    translate_to: Option<String>,
+    text: Written,
+}
+
+impl Left {
+    /// Whether it is what somebody asks for now.
+    fn is(&self, spoken: Option<&str>, translate_to: Option<&str>) -> bool {
+        let same = spoken.is_none() || spoken == self.spoken.as_deref();
+        same && translate_to == self.translate_to.as_deref()
+    }
 }
 
 /// What a file says.
@@ -181,13 +265,14 @@ struct Translation {
 
 enum Saved {
     Done,
-    Conflict(Vec<String>, Box<Ready>),
+    /// The text, and now it is the turn of the video.
+    Text(Box<Task>),
+    Conflict(Vec<String>, Waiting),
 }
 
 pub struct Transcripts {
     env: Arc<dyn TranscriptEnv>,
-    /// Each one with what to write, while it waits in `conflict`.
-    runs: Runs<TranscriptJob, Option<Ready>>,
+    runs: Runs<TranscriptJob, Kept>,
     /// Held by the run at work, of this list or of another add-on.
     turn: Arc<Semaphore>,
     /// Held while the answer to a `conflict` writes its files, which is out of the queue.
@@ -203,6 +288,13 @@ pub fn text_of(history: &History, id: i64) -> CmdResult<Option<PathBuf>> {
         let media = Path::new(&item.filepath);
         files::last(media, item.kind, text.into(), translator::languages())
     }))
+}
+
+/// The video made of an entry of the catalog with its captions in `language`, to open it. May block.
+pub fn video_of(history: &History, id: i64, language: Option<&str>) -> CmdResult<Option<PathBuf>> {
+    let language = language_of(language)?;
+    let item = history.recording(id)?;
+    Ok(item.and_then(|item| picture::made(Path::new(&item.filepath), language.as_deref())))
 }
 
 /// The text ymd wrote of `item`, if it is still there: the original, or its translation. May block.
@@ -287,6 +379,7 @@ impl Transcripts {
         let item = blocking(move || Ok(me.env.history().recording(req.item_id)?))
             .await?
             .ok_or_else(|| changed("it is no longer in the catalog"))?;
+        let video = req.video && item.kind == MediaKind::Video;
         let job = TranscriptJob {
             run_id: JobId::new_v4(),
             item_id: item.id,
@@ -298,6 +391,8 @@ impl Transcripts {
             skipped: None,
             language: language.clone(),
             translate_to: translate_to.clone(),
+            video,
+            only_video: false,
             missing: None,
             conflicts: Vec::new(),
             error: None,
@@ -308,6 +403,16 @@ impl Transcripts {
             Started::Joined(job) => return Ok(job),
             Started::Closed => return Err(CommandError::unknown("ymd is closing")),
         };
+        // From the one that failed. What else it had is of no use to this one.
+        let text = self.runs.with(&job.run_id, |_, kept| {
+            let left = std::mem::take(kept)
+                .left
+                .filter(|left| video && left.is(language.as_deref(), translate_to.as_deref()));
+            let text = left.as_ref().map(|left| left.text.clone());
+            // It can fail again.
+            kept.left = left;
+            text
+        });
         let task = Task {
             run_id: job.run_id,
             media: PathBuf::from(&item.filepath),
@@ -315,6 +420,10 @@ impl Transcripts {
             language,
             use_captions: req.use_captions,
             translate_to,
+            video,
+            text: text.flatten(),
+            english: self.env.english(),
+            agreed: Vec::new(),
             dir: self.env.tmp_dir().join(job.run_id.to_string()),
             gone,
         };
@@ -327,7 +436,7 @@ impl Transcripts {
     pub fn needs_transcriber(&self) -> bool {
         use Stage::{Audio, Captions, Queued, Transcribing};
         let may = |stage| matches!(stage, Queued | Captions | Audio | Transcribing);
-        self.runs.any(|job| may(job.stage))
+        self.runs.any(|job| may(job.stage) && !job.only_video)
     }
 
     /// The same of the translator.
@@ -338,7 +447,7 @@ impl Transcripts {
                 job.stage,
                 Queued | Captions | Audio | Transcribing | Translating
             );
-            may && job.translate_to.is_some()
+            may && job.translate_to.is_some() && !job.only_video
         })
     }
 
@@ -353,7 +462,7 @@ impl Transcripts {
         self.drop_runs(|job| job.run_id == *run_id);
     }
 
-    /// Answers a `conflict`: replace the files that are there, or leave them and drop the text.
+    /// Answers a `conflict`: replace the files that are there, or leave them and go no further.
     pub async fn resolve(self: &Arc<Self>, run_id: &JobId, replace: bool) -> CmdResult<()> {
         if !replace {
             self.drop_runs(|job| job.run_id == *run_id && job.stage == Stage::Conflict);
@@ -361,18 +470,38 @@ impl Transcripts {
         }
         // Before looking for the run, so that `shutdown` either waits for it or takes it away.
         let _writing = self.answer.acquire().await;
-        let answered = self.runs.change(run_id, |job, waiting| {
-            let ready = waiting.take()?;
-            // With the list held: from here on it can no longer be canceled.
-            job.stage = Stage::Saving;
+        let answered = self.runs.change(run_id, |job, kept| {
+            let waiting = kept.waiting.take()?;
+            // With the list held: from here on the files can no longer be canceled.
+            job.stage = match &waiting {
+                Waiting::Work(_) => Stage::Queued,
+                Waiting::Files(_) => Stage::Saving,
+            };
             // The yes is for the files it asked about, and no other.
-            Some((ready, std::mem::take(&mut job.conflicts)))
+            Some((waiting, std::mem::take(&mut job.conflicts)))
         });
         let nothing = || CommandError::unknown("there is nothing to replace");
-        let (ready, agreed) = answered.ok_or_else(nothing)?;
-        let result = self.save(run_id, ready, agreed).await;
-        self.finish(run_id, result.map_err(Stop::from));
+        let (waiting, agreed) = answered.ok_or_else(nothing)?;
+        match waiting {
+            Waiting::Work(mut task) => {
+                task.agreed = agreed;
+                self.queue(*task);
+            }
+            Waiting::Files(mut ready) => {
+                ready.task.agreed = agreed;
+                match self.save(*ready, Stage::Queued).await {
+                    Ok(Saved::Text(task)) => self.queue(*task),
+                    ended => self.finish(run_id, ended),
+                }
+            }
+        }
         Ok(())
+    }
+
+    /// Goes on with a run that had an answer, at the end of the queue.
+    fn queue(self: &Arc<Self>, task: Task) {
+        let ticket = runs::take_ticket(&self.turn);
+        tokio::spawn(Arc::clone(self).run(task, ticket));
     }
 
     /// Stops the runs whose entry is no longer in the catalog. May block (SQLite).
@@ -391,17 +520,34 @@ impl Transcripts {
         }
     }
 
-    /// Stops runs. One that is writing its files is left alone: it ends at once.
+    /// Stops runs. One that is writing its text is left alone: it ends at once, and there is no
+    /// video after it.
     fn drop_runs(&self, which: impl Fn(&TranscriptJob) -> bool) {
+        // All of them, and before the rest: whichever starts to write meanwhile finds it.
+        for job in self.runs.list().iter().filter(|job| which(job)) {
+            self.runs.with(&job.run_id, |_, kept| kept.unwanted = true);
+        }
         self.runs
             .take_out(|job| job.stage != Stage::Saving && which(job));
     }
 
-    async fn run(self: Arc<Self>, task: Task, ticket: Ticket) {
-        let (run_id, dir) = (task.run_id, task.dir.clone());
+    async fn run(self: Arc<Self>, mut task: Task, ticket: Ticket) {
+        let (run_id, dir, gone) = (task.run_id, task.dir.clone(), task.gone.clone());
+        if task.video {
+            // It keeps its place in the queue meanwhile, and gives it up to ask.
+            let looked = tokio::select! {
+                looked = self.look_first(task) => looked,
+                () = gone.clone().wait() => return,
+            };
+            task = match looked {
+                Ok(Ok(task)) => task,
+                Ok(Err(conflict)) => return self.finish(&run_id, Ok(conflict)),
+                Err(e) => return self.finish(&run_id, Err(e.into())),
+            };
+        }
         let turn = tokio::select! {
             turn = ticket => turn,
-            () = task.gone.clone().wait() => return,
+            () = gone.wait() => return,
         };
         let started = Instant::now();
         // In a task of its own, so that a panic ends the run like any other failure.
@@ -413,7 +559,7 @@ impl Transcripts {
         crate::tmp::remove_dir_retrying(&dir).await;
         drop(turn);
         let (outcome, code) = match &result {
-            Ok(Saved::Done) => ("done", String::new()),
+            Ok(Saved::Done | Saved::Text(_)) => ("done", String::new()),
             Ok(Saved::Conflict(..)) => ("conflict", String::new()),
             Err(Stop::Canceled) => ("canceled", String::new()),
             Err(Stop::Failed(e)) => ("error", wire_name(&e.code)),
@@ -427,9 +573,98 @@ impl Transcripts {
         self.finish(&run_id, result);
     }
 
-    /// Everything from the site, or from the audio, to the disk.
+    /// What can be told of a video before working for minutes: whether its text is there already, and
+    /// whether the names are taken.
+    async fn look_first(self: &Arc<Self>, mut task: Task) -> CmdResult<Result<Task, Saved>> {
+        let me = Arc::clone(self);
+        let looked = blocking(move || {
+            if !task.text.as_ref().is_some_and(|text| text.file.is_file()) {
+                task.text = me.text_for(&task)?;
+            }
+            let names = task.names();
+            let taken = place::in_the_way(names.iter().map(PathBuf::as_path), &task.agreed);
+            Ok((task, taken))
+        });
+        let (task, taken) = looked.await?;
+        let only_video = task.text.is_some();
+        self.runs.change(&task.run_id, |job, _| {
+            let news = job.only_video != only_video;
+            job.only_video = only_video;
+            news.then_some(())
+        });
+        if taken.is_empty() {
+            return Ok(Ok(task));
+        }
+        Ok(Err(Saved::Conflict(taken, Waiting::Work(Box::new(task)))))
+    }
+
+    /// The text the file has, when the video can be made from it as it is. May block.
+    fn text_for(&self, task: &Task) -> CmdResult<Option<Written>> {
+        let Some(text) = self.env.history().transcript_of(task.item.id)? else {
+            return Ok(None);
+        };
+        let spoken = task.language.as_deref();
+        let text = files::kept(&task.media, task.item.kind, Path::new(&text), spoken);
+        let to = task.translate_to.as_deref();
+        let text = text.filter(|text| to.is_none() || to == text.language.as_deref());
+        Ok(text.map(|mut text| {
+            text.language = text.language.or_else(|| task.language.clone());
+            text
+        }))
+    }
+
     async fn work(self: &Arc<Self>, task: Task) -> Result<Saved, Stop> {
+        if task.text.is_some() {
+            return self.film(task).await;
+        }
+        match self.write_down(task).await? {
+            Saved::Text(task) => self.film(*task).await,
+            ended => Ok(ended),
+        }
+    }
+
+    /// Everything from the site, or from the audio, to the disk.
+    async fn write_down(self: &Arc<Self>, task: Task) -> Result<Saved, Stop> {
         let run_id = task.run_id;
+        let stamp = self.begin(&task).await?;
+        let ready = match (self.earlier(&task).await?, &task.translate_to) {
+            // The original is saved already.
+            (Some((written, text)), Some(to)) => {
+                let language = written.language.clone().or_else(|| task.language.clone());
+                let made = self.translation(&task, text, language, to).await?;
+                if let Some(error) = made.failed {
+                    if !(task.video && error.code == ErrorCode::SameLanguage) {
+                        return Err(error.into());
+                    }
+                    // Nobody knew until it was read, and the video only needs that text.
+                    let language = Some(to.clone());
+                    let text = Written {
+                        language,
+                        ..written
+                    };
+                    return self.go_on(task, text, Stage::Burning);
+                }
+                let captions = captions_among(&task, &made.drafts, None);
+                Ready {
+                    drafts: made.drafts,
+                    text: None,
+                    captions,
+                    failed: None,
+                    task,
+                    stamp,
+                }
+            }
+            _ => self.make(task, stamp).await?,
+        };
+        self.runs.advance(&run_id, |job| {
+            job.stage = Stage::Saving;
+            job.progress = None;
+        })?;
+        self.save(ready, Stage::Burning).await
+    }
+
+    /// Makes the folder of a run, if there still is something to do.
+    async fn begin(self: &Arc<Self>, task: &Task) -> Result<Stamp, Stop> {
         let (path, folder) = (task.media.clone(), task.dir.clone());
         let (me, item_id) = (Arc::clone(self), task.item.id);
         let stamp = blocking(move || {
@@ -442,29 +677,7 @@ impl Transcripts {
                 .map(Some)
                 .map_err(|e| changed(&e.to_string()))
         });
-        let stamp = stamp.await?.ok_or(Stop::Canceled)?;
-        let ready = match (self.earlier(&task).await?, &task.translate_to) {
-            // The original is saved already.
-            (Some((text, language)), Some(to)) => {
-                let made = self.translation(&task, text, language, to).await?;
-                if let Some(error) = made.failed {
-                    return Err(error.into());
-                }
-                Ready {
-                    drafts: made.drafts,
-                    text: None,
-                    failed: None,
-                    item: task.item,
-                    stamp,
-                }
-            }
-            _ => self.make(task, stamp).await?,
-        };
-        self.runs.advance(&run_id, |job| {
-            job.stage = Stage::Saving;
-            job.progress = None;
-        })?;
-        Ok(self.save(&run_id, ready, Vec::new()).await?)
+        stamp.await?.ok_or(Stop::Canceled)
     }
 
     /// The text of a file that doesn't have it, and its translation.
@@ -482,6 +695,7 @@ impl Transcripts {
 
         let kind = task.item.kind;
         let mut drafts = Vec::new();
+        let mut spoken = None;
         let mut failed = None;
         if let Some(Captions {
             cues,
@@ -511,7 +725,11 @@ impl Transcripts {
                 _ => Translation::default(),
             };
             language = language.or(made.from);
-            failed = made.failed;
+            // The video doesn't need a translation to have its captions in the language asked for.
+            failed = made
+                .failed
+                .filter(|e| !(task.video && e.code == ErrorCode::SameLanguage));
+            spoken.clone_from(&language);
             drafts = written(text, &task.media, kind, language).await?;
             drafts.extend(made.drafts);
         }
@@ -530,20 +748,22 @@ impl Transcripts {
             .map(|draft| &draft.path)
             .find(|path| path.extension().is_some_and(|ext| ext == "txt"))
             .cloned();
+        let captions = match failed {
+            None => captions_among(&task, &drafts, spoken),
+            Some(_) => None,
+        };
         Ok(Ready {
             drafts,
             text,
+            captions,
             failed,
-            item: task.item,
+            task,
             stamp,
         })
     }
 
-    /// The transcript the file already has and its language, when it only is to be translated.
-    async fn earlier(
-        self: &Arc<Self>,
-        task: &Task,
-    ) -> Result<Option<(Arc<Text>, Option<String>)>, Stop> {
+    /// The transcript the file already has, when it only is to be translated, and what it says.
+    async fn earlier(self: &Arc<Self>, task: &Task) -> Result<Option<(Written, Arc<Text>)>, Stop> {
         let Some(to) = task.translate_to.clone() else {
             return Ok(None);
         };
@@ -566,15 +786,15 @@ impl Transcripts {
                 return Err(CommandError::new(ErrorCode::SameLanguage, why).into());
             }
         };
+        let body = kept.body;
         let text = match kind {
             // It has nothing after the last caption.
-            MediaKind::Video => blocking(move || Ok(cues::parse("srt", &kept.body, u64::MAX)))
+            MediaKind::Video => blocking(move || Ok(cues::parse("srt", &body, u64::MAX)))
                 .await?
                 .map(Text::Captions),
-            MediaKind::Audio => Some(Text::Plain(kept.body)),
+            MediaKind::Audio => Some(Text::Plain(body)),
         };
-        let language = kept.language.or_else(|| task.language.clone());
-        Ok(text.map(|text| (Arc::new(text), language)))
+        Ok(text.map(|text| (kept.text, Arc::new(text))))
     }
 
     /// What the site has, and what the transcriber hears when that is not enough: the original
@@ -876,34 +1096,42 @@ impl Transcripts {
         })
     }
 
-    /// Writes the files, if the video is still the one the text is for.
-    /// `agreed` are the names of those it may replace.
-    async fn save(
-        self: &Arc<Self>,
-        run_id: &JobId,
-        ready: Ready,
-        agreed: Vec<String>,
-    ) -> CmdResult<Saved> {
+    /// Whether the file is still the one `task` began with. May block.
+    fn is_the_same(&self, task: &Task, stamp: Stamp) -> CmdResult<()> {
+        let entry = self.env.history().recording(task.item.id)?;
+        if entry.is_none_or(|now| now.filepath != task.item.filepath) {
+            return Err(changed("it is no longer in the catalog"));
+        }
+        let now = Stamp::of(&task.media).map_err(|e| changed(&e.to_string()))?;
+        if now != stamp {
+            return Err(changed("the file is not the one there was at the start"));
+        }
+        Ok(())
+    }
+
+    /// Writes the files, if the video is still the one the text is for. `then` is the stage of what
+    /// comes after them, when there is a video to make.
+    async fn save(self: &Arc<Self>, ready: Ready, then: Stage) -> Result<Saved, Stop> {
         let me = Arc::clone(self);
-        let tag = run_id.to_string();
-        blocking(move || {
-            let history = me.env.history();
-            let entry = history.recording(ready.item.id)?;
-            if entry.is_none_or(|now| now.filepath != ready.item.filepath) {
-                return Err(changed("it is no longer in the catalog"));
-            }
-            let now = Stamp::of(Path::new(&ready.item.filepath));
-            if now.map_err(|e| changed(&e.to_string()))? != ready.stamp {
-                return Err(changed("the file is not the one there was at the start"));
-            }
-            match place::put(&ready.drafts, &agreed, &tag, &|| true) {
+        let saved = blocking(move || {
+            let task = &ready.task;
+            me.is_the_same(task, ready.stamp)?;
+            let agreed = task.agreed_of(&ready.drafts);
+            match place::put(&ready.drafts, &agreed, &task.run_id.to_string(), &|| true) {
                 Ok(()) => {}
-                Err(Failure::Taken(names)) => return Ok(Saved::Conflict(names, Box::new(ready))),
+                Err(Failure::Taken(mut names)) => {
+                    // One question for all.
+                    let video = ready.captions.as_ref();
+                    let video = video.map(|text| task.place(text.language.as_deref()));
+                    names.extend(place::taken(video.as_deref().into_iter()));
+                    return Ok(Err(Saved::Conflict(names, Waiting::Files(Box::new(ready)))));
+                }
                 Err(Failure::Error(e)) => return Err(e),
             }
             if let Some(text) = &ready.text {
+                let history = me.env.history();
                 history
-                    .set_transcript(ready.item.id, text)
+                    .set_transcript(task.item.id, text)
                     .inspect_err(|_| {
                         // Or trying again would find its own files in the way.
                         if agreed.is_empty() {
@@ -911,19 +1139,118 @@ impl Transcripts {
                         }
                     })?;
             }
-            ready.failed.map_or(Ok(Saved::Done), Err)
-        })
-        .await
+            match ready.failed {
+                Some(e) => Err(e),
+                None => Ok(Ok((ready.task, ready.captions))),
+            }
+        });
+        match saved.await? {
+            Ok((task, Some(text))) => self.go_on(task, text, then),
+            Ok((_, None)) => Ok(Saved::Done),
+            Err(conflict) => Ok(conflict),
+        }
+    }
+
+    /// With the text saved, what is left is the video: unless nobody wants it any more.
+    fn go_on(&self, mut task: Task, text: Written, then: Stage) -> Result<Saved, Stop> {
+        let goes_on = self.runs.change(&task.run_id, |job, kept| {
+            if kept.unwanted {
+                return None;
+            }
+            kept.left = Some(Left {
+                spoken: job.language.clone(),
+                translate_to: task.translate_to.clone(),
+                text: text.clone(),
+            });
+            job.stage = then;
+            job.progress = None;
+            job.only_video = true;
+            Some(())
+        });
+        goes_on.ok_or(Stop::Canceled)?;
+        task.text = Some(text);
+        Ok(Saved::Text(Box::new(task)))
+    }
+
+    /// Makes the video with its captions in the picture, and puts it next to the original.
+    async fn film(self: &Arc<Self>, task: Task) -> Result<Saved, Stop> {
+        // Its name may not have been known until now, and its turn may have taken long.
+        let task = match self.look_first(task).await? {
+            Ok(task) => task,
+            Err(conflict) => return Ok(conflict),
+        };
+        let Some(text) = &task.text else {
+            return Err(changed("its text is gone").into());
+        };
+        let run_id = task.run_id;
+        self.runs.advance(&run_id, |job| {
+            job.stage = Stage::Burning;
+            job.progress = Some(0.0);
+            if job.translate_to.is_none() {
+                // Its name has it, and who opens it has to say which one it is.
+                job.language.clone_from(&text.language);
+            }
+        })?;
+        let stamp = self.begin(&task).await?;
+        let tools = self.env.tools().await;
+        let gone = || task.gone.clone().wait();
+        let film = Film::look(&task.media, &tools, gone()).await?;
+        let needed = Film::needed(stamp.size());
+        let (file, media, length) = (text.file.clone(), task.media.clone(), film.length());
+        let cues = blocking(move || {
+            // It is made in the folder of ymd, which can be in another disk.
+            if let Some(folder) = media.parent() {
+                picture::room(folder, needed)?;
+            }
+            let body = files::read(&file).map_err(|e| changed(&e.to_string()))?;
+            let cues = cues::parse("srt", &body, length).filter(|cues| cues::speak(cues));
+            let none = "there are no captions in its text";
+            cues.ok_or_else(|| CommandError::new(ErrorCode::VideoFailed, none))
+        });
+        let work = picture::Work {
+            cues: cues.await?,
+            duration: film.duration,
+            args: &film.args(&task.media),
+            needed,
+            limit: film.limit(),
+            failed: ErrorCode::VideoFailed,
+            dir: &task.dir,
+        };
+        let made = picture::put_in(work, &tools, self.percent(&run_id), gone()).await?;
+        let drafts = [Draft {
+            path: task.place(text.language.as_deref()),
+            body: Body::File(made),
+        }];
+        let me = Arc::clone(self);
+        let saved = blocking(move || {
+            me.is_the_same(&task, stamp)?;
+            let wanted = || me.runs.any(|job| job.run_id == run_id);
+            let agreed = task.agreed_of(&drafts);
+            match place::put(&drafts, &agreed, &run_id.to_string(), &wanted) {
+                Ok(()) => {}
+                // Somebody made it in these minutes. With a yes, the video is made again.
+                Err(Failure::Taken(names)) => {
+                    return Ok(Saved::Conflict(names, Waiting::Work(Box::new(task))))
+                }
+                Err(Failure::Error(e)) => return Err(e),
+            }
+            if agreed.is_empty() && !wanted() {
+                place::take_back(&drafts);
+            }
+            Ok(Saved::Done)
+        });
+        Ok(saved.await?)
     }
 
     /// Announces how a run ended. Only a failure or a question keeps it in the list.
     fn finish(&self, run_id: &JobId, result: Result<Saved, Stop>) {
         match result {
-            Ok(Saved::Conflict(names, ready)) => {
-                self.runs.change(run_id, |job, waiting| {
+            Ok(Saved::Conflict(names, waiting)) => {
+                self.runs.change(run_id, |job, kept| {
                     job.stage = Stage::Conflict;
+                    job.progress = None;
                     job.conflicts = names;
-                    *waiting = Some(*ready);
+                    kept.waiting = Some(waiting);
                     Some(())
                 });
             }
@@ -932,6 +1259,18 @@ impl Transcripts {
             }
         }
     }
+}
+
+/// The text among `drafts` that goes in the picture of the video of `task`, if it makes one: the
+/// last captions, which are the translation when there is one. `spoken` is the language of the
+/// original.
+fn captions_among(task: &Task, drafts: &[Draft], spoken: Option<String>) -> Option<Written> {
+    let is_srt = |draft: &&Draft| draft.path.extension().is_some_and(|ext| ext == "srt");
+    let last = drafts.iter().rev().find(is_srt).filter(|_| task.video)?;
+    Some(Written {
+        language: task.translate_to.clone().or(spoken),
+        file: last.path.clone(),
+    })
 }
 
 #[cfg(test)]

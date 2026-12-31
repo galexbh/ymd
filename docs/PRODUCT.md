@@ -43,7 +43,7 @@ ymd owns the whole yt-dlp toolchain:
   - Playlists, including picking individual entries.
   - A concurrent queue with pause, cancel and retry.
   - Searchable history with "open file" and "open folder".
-  - Transcripts saved next to a downloaded file, as `.srt` and plain text: the site's own captions or, without them, speech to text on the computer with an optional tool.
+  - Transcripts saved next to a downloaded file, as `.srt` and plain text: the site's own captions or, without them, speech to text on the computer with an optional tool. A video can also be saved again with those captions, or their translation, in its picture.
   - Translation of a transcript into 37 languages, on the computer with another optional tool, saved next to the original.
   - Voice and music apart, on the computer with another optional tool: the instrumental, only the voice or a karaoke video, saved next to the original.
   - Karaoke, with another optional tool: a song of the catalog plays without its voice while its lyrics are marked in time. The lyrics are the captions a person wrote for it, the ones the user looks for and chooses in LRCLIB, a text they paste, or a draft to correct. What is prepared stays on the computer and goes when the song leaves the catalog.
