@@ -3,13 +3,21 @@ import type { Room, RoomCharacter, RoomPerson } from "../../../ipc/types";
 import { INCLUDED, type Performer } from "../../../store/characters";
 import { QUIET, type Scene } from "./plan";
 
+/** How many fit in a room. More can be seen in it: those who the server lost take no place. */
 export const PEOPLE_MAX = 8;
 /** Whoever opened the room. */
 const HOST = 0;
+/** The first number of those who are waited for although the server does not have them. */
+const LOST = 256;
 
 export const personOf = ({ people }: Pick<Room, "people">, id: number): RoomPerson | undefined =>
   people.find((one) => one.id === id);
 export const hostOf = (room: Pick<Room, "people">) => personOf(room, HOST);
+/** The server has them in the room, with a connection or without it. */
+export const isIn = ({ id }: RoomPerson) => id < LOST;
+/** Somebody else can come in. */
+export const hasRoom = ({ people }: Pick<Room, "people">): boolean =>
+  people.filter(isIn).length < PEOPLE_MAX;
 export const isAway = ({ awayUntil }: RoomPerson) => awayUntil !== null;
 /** Nothing of theirs is missing to begin. */
 export const isReady = (one: RoomPerson) => one.copy.kind === "ready" && !isAway(one);
@@ -57,10 +65,10 @@ export const isComplete = ({ people, song }: Room): boolean =>
   song !== null && people.length > 1 && people.every(isReady);
 
 export function sceneOf(room: Room, line: RoomPerson[], performers: Performer[]): Scene {
-  const { host, people, song, playing } = room;
+  const { host, song, playing } = room;
   const lost = room.phase.kind === "lost";
   const knock = lost ? undefined : room.knocks[0];
-  const waits = host && !lost && !song && people.length < PEOPLE_MAX;
+  const waits = host && !lost && !song && hasRoom(room);
   return {
     ...QUIET,
     people: line.map((one) => ({

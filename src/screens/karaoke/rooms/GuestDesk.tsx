@@ -22,7 +22,7 @@ import { formatPoints } from "../points";
 import { Difficulty, Says, SongRow } from "./desk";
 import { getSong, separatorSize } from "./getSong";
 import { useSeconds } from "./left";
-import { hostOf, isReady, personOf } from "./people";
+import { hostOf, isAway, isReady, personOf } from "./people";
 import { nowIn } from "./table";
 import { useCover } from "./useCover";
 import { clock, listed, siteName } from "./words";
@@ -35,8 +35,15 @@ export function GuestDesk({ room, ask }: { room: Room; ask: (order: Promise<void
   const cover = useCover(song);
   const fixes = useErrorFixes();
   const host = hostOf(room);
-  const seconds = useSeconds(host?.awayUntil ?? null);
   const name = host?.name ?? "";
+  const mine = personOf(room, room.me);
+  /** Without a copy that goes along, nobody is heard: what they do is told. */
+  const turn =
+    room.playing && mine?.copy.kind !== "ready" ? room.turns[nowIn(room.turns)] : undefined;
+  /** who everybody waits for, if they lost the connection */
+  const other = (turn && personOf(room, turn.who)) ?? host;
+  const gone = other && isAway(other) ? other : null;
+  const seconds = useSeconds(gone?.awayUntil ?? null);
   const bytes = useDeps((st) => separatorSize(st.report));
   const failed = useDeps((st) => !!st.errors.separator);
   const installing = useRoomStage((st) => st.installing);
@@ -51,7 +58,6 @@ export function GuestDesk({ room, ask }: { room: Room; ask: (order: Promise<void
     stopped.current = false;
     getter.current?.focus();
   }, [installing]);
-  const mine = personOf(room, room.me);
   if (!mine) return null;
   const { kind } = mine.copy;
   if (!song) {
@@ -71,25 +77,24 @@ export function GuestDesk({ room, ask }: { room: Room; ask: (order: Promise<void
   };
   const known = song.itemId !== null;
   const gets = kind === "missing" && (known || song.gettable);
-  const turn = room.playing ? room.turns[nowIn(room.turns)] : undefined;
   const aloud = () => {
-    if (turn && kind !== "ready") {
-      return turn.state === "singing" ? t("karaoke.room.sing.sings", { name: turn.name }) : null;
-    }
-    return host && host.awayUntil !== null ? t("karaoke.room.sing.gone", { name }) : null;
+    if (gone) return t("karaoke.room.sing.gone", { name: gone.name });
+    return turn?.state === "singing" ? t("karaoke.room.sing.sings", { name: turn.name }) : null;
   };
   const says = () => {
-    // Without a copy that goes along, they are not heard: what they do is told.
-    if (turn && kind !== "ready") {
+    if (gone) {
+      return t(`karaoke.room.${gone === host ? "guest.hostAway" : "desk.away"}`, {
+        name: gone.name,
+        time: formatDuration(seconds ?? 0),
+      });
+    }
+    if (turn) {
       return turn.state === "singing"
         ? t("karaoke.room.guest.singing", {
             name: turn.name,
             points: formatPoints(turn.score?.points ?? 0),
           })
         : t("karaoke.room.guest.begins", { name: turn.name });
-    }
-    if (host && host.awayUntil !== null) {
-      return t("karaoke.room.guest.hostAway", { name, time: formatDuration(seconds ?? 0) });
     }
     switch (kind) {
       case "missing": {

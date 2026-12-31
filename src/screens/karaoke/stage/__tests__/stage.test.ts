@@ -146,6 +146,17 @@ describe("the turns", () => {
     expect([show.leading, gesture(show, 2)]).toEqual([2, "hello"]);
   });
 
+  it("nobody is in front of the curtain while the one who comes next is not there", () => {
+    const show = stage(3);
+    show.go({ at: "turn", who: 1 });
+    run(show, 3);
+    show.go({ at: "closed", who: 2, gone: true });
+    run(show, 1);
+    expect([show.leading, show.inFront, show.curtain]).toEqual([2, false, 1]);
+    show.go({ at: "turn", who: 2 });
+    expect([show.inFront, gesture(show, 2)]).toEqual([true, "hello"]);
+  });
+
   it("those who wait are behind, smaller, and move with the music", () => {
     const show = stage(4);
     run(show, 2, { ms: 750, voice: 1, pitch: 0 });

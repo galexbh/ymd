@@ -11,7 +11,7 @@ import { Button, Dialog, MenuOf, cx } from "../../../../ui";
 import { useCast } from "../../stage/characters";
 import { Portrait } from "../../stage/Portrait";
 import { endingOf, endingText } from "../ending";
-import { hostOf } from "../people";
+import { hostOf, isIn } from "../people";
 import { refusalOf, refusalText } from "./refusal";
 import s from "./entry.module.css";
 
@@ -162,7 +162,8 @@ export function StillThere() {
 
 function Still({ room }: { room: Room }) {
   const { t } = useTranslation();
-  const { people, phase, host } = room;
+  const { phase, host } = room;
+  const people = useMemo(() => room.people.filter(isIn), [room.people]);
   const end = phase.kind === "out" ? endOf(t, room, phase.why) : null;
   const cast = useCast(useMemo(() => people.map((one) => one.character?.id), [people]));
   const title = end

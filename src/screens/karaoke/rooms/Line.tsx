@@ -28,7 +28,7 @@ import { currentLocale } from "../../../i18n";
 import type { RoomPerson } from "../../../ipc/types";
 import { Icon, MenuOf, formatDuration, formatPercent, type MenuItem } from "../../../ui";
 import { useSeconds } from "./left";
-import { isReady, moved } from "./people";
+import { PEOPLE_MAX, isReady, moved } from "./people";
 import type { Plan } from "./plan";
 import s from "./room.module.css";
 
@@ -111,7 +111,11 @@ export function Line({
   const all = line.map((one) => one.id);
   const sings = line.filter((one) => !one.listens).length;
   return (
-    <ol className={s.line} aria-label={t("karaoke.room.line.label")}>
+    <ol
+      className={s.line}
+      aria-label={t("karaoke.room.line.label")}
+      data-crowd={line.length > PEOPLE_MAX || undefined}
+    >
       {line.map((one, i) => {
         const tag = (
           <Tag
@@ -316,7 +320,11 @@ function Tag({
         {menu && <Icon icon={Ellipsis} size={14} className={s.more} />}
       </span>{" "}
       {state && long && short && (
-        <span className={s.state} data-wide={short.length > SHORT || undefined}>
+        <span
+          className={s.state}
+          data-wide={short.length > SHORT || undefined}
+          data-away={state === "away" || undefined}
+        >
           <Icon icon={ICONS[state]} size={14} />
           <span className={s.long} data-brief={long.length < BRIEF || undefined}>
             {long}

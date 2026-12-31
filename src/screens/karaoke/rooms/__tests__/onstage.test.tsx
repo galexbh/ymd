@@ -774,6 +774,45 @@ describe("without connection", () => {
 });
 
 describe("when the server loses the room", () => {
+  it("waits for those who still have to sing, who do it from the start", async () => {
+    const goes = vi.spyOn(Show.prototype, "go");
+    const { others } = await theirTurn();
+    const said = () =>
+      within(stage())
+        .getAllByRole("status")
+        .map((one) => one.textContent);
+    const time = () => screen.getByRole("banner").querySelector("h1 + p")!.textContent;
+    await others((rooms) => rooms.begin());
+    await wait(13_000);
+    expect(points()).toBeGreaterThan(0);
+    await others((rooms) => rooms.forgets());
+    expect(sheet()).toHaveAccessibleName("Luis perdió la conexión");
+    expect(sheet()).toHaveTextContent("Tiene 2:00 para volver a su turno.");
+    expect(queue()).toEqual(["Túpasó", "Luis2:00", "Samespera"]);
+    expect([points(), time()]).toEqual([0, "0:00 de 1:02"]);
+    expect(said()).toEqual(["Luis perdió la conexión", "", ""]);
+    expect(goes).toHaveBeenLastCalledWith({ at: "closed", who: 1, gone: true });
+
+    // To come back they call at the door, as anybody.
+    await wait(10_000);
+    await others((rooms) => rooms.knock(ROOM_PEOPLE[1]));
+    expect(said()).toEqual(["Luis perdió la conexión", "Luis quiere entrar", ""]);
+    press("Dejar entrar a Luis");
+    await wait(300);
+    expect(sheet()).toHaveAccessibleName("Le toca a Luis");
+    expect(sheet()).toHaveTextContent("Empieza en cuanto Luis pulse Empezar.");
+    expect(said()).toEqual(["Le toca a Luis", "", ""]);
+    expect(queue()).toEqual(["Túpasó", "Luisahora", "Samespera"]);
+
+    // And the turn of who did not is skipped as any other.
+    await others((rooms) => [rooms.begin(), rooms.finish()]);
+    expect(sheet()).toHaveAccessibleName("Sam perdió la conexión");
+    expect(sheet()).toHaveTextContent("Tiene 1:50 para volver a su turno.");
+    press("Seguir con los resultados");
+    await wait(100);
+    expect(phase()).toBe("results");
+  });
+
   it("leads back to the door, with a way out, and in again", async () => {
     const { others } = await enterRoom({ host: false });
     await others((rooms) => rooms.hostSong("Taller Kirie - Noche de papel"));

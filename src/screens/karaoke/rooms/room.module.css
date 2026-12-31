@@ -181,6 +181,30 @@ button.tag {
     display: none;
   }
 }
+/* While the server lost some, more than eight can be here: as much of each name as fits, and how
+ * long they are waited for. */
+.line[data-crowd] .person {
+  padding-inline: 1px;
+}
+@container (max-width: 5rem) {
+  .line[data-crowd] .tag {
+    padding-inline: 0.1875rem;
+    /* with large letters, as long as they fit */
+    font-size: min(var(--text-xs), 36cqi);
+  }
+  .line[data-crowd] .name b {
+    text-overflow: clip;
+  }
+  .line[data-crowd] .state {
+    font-size: inherit;
+  }
+  .line[data-crowd] .state[data-away] svg {
+    display: none;
+  }
+  .line[data-crowd] .state[data-away] .short {
+    display: inline;
+  }
+}
 .bar {
   position: absolute;
   inset: auto 0 0;

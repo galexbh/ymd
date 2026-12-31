@@ -3,14 +3,13 @@
 import { api } from "../../../ipc/commands";
 import type { Room } from "../../../ipc/types";
 import { useRoomStage } from "../../../store/roomStage";
-import { PEOPLE_MAX } from "./people";
+import { hasRoom } from "./people";
 
 /** How many can wait at the door. Whoever comes after them is told that the room is full. */
 export const CALLS_MAX = 4;
 
 /** Whether somebody else can come in, and somebody is there to let them in. */
-export const isOpen = ({ host, phase, people }: Room) =>
-  host && phase.kind === "in" && people.length < PEOPLE_MAX;
+export const isOpen = (room: Room) => room.host && room.phase.kind === "in" && hasRoom(room);
 
 export function answer({ roomId }: Room, call: number, comesIn: boolean): Promise<void> {
   if (comesIn) return api.roomAdmit(call);

@@ -9,8 +9,8 @@ import { BLOOM_AT, LIGHTS_AT, NO_STREAK, type Streak } from "./streak";
 
 /** Everybody has a seat, in the order in which they sing. */
 export type Scene =
-  /** the song is about to open, behind the curtain */
-  | { at: "closed"; who: number }
+  /** the song is about to open, behind the curtain; with `gone`, whoever sings it is not there */
+  | { at: "closed"; who: number; gone?: boolean }
   | { at: "song"; who: number }
   /** one leaves and `who` is next */
   | { at: "turn"; who: number }
@@ -143,7 +143,11 @@ export class Show {
       this.inFront = false;
       this.lead(whoOf(scene));
       for (const { puppet } of this.front) puppet.play(scene.record ? "record" : "bow");
-    } else this.lead(scene.who);
+    } else {
+      // Whoever had the turn before may still be in front of the curtain.
+      if (scene.at === "closed" && scene.gone) this.inFront = false;
+      this.lead(scene.who);
+    }
     if (this.still) this.pose();
     this.changed();
   }

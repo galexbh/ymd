@@ -269,7 +269,9 @@ export function Performance({
     ? { at: "results", first, record: false }
     : phase === "next"
       ? { at: "turn", who }
-      : { at: !here || ["gone", "opening", "failed"].includes(phase) ? "closed" : "song", who };
+      : phase === "gone"
+        ? { at: "closed", who, gone: true }
+        : { at: !here || phase === "opening" || phase === "failed" ? "closed" : "song", who };
   const streak = useStreak(player);
   const isOpen = here && !!state && state.phase !== "loading";
   /** While whoever has the turn is gone, and until their song is open again: what there was. */

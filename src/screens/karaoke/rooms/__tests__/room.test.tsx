@@ -359,6 +359,29 @@ describe("the room of who opened it", () => {
     expect(names()).toEqual(["Ana", "Sam"]);
   });
 
+  it("can put out who the server lost, and has the door open for the others", async () => {
+    const { others, people, asked } = await readyRoom(7);
+    expect(none("Copiar invitación")).toBe(true);
+    press("Empezar");
+    await wait(300);
+    // Without the song at hand they are seen in the wings.
+    await others((rooms) => [rooms.copy(0, { kind: "missing" }), rooms.forgets()]);
+    expect(names()).toHaveLength(8);
+    expect(line()[1]).toContain("Sin conexión 2:00");
+    expect(button("Copiar invitación")).toBeEnabled();
+    choose("Sam", /^Sacar de la sala/);
+    await wait();
+    expect(asked("room_put_out")).toEqual([{ id: 257 }]);
+    expect(names()).not.toContain("Sam");
+    expect(people()).toHaveLength(7);
+    await others((rooms) => rooms.knock());
+    press("Dejar entrar a Luis");
+    await wait(300);
+    expect(people().filter((one) => one.name === "Luis")).toHaveLength(1);
+    expect(names()[1]).toBe("Luis");
+    expect(line()[1]).not.toContain("Sin conexión");
+  });
+
   it("asks before closing, because it is over for everybody", async () => {
     const { be } = await enterRoom();
     press("Cerrar la sala");
@@ -582,6 +605,58 @@ describe("the room for who came", () => {
     expect(desk()).toHaveTextContent(/Canta Ana: [\d\s]+ puntos\./);
     expect(line()[0]).toContain("Canta ahora");
     expect(button("Descargar y preparar")).toBeEnabled();
+  });
+
+  it("says who is waited for, if it has no copy, and until when", async () => {
+    const { others } = await enterRoom({ host: false });
+    await others((rooms) => rooms.hostSong());
+    await wait(500);
+    await others((rooms) => [rooms.hostTurns([2, 0]), rooms.hostStart(), rooms.begin()]);
+    expect(aloud()).toBe("Canta Sam");
+    await others((rooms) => rooms.loses(2));
+    expect(desk()).toHaveTextContent("Sam perdió la conexión. Se le guarda el lugar 2:00.");
+    expect(aloud()).toBe("Sam perdió la conexión");
+    // Whoever sings now is who matters.
+    await others((rooms) => [rooms.returns(2), rooms.loses(0)]);
+    expect(desk()).toHaveTextContent("Le toca a Sam.");
+    await others((rooms) => rooms.passes());
+    expect(desk()).toHaveTextContent("Ana perdió la conexión. La sala espera 2:00.");
+  });
+
+  it("shows those who the server lost with the others, though they are more than eight", async () => {
+    const { others, people } = await enterRoom({ host: false });
+    await others((rooms) => rooms.hostSong());
+    await wait(500);
+    const lost = ["Rafa", "Tere", "Paco", "Lola", "Hugo", "Nico", "Iker"].map((name, i) => ({
+      ...people()[2],
+      ...{ id: 256 + i, name, awayUntil: Date.now() + 1000 * (60 + i) },
+    }));
+    const turns = lost.map(({ id, name, character }) => ({
+      ...{ turn: id, who: id, name, character },
+      ...{ state: "next" as const, score: null },
+    }));
+    await others((rooms) => {
+      for (let i = 0; i < 5; i++) rooms.enter();
+      rooms.finds({ people: [...people(), ...lost], turns, playing: true });
+    });
+    expect(names()).toHaveLength(15);
+    expect(names().slice(0, 8)).toEqual([...lost.map((one) => one.name), "Ana"]);
+    expect(line()[0]).toContain("Sin conexión 1:00");
+    expect(line()[6]).toContain("Sin conexión 1:06");
+    const list = screen.getByRole("list", { name: /^En la sala/ });
+    expect(list).toHaveAttribute("data-crowd");
+    // Somebody is back, with another number, and there is one of them.
+    await others((rooms) =>
+      rooms.enter({ name: "Tere", character: turns[1].character, sings: [] }),
+    );
+    expect(names()).toHaveLength(15);
+    expect(names().filter((one) => one === "Tere")).toHaveLength(1);
+    expect(names()[1]).toBe("Tere");
+    expect(line()[1]).not.toContain("Sin conexión");
+    // In Karaoke there are the faces of those who are there.
+    press("Karaoke");
+    const faces = within(screen.getByRole("region", { name: "La sala" })).getAllByRole("listitem");
+    expect(faces).toHaveLength(9);
   });
 
   it("waits for who opened it", async () => {

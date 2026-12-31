@@ -277,6 +277,42 @@ test("eight say how they are with whole words, in the smallest window", async ({
   expect(cut).toEqual([]);
 });
 
+test("those who the server lost fit next to eight others, in the smallest window", async ({
+  page,
+  app,
+}) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await room(page, app, { host: false });
+  await mock(page, (be) => {
+    be.rooms.hostSong();
+    for (let i = 0; i < 5; i++) be.rooms.enter();
+    const { people } = be.snapshot().rooms.room;
+    const lost = ["Marisol", "Eva", "Rafa", "Tere", "Paco", "Lola", "Iker"].map((name, i) => ({
+      ...people[0],
+      ...{ id: 256 + i, name, awayUntil: Date.now() + 100_000 },
+    }));
+    const turns = lost.map(({ id, name }) => ({
+      ...{ turn: id, who: id, name, character: null, state: "next", score: null },
+    }));
+    be.rooms.finds({ people: [...people, ...lost], turns, playing: true });
+  });
+  const cards = page.getByRole("list", { name: /^En la sala/ }).getByRole("listitem");
+  await expect(cards).toHaveCount(15);
+  await expect(cards.first()).toContainText("Sin conexión");
+  await fits(page);
+  const seen = await cards.evaluateAll((all) =>
+    all.slice(0, 7).map((one) => {
+      const right = one.firstElementChild!.getBoundingClientRect().right;
+      const [name, time] = ["b", "[aria-hidden]:not(svg)"].map((el) => one.querySelector(el)!);
+      const at = time.getBoundingClientRect();
+      // Only of a long name something is missing, and never of how long they are waited for.
+      const whole = name.scrollWidth <= name.clientWidth || name.textContent.length > 5;
+      return whole && at.width > 15 && at.right <= right;
+    }),
+  );
+  expect(seen).toEqual(Array(7).fill(true));
+});
+
 test("in English too, what is under the stage is one line with eight", async ({ page, app }) => {
   await page.setViewportSize({ width: 880, height: 560 });
   await room(page, app);

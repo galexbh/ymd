@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { Room, RoomCharacter, RoomKnock, RoomPerson } from "../../../../ipc/types";
 import { INCLUDED, type Performer } from "../../../../store/characters";
-import { isComplete, isReady, lineOf, moved, performerOf, sceneOf, strangersOf } from "../people";
+import {
+  hasRoom,
+  isComplete,
+  isReady,
+  lineOf,
+  moved,
+  performerOf,
+  sceneOf,
+  strangersOf,
+} from "../people";
 
 const person = (id: number, more: Partial<RoomPerson> = {}): RoomPerson => ({
   ...{ id, name: `P${id}`, character: { id: "kiri", version: 0 } },
@@ -54,6 +63,16 @@ describe("their characters", () => {
     people[3].character = { id: "sol-12", version: 1 };
     expect(ids(strangersOf(people, [mine]))).toEqual([2, 3]);
   });
+});
+
+it("has room for others until eight are in it, without those who the server lost", () => {
+  const [seven, lost] = [0, 256].map((from) =>
+    Array.from({ length: 7 }, (_, i) => person(from + i)),
+  );
+  const [there, full] = [room([...seven, ...lost]), room([...seven, person(7), ...lost])];
+  expect([there, full].map(hasRoom)).toEqual([true, false]);
+  const door = (one: Room) => sceneOf({ ...one, song: null }, one.people, []).door;
+  expect([there, full].map(door)).toEqual(["open", "shut"]);
 });
 
 describe("what is seen of it", () => {

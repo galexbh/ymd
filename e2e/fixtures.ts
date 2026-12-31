@@ -45,7 +45,10 @@ export async function openApp(page: Page, opts: OpenOptions = {}): Promise<void>
 }
 
 interface Mock {
-  snapshot: () => { karaoke: { sing: { runId: string } } };
+  snapshot: () => {
+    karaoke: { sing: { runId: string } };
+    rooms: { room: { people: { id: number; name: string }[] } };
+  };
   karaoke: {
     handle: (command: string, args: object) => unknown;
     setPerson: (person: { sings: string[] }) => void;
@@ -87,6 +90,7 @@ interface MockRooms {
   lose: () => void;
   recover: () => void;
   forgets: () => void;
+  finds: (change: object) => void;
   out: (why: string, until?: number | null) => void;
   letIn: () => void;
   hostSong: (title?: string | null, gettable?: boolean) => void;
