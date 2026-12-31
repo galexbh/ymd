@@ -9,6 +9,7 @@ import type { SingOrder } from "../../../../ipc/types";
 import type { Performer } from "../../../../store/characters";
 import { useNav } from "../../../../store/nav";
 import { lagOf, useSinging } from "../../../../store/singing";
+import { Show } from "../../stage/show";
 import { performerOf } from "../people";
 import {
   button,
@@ -779,6 +780,35 @@ describe("the results", () => {
     expect(rows()[0]).toMatch(/^1Luis/);
     expect(rows()[1]).toMatch(/^2Sam/);
     expect(button("Otra canción")).toHaveFocus();
+  });
+
+  it("give the same place to those who are even, and nobody wins", async () => {
+    const goes = vi.spyOn(Show.prototype, "go");
+    const room = await enterRoom();
+    const who = [
+      ["Eva", "good"],
+      ["Luis", "perfect"],
+      ["Sam", "perfect"],
+    ] as const;
+    await room.others((rooms) =>
+      who.map(([name, sings]) => rooms.enter({ name, character: null, sings: [sings] })),
+    );
+    await withSong(room);
+    press("Empezar");
+    await wait(300);
+    press("Paso esta vez");
+    await wait(100);
+    for (const _ of who) {
+      await room.others((rooms) => [rooms.begin(), rooms.finish()]);
+      await wait(100);
+    }
+    expect(rows()[0]).toMatch(/^1Luis/);
+    expect(rows()[1]).toMatch(/^1Sam/);
+    expect(rows()[2]).toMatch(/^3Eva/);
+    expect(sheet()).toHaveAccessibleDescription(/^Hay empate 1\s?Luis.* 1\s?Sam.* 3\s?Eva/);
+    // Nor over the stage, nor on it.
+    expect(screen.getByRole("banner")).toHaveTextContent(/^Luis y Sam/);
+    expect(goes).toHaveBeenLastCalledWith({ at: "results", first: [2, 3], record: false });
   });
 
   it("go away to choose another song", async () => {

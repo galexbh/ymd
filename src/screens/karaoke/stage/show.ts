@@ -1,7 +1,7 @@
 // What happens on the stage: who is on it, the lights, the curtain and what blooms. It hears how the
 // song goes and answers with what to draw. It gives no orders to anybody and counts no points.
 import type { KaraokePulse } from "../../../ipc/types";
-import type { Spot, Layout } from "./layout";
+import { evenIn, type Even, type Layout, type Spot } from "./layout";
 import { clamp, mix, toward } from "./motion";
 import { STILL, flashes, glowAt, grooveAt, idle, type Groove } from "./pulse";
 import { Puppet } from "./puppet";
@@ -14,7 +14,11 @@ export type Scene =
   | { at: "song"; who: number }
   /** one leaves and `who` is next */
   | { at: "turn"; who: number }
-  | { at: "results"; who: number; record: boolean };
+  /** the one who won, or everybody who shares the first place */
+  | { at: "results"; first: number[]; record: boolean };
+
+/** The one who has the stage in a scene. */
+const whoOf = (scene: Scene) => (scene.at === "results" ? (scene.first[0] ?? 0) : scene.who);
 
 /** What the stage hears of the song at a moment. */
 export interface Moment {
@@ -54,6 +58,8 @@ const PETALS = 22;
 /** Out of sight, at the left. */
 const OUTSIDE = -0.12;
 
+const partOf = ({ x, y, h }: Spot, to: Layout): Spot => ({ x: x / to.w, y: y / to.h, h: h / to.h });
+
 export class Show {
   /** from 0 to 1: the lights, what blooms, and how closed the curtain is */
   lights = 0;
@@ -64,6 +70,8 @@ export class Show {
   /** from side to side, for what hangs */
   sway = 0;
   scene: Scene = { at: "closed", who: 0 };
+  /** the seats of those who are even at the end: all of them have the stage; nobody, if one won */
+  even: number[] = [];
   /** the one who has the stage: in a turn, the one who sang until the curtain closes */
   leading = 0;
   /** the leading one is in front of the curtain */
@@ -98,6 +106,15 @@ export class Show {
     return !this.still && this.left > 0;
   }
 
+  /** Who has the stage and its light. */
+  get front(): Actor[] {
+    return this.actors.filter(({ seat }) => this.leads(seat));
+  }
+
+  private leads(seat: number): boolean {
+    return this.even.length > 0 ? this.even.includes(seat) : seat === this.leading;
+  }
+
   get lit(): boolean {
     return this.scene.at === "results" || this.streak.count >= LIGHTS_AT;
   }
@@ -115,6 +132,7 @@ export class Show {
   go(scene: Scene): void {
     const before = this.scene;
     this.scene = scene;
+    this.even = scene.at === "results" && scene.first.length > 1 ? scene.first : [];
     this.since = 0;
     this.left = scene.at === "turn" || scene.at === "results" ? LINGER_S : SETTLE_S;
     if (scene.at === "turn" && before.at === "song") {
@@ -123,9 +141,9 @@ export class Show {
     } else if (scene.at === "turn") this.enter(scene.who);
     else if (scene.at === "results") {
       this.inFront = false;
-      this.lead(scene.who);
-      this.puppet(scene.who)?.play(scene.record ? "record" : "bow");
-    } else if (this.leading !== scene.who) this.lead(scene.who);
+      this.lead(whoOf(scene));
+      for (const { puppet } of this.front) puppet.play(scene.record ? "record" : "bow");
+    } else this.lead(scene.who);
     if (this.still) this.pose();
     this.changed();
   }
@@ -203,7 +221,7 @@ export class Show {
 
   private lead(who: number): void {
     this.leading = who;
-    this.actors.forEach(({ puppet, seat }) => puppet.lead(seat === who));
+    this.actors.forEach(({ puppet, seat }) => puppet.lead(this.leads(seat)));
   }
 
   /** Comes from the side, in front of the curtain. */
@@ -218,8 +236,9 @@ export class Show {
   }
 
   private spotOf({ seat, spot: now }: Actor): Spot {
-    const { layout } = this;
+    const { layout, even } = this;
     if (!layout) return now;
+    if (even.length > 0) return this.share(evenIn(layout, even.length), seat, layout);
     const results = this.scene.at === "results";
     let spot = results ? layout.winner : layout.lead;
     if (seat !== this.leading) {
@@ -228,7 +247,15 @@ export class Show {
       const place = ((seat - this.leading + cast) % cast) - 1;
       spot = (results ? layout.others : layout.waiting)[place] ?? spot;
     }
-    return { x: spot.x / layout.w, y: spot.y / layout.h, h: spot.h / layout.h };
+    return partOf(spot, layout);
+  }
+
+  /** Those who are even in front, in the order in which they sang, and the others behind. */
+  private share({ front, behind }: Even, seat: number, layout: Layout): Spot {
+    const all = this.leads(seat) ? front : behind;
+    const same = this.actors.filter((one) => this.leads(one.seat) === this.leads(seat));
+    const place = same.findIndex((one) => one.seat === seat);
+    return partOf(all[place] ?? layout.winner, layout);
   }
 
   private walk(actor: Actor, seconds: number): void {
@@ -260,14 +287,14 @@ export class Show {
 
   /** The picture of a scene, for who asked for less motion. */
   private pose(): void {
-    const { at, who } = this.scene;
-    this.lead(who);
+    const { at } = this.scene;
+    this.lead(whoOf(this.scene));
     this.inFront = at === "turn";
     this.curtain = Number(at === "turn" || at === "closed");
     this.lights = Number(this.lit);
     this.bloom = Number(this.blooms);
     for (const { puppet, seat } of this.actors) {
-      puppet.freeze(seat === who && at !== "song" ? 1 : 0);
+      puppet.freeze(this.leads(seat) && at !== "song" ? 1 : 0);
     }
     this.place();
   }

@@ -165,15 +165,23 @@ describe("the turns", () => {
   });
 
   it("nobody wins when they are even", async () => {
-    const { be } = await sing(["Ana", "Luis"]);
+    const { be } = await sing(["Sam", "Ana", "Luis"], ({ karaoke }) =>
+      karaoke.setPerson({ sings: ["almost"] }),
+    );
     await toTheEnd(be);
-    press("Empezar");
-    await wait(OPENS);
-    await toTheEnd(be);
+    be.karaoke.setPerson({ sings: ["perfect", "good", "almost"] });
+    for (let i = 0; i < 2; i++) {
+      press("Empezar");
+      await wait(OPENS);
+      await toTheEnd(be);
+    }
     const results = screen.getByRole("group", { name: "Resultados" });
     expect(results).toHaveTextContent("Hay empate");
+    const rows = within(results).getAllByRole("listitem");
+    expect(rows.map((one) => one.querySelector("b")!.textContent)).toEqual(["Ana", "Luis", "Sam"]);
+    expect(rows.map((one) => one.getAttribute("value"))).toEqual(["1", "1", "3"]);
     // With the focus on a button, this is what a screen reader says.
-    expect(results).toHaveAccessibleDescription(/^Hay empate Ana\s*8\s348/);
+    expect(results).toHaveAccessibleDescription(/^Hay empate Ana\s*7\s477/);
   });
 
   it("a turn can be skipped, also the last one", async () => {

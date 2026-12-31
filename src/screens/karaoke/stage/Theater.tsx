@@ -63,12 +63,9 @@ export function Theater({
   const slow = useRef(onSlow);
   useEffect(() => void (slow.current = onSlow), [onSlow]);
 
-  const { at, who } = scene;
-  const record = scene.at === "results" && scene.record;
-  useEffect(
-    () => show.go(at === "results" ? { at, who, record } : { at, who }),
-    [show, at, who, record],
-  );
+  // The same scene is another object each time.
+  const now = JSON.stringify(scene);
+  useEffect(() => show.go(JSON.parse(now) as Scene), [show, now]);
   useEffect(() => show.went(streak), [show, streak]);
   useEffect(() => {
     if (pulse) show.hear(pulse);
@@ -128,7 +125,7 @@ export function Theater({
   }, [pictures, poster, singer, show, notes, pace, alone]);
 
   return (
-    <div className={s.theater} data-testid="stage" data-scene={at} data-decor={decor}>
+    <div className={s.theater} data-testid="stage" data-scene={scene.at} data-decor={decor}>
       <canvas ref={canvas} className={s.canvas} aria-hidden="true" />
       {!alone && scene.at !== "turn" && scene.at !== "results" && (
         <div className={s.notes} style={box ? place(box) : undefined}>

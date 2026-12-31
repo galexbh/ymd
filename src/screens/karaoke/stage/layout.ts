@@ -45,6 +45,30 @@ const ROOMY = 330;
 
 const spots = (xs: number[], y: number, h: number): Spot[] => xs.map((x) => ({ x, y, h }));
 
+/** Where those who are even at the end stand, all as big as each other, and the others behind. */
+export interface Even {
+  front: Spot[];
+  behind: Spot[];
+}
+
+/** By how many are even, in parts of the width: the results take the other half. */
+const EVEN: Record<number, [front: number[], behind: number[]]> = {
+  2: [
+    [0.135, 0.33],
+    [0.2325, 0.43],
+  ],
+  3: [[0.095, 0.245, 0.395], [0.17]],
+  4: [[0.08, 0.193, 0.306, 0.419], []],
+};
+
+export function evenIn({ w, lead }: Layout, count: number): Even {
+  const [front, behind] = EVEN[count] ?? EVEN[4];
+  // Each one fits before the next.
+  const h = Math.min(lead.h, ((front[1] - front[0]) * w) / (REACH.left + REACH.right));
+  const row = (xs: number[], y: number, h: number) => xs.map((x) => ({ x: x * w, y, h }));
+  return { front: row(front, lead.y, h), behind: row(behind, lead.y - 10, h * 0.62) };
+}
+
 /** A smaller stage, for one character and nothing else. */
 export function aloneIn(w: number, h: number): Layout {
   const whole = layoutOf(w, h, 0);

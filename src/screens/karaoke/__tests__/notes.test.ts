@@ -15,7 +15,7 @@ import {
 } from "../notes";
 import { paint, type Inks } from "../paint";
 import { formatPoints } from "../points";
-import { lead, ranking } from "../ranking";
+import { firstOf, lead, ranking } from "../ranking";
 
 const note = (start: number, end: number, pitch: number | null): KaraokeNote => ({
   start,
@@ -175,7 +175,32 @@ describe("the points", () => {
     expect(lead(ranked)).toBe(1200);
     expect(lead(ranking(["Ana", "Luis"], [take(10), take(10)]))).toBe(0);
     expect(lead(ranking(["Ana"], [take(10)]))).toBeNull();
-    // With the same points, whoever sang before.
-    expect(ranking(["Ana", "Luis"], [take(10), take(10)])[0].name).toBe("Ana");
+  });
+
+  it("give the same place to those who are even, and the next one goes after them all", () => {
+    const places = (...points: (number | null)[]) =>
+      ranking(
+        ["Ana", "Luis", "Sam", "Noa"],
+        points.map((n) => (n === null ? null : { points: n, hits: 50, best: null, record: false })),
+      ).map((one) => `${one.place} ${one.name}`);
+    expect(places(10, 10, 5)).toEqual(["1 Ana", "1 Luis", "3 Sam"]);
+    expect(places(5, 10, 10)).toEqual(["1 Luis", "1 Sam", "3 Ana"]);
+    expect(places(8, 5, 9, 8)).toEqual(["1 Sam", "2 Ana", "2 Noa", "4 Luis"]);
+    expect(places(7, null, 7, 7)).toEqual(["1 Ana", "1 Sam", "1 Noa"]);
+    expect(places(9, 8, 7, 6)).toEqual(["1 Ana", "2 Luis", "3 Sam", "4 Noa"]);
+    expect(places(0)).toEqual(["1 Ana"]);
+  });
+
+  it("say who is first, or who shares it", () => {
+    const first = (...points: number[]) =>
+      firstOf(
+        ranking(
+          ["Ana", "Luis", "Sam"],
+          points.map((n) => ({ points: n, hits: 50, best: null, record: false })),
+        ),
+      ).map((one) => one.seat);
+    expect(first(5, 9, 9)).toEqual([1, 2]);
+    expect(first(5, 9, 5)).toEqual([1]);
+    expect(first()).toEqual([]);
   });
 });

@@ -20,7 +20,7 @@ import { Head, Level, Lyrics, Sync, Volume } from "./parts";
 import { Sheet } from "./Sheet";
 import { mixOf, phaseOf, type Singer } from "./singer";
 import { NextTurn, Results } from "./Turns";
-import { ranking, type Take } from "./ranking";
+import { firstOf, ranking, type Take } from "./ranking";
 import type { Scene } from "./stage/show";
 import { Theater } from "./stage/Theater";
 import { useStage } from "./stage/useStage";
@@ -146,9 +146,10 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
   }, [phase, singer]);
 
   const noMicrophone = why === "microphone" || why === "permission";
-  const best = phase === "over" && next === undefined ? ranking(cast, done)[0] : undefined;
+  const first = phase === "over" && next === undefined ? firstOf(ranking(cast, done)) : [];
+  const [best] = first;
   const scene: Scene = best
-    ? { at: "results", who: best.seat, record: best.record }
+    ? { at: "results", first: first.map((one) => one.seat), record: best.record }
     : phase === "over"
       ? { at: "turn", who: next === undefined ? takes.length : done.length }
       : { at: phase === "opening" || phase === "failed" ? "closed" : "song", who: takes.length };

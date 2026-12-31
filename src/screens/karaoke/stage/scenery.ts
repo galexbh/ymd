@@ -149,7 +149,8 @@ export class Scenery {
       x.restore();
     });
     const poster = show.scene.at === "results" ? to.posterAtEnd : to.poster;
-    if (this.poster && poster) {
+    // Those who are even need its room.
+    if (this.poster && poster && show.even.length === 0) {
       x.save();
       x.translate(poster.x + poster.w / 2, poster.y + poster.h / 2);
       x.rotate(0.05);

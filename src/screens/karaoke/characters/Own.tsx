@@ -206,7 +206,7 @@ function Trying({ still }: { still: boolean }) {
         notes={PRETEND_NOTES}
         pulse={PRETEND_PULSE}
         cast={CAST}
-        scene={over ? { at: "results", who: 0, record: false } : { at: "song", who: 0 }}
+        scene={over ? { at: "results", first: [0], record: false } : { at: "song", who: 0 }}
         streak={streak}
         cover={null}
         decor={decor}
