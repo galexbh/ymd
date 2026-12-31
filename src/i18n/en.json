@@ -1066,6 +1066,18 @@
       "retry": "Try again",
       "without": "Go on without it"
     },
+    "key": {
+      "label": "Key",
+      "lower": "Lower the key",
+      "higher": "Raise the key",
+      "none": "Original",
+      "down_one": "{{count}} semitone lower",
+      "down_other": "{{count}} semitones lower",
+      "up_one": "{{count}} semitone higher",
+      "up_other": "{{count}} semitones higher",
+      "hint": "Lower or higher, at the same speed.",
+      "unsaved": "The key wasn’t saved"
+    },
     "bestMark": "best score {{points}}",
     "before": {
       "title": "Before singing",

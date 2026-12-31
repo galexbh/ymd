@@ -7,6 +7,7 @@ import { api } from "../../../../ipc/commands";
 import { ROOM_PEOPLE } from "../../../../ipc/mock/rooms";
 import type { RoomTurn, SingOrder } from "../../../../ipc/types";
 import type { Performer } from "../../../../store/characters";
+import { useKaraoke } from "../../../../store/karaoke";
 import { useNav } from "../../../../store/nav";
 import { lagOf, useSinging } from "../../../../store/singing";
 import { Show } from "../../stage/show";
@@ -112,6 +113,30 @@ describe("the own turn", () => {
     press("Otra vez");
     await wait(300);
     expect(sheet()).toHaveTextContent("Abres tú. Cuando empieces, los demás te oyen.");
+  });
+
+  it("is in the key of the song, even if it was given another one", async () => {
+    const room = await enterRoom();
+    const { itemId } = useKaraoke.getState().songs!.find((one) => one.title.includes("papel"))!;
+    const change = api.karaokeSetKey(itemId, -3);
+    await wait(100);
+    await change;
+    await room.others((rooms) => rooms.enter());
+    await withSong(room);
+    expect(screen.queryByRole("group", { name: "Tono" })).toBeNull();
+    press("Empezar");
+    await wait(300);
+    press("Empezar");
+    await wait(OPENS);
+    expect(phase()).toBe("playing");
+    expect(room.be.snapshot().karaoke.sounds).toBe(0);
+    expect(screen.getByRole("group", { name: "Momento de la letra" })).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Tono" })).toBeNull();
+    // Nor while it is sung.
+    const again = api.karaokeSetKey(itemId, 2);
+    await wait(100);
+    await again;
+    expect(room.be.snapshot().karaoke.sounds).toBe(0);
   });
 
   it("can be sung without being heard", async () => {

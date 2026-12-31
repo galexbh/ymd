@@ -15,6 +15,7 @@ import { useNav } from "../../store/nav";
 import { delayOf, lagOf, turnOf, useSinging } from "../../store/singing";
 import { Button, ErrorNotice, Icon, type NoticeAction } from "../../ui";
 import { useErrorFixes } from "../shared/errorFixes";
+import { KeyStep } from "./KeyStep";
 import { NotesBoard } from "./NotesBoard";
 import { Head, Level, Lyrics, Sync, Volume, WholeScreen } from "./parts";
 import { Sheet } from "./Sheet";
@@ -317,6 +318,7 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
         )}
         <div className={s.mix}>
           <Sync />
+          <KeyStep song={song} look="bar" />
           <Volumes singer={singer} hasVoice={hasVoice} />
         </div>
         <WholeScreen whole={whole} onToggle={toggle} />

@@ -41,6 +41,9 @@ interface KaraokeState {
   asked: Record<number, KaraokePrepRequest>;
   /** lines that were changed and not saved, by catalog entry */
   edits: Record<number, EditedLine[]>;
+  /** The key of the songs that were given another one since ymd is open, by catalog entry. It is
+   * there before it is saved, and the list of songs can be older: see `keyOf`. */
+  keys: Record<number, number>;
   /** from 0 to 1, for as long as ymd is open */
   volume: { music: number; voice: number };
   loadSongs: () => Promise<void>;
@@ -58,12 +61,25 @@ interface KaraokeState {
   /** Deletes what was prepared. The song stays in the catalog. */
   remove: (itemId: number) => Promise<void>;
   setEdits: (itemId: number, lines: EditedLine[] | null) => void;
+  /** Of several in a row, the last one is what stays. It rejects if that one can't be saved, and the
+   * song has again the last one that was. */
+  setKey: (song: Keyed, key: number) => Promise<void>;
   apply: (run: KaraokePrep) => void;
   load: () => Promise<void>;
 }
 
+type Keyed = Pick<KaraokeSong, "itemId" | "key">;
+
+/** How many semitones lower or higher than the original a song sounds. */
+export const keyOf =
+  ({ itemId, key }: Keyed) =>
+  ({ keys }: Pick<KaraokeState, "keys">) =>
+    keys[itemId] ?? key;
+
 /** Catalog entries whose add-ons are installed without asking again. */
 const agreed = new Set<number>();
+/** Those whose key is being saved. */
+const saving = new Set<number>();
 
 const MISSING: ErrorCode[] = ["karaoke_missing", "separator_missing", "transcriber_missing"];
 export const isMissing = (run: KaraokePrep) => !!run.error && MISSING.includes(run.error.code);
@@ -99,6 +115,7 @@ export const useKaraoke = create<KaraokeState>((set, get) => ({
   waiting: {},
   asked: {},
   edits: {},
+  keys: {},
   volume: { music: 0.8, voice: 0.2 },
 
   loadSongs: async () => {
@@ -164,12 +181,38 @@ export const useKaraoke = create<KaraokeState>((set, get) => ({
     set({
       songs: get().songs?.filter((song) => song.itemId !== itemId) ?? null,
       edits: without(get().edits, itemId),
+      keys: without(get().keys, itemId),
     });
   },
 
   setEdits: (itemId, lines) => {
     const edits = without(get().edits, itemId);
     set({ edits: lines ? { ...edits, [itemId]: lines } : edits });
+  },
+
+  setKey: async (song, key) => {
+    const { itemId } = song;
+    const wanted = (): number | undefined => get().keys[itemId];
+    const show = (shown: number) => set({ keys: { ...get().keys, [itemId]: shown } });
+    let saved = keyOf(song)(get());
+    show(key);
+    // Whoever saves the one before goes on with this one: two at once could end up the other way round.
+    if (saving.has(itemId)) return;
+    saving.add(itemId);
+    try {
+      for (let next = wanted(); next !== undefined && next !== saved; next = wanted()) {
+        try {
+          await api.karaokeSetKey(itemId, next);
+          saved = next;
+        } catch (e) {
+          if (wanted() !== next) continue;
+          show(saved);
+          throw e;
+        }
+      }
+    } finally {
+      saving.delete(itemId);
+    }
   },
 
   apply: (run) => {
@@ -211,6 +254,7 @@ export async function connectKaraoke(): Promise<() => void> {
 export function resetKaraokeStore() {
   listeners.clear();
   agreed.clear();
+  saving.clear();
   reads++;
   useKaraoke.setState({
     songs: null,
@@ -219,6 +263,7 @@ export function resetKaraokeStore() {
     waiting: {},
     asked: {},
     edits: {},
+    keys: {},
     volume: { music: 0.8, voice: 0.2 },
   });
 }

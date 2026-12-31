@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { calls, renderApp, type Harness } from "../../../app/__tests__/harness";
 import { api } from "../../../ipc/commands";
 import type { MockBackendOptions } from "../../../ipc/mock";
-import type { SingOrder, SingRequest } from "../../../ipc/types";
+import type { KaraokeSong, SingOrder, SingRequest } from "../../../ipc/types";
+import { useKaraoke } from "../../../store/karaoke";
 import { useNav } from "../../../store/nav";
 import { useSinging } from "../../../store/singing";
 
@@ -48,6 +49,8 @@ async function before(
 const names = () =>
   screen.getAllByRole("textbox", { name: /^Nombre de quien canta/ }) as HTMLInputElement[];
 const microphone = () => screen.getByRole("combobox", { name: "Micrófono" });
+
+const tone = () => screen.getByTestId("song-key");
 
 describe("Antes de cantar", () => {
   it("says what the song is and the best marks", async () => {
@@ -358,5 +361,128 @@ describe("Probar retraso", () => {
     press("Hacer sonar los tonos");
     await tick(1000);
     expect(check()).toMatchObject({ kind: "delay" });
+  });
+});
+
+describe("the key", () => {
+  const lower = () => press("Bajar el tono");
+  const higher = () => press("Subir el tono");
+  const saved = (be: Harness["be"], title = "Taller Kirie - Noche de papel") =>
+    be.snapshot().karaoke.songs.find((song) => song.title === title)!.key;
+  const asked = (be: Harness["be"]) =>
+    calls(be, "karaoke_set_key").map((call) => call.args!.key as number);
+
+  it("goes a semitone at a time, says it with words, and is remembered", async () => {
+    const { be, tick } = await before();
+    const group = screen.getByRole("group", { name: "Tono" });
+    expect(within(group).getByRole("status")).toBe(tone());
+    expect(tone()).toHaveTextContent(/^Original$/);
+    lower();
+    expect(tone()).toHaveTextContent("1 semitono más bajo");
+    lower();
+    expect(tone()).toHaveTextContent("−2");
+    expect(tone()).toHaveTextContent("2 semitonos más bajo");
+    // What is only a sign is not for who listens.
+    expect(within(tone()).getByText("−2")).toHaveAttribute("aria-hidden", "true");
+    await tick(100);
+    expect(saved(be)).toBe(-2);
+    for (let i = 0; i < 3; i++) higher();
+    expect(tone()).toHaveTextContent("+1");
+    expect(tone()).toHaveTextContent("1 semitono más alto");
+    await tick(100);
+    expect(saved(be)).toBe(1);
+
+    press("Volver a Karaoke");
+    await tick(0);
+    fireEvent.click(screen.getByRole("button", { name: /^Taller Kirie/ }));
+    expect(tone()).toHaveTextContent("+1");
+    press("Volver a Karaoke");
+    await tick(0);
+    fireEvent.click(screen.getByRole("button", { name: /^Los de Abril/ }));
+    expect(tone()).toHaveTextContent(/^Original$/);
+  });
+
+  it("every tap counts, and only the last one stays", async () => {
+    const { be, tick } = await before();
+    for (let i = 0; i < 5; i++) lower();
+    expect(tone()).toHaveTextContent("−5");
+    await tick(200);
+    expect(tone()).toHaveTextContent("−5");
+    expect(saved(be)).toBe(-5);
+    // Those in between were never asked for.
+    expect(asked(be)).toEqual([-1, -5]);
+  });
+
+  it("stops at six without losing the focus", async () => {
+    const { be, user, tick } = await before();
+    const button = screen.getByRole("button", { name: "Subir el tono" });
+    button.focus();
+    for (let i = 0; i < 8; i++) await user.keyboard("{Enter}");
+    expect(tone()).toHaveTextContent("+6");
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Bajar el tono" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
+    await tick(200);
+    expect(saved(be)).toBe(6);
+    lower();
+    expect(button).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("goes back to what was saved, and says so without speaking of downloads", async () => {
+    const { be, tick } = await before();
+    lower();
+    await tick(100);
+    be.karaoke.setKeyFails("unknown");
+    lower();
+    lower();
+    expect(tone()).toHaveTextContent("−3");
+    await tick(100);
+    expect(tone()).toHaveTextContent("−1");
+    expect(saved(be)).toBe(-1);
+    expect(screen.getAllByText("No se guardó el tono")).toHaveLength(1);
+    expect(screen.getByText("Prueba otra vez en un momento.")).toBeInTheDocument();
+    expect(screen.queryByText(/descarga/)).toBeNull();
+    // Trying again takes what it said away.
+    be.karaoke.setKeyFails(null);
+    lower();
+    expect(screen.queryByText("No se guardó el tono")).toBeNull();
+    await tick(100);
+    expect(saved(be)).toBe(-2);
+  });
+
+  it("a list of songs that comes late does not bring the old one back", async () => {
+    const { tick } = await before();
+    let answer: (songs: KaraokeSong[]) => void = () => {};
+    const old = useKaraoke.getState().songs!;
+    vi.spyOn(api, "karaokeSongs").mockReturnValueOnce(new Promise((done) => (answer = done)));
+    const reading = useKaraoke.getState().loadSongs();
+    lower();
+    await tick(100);
+    await act(async () => {
+      answer(structuredClone(old));
+      await reading;
+    });
+    expect(tone()).toHaveTextContent("−1");
+  });
+
+  it("is also there without the original voice", async () => {
+    const { be, tick } = await before("Gato en Casa - Ventana al sur");
+    higher();
+    await tick(100);
+    expect(tone()).toHaveTextContent("+1");
+    expect(saved(be, "Gato en Casa - Ventana al sur")).toBe(1);
+  });
+
+  it("in English", async () => {
+    await before("Taller Kirie - Noche de papel", () => {}, {
+      settings: { language: "en" },
+    });
+    const group = screen.getByRole("group", { name: "Key" });
+    fireEvent.click(within(group).getByRole("button", { name: "Lower the key" }));
+    expect(tone()).toHaveTextContent("1 semitone lower");
+    fireEvent.click(within(group).getByRole("button", { name: "Lower the key" }));
+    expect(tone()).toHaveTextContent("2 semitones lower");
   });
 });

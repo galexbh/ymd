@@ -504,6 +504,26 @@
   align-items: center;
   margin-inline-start: auto;
 }
+/* What a room has not: with the key, everything has to be in one line at the usual size. */
+.foot:has(> .mix) .level {
+  width: 3.5rem;
+}
+.mix,
+.mix .volumes {
+  column-gap: clamp(var(--space-4), 1.75vw, var(--space-6));
+}
+.mix .sync {
+  gap: var(--space-1);
+}
+.mix .sync > span {
+  margin-inline-end: var(--space-1);
+}
+.mix .lag {
+  min-width: 5.75rem;
+}
+.mix .volume input {
+  width: clamp(5rem, 6.8vw, 7.5rem);
+}
 .sync {
   display: flex;
   align-items: center;
@@ -513,6 +533,12 @@
 }
 .lag {
   min-width: 6.5rem;
+  color: var(--sing-ink);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.keyValue {
+  min-width: 3.25rem;
   color: var(--sing-ink);
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -530,10 +556,10 @@
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease-standard);
 }
-.move:hover:not(:disabled) {
+.move:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--sing-control-hover);
 }
-.move:disabled {
+.move:is(:disabled, [aria-disabled="true"]) {
   color: var(--sing-muted);
   cursor: default;
 }

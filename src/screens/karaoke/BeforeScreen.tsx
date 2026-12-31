@@ -21,6 +21,7 @@ import { ScreenHeader } from "../shared/ScreenHeader";
 import screen from "../shared/screen.module.css";
 import { CharactersDialog } from "./characters/CharactersDialog";
 import { DelayDialog } from "./DelayDialog";
+import { KeyStep } from "./KeyStep";
 import { MicLevel } from "./MicLevel";
 import { formatPoints } from "./points";
 import { CharacterPick, StageChoice } from "./stage/Choices";
@@ -56,6 +57,7 @@ function Voiceless({ song }: { song: KaraokeSong }) {
           <Notice live={false} title={t("karaoke.before.voiceless.title")}>
             {t("karaoke.before.voiceless.body")}
           </Notice>
+          <Key song={song} />
           <div className={s.actions}>
             <Start />
           </div>
@@ -195,6 +197,7 @@ function Choosing({ song }: { song: KaraokeSong }) {
               </p>
             )}
           </div>
+          <Key song={song} />
           <Voice />
           <div className={s.actions}>
             <Start />
@@ -332,6 +335,18 @@ function Cast({ onPick }: { onPick: (seat: number) => void }) {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** For a voice that does not reach that high, or that low. */
+function Key({ song }: { song: KaraokeSong }) {
+  const { t } = useTranslation();
+  return (
+    <div className={s.field}>
+      <h2 className={s.label}>{t("karaoke.key.label")}</h2>
+      <KeyStep song={song} look="form" />
+      <p className={s.hint}>{t("karaoke.key.hint")}</p>
     </div>
   );
 }

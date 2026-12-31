@@ -211,6 +211,7 @@ A 6px track with a violet fill (gray when nothing is moving it) whose width is e
 - **Buttons** are pills: primary (one per view), secondary (translucent, outlined), ghost, and danger only in the confirmation of something irreversible. Inside an error notice the main action is secondary.
 - **Fields and selects** are pills too. In the counter the link field drops its outline, since the panel is its frame; the ring still shows on focus.
 - **Segmented control**: a well with one raised pill. Options may carry a count, which is part of their name.
+- **Stepper**: a value between a minus and a plus, in a well (**Tono**). At the end of the range the button is muted and keeps the focus.
 - **Menu**: hangs from a **⋯**, or from any button with a chevron when what it holds is worth a name (**Cantar en línea**). Each action may have a line with what it is for.
 - **Checkbox and playlist entries** always draw their mark. A selected entry gets a violet ring and a check.
 
@@ -236,6 +237,7 @@ The one screen that is not the app's world: the side panel goes away and the son
 - That colour and the bar above follow the song between two notices of the program: here time is what is shown, and it can be known. It is the exception to progress that is never estimated.
 - With reduced motion, words change whole and nothing slides, but the notes still come: they are the song. The tag of a line stays until the next one.
 - In the whole screen it is read from a sofa: the lyrics grow with the width, and the bar below and the cursor go away while nobody touches anything. The bar keeps its room, so nothing moves when it comes back, and its edge fades into the band before the lyrics.
+- The bar below has what is changed without stopping: the timing of the lyrics, the key and the volumes. It is one line at 1180px and two at 880px, whatever they say. Toasts come at the top, so that they cover none of it.
 
 #### The stage
 With a microphone, a theater of cut paper takes the upper part, and a character acts with who sings. It is the only thing in ymd that moves for the sake of it, so it has limits:
