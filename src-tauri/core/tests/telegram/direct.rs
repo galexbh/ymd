@@ -734,7 +734,11 @@ async fn the_data_are_in_no_trace() {
     // The file itself is not a trace.
     std::fs::remove_file(h.song("a.mp4")).unwrap();
     let traces = h.traces();
-    for secret in [ID, HASH, SECRET] {
+    for secret in [HASH, SECRET] {
         assert!(!traces.contains(secret), "{secret} is somewhere");
     }
+    // By itself: the numbers of the messages are long and random, and one of them can have these
+    // seven figures inside.
+    let mut numbers = traces.split(|c: char| !c.is_ascii_digit());
+    assert!(!numbers.any(|number| number == ID), "{ID} is somewhere");
 }
