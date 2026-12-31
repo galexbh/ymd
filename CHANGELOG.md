@@ -4,6 +4,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Telegram**: el botón **Video** ofrece también los preajustes de video que creaste en **Ajustes → Preajustes**, después de las calidades del sitio. Antes solo salían los de audio, en **Música**. Si uno no cabe por Telegram ni en su formato más ligero, no aparece.
+
 ## [0.22.1] - 2026-12-31
 
 ### Cambios

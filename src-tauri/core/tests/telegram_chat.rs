@@ -27,7 +27,7 @@ use ymd_core::history::History;
 use ymd_core::model::{
     CmdResult, DepId, EnqueueRequest, ErrorCode, HistoryItem, HistoryQuery, Job, JobId, JobStage,
     Language, ProbeResult, SeparateRequest, SeparationOutput, SeparationQuality, Settings,
-    SiteCredential, TelegramSend, TelegramStage, TelegramStatus,
+    SiteCredential, TelegramSend, TelegramStage, TelegramStatus, VideoContainer,
 };
 use ymd_core::paths::{exe_name, AppPaths};
 use ymd_core::separate::Separations;
@@ -908,6 +908,62 @@ async fn the_qualities_are_the_ones_there_are() {
     close(app).await;
 }
 
+/// The ones of the person's, that is. Those of ymd are the qualities.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_presets_of_video_come_after_the_qualities() {
+    let pc = Pc::new();
+    let own = |settings: &mut Settings| {
+        for (id, name, max_height, container) in [
+            ("custom-1", "Para la tele", Some(720), VideoContainer::Webm),
+            ("custom-2", "Todo", None, VideoContainer::Mkv),
+        ] {
+            let mut own = settings.presets[0].clone();
+            (own.id, own.name, own.builtin) = (id.into(), name.into(), false);
+            (own.video.max_height, own.video.container) = (max_height, container);
+            settings.presets.push(own);
+        }
+    };
+    let app = pc.linked_with(own).await;
+    pc.ana_says(&page("success/one"));
+    pc.gets(1).await;
+    pc.has_no_orders().await;
+    let home = pc.under(0);
+    let video = pc.opens(FILE, named(&home, "Video")).await;
+    // In MP4 the one of 720p is too large for a bot, but not in all the formats. The other one is
+    // too large in all of them.
+    let expected = [
+        vec!["480p · 36\u{a0}MB", "360p · 26\u{a0}MB"],
+        vec!["Para la tele"],
+        vec!["‹ Volver"],
+    ];
+    assert_eq!(texts(&video), expected);
+
+    assert_eq!(pc.opens(FILE, named(&video, "Para la tele")).await, home);
+    let name = "Fake Video (Para la tele, 720p).webm";
+    assert_eq!(pc.gets(2).await[1].1, name);
+    pc.has_no_orders().await;
+    let asked = pc.downloads().pop().unwrap();
+    let format = asked.iter().position(|arg| arg == "-f").unwrap();
+    assert_eq!(asked[format + 1], "bv*[height<=720]+ba/b[height<=720]");
+
+    // It can be the usual one.
+    pc.opens(901, named(&pc.under(1), "Pedir")).await;
+    let note = pc.server.asked_for("answerCallbackQuery").pop().unwrap();
+    let expected = "Listo: lo que pidas llegará en Para la tele.";
+    assert_eq!(note.what["text"], expected);
+    pc.ana_says(&page("success/two"));
+    assert_eq!(pc.gets(3).await[2].1, "Fake Video.webm");
+    assert_eq!(texts(&pc.under(2)), HOME);
+    pc.has_no_orders().await;
+
+    // With the data of an app, all of them fit.
+    app.telegram.set_api("7654321", API_HASH).await.unwrap();
+    let video = pc.opens(FILE, named(&home, "Video")).await;
+    let own = texts(&video)[2].clone();
+    assert_eq!(own, ["Para la tele", "Todo"]);
+    close(app).await;
+}
+
 /// The button was answered already, so it says it in the chat.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_site_that_does_not_answer_is_told() {
@@ -947,6 +1003,11 @@ async fn another_format_is_another_file() {
             own.audio.quality = quality.into();
             settings.presets.push(own);
         }
+        // It would have the name of the copy of that height.
+        let mut own = settings.presets[0].clone();
+        (own.id, own.name, own.builtin) = ("custom-3".into(), "!".into(), false);
+        own.video.max_height = Some(480);
+        settings.presets.push(own);
     };
     let app = pc.linked_with(more).await;
     // The recorded video is what the probe says there is at any link.
@@ -961,6 +1022,7 @@ async fn another_format_is_another_file() {
         ("Música", "Otra", "Fake Video (Otra, MP3 128k).mp3"),
         ("Video", "480p", "Fake Video (480p).mp4"),
         ("Video", "360p", "Fake Video (360p).mp4"),
+        ("Video", "!", "Fake Video (video 480p).mp4"),
     ] {
         let menu = pc.opens(FILE, named(&home, kind)).await;
         // It goes back by itself.
@@ -987,7 +1049,9 @@ async fn another_format_is_another_file() {
     let archived = |argv: &Vec<String>| argv.iter().any(|arg| arg == "--download-archive");
     let archived: Vec<_> = pc.downloads().iter().map(archived).collect();
     // The first time there is none yet.
-    assert_eq!(archived, [false, false, false, false, false, false, true]);
+    let last = archived.len() - 1;
+    let expected: Vec<_> = (0..=expected.len()).map(|n| n == last).collect();
+    assert_eq!(archived, expected);
     close(app).await;
 }
 

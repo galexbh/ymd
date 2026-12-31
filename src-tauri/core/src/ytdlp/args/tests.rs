@@ -476,22 +476,28 @@ fn a_smaller_copy_has_a_name_of_its_own() {
 #[test]
 fn each_format_has_a_name_of_its_own() {
     let w = windows();
-    let settings = crate::settings::defaults(Path::new("v"), Path::new("a"));
+    let mut settings = crate::settings::defaults(Path::new("v"), Path::new("a"));
+    let mut own = video("custom-1", Some(480), VideoContainer::Mkv);
+    own.builtin = false;
+    own.name = "Para la tele".into();
+    settings.presets.push(own);
     let argv = |id: &str| {
         let preset = crate::settings::preset(&settings, id).unwrap();
         let mut s = spec(&preset, &w, None, false, false, vec![]);
         s.filename_template = "%(title)s.%(ext)s";
         download_args(&s)
     };
-    let (usual, other) = (argv("mp3-320"), argv("other-mp3-320"));
-    let name = "%(title)s [%(id)s] (MP3 320k).%(ext)s";
-    assert!(other.iter().any(|arg| arg == name), "{other:?}");
-    // It is the same otherwise.
-    let rest = |argv: Vec<String>| -> Vec<String> {
-        let is_name = |arg: &String| arg.starts_with("%(title)s [");
-        argv.into_iter().filter(|arg| !is_name(arg)).collect()
-    };
-    assert_eq!(rest(usual), rest(other));
+    for (id, mark) in [("mp3-320", "MP3 320k"), ("custom-1", "Para la tele, 480p")] {
+        let (usual, other) = (argv(id), argv(&format!("other-{id}")));
+        let name = format!("%(title)s [%(id)s] ({mark}).%(ext)s");
+        assert!(other.contains(&name), "{other:?}");
+        // It is the same otherwise.
+        let rest = |argv: Vec<String>| -> Vec<String> {
+            let is_name = |arg: &String| arg.starts_with("%(title)s [");
+            argv.into_iter().filter(|arg| !is_name(arg)).collect()
+        };
+        assert_eq!(rest(usual), rest(other));
+    }
 }
 
 /// Most disks take names of 255 bytes, and a site takes longer ones for a playlist.
