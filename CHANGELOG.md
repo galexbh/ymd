@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-31
+
 ### Cambios
 
 - **Karaoke**: si cierras la ventana con tu sala en línea abierta, ymd pregunta si también la cierras. Antes solo se escondía en la bandeja, y la sala seguía abierta, gastando el tiempo gratis de tu cuenta de Cloudflare.
@@ -531,7 +533,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.22.1...HEAD
+[0.22.1]: https://github.com/Sakuori/ymd/releases/tag/v0.22.1
 [0.22.0]: https://github.com/Sakuori/ymd/releases/tag/v0.22.0
 [0.21.0]: https://github.com/Sakuori/ymd/releases/tag/v0.21.0
 [0.20.1]: https://github.com/Sakuori/ymd/releases/tag/v0.20.1
