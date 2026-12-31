@@ -681,10 +681,16 @@
     "add": {
       "action": "Agregar archivos",
       "drop": "Suelta para agregar al Catálogo",
+      "dropIn": "Suelta para agregar a «{{album}}»",
       "added_one": "{{count}} archivo agregado",
       "added_other": "{{count}} archivos agregados",
+      "addedTo_one": "{{count}} archivo agregado a «{{album}}»",
+      "addedTo_other": "{{count}} archivos agregados a «{{album}}»",
       "already_one": "Ya estaba en el catálogo",
       "already_other": "{{count}} archivos ya estaban en el catálogo",
+      "alreadyIn_one": "{{title}} está en «{{album}}».",
+      "alreadyIn_other": "Están en «{{album}}».",
+      "albumGone": "Lo que agregaste está en el catálogo.",
       "failed": "No se pudieron agregar los archivos",
       "refused_one": "No se agregó {{count}} archivo",
       "refused_other": "No se agregaron {{count}} archivos",
@@ -725,20 +731,33 @@
       "create": "Crear",
       "save": "Guardar",
       "created": "Álbum creado: {{name}}",
-      "how": "Agrega archivos desde el menú ⋯ de su fila.",
+      "how": "Agrega archivos con Seleccionar o desde el menú ⋯ de su fila.",
       "rename": "Cambiar nombre",
       "delete": "Borrar álbum",
       "add": "Agregar a un álbum",
       "remove": "Quitar de este álbum",
-      "stays": "El archivo no se mueve de su carpeta.",
+      "stays_one": "El archivo no se mueve de su carpeta.",
+      "stays_other": "Los archivos no se mueven de su carpeta.",
       "confirm": {
         "title": "¿Borrar «{{name}}»?",
         "body": "Sus archivos se quedan en el catálogo y en tus carpetas."
       },
       "empty": {
         "title": "Este álbum está vacío",
-        "body": "Agrega archivos desde el menú ⋯ de su fila en el catálogo."
+        "body": "Agrega archivos desde el catálogo, con Seleccionar o el menú ⋯ de su fila."
       }
+    },
+    "select": {
+      "action": "Seleccionar",
+      "label": "Selección",
+      "named": "Seleccionar {{title}}",
+      "count_one": "{{count}} seleccionado",
+      "count_other": "{{count}} seleccionados",
+      "full": "{{count}} seleccionados. No caben más.",
+      "saved_one": "Álbumes de {{count}} archivo guardados",
+      "saved_other": "Álbumes de {{count}} archivos guardados",
+      "removed_one": "{{count}} archivo quitado de «{{album}}»",
+      "removed_other": "{{count}} archivos quitados de «{{album}}»"
     },
     "pages": "Páginas del catálogo",
     "of": "de",

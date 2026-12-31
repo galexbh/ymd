@@ -6,7 +6,7 @@ use ymd_core::addon::media::EXTENSIONS;
 use ymd_core::history::albums::AlbumName;
 use ymd_core::model::{
     Album, AlbumItemsChange, CmdResult, CommandError, FilesAdded, HistoryPage, HistoryQuery,
-    MediaRef, OwnedItem,
+    ItemAlbums, MediaRef, OwnedItem,
 };
 
 #[tauri::command]
@@ -75,18 +75,30 @@ pub async fn album_items_change(state: State<'_>, change: AlbumItemsChange) -> C
     blocking(move || h.change_album_items(&change)).await
 }
 
-/// «Agregar archivos»: asks for sounds and videos of the person, and adds them to the catalog. `None`
-/// when the dialog is cancelled. The window never says which ones: this takes nothing from it.
+/// The albums of the entries that are selected in the window. One that is gone is not in the answer.
 #[tauri::command]
-pub async fn files_add(window: WebviewWindow, state: State<'_>) -> CmdResult<Option<FilesAdded>> {
-    let english = state.core.english();
-    state.add_picked(ask_files(&window, english)).await
+pub async fn albums_of(state: State<'_>, item_ids: Vec<i64>) -> CmdResult<Vec<ItemAlbums>> {
+    let h = state.core.history.clone();
+    blocking(move || h.albums_of(&item_ids)).await
 }
 
-/// Adds what was dropped on the window to the catalog, once: `files://dropped` says that it is there.
+/// «Agregar archivos»: asks for sounds and videos of the person, and adds them to the catalog and to
+/// the open album. `None` when the dialog is cancelled. The window never says which ones.
 #[tauri::command]
-pub async fn files_add_dropped(state: State<'_>) -> CmdResult<FilesAdded> {
-    state.add_dropped().await
+pub async fn files_add(
+    window: WebviewWindow,
+    state: State<'_>,
+    album: Option<i64>,
+) -> CmdResult<Option<FilesAdded>> {
+    let english = state.core.english();
+    state.add_picked(ask_files(&window, english), album).await
+}
+
+/// Adds what was dropped on the window to the catalog and to the open album, once:
+/// `files://dropped` says that it is there.
+#[tauri::command]
+pub async fn files_add_dropped(state: State<'_>, album: Option<i64>) -> CmdResult<FilesAdded> {
+    state.add_dropped(album).await
 }
 
 /// Nothing can be dropped now: what was is not added later.
@@ -142,12 +154,18 @@ mod tests {
             let (_, command) = source
                 .split_once(&format!("pub async fn {command}("))
                 .unwrap();
-            command.split_once(") ->").unwrap().0
+            let (takes, _) = command.split_once(") ->").unwrap();
+            let takes = takes.split(',').map(str::trim);
+            let takes: Vec<_> = takes.filter(|one| !one.is_empty()).collect();
+            takes.join(", ")
         };
         assert_eq!(
             takes("files_add"),
-            "window: WebviewWindow, state: State<'_>"
+            "window: WebviewWindow, state: State<'_>, album: Option<i64>"
         );
-        assert_eq!(takes("files_add_dropped"), "state: State<'_>");
+        assert_eq!(
+            takes("files_add_dropped"),
+            "state: State<'_>, album: Option<i64>"
+        );
     }
 }

@@ -681,10 +681,16 @@
     "add": {
       "action": "Add files",
       "drop": "Drop to add to the Catalog",
+      "dropIn": "Drop to add to “{{album}}”",
       "added_one": "{{count}} file added",
       "added_other": "{{count}} files added",
+      "addedTo_one": "{{count}} file added to “{{album}}”",
+      "addedTo_other": "{{count}} files added to “{{album}}”",
       "already_one": "It was already in the catalog",
       "already_other": "{{count}} files were already in the catalog",
+      "alreadyIn_one": "{{title}} is in “{{album}}”.",
+      "alreadyIn_other": "They are in “{{album}}”.",
+      "albumGone": "What you added is in the catalog.",
       "failed": "The files couldn’t be added",
       "refused_one": "{{count}} file wasn’t added",
       "refused_other": "{{count}} files weren’t added",
@@ -725,20 +731,33 @@
       "create": "Create",
       "save": "Save",
       "created": "Album created: {{name}}",
-      "how": "Add files from the ⋯ menu of their row.",
+      "how": "Add files with Select or from the ⋯ menu of their row.",
       "rename": "Rename",
       "delete": "Delete album",
       "add": "Add to an album",
       "remove": "Remove from this album",
-      "stays": "The file stays in its folder.",
+      "stays_one": "The file stays in its folder.",
+      "stays_other": "The files stay in their folder.",
       "confirm": {
         "title": "Delete “{{name}}”?",
         "body": "Its files stay in the catalog and in your folders."
       },
       "empty": {
         "title": "This album is empty",
-        "body": "Add files from the ⋯ menu of their row in the catalog."
+        "body": "Add files from the catalog, with Select or the ⋯ menu of their row."
       }
+    },
+    "select": {
+      "action": "Select",
+      "label": "Selection",
+      "named": "Select {{title}}",
+      "count_one": "{{count}} selected",
+      "count_other": "{{count}} selected",
+      "full": "{{count}} selected. There is no room for more.",
+      "saved_one": "Albums of {{count}} file saved",
+      "saved_other": "Albums of {{count}} files saved",
+      "removed_one": "{{count}} file removed from “{{album}}”",
+      "removed_other": "{{count}} files removed from “{{album}}”"
     },
     "pages": "Catalog pages",
     "of": "of",

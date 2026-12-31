@@ -124,8 +124,8 @@ The values live in `src/styles/tokens.css` and the component CSS. This page says
 | Material | Class | Where | Notes |
 |---|---|---|---|
 | Ground | `--ground` on `body` | The whole window | Three fixed radial glows: accent under the rail, accent at the bottom right, cool grey at the top. The app draws it; the desktop never shows through. The title strip paints the same ground, so content vanishes under it with a short fade and never tints it. |
-| Glass | `.glass` | Rail, the counter panel in Recibir, the floating bar in Registro, the bridge panel in the extension | Blurs what is behind it. `--radius-xl`, light border, soft shadow. |
-| Bar glass | `--glass-bar` | The floating bar in Registro, the note while files are dragged over the window | Denser, because thumbnails of any colour pass under it. |
+| Glass | `.glass` | Rail, the counter panel in Recibir, the floating bar in Registro and in Catálogo, the bridge panel in the extension | Blurs what is behind it. `--radius-xl`, light border, soft shadow. |
+| Bar glass | `--glass-bar` | The floating bar in Registro and in Catálogo, the note while files are dragged over the window | Denser, because thumbnails of any colour pass under it. |
 | Card | `.card` | Downloads, sections, tables, empty states | Same look without blur. `--radius-lg`. |
 | Solid | `--surface-raised` | Menus, dialogs, tooltips, toasts | Opaque: they land over anything. |
 | Well | `--well` | Segmented controls, read-only values, info notices | A recess inside a card. |
@@ -175,6 +175,7 @@ Nothing is set in capitals or tracked out. All sizes follow the user's text scal
 - **Add-ons:** a shelf of cards, each with its picture, name, one line and state. The whole card opens a wide dialog with what it does, its facts and its actions. Pictures share one violet ground, so they work in both themes. An add-on that has to be set up (Telegram) does it in that same dialog, one step at a time, and goes on by itself when it can tell that the step is done. If there is more than one way to use it, it asks first: one radio card per way, side by side, with what each gives, what it asks for and its steps.
 - **Catálogo:** each row keeps **Abrir archivo** and **Mostrar en la carpeta** in sight, and everything else in one **⋯** menu. While something works on a file, its X joins them. New actions go in the menu, never as another button. An action may have a second line with what will happen; one that can't be chosen stays in the list with the reason there.
 - **Álbumes:** one line of tiles over the list, never two: what does not fit goes in **Ver todos**, a list with a search. A tile is a toggle with the accent as its border, and the open one is always in the line. The title of the screen becomes the name of the album, with the arrow back, and what works on the whole catalog is not there meanwhile. When what had the focus goes, the next thing in its place gets it, or the title.
+- **Selecting in Catálogo:** **Seleccionar** puts a checkbox at the start of each row and the floating bar below, with how many there are, what can be done with them and **Cancelar**. It is the same bar as in Registro (`FloatingBar`), and the list keeps room under it for what has the focus. Pressing the row does not select it, and the row is not tinted. A checkbox for several files at once has a third state, a dash, for «some of them».
 - **Dependencias:** the tools table and two cards of the same height. What a card is about sits behind an information icon next to its title, with **Más información** as its tooltip.
 - **Ajustes:** the section index on the left, titled cards on the right. In Apariencia each choice is a row: icon and name left, control right.
 - **Spacing** is a 4px grid multiplied by density (1 or 0.78).

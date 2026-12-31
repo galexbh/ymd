@@ -3,7 +3,8 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { toCommandError } from "../../ipc/commands";
 import type { FilesAdded, RefusedFile } from "../../ipc/types";
-import { useHistory } from "../../store/history";
+import { useAlbums } from "../../store/albums";
+import { useHistory, type AskFiles } from "../../store/history";
 import { useToasts } from "../../ui";
 import { listed } from "../karaoke/rooms/words";
 import { useErrorFixes } from "../shared/errorFixes";
@@ -41,19 +42,42 @@ function reasons(t: TFunction, refused: RefusedFile[]): string {
 /** The notices of what was refused, until other files are added. */
 let told: number[] = [];
 
-/** `before`: what was told when they began to be added. */
-function tellAdded(t: TFunction, { items, already, refused }: FilesAdded, before: number[]): void {
+/** `into`: the album that they were for. `before`: what was told when they began to be added. */
+function tellAdded(
+  t: TFunction,
+  { items, already, refused, album: id }: FilesAdded,
+  into: number | null,
+  before: number[],
+): void {
   const { push, dismiss } = useToasts.getState();
+  const album = useAlbums.getState().albums?.find((one) => one.id === id)?.name;
   before.forEach(dismiss);
   told = told.filter((id) => !before.includes(id));
   if (items.length > 0) {
-    push({ tone: "success", title: t("catalog.add.added", { count: items.length }) });
+    const count = items.length;
+    push({
+      tone: "success",
+      title: album ? t("catalog.add.addedTo", { count, album }) : t("catalog.add.added", { count }),
+    });
   }
   if (already.length > 0) {
+    const count = already.length;
+    const [{ title }] = already;
     push({
       tone: "info",
-      title: t("catalog.add.already", { count: already.length }),
-      body: already.length === 1 ? already[0].title : undefined,
+      title: t("catalog.add.already", { count }),
+      body: album
+        ? t("catalog.add.alreadyIn", { count, title, album })
+        : count === 1
+          ? title
+          : undefined,
+    });
+  }
+  if (into !== null && id === null && items.length + already.length > 0) {
+    push({
+      tone: "warning",
+      title: t("error.album_gone.title"),
+      body: t("catalog.add.albumGone"),
     });
   }
   if (refused.length > 0) {
@@ -68,16 +92,16 @@ function tellAdded(t: TFunction, { items, already, refused }: FilesAdded, before
   }
 }
 
-/** Adds the files that `ask` brings, and tells how it went. */
+/** Adds the files that `ask` brings, also to an album, and tells how it went. */
 export function useAddFiles() {
   const { t } = useTranslation();
   const fixes = useErrorFixes();
-  return async (ask: () => Promise<FilesAdded | null>) => {
+  return async (ask: AskFiles, into: number | null) => {
     // Others can be added meanwhile, and what is told of them is as new as this.
     const before = told;
     try {
-      const added = await useHistory.getState().addFiles(ask);
-      if (added) tellAdded(t, added, before);
+      const added = await useHistory.getState().addFiles(ask, into);
+      if (added) tellAdded(t, added, into, before);
     } catch (e) {
       const { code, detail } = toCommandError(e);
       const isMissing = code === "ffmpeg_missing";

@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   Album as AlbumIcon,
   AudioLines,
@@ -23,6 +24,7 @@ import {
   FolderOpen,
   Languages,
   Library,
+  ListChecks,
   ListMinus,
   ListPlus,
   MicVocal,
@@ -54,6 +56,7 @@ import type {
 import {
   BytesFigure,
   Button,
+  Checkbox,
   Dialog,
   EmptyState,
   ErrorNotice,
@@ -89,6 +92,7 @@ import { useNav } from "../../store/nav";
 import { useReceive } from "../../store/receive";
 import { depById, hasKaraoke, isPresent, isReady, useDeps } from "../../store/deps";
 import { toReview, useKaraoke } from "../../store/karaoke";
+import { SELECTED_MOST, useSelection, type Selected } from "../../store/selection";
 import { useSeparations } from "../../store/separations";
 import { API_LIMIT, useTelegram } from "../../store/telegram";
 import { useTranscripts } from "../../store/transcripts";
@@ -104,6 +108,7 @@ import { useAddFiles } from "./added";
 import { AlbumNameDialog, DeleteAlbumDialog, ItemAlbumsDialog } from "./AlbumDialogs";
 import { AlbumStrip } from "./AlbumStrip";
 import { AddonNotice, ConflictNotice, InCatalogNotice } from "./Notices";
+import { SelectionBar } from "./SelectionBar";
 import { SeparateDialog } from "./SeparateDialog";
 import { SeparationNotice } from "./SeparationNotice";
 import { TelegramNotice } from "./TelegramNotice";
@@ -170,7 +175,7 @@ export function CatalogScreen() {
       data-testid="catalog-add"
       onClick={() => {
         asked.current = true;
-        void add(api.filesAdd);
+        void add(api.filesAdd, h.album);
       }}
     >
       {t("catalog.add.action")}
@@ -193,6 +198,33 @@ export function CatalogScreen() {
     focusOn.current = "heading";
     h.setAlbum(null);
   };
+
+  const selected = useSelection((st) => st.items);
+  const isSelecting = selected !== null;
+  const selectRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!isSelecting) return;
+    const leave = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      // The first one clears what is being looked for.
+      const at = e.target;
+      if (at instanceof HTMLInputElement && at.type === "search" && at.value) return;
+      useSelection.getState().end();
+    };
+    window.addEventListener("keydown", leave);
+    return () => {
+      window.removeEventListener("keydown", leave);
+      // The boxes and the bar are gone, and the focus may have been there.
+      for (const place of [selectRef, heading]) {
+        if (document.activeElement === document.body) place.current?.focus({ preventScroll: true });
+      }
+    };
+  }, [isSelecting]);
+  // There is nothing to select in it.
+  useEffect(() => {
+    if (isEmpty) useSelection.getState().end();
+  }, [isEmpty]);
+
   const newAlbum = (
     <Button
       ref={newRef}
@@ -229,6 +261,7 @@ export function CatalogScreen() {
               <Button variant="ghost" leadingIcon={Trash2} onClick={() => setAsking("delete")}>
                 {t("catalog.album.delete")}
               </Button>
+              {addButton}
             </>
           ) : (
             <>
@@ -277,6 +310,21 @@ export function CatalogScreen() {
             { value: "audio", label: t("receive.audio"), icon: AudioLines },
           ]}
         />
+        <Button
+          ref={selectRef}
+          variant="ghost"
+          leadingIcon={ListChecks}
+          aria-pressed={isSelecting}
+          disabled={!isSelecting && h.items.length === 0}
+          data-testid="catalog-select"
+          onClick={() => {
+            const { begin, end } = useSelection.getState();
+            if (isSelecting) end();
+            else begin();
+          }}
+        >
+          {t("catalog.select.action")}
+        </Button>
         {albums?.length === 0 && newAlbum}
       </div>
 
@@ -366,7 +414,7 @@ export function CatalogScreen() {
               </LedgerHead>
               <LedgerBody>
                 {h.items.map((item) => (
-                  <CatalogRow key={item.id} item={item} album={h.album} />
+                  <CatalogRow key={item.id} item={item} album={h.album} selected={selected} />
                 ))}
               </LedgerBody>
             </Ledger>
@@ -392,6 +440,8 @@ export function CatalogScreen() {
         )
       )}
 
+      {selected && <SelectionBar selected={selected} album={album} />}
+
       <Dialog
         open={confirm !== null}
         onClose={() => setConfirm(null)}
@@ -411,7 +461,11 @@ export function CatalogScreen() {
                   await (missingOnly ? store.clearMissing() : store.clearAll());
                 } finally {
                   setClearing(false);
-                  setConfirm(null);
+                  flushSync(() => setConfirm(null));
+                  // The button that asked is off, or gone: there is nothing left for it.
+                  if (document.activeElement === document.body) {
+                    heading.current?.focus({ preventScroll: true });
+                  }
                 }
               }}
             >
@@ -782,17 +836,31 @@ const isStopped = <T extends { stage: string }>(
 /** Gives the focus of a row that goes, out of its album or of the catalog, to the one next to it. */
 function useFocusAfter(menu: RefObject<HTMLButtonElement | null>) {
   useLayoutEffect(() => {
-    const button = menu.current;
+    const row = menu.current?.closest("tr");
     return () => {
-      if (!button || document.activeElement !== button) return;
-      const all = [...document.querySelectorAll<HTMLElement>("tbody [aria-haspopup=menu]")];
-      const at = all.indexOf(button);
+      const from = document.activeElement;
+      if (!(from instanceof HTMLElement) || !row?.contains(from)) return;
+      const same = ["[aria-haspopup=menu]", "[data-select]:enabled"].find((one) =>
+        from.matches(one),
+      );
+      if (!same) return;
+      const all = [...document.querySelectorAll<HTMLElement>(`tbody ${same}`)];
+      const at = all.indexOf(from);
       (all[at + 1] ?? all[at - 1] ?? document.querySelector("h1"))?.focus();
     };
   }, [menu]);
 }
 
-function CatalogRow({ item, album }: { item: HistoryItem; album: number | null }) {
+function CatalogRow({
+  item,
+  album,
+  selected,
+}: {
+  item: HistoryItem;
+  album: number | null;
+  /** null while nothing is being selected */
+  selected: Selected | null;
+}) {
   const { t } = useTranslation();
   const locale = currentLocale();
   const columns = useColumns();
@@ -938,6 +1006,18 @@ function CatalogRow({ item, album }: { item: HistoryItem; album: number | null }
     >
       <LedgerCell>
         <div className={s.titleCell}>
+          {selected && (
+            <Checkbox
+              className={s.select}
+              label={
+                <span className="visually-hidden">{t("catalog.select.named", { title })}</span>
+              }
+              checked={selected.has(item.id)}
+              disabled={selected.size >= SELECTED_MOST && !selected.has(item.id)}
+              data-select=""
+              onCheckedChange={(isIn) => useSelection.getState().put(item, isIn)}
+            />
+          )}
           <Thumb
             src={item.thumbnail}
             width="4rem"
@@ -1034,7 +1114,18 @@ function CatalogRow({ item, album }: { item: HistoryItem; album: number | null }
           onClose={() => setAsking(null)}
         />
         <PrepareDialog item={asking === "karaoke" ? item : null} onClose={() => setAsking(null)} />
-        {asking === "albums" && <ItemAlbumsDialog item={item} onClose={() => setAsking(null)} />}
+        {asking === "albums" && (
+          <ItemAlbumsDialog
+            items={[item]}
+            about={title}
+            onClose={() => setAsking(null)}
+            onSaved={() => {
+              // The row can go with its entry. The focus has to be in it before, not in the dialog.
+              flushSync(() => setAsking(null));
+              void useHistory.getState().refresh();
+            }}
+          />
+        )}
       </LedgerCell>
     </LedgerRow>
   );

@@ -1,7 +1,7 @@
 // The albums of the Catálogo in a real browser: how many fit in the line, the focus with real
 // dialogs, and what it looks like.
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, mock, test } from "./fixtures";
 
 const T0 = new Date("2026-12-31T15:00:00Z");
 
@@ -12,6 +12,12 @@ const all = (page: Page) => page.getByRole("button", { name: "Ver todos los álb
 const newAlbum = (page: Page) => page.getByRole("button", { name: "Nuevo álbum" });
 const rows = (page: Page) => page.getByTestId(/^catalog-row-/);
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
+const select = (page: Page) => page.getByRole("button", { name: "Seleccionar", exact: true });
+const box = (page: Page, title: string) =>
+  page.getByRole("checkbox", { name: `Seleccionar ${title}` });
+const bar = (page: Page) => page.getByRole("group", { name: "Selección" });
+const sideways = (page: Page) =>
+  page.locator("#main").evaluate((el) => el.scrollWidth - el.clientWidth);
 
 async function row(page: Page, title: string, action: string) {
   await page.getByRole("button", { name: `Más acciones de ${title}` }).click();
@@ -37,6 +43,53 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page).toHaveScreenshot(`catalogo-agregar-a-album-${colorScheme}.png`);
     await dialog.getByRole("button", { name: "Guardar" }).click();
     await expect(tile(page, "Familia")).toContainText("1 archivo");
+  });
+
+  test(`several files are selected — ${colorScheme}`, async ({ page, app }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.clock.install({ time: T0 });
+    await app.open({ albums: "some" });
+    await page.getByTestId("nav-catalog").click();
+    await select(page).click();
+    for (const title of ["Cómo hacer pan", "Rainy Lo-Fi", "The Art of"]) {
+      await box(page, title).check();
+    }
+    await expect(bar(page)).toContainText("3 seleccionados");
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot(`catalogo-seleccion-${colorScheme}.png`);
+
+    // Some of them are in two of the albums.
+    await bar(page).getByRole("button", { name: "Agregar a un álbum" }).click();
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot(`catalogo-seleccion-albumes-${colorScheme}.png`);
+    await page.keyboard.press("Escape");
+
+    await tile(page, "Documentales").click();
+    await expect(rows(page)).toHaveCount(5);
+    await box(page, "Volcanes").check();
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot(`catalogo-seleccion-album-${colorScheme}.png`);
+    await bar(page).getByRole("button", { name: "Quitar de este álbum" }).click();
+    await expect(rows(page)).toHaveCount(4);
+    await expect(bar(page)).toHaveCount(0);
+    await expect(select(page)).toBeFocused();
+  });
+
+  test(`files are dropped in the open album — ${colorScheme}`, async ({ page, app }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.clock.install({ time: T0 });
+    await app.open({ albums: "some" });
+    await page.getByTestId("nav-catalog").click();
+    await tile(page, "Documentales").click();
+    await expect(rows(page)).toHaveCount(5);
+    await mock(page, (be) => be.dragFiles());
+    await expect(page.getByText("Suelta para agregar a «Documentales»")).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot(`catalogo-soltar-en-album-${colorScheme}.png`);
+    await mock(page, (be) => be.dropFiles([{ name: "Ensayo de la banda.mp3" }]));
+    await expect(rows(page)).toHaveCount(6);
+    await expect(page.getByText("1 archivo agregado a «Documentales»")).toBeVisible();
+    await expect(tile(page, "Documentales")).toContainText("6 archivos");
   });
 
   test(`the albums that do not fit are in a list — ${colorScheme}`, async ({ page, app }) => {
@@ -100,6 +153,8 @@ test("everything can be done with the keyboard", async ({ page, app }) => {
   await expect(heading(page, "Catálogo")).toBeFocused();
   await page.getByRole("searchbox").focus();
   await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(select(page)).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(tiles(page).first()).toBeFocused();
   await page.keyboard.press("Space");
@@ -180,4 +235,135 @@ test("an album made in the dialog of a file is ticked and in sight", async ({ pa
   const made = dialog.getByRole("checkbox", { name: "Zapatos" });
   await expect(made).toBeChecked();
   await expect(made).toBeInViewport({ ratio: 1 });
+});
+
+test("the bar fits in the narrowest window, also with the largest text", async ({ page, app }) => {
+  await page.setViewportSize({ width: 880, height: 600 });
+  await app.open({ albums: "some" });
+  await page.getByTestId("nav-catalog").click();
+  await select(page).click();
+  await box(page, "Cómo hacer pan").check();
+  await tile(page, "Curso de cocina").click();
+  await expect(rows(page)).toHaveCount(2);
+  for (const scale of ["1", "1.25"]) {
+    await page.evaluate(
+      (to) => document.documentElement.style.setProperty("--font-scale", to),
+      scale,
+    );
+    const main = (await page.locator("#main").boundingBox())!;
+    const parts = [bar(page), ...(await bar(page).getByRole("button").all())];
+    expect(parts).toHaveLength(4);
+    for (const part of parts) {
+      const at = (await part.boundingBox())!;
+      expect(at.x).toBeGreaterThanOrEqual(main.x);
+      expect(at.x + at.width).toBeLessThanOrEqual(main.x + main.width);
+      expect(at.y + at.height).toBeLessThanOrEqual(main.y + main.height);
+    }
+    expect(await sideways(page)).toBe(0);
+  }
+});
+
+test("files are selected with the keyboard, and the bar covers none", async ({ page, app }) => {
+  await page.setViewportSize({ width: 880, height: 600 });
+  await app.open({ albums: "some" });
+  await page.getByTestId("nav-catalog").click();
+  await expect(rows(page)).toHaveCount(20);
+  await select(page).press("Enter");
+  const boxes = page.getByRole("checkbox", { name: /^Seleccionar / });
+  await expect(boxes).toHaveCount(20);
+  await boxes.first().focus();
+  for (let n = 0; n < 20; n++) {
+    await expect(boxes.nth(n)).toBeFocused();
+    await page.keyboard.press("Space");
+    const at = (await boxes.nth(n).boundingBox())!;
+    const over = (await bar(page).boundingBox())!;
+    expect(at.y + at.height).toBeLessThanOrEqual(over.y);
+    // The next box: what is between them is of this row.
+    while (n < 19 && !(await boxes.nth(n + 1).evaluate((el) => el === document.activeElement))) {
+      await page.keyboard.press("Tab");
+    }
+  }
+  await expect(bar(page)).toContainText("20 seleccionados");
+
+  // Going to the bar does not move the list: it is always in sight.
+  const top = () => page.locator("#main").evaluate((el) => el.scrollTop);
+  const before = await top();
+  await bar(page).getByRole("button", { name: "Agregar a un álbum" }).focus();
+  expect(await top()).toBe(before);
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Agregar a un álbum" });
+  await dialog.getByRole("checkbox", { name: "Familia" }).press("Space");
+  await dialog.getByRole("button", { name: "Guardar" }).press("Enter");
+  await expect(page.getByText("Álbumes de 20 archivos guardados")).toBeVisible();
+  await expect(select(page)).toBeFocused();
+});
+
+test("the box of a row is easy to press", async ({ page, app }) => {
+  await app.open({ albums: "some" });
+  await page.getByTestId("nav-catalog").click();
+  await select(page).click();
+  const label = page.locator("label", { has: box(page, "Rainy Lo-Fi") });
+  const at = (await label.boundingBox())!;
+  expect(Math.min(at.width, at.height)).toBeGreaterThanOrEqual(24);
+  await page.mouse.click(at.x + at.width - 1, at.y + 1);
+  await expect(box(page, "Rainy Lo-Fi")).toBeChecked();
+});
+
+test("Escape in the search clears it first, and then the selection", async ({ page, app }) => {
+  await app.open({ albums: "some" });
+  await page.getByTestId("nav-catalog").click();
+  await select(page).click();
+  await box(page, "Rainy Lo-Fi").check();
+  await page.getByRole("searchbox").fill("pan");
+  await expect(rows(page)).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("searchbox")).toHaveValue("");
+  await expect(bar(page)).toContainText("1 seleccionado");
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toHaveCount(0);
+});
+
+test("Escape in the dialog closes it, and not the selection", async ({ page, app }) => {
+  await app.open({ albums: "some" });
+  await page.getByTestId("nav-catalog").click();
+  await select(page).click();
+  await box(page, "Rainy Lo-Fi").check();
+  const dialog = page.getByRole("dialog", { name: "Agregar a un álbum" });
+  // With the focus in it, and then with the focus nowhere.
+  for (const press of [async () => {}, () => dialog.getByText("1 archivo").click()]) {
+    await bar(page).getByRole("button", { name: "Agregar a un álbum" }).click();
+    await press();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(bar(page)).toContainText("1 seleccionado");
+  }
+});
+
+test("the signal cuts the long name of an album", async ({ page, app }) => {
+  await app.open({ albums: "many" });
+  await page.getByTestId("nav-catalog").click();
+  await all(page).click();
+  await page.getByRole("option", { name: /Los viajes/ }).click();
+  await expect(page.getByText("Este álbum está vacío")).toBeVisible();
+  const longest = "W".repeat(60);
+  await page.getByRole("button", { name: "Cambiar nombre" }).click();
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type(longest);
+  await page.keyboard.press("Enter");
+  await expect(heading(page, longest)).toBeVisible();
+  await mock(page, (be) => be.dragFiles());
+  const text = page.getByText(`Suelta para agregar a «${longest}»`);
+  for (const width of [880, 1180]) {
+    await page.setViewportSize({ width, height: 600 });
+    await expect(text).toBeVisible();
+    // In the widest one it fits whole.
+    const isCut = await text.evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(isCut).toBe(width === 880);
+    const at = (await text.boundingBox())!;
+    expect(at.x).toBeGreaterThanOrEqual(0);
+    expect(at.x + at.width).toBeLessThanOrEqual(width);
+    const wide = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
+    expect(await page.evaluate(wide)).toBe(0);
+    expect(await sideways(page)).toBe(0);
+  }
 });

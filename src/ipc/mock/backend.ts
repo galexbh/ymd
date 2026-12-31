@@ -38,6 +38,7 @@ import {
   type HistoryItem,
   type HistoryPage,
   type HistoryQuery,
+  type ItemAlbums,
   type MediaRef,
   type OwnedItem,
   type MediaKind,
@@ -320,6 +321,9 @@ const OWN_FILES_MAX = 50;
 /** `NAME_CHARS` and `MOST` of the albums in Rust. */
 const ALBUM_NAME_CHARS = 60;
 const ALBUMS_MAX = 500;
+const atMost = (ids: number[]) => {
+  if (ids.length > ALBUMS_MAX) throw commandError("unknown", `at most ${ALBUMS_MAX} at once`);
+};
 /** What Karaoke can prepare. */
 const SONG_MAX_SECONDS = 20 * 60;
 
@@ -1051,13 +1055,13 @@ export class MockBackend {
       case "history_owned":
         return this.owned(a.videos as MediaRef[]);
       case "files_add": {
-        const added = this.addOwn(this.picked ?? []);
+        const added = this.addOwn(this.picked ?? [], a.album as number | null);
         return this.picked && added;
       }
       case "files_add_dropped": {
         const files = this.dropped;
         this.dropped = [];
-        return this.addOwn(files);
+        return this.addOwn(files, a.album as number | null);
       }
       case "files_forget_dropped":
         this.dropped = [];
@@ -1072,6 +1076,8 @@ export class MockBackend {
         return this.albumDelete(a.id as number);
       case "album_items_change":
         return this.albumItemsChange(a.change as AlbumItemsChange);
+      case "albums_of":
+        return this.albumsOf(a.itemIds as number[]);
       // transcripts
       case "transcript_start":
         return this.transcriptStart(a.req as TranscribeRequest);
@@ -1982,6 +1988,7 @@ export class MockBackend {
   }
 
   private albumItemsChange({ itemIds, add, remove }: AlbumItemsChange): null {
+    [itemIds, add, remove].forEach(atMost);
     add.forEach((id) => this.albumOf(id));
     for (const h of this.history.filter((item) => itemIds.includes(item.id))) {
       const stays = h.albums.filter((id) => !remove.includes(id) && !add.includes(id));
@@ -1990,12 +1997,25 @@ export class MockBackend {
     return null;
   }
 
+  /** Like `History::albums_of`. */
+  private albumsOf(itemIds: number[]): ItemAlbums[] {
+    atMost(itemIds);
+    return itemIds.flatMap((id) => {
+      const item = this.history.find((h) => h.id === id);
+      return item ? [{ id, albums: [...item.albums] }] : [];
+    });
+  }
+
   /** Like `App::add_files`. */
-  private addOwn(files: PickedFile[]): FilesAdded {
+  private addOwn(files: PickedFile[], albumId: number | null): FilesAdded {
     if (!["installed", "system"].includes(this.deps.get("ffmpeg")!.state)) {
       throw commandError("ffmpeg_missing", "FFmpeg is not installed");
     }
-    const added: FilesAdded = { items: [], already: [], refused: [] };
+    const album = this.albums.some((a) => a.id === albumId) ? albumId : null;
+    const added: FilesAdded = { items: [], already: [], refused: [], album };
+    const put = (item: HistoryItem) => {
+      if (album !== null && !item.albums.includes(album)) item.albums.push(album);
+    };
     const now = this.clock.now();
     files.forEach((file, n) => {
       const code = n >= OWN_FILES_MAX ? "too_many_files" : file.refused;
@@ -2005,6 +2025,7 @@ export class MockBackend {
       }
       const item = ownEntry(file, 0, now, this.platform);
       const there = this.history.find((h) => h.filepath === item.filepath);
+      put(there ?? item);
       if (there) added.already.push(clone(there));
       else added.items.push(item);
     });
