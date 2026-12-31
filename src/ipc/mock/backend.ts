@@ -5,6 +5,7 @@ import {
   EVT_DEPS_CHANGED,
   EVT_DEPS_PROGRESS,
   EVT_CLOSING_WITH_ROOM,
+  EVT_FULL_SCREEN,
   EVT_HIDDEN_TO_TRAY,
   EVT_JOB_REMOVED,
   EVT_JOB_UPDATE,
@@ -422,6 +423,8 @@ export class MockBackend {
   readonly events: MockEvent[] = [];
 
   private emitter: MockEmitter;
+  /** the window takes the whole screen */
+  private fullScreen = false;
   /** link sent from the browser, waiting for `take_pending_url` */
   private pendingUrl: string | null = null;
   private readonly delays: MockDelays;
@@ -655,9 +658,18 @@ export class MockBackend {
     return this.hideWindow();
   }
 
+  /** The window takes the whole screen, or not any more: `full_screen` asks for it, and the system
+   * can do it by itself. The page is told only what changes, like `shell::tell_full_screen`. */
+  simulateFullScreen(on: boolean): void {
+    if (this.fullScreen === on) return;
+    this.fullScreen = on;
+    this.emit(EVT_FULL_SCREEN, on);
+  }
+
   /** Like `tray::hide_after_asking`. */
   private hideWindow(): boolean {
     if (!this.settings.closeToTray) return false;
+    this.simulateFullScreen(false);
     if (!this.settings.trayHintShown) {
       this.settings.trayHintShown = true;
       this.emit(EVT_HIDDEN_TO_TRAY, null);
@@ -846,6 +858,7 @@ export class MockBackend {
   snapshot() {
     return {
       settings: clone(this.settings),
+      fullScreen: this.fullScreen,
       deps: this.report(false),
       jobs: [...this.jobs.values()].map((j) => clone(j.job)),
       queueStartAt: this.scheduleString(),
@@ -1049,6 +1062,10 @@ export class MockBackend {
       default:
         if (cmd === "hide_window") {
           this.hideWindow();
+          return null;
+        }
+        if (cmd === "full_screen") {
+          this.simulateFullScreen(a.on === true);
           return null;
         }
         if (cmd.startsWith("karaoke_")) return this.karaoke.handle(cmd, a);

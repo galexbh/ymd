@@ -1420,3 +1420,5 @@ export const EVT_HIDDEN_TO_TRAY = "app://hidden-to-tray";
 /** The window's X would leave the person's own room open behind it: they say what to do with it, and
  * `hideWindow` comes next. No payload. */
 export const EVT_CLOSING_WITH_ROOM = "app://closing-with-room";
+/** The window begins or stops taking the whole screen, whoever asked for it; payload `boolean`. */
+export const EVT_FULL_SCREEN = "app://full-screen";

@@ -184,6 +184,9 @@ export const api = {
    * go on while nobody sees the window. */
   karaokeOrder: (runId: string, order: SingOrder) =>
     invoke<boolean>("karaoke_order", { runId, order }),
+  /** The window takes the whole screen where it is, or gets back the size and the place it had.
+   * `onFullScreen` tells when it is so. */
+  fullScreen: (on: boolean) => invoke<void>("full_screen", { on }),
   /** the characters that were downloaded, and the one that is being tried */
   karaokeCharacters: () => invoke<KaraokeCharacter[]>("karaoke_characters"),
   /** the drawing of one of them: a PNG */

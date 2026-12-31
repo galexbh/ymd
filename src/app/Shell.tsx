@@ -16,6 +16,7 @@ import { Isotype, Logotype } from "../assets/brand/Logo";
 import { Dialog, Figure, Icon, Kbd, ToastRegion } from "../ui";
 import { cx } from "../ui/cx";
 import { addonsNeedAttention, depsNeedAttention, hasKaraoke, useDeps } from "../store/deps";
+import { useFullScreen } from "../store/fullScreen";
 import { jobTotals, useJobs } from "../store/jobs";
 import { useKaraoke } from "../store/karaoke";
 import { sections, useNav, type Route } from "../store/nav";
@@ -169,6 +170,7 @@ const useSinging = () => {
 export function Shell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const singing = useSinging();
+  const whole = useFullScreen((st) => st.on);
   // What there is to press in a room is below, and above there is a picture.
   const inRoom = useNav((n) => n.route === "karaoke" && n.karaoke.kind === "room");
   const main = useRef<HTMLElement>(null);
@@ -200,7 +202,8 @@ export function Shell({ children }: { children: ReactNode }) {
       <main id="main" ref={main} className={s.main} tabIndex={-1} onScroll={onScroll}>
         {children}
       </main>
-      <WindowControls />
+      {/* A song that takes the whole screen has its own way out of it. */}
+      {!(singing && whole) && <WindowControls />}
       <ShortcutHelp />
       <ClosingWithRoom />
       <ToastRegion high={inRoom} />
