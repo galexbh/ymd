@@ -71,6 +71,31 @@ describe("El video con los subtítulos puestos", () => {
     expect(screen.getByText("Texto guardado")).toBeInTheDocument();
   });
 
+  it("is asked for each time, unless it is the one that failed", async () => {
+    const app = await catalog({ scenario: "complete" });
+    const { be, user, tick, video } = app;
+    const isChecked = (dialog: HTMLElement) =>
+      within(dialog).getByRole<HTMLInputElement>("checkbox", VIDEO).checked;
+    let dialog = await ask(app, video);
+    await user.click(within(dialog).getByRole("checkbox", VIDEO));
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    dialog = await ask(app, video);
+    expect(isChecked(dialog)).toBe(false);
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+
+    await make(app, video, "Inglés");
+    await tick(3000);
+    be.failTranscript(video.id, "translate_failed", "it stopped");
+    await tick(0);
+    const failed = within(await notice(video));
+    await user.click(failed.getByRole("button", { name: /^Elegir el idioma: / }));
+    dialog = await screen.findByRole("dialog", { name: "Transcribir" });
+    expect(isChecked(dialog)).toBe(true);
+    // And it can be left out.
+    await user.click(within(dialog).getByRole("checkbox", VIDEO));
+    expect(isChecked(dialog)).toBe(false);
+  });
+
   it("the text is there while the video is made, and stays when it is canceled", async () => {
     const app = await catalog();
     const { be, user, tick, video } = app;
