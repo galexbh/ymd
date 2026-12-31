@@ -56,7 +56,7 @@ describe("Cantar, in the menu of a song", () => {
   it("opens a song that is ready, even without its file", async () => {
     const app = await catalog();
     await choose(app, "Lado B - Cinta azul", "Cantar");
-    expect(await screen.findByTestId("sing")).toBeInTheDocument();
+    expect(await screen.findByTestId("before-singing")).toBeInTheDocument();
     expect(calls(app.be, "karaoke_options")).toHaveLength(0);
   });
 
@@ -310,7 +310,8 @@ describe("the preparation", () => {
     const songs = within(screen.getByTestId("karaoke-songs")).getAllByRole("listitem");
     expect(songs[0]).toHaveTextContent(TITLE);
     await app.user.click(screen.getByRole("button", { name: "Cantar" }));
-    expect(screen.getByTestId("sing")).toHaveAccessibleName(`Cantar ${TITLE}`);
+    expect(screen.getByRole("region", { name: TITLE })).toBeInTheDocument();
+    expect(screen.getByTestId("before-singing")).toBeInTheDocument();
   });
 
   it("asks to look at lyrics that nobody wrote for the song", async () => {
@@ -413,6 +414,20 @@ describe("the preparation", () => {
     expect(screen.queryByTestId(`catalog-karaoke-${app.item.id}`)).toBeNull();
   });
 
+  it("a copy that is not the one of the room is deleted, and not tried again", async () => {
+    const app = await catalog();
+    await prepare(app);
+    const box = await failed(app, "room_other_version");
+    expect(box.getByText("Tu copia es otra versión de la canción")).toBeInTheDocument();
+    expect(
+      box.getByText("Bórrala del Catálogo y en la sala podrás descargar la de quien te invitó."),
+    ).toBeInTheDocument();
+    expect(box.queryByText("it was room_other_version")).toBeNull();
+    expect(box.getAllByRole("button").map((one) => one.getAttribute("aria-label"))).toEqual([
+      expect.stringMatching(/^Descartar aviso/),
+    ]);
+  });
+
   it("the Transcriptor is installed too when the draft needs it", async () => {
     const app = await renderApp({ route: "catalog", scenario: "complete" });
     const { history } = app.be.snapshot();
@@ -451,6 +466,30 @@ describe("the preparation", () => {
     await app.user.click(box.getByRole("button", { name: /^Elegir otra letra/ }));
     const again = within(await screen.findByRole("dialog", { name: "Preparar la canción" }));
     expect(again.getByRole("textbox")).toHaveValue("la la");
+  });
+
+  it("without the original voice it asks for lyrics that say when they are sung", async () => {
+    const app = await catalog();
+    app.be.karaoke.setHasVoice(false);
+    const dialog = await ask(app);
+    await app.user.click(dialog.getByRole("radio", { name: /^Pegar la letra/ }));
+    fireEvent.change(dialog.getByRole("textbox"), { target: { value: "la la" } });
+    await app.user.click(dialog.getByRole("button", { name: "Preparar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await app.tick(10_000);
+    const box = within(await notice(app));
+    expect(box.getByText("Esta versión no trae la voz original")).toBeInTheDocument();
+    expect(box.getByText(/Prueba con Buscar la letra/)).toBeInTheDocument();
+    expect(box.queryByRole("button", { name: /^Reintentar/ })).toBeNull();
+    await app.user.click(box.getByRole("button", { name: /^Elegir otra letra/ }));
+    const again = within(await screen.findByRole("dialog", { name: "Preparar la canción" }));
+    await app.tick(900);
+    await app.user.click(again.getByRole("radio", { name: /^Buscar la letra/ }));
+    await app.user.click(again.getByRole("button", { name: "Preparar" }));
+    await app.tick(10_000);
+    expect(await screen.findByText("Lista para cantar")).toBeInTheDocument();
+    const song = app.be.snapshot().karaoke.songs.find((one) => one.itemId === app.item.id);
+    expect(song).toMatchObject({ hasVoice: false, marks: "lines", source: "written" });
   });
 
   it("a failure is told outside, and leads to Karaoke", async () => {

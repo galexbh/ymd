@@ -25,6 +25,8 @@ import s from "./karaoke.module.css";
 
 /** To hear a line: the voice over a bit of music. */
 const HEAR = { music: 0.3, voice: 1 };
+/** All that sounds, where nobody sings. */
+const HEAR_ALL = { music: 1, voice: 1 };
 
 const textOf = (line: LyricLine) => line.words.map((word) => word.text).join(" ");
 
@@ -74,7 +76,7 @@ export function LyricsScreen({ song }: { song: KaraokeSong }) {
 }
 
 function Review({
-  song: { itemId, title },
+  song: { itemId, title, hasVoice },
   lyrics,
   onChange,
 }: {
@@ -93,7 +95,7 @@ function Review({
   const [error, setError] = useState<CommandError | null>(null);
   const [focus, setFocus] = useState<{ key: number; at: number } | null>(null);
   const list = useRef<HTMLOListElement>(null);
-  const [singer, player] = useSinger(itemId, HEAR);
+  const [singer, player] = useSinger(itemId, hasVoice ? HEAR : HEAR_ALL);
   const byStart = useMemo(
     () => new Map(lyrics.lines.map((line) => [line.start, line])),
     [lyrics.lines],
@@ -160,7 +162,7 @@ function Review({
     };
   }, [itemId, original, byStart, singer]);
 
-  const sing = () => useNav.getState().openSong("sing", itemId);
+  const sing = () => useNav.getState().openSong("before", itemId);
   /** It can take a while: whoever went somewhere else is not brought back. */
   const isHere = () => {
     const { route, karaoke } = useNav.getState();

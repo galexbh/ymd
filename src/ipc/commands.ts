@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   Browser,
   BrowserInfo,
+  CharacterTrial,
   CommandError,
   CookieFileInfo,
   CookieSource,
@@ -11,15 +12,19 @@ import type {
   DepsReport,
   ExtensionStatus,
   EnqueueRequest,
+  GalleryCharacter,
   HistoryPage,
   HistoryQuery,
   Job,
   JobId,
+  KaraokeCharacter,
   KaraokeFound,
   KaraokeLyrics,
+  KaraokeNote,
   KaraokeOptions,
   KaraokePrep,
   KaraokePrepRequest,
+  KaraokePulse,
   KaraokeSong,
   LyricLineEdit,
   MediaRef,
@@ -27,12 +32,22 @@ import type {
   OwnedItem,
   PendingJob,
   ProbeResult,
+  Room,
+  RoomMe,
+  RoomServer,
+  RoomSheet,
+  RoomSingRequest,
   SeparateRequest,
   SeparationJob,
   SeparationOptions,
   Settings,
+  SingDifficulty,
   SingOrder,
+  SingRequest,
   SingState,
+  SoundCheck,
+  SoundCheckRequest,
+  SoundDevices,
   TelegramSend,
   TelegramStatus,
   SiteCredential,
@@ -155,12 +170,39 @@ export const api = {
     invoke<KaraokeLyrics>("karaoke_paste_lyrics", { itemId, text }),
   /** deletes what was prepared, never the song */
   karaokeRemove: (itemId: number) => invoke<void>("karaoke_remove", { itemId }),
-  /** opens a song, in pause, and closes the one that was open; both volumes go from 0 to 1 */
-  karaokeSing: (itemId: number, music: number, voice: number) =>
-    invoke<SingState>("karaoke_sing", { itemId, music, voice }),
-  /** Whether the song gets it: not when it is over, nor to go on while nobody sees the window. */
+  /** the notes of a song, to be drawn */
+  karaokeNotes: (itemId: number) => invoke<KaraokeNote[]>("karaoke_notes", { itemId }),
+  /** what its music does, for the stage to move with it */
+  karaokePulse: (itemId: number) => invoke<KaraokePulse>("karaoke_pulse", { itemId }),
+  /** what microphones and speakers there are; it opens none */
+  karaokeDevices: () => invoke<SoundDevices>("karaoke_devices"),
+  /** Tries a microphone. It closes what was open: the song, or another one that was being tried. */
+  karaokeCheck: (request: SoundCheckRequest) => invoke<SoundCheck>("karaoke_check", { request }),
+  /** opens a song, in pause, and closes what was open */
+  karaokeSing: (request: SingRequest) => invoke<SingState>("karaoke_sing", { request }),
+  /** Whether the song gets it, or the microphone that is being tried: not when it is over, nor to
+   * go on while nobody sees the window. */
   karaokeOrder: (runId: string, order: SingOrder) =>
     invoke<boolean>("karaoke_order", { runId, order }),
+  /** the characters that were downloaded, and the one that is being tried */
+  karaokeCharacters: () => invoke<KaraokeCharacter[]>("karaoke_characters"),
+  /** the drawing of one of them: a PNG */
+  karaokeCharacterSheet: (id: string) => invoke<ArrayBuffer>("karaoke_character_sheet", { id }),
+  /** The characters that others drew. Only this and `karaokeCharacterGet` use the internet. */
+  karaokeGallery: () => invoke<GalleryCharacter[]>("karaoke_gallery"),
+  /** downloads one of the gallery, or its newer version */
+  karaokeCharacterGet: (id: string) => invoke<KaraokeCharacter>("karaoke_character_get", { id }),
+  karaokeCharacterRemove: (id: string) => invoke<void>("karaoke_character_remove", { id }),
+  /** asks where to leave what is needed to draw one, and opens that folder; null if nobody chose */
+  karaokeCharacterTemplate: () => invoke<string | null>("karaoke_character_template"),
+  /** Asks for a folder and looks at what is in it; with `again`, at the same one. Null if nobody
+   * chose. */
+  karaokeCharacterTry: (again: boolean) =>
+    invoke<CharacterTrial | null>("karaoke_character_try", { again }),
+  /** opens the form of the gallery for the one that is being tried, and shows its drawing */
+  karaokeCharacterSend: () => invoke<void>("karaoke_character_send"),
+  /** opens the form to say that something is wrong with one */
+  karaokeCharacterReport: (id: string) => invoke<void>("karaoke_character_report", { id }),
 
   // telegram
   /** whether there is a bot, and whose files it takes */
@@ -187,6 +229,64 @@ export const api = {
   telegramCancelSend: (runId: string) => invoke<void>("telegram_cancel_send", { runId }),
   /** the runs under way or failed */
   telegramSends: () => invoke<TelegramSend[]>("telegram_sends"),
+
+  // rooms: their server
+  /** it does not connect */
+  roomServer: () => invoke<RoomServer>("room_server"),
+  /** puts it in the account of the person, or brings it up to date. In `choice`, `account` is the
+   * answer. `byHand`: with a permission that they copy. How it goes comes in `onRoomServer` */
+  roomServerMake: (account: string | null = null, byHand = false) =>
+    invoke<void>("room_server_make", { account, byHand }),
+  /** the permission, for who does not copy it */
+  roomServerPaste: (text: string) => invoke<void>("room_server_paste", { text }),
+  roomServerRemove: (byHand = false) => invoke<void>("room_server_remove", { byHand }),
+  /** stops it or, with nothing to stop, forgets what went wrong */
+  roomServerCancel: () => invoke<void>("room_server_cancel"),
+  /** the person deleted the permission that was left */
+  roomServerForgetPermission: () => invoke<void>("room_server_forget_permission"),
+
+  // rooms: how they go comes in `onRoomUpdate`
+  /** the one there is, or the one that ended and nobody left yet */
+  room: () => invoke<Room | null>("room"),
+  /** opens one in the server of the person */
+  roomOpen: (me: RoomMe) => invoke<Room>("room_open", { me }),
+  /** the name of the server that an invitation goes to. It does not connect */
+  roomRead: (invitation: string) => invoke<string>("room_read", { invitation }),
+  /** calls at the door */
+  roomJoin: (invitation: string, me: RoomMe) => invoke<Room>("room_join", { invitation, me }),
+  /** if it is of the host, it is over for everybody */
+  roomLeave: () => invoke<void>("room_leave"),
+  /** `RoomKnock.call`. Only the host, as all of these until `roomSkip` */
+  roomAdmit: (call: number) => invoke<void>("room_admit", { call }),
+  roomRefuse: (call: number) => invoke<void>("room_refuse", { call }),
+  /** the invitation is another one from then on */
+  roomPutOut: (id: number) => invoke<void>("room_put_out", { id }),
+  /** another invitation, and nobody is put out: who calls with the one before is left out */
+  renewRoom: () => invoke<void>("room_renew"),
+  /** a song of Karaoke, or none */
+  roomSong: (itemId: number | null) => invoke<void>("room_song", { itemId }),
+  /** plans who sings, and in which order: nobody begins yet */
+  roomTurns: (who: number[], difficulty: SingDifficulty) =>
+    invoke<void>("room_turns", { who, difficulty }),
+  /** begins with what was planned, or again with the same people once everybody sang */
+  roomStart: () => invoke<void>("room_start"),
+  roomStop: () => invoke<void>("room_stop"),
+  /** `RoomTurn.turn`: one that is not over */
+  roomSkip: (turn: number) => invoke<void>("room_skip", { turn }),
+  /** gives up the own turn, before singing it or meanwhile */
+  roomPass: () => invoke<void>("room_pass"),
+  roomListen: (listens: boolean) => invoke<void>("room_listen", { listens }),
+  /** another name or another character */
+  roomMe: (me: RoomMe) => invoke<void>("room_me", { me }),
+  /** downloads the song of the room and prepares it */
+  roomGetSong: () => invoke<void>("room_get_song"),
+  /** what the song is sung with, once it is here */
+  roomSheet: () => invoke<RoomSheet>("room_sheet"),
+  /** Opens the song for the own turn, in pause: from there it goes as one of `karaokeSing`. If it was
+   * closed after a long pause, this opens it where it was, with its points: nobody gives the run. */
+  roomSing: (request: RoomSingRequest) => invoke<SingState>("room_sing", { request }),
+  /** whether the others only get the points of whoever sings here */
+  roomMute: (muted: boolean) => invoke<void>("room_mute", { muted }),
 
   // settings
   settingsGet: () => invoke<Settings>("settings_get"),

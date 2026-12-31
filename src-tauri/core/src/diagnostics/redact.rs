@@ -15,6 +15,7 @@
 //!
 //! It fails closed: if a pattern ever did not compile, the whole text would be redacted.
 
+use crate::paths;
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
 
@@ -86,15 +87,6 @@ fn blank(quoted: &str) -> String {
     format!("{quote}{REDACTED}{close}")
 }
 
-/// `C:\Users\<name>` in any form: `\`, `\\` (JSON) or `/`.
-static WIN_HOME: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    re(
-        r#"(?i)\b[a-z]:(?:\\\\|\\|/)(?:users|documents and settings)(?:\\\\|\\|/)[^\\/"'<>|:*?\r\n]+"#,
-    )
-});
-/// `/home/<name>`, `/Users/<name>`, `/var/home/<name>`.
-static UNIX_HOME: LazyLock<Option<Regex>> =
-    LazyLock::new(|| re(r#"(?P<pre>^|[\s"'=(\[:,;])(?:/var)?/(?:home|Users)/[^/\s"'<>\\]+"#));
 /// `Bearer xyz`, `Basic xyz`.
 static AUTH_SCHEME: LazyLock<Option<Regex>> =
     LazyLock::new(|| re(r#"(?i)\b(?P<k>bearer|basic)\s+[A-Za-z0-9._~+/=-]+"#));
@@ -122,18 +114,9 @@ static UUID: LazyLock<Option<Regex>> = LazyLock::new(|| {
     re(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 });
 
-/// This user's home folder, for homes outside the usual places (e.g. `/data/ana`).
-static HOME: LazyLock<Option<String>> = LazyLock::new(|| {
-    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    std::env::var(var)
-        .ok()
-        .map(|h| h.trim_end_matches(['/', '\\']).to_string())
-        .filter(|h| h.len() > 3)
-});
-
 /// Redacts `text` (see the module docs), including this user's own home folder.
 pub fn redact(text: &str) -> String {
-    redact_with_home(text, HOME.as_deref())
+    redact_with_home(text, paths::home())
 }
 
 /// [`redact`] with an explicit home folder (tests; `None` = generic patterns only).
@@ -207,18 +190,7 @@ fn apply(text: &str, home: Option<&str>) -> Option<String> {
             format!("{}{a}{to}{b}", &c["pre"])
         })
         .into_owned();
-    if let Some(home) = home.filter(|h| !h.is_empty()) {
-        s = s.replace(home, "~");
-        let escaped = home.replace('\\', "\\\\");
-        if escaped != home {
-            s = s.replace(&escaped, "~");
-        }
-    }
-    s = WIN_HOME.as_ref()?.replace_all(&s, "~").into_owned();
-    s = UNIX_HOME
-        .as_ref()?
-        .replace_all(&s, |c: &Captures| format!("{}~", &c["pre"]))
-        .into_owned();
+    s = paths::hide(&s, home)?;
     s = AUTH_SCHEME
         .as_ref()?
         .replace_all(&s, |c: &Captures| format!("{} {REDACTED}", &c["k"]))

@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calls, choose, openMore, renderApp } from "../../../app/__tests__/harness";
 import { api } from "../../../ipc/commands";
+import { useDeps } from "../../../store/deps";
 import { useKaraoke } from "../../../store/karaoke";
 import { useNav } from "../../../store/nav";
 
@@ -27,6 +28,22 @@ describe("the section", () => {
     expect(screen.getByText("Falta Karaoke")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Abrir Add-ons" }));
     expect(useNav.getState().route).toBe("addons");
+  });
+
+  it("asks to be updated when it goes with another version of ymd", async () => {
+    const { be, user, tick } = await renderApp({ karaoke: "songs", route: "karaoke" });
+    await songs();
+    const report = await api.depsReport(false);
+    const deps = report.deps.map((d) => (d.id === "karaoke" ? { ...d, updateAvailable: true } : d));
+    act(() => useDeps.getState().setReport({ ...report, deps }));
+    expect(screen.getByText("Karaoke tiene una versión nueva")).toBeInTheDocument();
+    expect(screen.queryByTestId("karaoke-songs")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cantar en línea" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Actualizar" }));
+    await tick(60_000);
+    expect(calls(be, "deps_install").map((c) => c.args!.id)).toEqual(["karaoke"]);
+    expect(await names()).toHaveLength(6);
   });
 
   it("comes after the Catálogo, with its own shortcut", async () => {
@@ -75,8 +92,10 @@ describe("a song", () => {
     await user.click(screen.getByRole("button", { name: /^Dos Manos.*Falta revisar la letra/ }));
     expect(screen.getByRole("heading", { name: "Revisar la letra" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Volver a Karaoke" }));
-    await user.click(screen.getByRole("button", { name: /^Taller Kirie.*1:02/ }));
-    expect(screen.getByTestId("sing")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: /^Taller Kirie.*1:02.*mejor marca 8.169/ }),
+    );
+    expect(screen.getByRole("heading", { name: "Antes de cantar" })).toHaveFocus();
   });
 
   it("can be sung before looking at its lyrics", async () => {
@@ -90,7 +109,7 @@ describe("a song", () => {
       "Quitar de Karaoke",
     ]);
     await app.user.click(items[1]);
-    expect(screen.getByTestId("sing")).toBeInTheDocument();
+    expect(screen.getByTestId("before-singing")).toBeInTheDocument();
   });
 
   it("leaves Karaoke and stays in the Catálogo", async () => {

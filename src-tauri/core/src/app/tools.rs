@@ -71,12 +71,13 @@ impl App {
         let (transcripts, karaoke) = (&self.transcripts, &self.karaoke);
         let transcriber = || transcripts.needs_transcriber() || karaoke.needs_transcriber();
         let separator = || self.separations.needs_separator() || karaoke.needs_separator();
+        let sung = || karaoke.needs_karaoke() || self.characters.needs_karaoke();
         let why = match id {
             DepId::Ytdlp if !self.ytdlp_is_free() => YTDLP_BUSY,
             DepId::Transcriber if transcriber() => TRANSCRIBER_BUSY,
             DepId::Translator if transcripts.needs_translator() => TRANSLATOR_BUSY,
             DepId::Separator if separator() => SEPARATOR_BUSY,
-            DepId::Karaoke if karaoke.needs_karaoke() => KARAOKE_BUSY,
+            DepId::Karaoke if sung() => KARAOKE_BUSY,
             _ => return Ok(()),
         };
         Err(busy(why))

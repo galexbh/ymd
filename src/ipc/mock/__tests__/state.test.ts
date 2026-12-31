@@ -661,6 +661,16 @@ describe("mock backend — transport & helpers", () => {
     expect(be.calls.map((c) => c.cmd)).toContain("plugin:opener|reveal_item_in_dir");
   });
 
+  it("there is no server for the rooms, nor a room", async () => {
+    installMockBackend({ clock: "manual" });
+    await expect(api.room()).resolves.toBeNull();
+    await expect(api.roomServer()).resolves.toMatchObject({ state: { kind: "none" } });
+    const me = { name: "Ana", character: null };
+    await expect(api.roomOpen(me)).rejects.toMatchObject({ code: "room_server_missing" });
+    await expect(api.roomJoin("x", me)).rejects.toMatchObject({ code: "room_invitation" });
+    await expect(api.roomStart()).rejects.toMatchObject({ code: "unknown" });
+  });
+
   it("open_link opens web pages, and nothing else", async () => {
     installMockBackend({ clock: "manual" });
     for (const url of ["https://galexbh.dev/", "http://example.org/a?b=c"]) {

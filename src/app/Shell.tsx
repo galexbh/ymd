@@ -1,4 +1,4 @@
-import { useCallback, useRef, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import {
   Blocks,
   ExternalLink,
@@ -14,10 +14,12 @@ import {
 import { useTranslation } from "react-i18next";
 import { Isotype, Logotype } from "../assets/brand/Logo";
 import { Dialog, Figure, Icon, Kbd, ToastRegion } from "../ui";
+import { cx } from "../ui/cx";
 import { addonsNeedAttention, depsNeedAttention, hasKaraoke, useDeps } from "../store/deps";
 import { jobTotals, useJobs } from "../store/jobs";
 import { useKaraoke } from "../store/karaoke";
 import { sections, useNav, type Route } from "../store/nav";
+import { useRoomStage } from "../store/roomStage";
 import { openExternal, osPlatform } from "./native";
 import { SHORTCUTS, keysOf, useShortcutHelp } from "./shortcuts";
 import { WindowControls } from "./WindowControls";
@@ -82,6 +84,12 @@ function Rail() {
       </div>
       <ul className={s.items}>
         {shown.map((r, i) => {
+          const waits =
+            r === "deps" && depsFlag
+              ? t("rail.attention")
+              : r === "addons" && addonsFlag
+                ? t("rail.addonUpdate")
+                : null;
           const badge: ReactNode =
             r === "queue" && pending > 0 ? (
               <Figure
@@ -89,10 +97,12 @@ function Rail() {
                 className={s.count}
                 aria-label={t("rail.pending", { n: pending })}
               />
-            ) : r === "deps" && depsFlag ? (
-              <span className={s.flag} role="img" aria-label={t("rail.attention")} />
-            ) : r === "addons" && addonsFlag ? (
-              <span className={s.flag} role="img" aria-label={t("rail.addonUpdate")} />
+            ) : waits ? (
+              <span
+                className={cx(s.flag, r === "addons" && s.news)}
+                role="img"
+                aria-label={waits}
+              />
             ) : null;
           return (
             <li key={r}>
@@ -101,7 +111,7 @@ function Rail() {
                 className={s.item}
                 aria-current={route === r ? "page" : undefined}
                 data-testid={`nav-${r}`}
-                title={`${t(`nav.${r}`)} (Ctrl+${i + 1})`}
+                title={[`${t(`nav.${r}`)} (Ctrl+${i + 1})`, waits].filter(Boolean).join("\n")}
                 onClick={() => navigate(r)}
               >
                 <Icon icon={ICONS[r]} size={18} />
@@ -143,21 +153,30 @@ function ShortcutHelp() {
   );
 }
 
-/** Somebody is singing: the song takes the whole window. */
+/** Somebody is singing, here or in an online room: the song takes the whole window. */
 const useSinging = () => {
+  const staged = useRoomStage((st) => st.staged);
   const id = useNav((n) =>
     n.route === "karaoke" && n.karaoke.kind === "sing" ? n.karaoke.itemId : null,
   );
   const present = useDeps((st) => hasKaraoke(st.report));
   // It can leave the catalog while it is sung, and then what is there is the list.
   const there = useKaraoke((st) => !!st.songs?.some((song) => song.itemId === id));
-  return present && there;
+  return present && (there || staged);
 };
 
 export function Shell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const singing = useSinging();
+  // What there is to press in a room is below, and above there is a picture.
+  const inRoom = useNav((n) => n.route === "karaoke" && n.karaoke.kind === "room");
   const main = useRef<HTMLElement>(null);
+  const seq = useNav((n) => n.seq);
+  // Every screen scrolls in the same place: each one opens at its top. Before the effects of the
+  // screen, which may go to a part of it.
+  useLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = 0;
+  }, [seq]);
   // the title strip gets a soft edge once content is under it; an attribute, not state, so
   // scrolling never re-renders the screen
   const onScroll = useCallback(() => {
@@ -182,7 +201,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </main>
       <WindowControls />
       <ShortcutHelp />
-      <ToastRegion />
+      <ToastRegion high={inRoom} />
     </div>
   );
 }

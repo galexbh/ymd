@@ -69,16 +69,15 @@ pub fn clean(line: &str) -> String {
         rest = after;
     }
     text.push_str(rest);
+    plain(&text.replace(['♪', '♫'], " "))
+}
+
+/// A text in one line, with nothing in it that cannot be seen and a space between its words.
+pub fn plain(text: &str) -> String {
     let seen = |word: &&str| word.contains(|c| !matches!(c, '\u{200c}' | '\u{200d}'));
     text.chars()
         .filter(|c| !is_hidden(*c))
-        .map(|c| {
-            if c.is_control() || matches!(c, '♪' | '♫') {
-                ' '
-            } else {
-                c
-            }
-        })
+        .map(|c| if c.is_control() { ' ' } else { c })
         .collect::<String>()
         .split_whitespace()
         .filter(seen)
@@ -87,7 +86,7 @@ pub fn clean(line: &str) -> String {
 }
 
 /// Whether they can be worked with: not too much, whoever they come from, and at least one word.
-fn check<'a>(lines: impl Iterator<Item = &'a str>) -> CmdResult<()> {
+pub fn check<'a>(lines: impl Iterator<Item = &'a str>) -> CmdResult<()> {
     let (mut chars, mut words) = (0, 0);
     for line in lines {
         chars += line.chars().take(CHARS_MAX + 1).count();

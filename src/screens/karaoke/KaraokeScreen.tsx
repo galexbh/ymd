@@ -1,14 +1,25 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Blocks, Clock, MicVocal, Music, NotebookPen, Plus, Trash2, X } from "lucide-react";
+import {
+  Blocks,
+  Clock,
+  MicVocal,
+  Music,
+  NotebookPen,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { currentLocale } from "../../i18n";
 import { toCommandError } from "../../ipc/commands";
 import type { CommandError, KaraokePrep, KaraokePrepStage, KaraokeSong } from "../../ipc/types";
-import { hasKaraoke, useDeps } from "../../store/deps";
+import { depById, hasKaraoke, useDeps } from "../../store/deps";
 import { useHistory } from "../../store/history";
 import { toReview, useKaraoke } from "../../store/karaoke";
 import { useNav } from "../../store/nav";
+import { placeOf, useRooms } from "../../store/rooms";
 import {
   Button,
   Dialog,
@@ -28,20 +39,31 @@ import {
 } from "../../ui";
 import { ScreenHeader } from "../shared/ScreenHeader";
 import screen from "../shared/screen.module.css";
+import { BeforeScreen } from "./BeforeScreen";
 import { LyricsScreen } from "./LyricsScreen";
+import { formatPoints } from "./points";
 import { PrepareDialog } from "./PrepareDialog";
 import { PrepNotice } from "./PrepNotice";
+import { CreateScreen } from "./rooms/entry/CreateScreen";
+import { EnterScreen } from "./rooms/entry/EnterScreen";
+import { RoomLimit } from "./rooms/entry/LimitScreen";
+import { OnlineMenu, StillThere } from "./rooms/entry/Online";
+import { RoomScreen } from "./rooms/RoomScreen";
 import { SingScreen } from "./SingScreen";
 import s from "./karaoke.module.css";
 
-/** Karaoke: the songs, and over them the lyrics of one or the song itself. */
+/** Karaoke: the songs, and over them the lyrics of one, what is chosen before singing it, the song
+ * itself, or the online room. */
 export function KaraokeScreen() {
   const { t } = useTranslation();
   const known = useDeps((st) => st.report !== null);
   const present = useDeps((st) => hasKaraoke(st.report));
+  const behind = useDeps((st) => depById(st.report, "karaoke")?.updateAvailable === true);
   const view = useNav((n) => n.karaoke);
   const songs = useKaraoke((st) => st.songs);
-  const song = view.kind === "songs" ? null : songs?.find((one) => one.itemId === view.itemId);
+  const song = "itemId" in view ? songs?.find((one) => one.itemId === view.itemId) : null;
+  const place = useRooms((st) => placeOf(st.room));
+  const limited = useRooms(({ room }) => room?.phase.kind === "out" && room.phase.why === "limit");
   if (!known || !present) {
     return (
       <div className={screen.screen}>
@@ -64,9 +86,43 @@ export function KaraokeScreen() {
       </div>
     );
   }
+  if (behind) return <Behind />;
+  if (view.kind === "create") return <CreateScreen />;
+  if (view.kind === "enter" || (view.kind === "room" && place === "door")) return <EnterScreen />;
+  if (view.kind === "room" && place) return limited ? <RoomLimit /> : <RoomScreen />;
   if (song && view.kind === "sing") return <SingScreen key={song.itemId} song={song} />;
+  if (song && view.kind === "before") return <BeforeScreen key={song.itemId} song={song} />;
   if (song && view.kind === "lyrics") return <LyricsScreen key={song.itemId} song={song} />;
   return <Songs songs={songs} />;
+}
+
+/** The program there is goes with another version of ymd. */
+function Behind() {
+  const { t } = useTranslation();
+  const installing = useDeps((st) => st.busy.karaoke === "install");
+  const error = useDeps((st) => st.errors.karaoke);
+  return (
+    <div className={screen.screen}>
+      <ScreenHeader title={t("nav.karaoke")} />
+      {error && <ErrorNotice code={error.code} detail={error.detail} />}
+      <EmptyState
+        icon={MicVocal}
+        title={t("karaoke.behind.title")}
+        actions={
+          <Button
+            variant="primary"
+            leadingIcon={RefreshCw}
+            loading={installing}
+            onClick={() => void useDeps.getState().install("karaoke")}
+          >
+            {t("deps.update")}
+          </Button>
+        }
+      >
+        <p>{t("karaoke.behind.body")}</p>
+      </EmptyState>
+    </div>
+  );
 }
 
 function addSong(t: TFunction) {
@@ -94,7 +150,17 @@ function Songs({ songs }: { songs: KaraokeSong[] | null }) {
   );
   return (
     <div className={screen.screen}>
-      <ScreenHeader title={t("nav.karaoke")} description={t("karaoke.description")} actions={add} />
+      <ScreenHeader
+        title={t("nav.karaoke")}
+        description={t("karaoke.description")}
+        actions={
+          <>
+            <OnlineMenu />
+            {add}
+          </>
+        }
+      />
+      <StillThere />
       {failed.map((run) => (
         <div key={run.runId} className={s.failed}>
           {/* The notice itself says it to a screen reader. */}
@@ -193,6 +259,7 @@ function Song({ song, onRemove }: { song: KaraokeSong; onRemove: () => void }) {
   const { openSong } = useNav.getState();
   const { itemId, title } = song;
   const pending = toReview(song);
+  const best = Math.max(0, ...song.best.map((mark) => mark.points));
   const review = {
     label: t("karaoke.review"),
     icon: NotebookPen,
@@ -201,14 +268,14 @@ function Song({ song, onRemove }: { song: KaraokeSong; onRemove: () => void }) {
   const sing = {
     label: t("karaoke.sing"),
     icon: MicVocal,
-    onSelect: () => openSong("sing", itemId),
+    onSelect: () => openSong("before", itemId),
   };
   return (
     <li className={s.song} data-testid={`karaoke-song-${itemId}`}>
       <button
         type="button"
         className={s.open}
-        onClick={() => openSong(pending ? "lyrics" : "sing", itemId)}
+        onClick={() => openSong(pending ? "lyrics" : "before", itemId)}
       >
         <Item thumbnail={song.thumbnail} title={title}>
           {pending ? (
@@ -216,6 +283,7 @@ function Song({ song, onRemove }: { song: KaraokeSong; onRemove: () => void }) {
           ) : (
             <span className={cx(s.fact, "figure")}>
               {formatDuration(Math.round(song.ms / 1000))}
+              {best > 0 && ` · ${t("karaoke.bestMark", { points: formatPoints(best) })}`}
             </span>
           )}
         </Item>

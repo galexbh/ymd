@@ -93,6 +93,12 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE TRIGGER songs_leave_with_their_entry AFTER DELETE ON downloads
         BEGIN DELETE FROM songs WHERE item_id = OLD.id; END;",
+    // v8: the best mark of a song in each difficulty, in JSON: nothing looks inside it. With its
+    // song it goes wherever that goes, and a song that is prepared again has none.
+    "ALTER TABLE songs ADD COLUMN best TEXT NOT NULL DEFAULT '{}';",
+    // v9: whether the original of a song has a voice. Nobody looked at it before, so those that
+    // were already there have one, until they are prepared again.
+    "ALTER TABLE songs ADD COLUMN has_voice INTEGER NOT NULL DEFAULT 1;",
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;

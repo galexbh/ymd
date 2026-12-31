@@ -1,0 +1,228 @@
+/* What singing in a room has that singing alone has not: who is next to you. */
+.singing {
+  container-type: inline-size;
+  /* on each side of the lyrics: at one of them is when they come */
+  --side: 5rem;
+}
+.face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-full);
+  background: var(--sing-ink);
+}
+
+/* ───────── when the lyrics come ───────── */
+/* Next to them, and never over them: under the stage there is no room left. */
+.singing .sync {
+  position: absolute;
+  inset: var(--space-4) 0 auto auto;
+  display: grid;
+  grid-template: auto auto auto / 1.75rem 1.75rem;
+  justify-content: center;
+  justify-items: center;
+  gap: var(--space-1);
+  width: var(--side);
+  color: var(--sing-next);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+}
+.singing .sync button {
+  grid-row: 2;
+  background: var(--sing-line);
+  color: var(--sing-text);
+}
+.singing .sync button:hover:not(:disabled) {
+  background: var(--sing-next);
+  color: var(--sing-band);
+}
+.singing .sync button:disabled {
+  background: none;
+  color: var(--sing-next);
+}
+.sync > span,
+.sync output {
+  grid-column: 1 / -1;
+}
+/* Under the arrows, that stay where they are whatever it says. */
+.singing .sync output {
+  grid-row: 3;
+  min-width: 0;
+  color: inherit;
+}
+.hears {
+  color: var(--sing-ink);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.hears[data-doubt] {
+  color: var(--sing-focus);
+}
+.unheard[aria-pressed="true"] {
+  background: var(--sing-focus);
+  color: var(--sing-tag);
+}
+.unheard[aria-pressed="true"]:hover {
+  background: var(--sing-focus);
+}
+.queue {
+  display: flex;
+  gap: var(--space-3);
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+.queue li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--sing-muted);
+}
+.queue .face {
+  border-color: transparent;
+}
+.queue li[data-now] {
+  color: var(--sing-ink);
+}
+.queue li[data-now] .face {
+  outline: 2px solid var(--sing-focus);
+  outline-offset: 1px;
+}
+.queueText {
+  display: grid;
+  font-size: var(--text-xs);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.queueText b {
+  font-weight: var(--weight-semibold);
+}
+.queue[data-many] {
+  gap: var(--space-2);
+}
+/* In a small window it is still only one line, also with the wider letters of other systems. */
+@container (max-width: 60rem) {
+  .singing footer {
+    gap: var(--space-2);
+    padding-inline: var(--space-4);
+  }
+  .singing footer kbd {
+    display: none;
+  }
+}
+/* And with large ones. */
+@container (max-width: 54rem) {
+  .hears > div {
+    display: none;
+  }
+}
+.caller {
+  display: flex;
+  flex: 1 1 14rem;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-width: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.caller > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.caller > div {
+  flex: none;
+}
+/* The stage would change its size with another line under it: until somebody answers, the volumes
+ * give their place, and what can be done without gives it for the name. */
+@container (max-width: 68rem) {
+  .caller ~ .volumes,
+  .singing footer:has(.caller) kbd,
+  .singing footer:has(.caller) .hears > div {
+    display: none;
+  }
+}
+.queue[data-many] li:not([data-now]) .queueText {
+  display: none;
+}
+/* As far from the edge as what is under the stage. */
+@container (min-width: 68.6rem) {
+  .singing > div {
+    --side: 7rem;
+  }
+}
+@container (max-width: 68.6rem) {
+  .queue li:not([data-now]) .queueText {
+    display: none;
+  }
+  .queue[data-many] {
+    gap: 0;
+  }
+  .queue[data-many] li + li {
+    margin-inline-start: -5px;
+  }
+  .queue[data-many] li[data-now] {
+    z-index: 1;
+    margin-inline: 1px 8px;
+  }
+  .hears > div {
+    width: 3rem;
+  }
+  .volumes input {
+    width: 4rem;
+  }
+  .volumes {
+    gap: var(--space-3);
+  }
+}
+.volumes p {
+  color: var(--sing-ink);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.ready {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-5);
+  width: 100%;
+  text-align: start;
+}
+.test {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+}
+.test > div {
+  display: grid;
+  gap: var(--space-1);
+}
+/* ───────── the results ───────── */
+.singing .table {
+  width: min(25rem, 100%);
+}
+.singing .table li {
+  grid-template-columns: 1.25rem auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+.place {
+  color: var(--sing-next);
+  font-variant-numeric: tabular-nums;
+}
+.you {
+  flex: none;
+  padding: 0 0.375rem;
+  border-radius: var(--radius-full);
+  background: var(--sing-focus);
+  color: var(--sing-tag);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  line-height: 1.5;
+}

@@ -9,6 +9,7 @@ import { connectJobs, onJobChange } from "../store/jobs";
 import { connectBrowserLinks, connectClipboard } from "../store/clipboard";
 import { connectKaraoke } from "../store/karaoke";
 import { useNav } from "../store/nav";
+import { connectRooms } from "../store/rooms";
 import { useSettings } from "../store/settings";
 import { connectSeparations } from "../store/separations";
 import { connectTelegram } from "../store/telegram";
@@ -16,6 +17,7 @@ import { connectTranscripts } from "../store/transcripts";
 import { connectJobNotice } from "./jobNotice";
 import { connectKaraokeNotice } from "./karaokeNotice";
 import { showInFolder } from "./native";
+import { connectRoomNotice } from "./roomNotice";
 import { connectSeparationNotice } from "./separationNotice";
 import { connectTelegramNotice } from "./telegramNotice";
 import { connectTranscriptNotice } from "./transcriptNotice";
@@ -59,13 +61,14 @@ export function useBootstrap() {
     offs.push(connectTrayNotice());
     offs.push(connectJobNotice());
     offs.push(connectTranscriptNotice(), connectSeparationNotice(), connectTelegramNotice());
-    offs.push(connectKaraokeNotice());
+    offs.push(connectKaraokeNotice(), connectRoomNotice());
     void Promise.allSettled([
       connectJobs(),
       connectDeps(),
       connectTranscripts(),
       connectSeparations(),
       connectKaraoke(),
+      connectRooms(),
       connectTelegram(),
     ]).then((results) => {
       for (const r of results) {

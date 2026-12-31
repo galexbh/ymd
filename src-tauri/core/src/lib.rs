@@ -29,6 +29,7 @@ pub mod model;
 pub mod open_url;
 pub mod paths;
 pub mod process;
+pub mod rooms;
 pub mod separate;
 pub mod settings;
 pub mod telegram;

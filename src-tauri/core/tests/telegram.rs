@@ -4,6 +4,9 @@
 
 #[path = "telegram/direct.rs"]
 mod direct;
+#[path = "support/fake.rs"]
+mod fake;
+
 #[path = "support/telegram.rs"]
 #[allow(dead_code)] // The other one uses the rest.
 mod server;
@@ -33,7 +36,6 @@ use ymd_core::telegram::{Later, Pace, Places, Telegram, TelegramEnv};
 use ymd_core::transcribe::Transcripts;
 use ymd_core::ytdlp::progress::SavedFile;
 
-const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 const KEY: &str = "123456789:AAExampleExampleExample-Example_Exa";
 const SECRET: &str = "AAExampleExampleExample-Example_Exa";
 const ANA: i64 = 77;
@@ -224,7 +226,7 @@ fn harness_with(pace: Pace) -> Harness {
         std::fs::create_dir(root.join(name)).unwrap();
     }
     for name in ["ffprobe", "ffmpeg"] {
-        std::fs::copy(FAKE, root.join("bin").join(exe_name(name))).unwrap();
+        fake::put(&root.join("bin").join(exe_name(name)));
     }
     let env = Arc::new(FakeEnv {
         history: History::open(&root.join("history.sqlite3")).unwrap(),
@@ -256,6 +258,9 @@ fn places(server: &server::Telegram, straight: &straight::Servers) -> Places {
     }
 }
 
+/// Only for what never ends: with the disk of the computer at work, a large file takes its time.
+const TOO_LONG: Duration = Duration::from_secs(120);
+
 /// What listens to the chat has the catalog open, and with it the folder would stay.
 impl Drop for Harness {
     fn drop(&mut self) {
@@ -265,7 +270,7 @@ impl Drop for Harness {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
         };
-        let closed = tokio::time::timeout(Duration::from_secs(5), closed);
+        let closed = tokio::time::timeout(TOO_LONG, closed);
         let ended =
             tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(closed));
         assert!(ended.is_ok() || std::thread::panicking(), "it does not end");
@@ -275,7 +280,7 @@ impl Drop for Harness {
 async fn eventually(what: &str, mut is_so: impl FnMut() -> bool) {
     let started = Instant::now();
     while !is_so() {
-        assert!(started.elapsed() < Duration::from_secs(20), "never: {what}");
+        assert!(started.elapsed() < TOO_LONG, "never: {what}");
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
 }

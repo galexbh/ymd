@@ -230,7 +230,13 @@ describe("a song that is being sung", () => {
       "--sing-control": ["--sing-ink", "--sing-muted"],
       "--sing-control-hover": ["--sing-ink", "--sing-muted"],
       "--sing-band": ["--sing-text", "--sing-next", "--sing-sung"],
-      "--sing-sheet": ["--sing-text", "--accent"],
+      "--sing-sheet": ["--sing-text", "--sing-next", "--sing-sung", "--accent"],
+      // how a line went, on each colour of the tag
+      "--sing-focus": ["--sing-tag"],
+      "--sing-right": ["--sing-tag"],
+      "--sing-off": ["--sing-tag"],
+      "--sing-muted": ["--sing-tag"],
+      "--sing-ink": ["--sing-tag"],
     };
     for (const [bg, inks] of Object.entries(pairs)) {
       for (const ink of inks) {
@@ -241,6 +247,11 @@ describe("a song that is being sung", () => {
     // The bars are no text.
     for (const bar of ["--sing-progress", "--sing-focus"]) {
       expect(contrastRatio(v[bar], v["--sing-track"]), bar).toBeGreaterThanOrEqual(3);
+    }
+    // Nor are the notes and the voice.
+    for (const ink of ["ink", "missed", "right", "focus", "off", "progress"]) {
+      const seen = contrastRatio(v[`--sing-${ink}`], v["--sing-board"]);
+      expect(seen, `${theme}: ${ink} on the board`).toBeGreaterThanOrEqual(3);
     }
   });
 

@@ -9,6 +9,8 @@ import type {
   FormatInfo,
   HistoryItem,
   KaraokeFound,
+  KaraokeNote,
+  KaraokePulse,
   LyricLine,
   LyricsMarks,
   LyricsSource,
@@ -17,6 +19,9 @@ import type {
   Preset,
   ProbeResult,
   Settings,
+  SingVerdict,
+  SongMark,
+  SoundDevices,
 } from "../types";
 
 // ───────────── Deterministic helpers ─────────────
@@ -825,6 +830,39 @@ export const PAPER_NIGHT: LyricLine[] = [
 });
 export const SONG_MS = 62_000;
 
+/** A tune for any lyrics: a note for each word, and one that is only spoken. */
+const TUNE = [60, 62, 64, 67, 69, 67, 64, 62, 65, 64, 60, 57];
+export function notesFor(lines: LyricLine[]): KaraokeNote[] {
+  return lines.flatMap(({ words }, i) =>
+    words.map(({ start, end }, j) => ({
+      start,
+      end,
+      pitch: i === 1 && j === 0 ? null : TUNE[(i * 5 + j) % TUNE.length],
+    })),
+  );
+}
+
+/** Two beats a second. The song that is marked by lines has no clear one. */
+export function pulseFor(marks: LyricsMarks): KaraokePulse {
+  const beats = Array.from({ length: SONG_MS / 500 }, (_, i) => 500 * i);
+  const loudness = Array.from({ length: SONG_MS / 100 }, (_, i) => 0.5 + 0.3 * Math.sin(i / 9));
+  return { beats: marks === "words" ? beats : null, loudness };
+}
+
+/** How each line is sung by who sings well: far from being perfect. */
+export const SUNG: SingVerdict[] = ["good", "perfect", "perfect", "almost", "perfect", "good"];
+
+export const SOUND_DEVICES: SoundDevices = {
+  microphones: [
+    { id: "mic:headset", name: "Micrófono (Audífonos con cable)", default: true },
+    { id: "mic:laptop", name: "Micrófono integrado", default: false },
+  ],
+  outputs: [
+    { id: "out:headset", name: "Audífonos con cable", default: true },
+    { id: "out:laptop", name: "Parlantes", default: false },
+  ],
+};
+
 /** What LRCLIB has for any song. */
 export const FOUND: KaraokeFound[] = [
   ["Paraguas", "Martes de Lluvia", 0],
@@ -849,15 +887,33 @@ export interface SongSeed {
   reviewed?: boolean;
   /** its file left the disk */
   gone?: boolean;
+  best?: SongMark[];
+  /** nobody sings in it: it was already a karaoke */
+  voiceless?: boolean;
 }
 
 /** Songs that do not exist, for `karaoke: "songs"`; newest first. */
 export const SONG_SEED: SongSeed[] = [
   { title: "Martes de Lluvia - Paraguas", kind: "audio", source: null },
   { title: "Dos Manos - Grulla (video oficial)", kind: "video", source: "draft" },
-  { title: "Taller Kirie - Noche de papel", kind: "audio", source: "written" },
+  {
+    title: "Taller Kirie - Noche de papel",
+    kind: "audio",
+    source: "written",
+    best: [
+      { difficulty: "easy", points: 6420, name: "Luis" },
+      { difficulty: "normal", points: 8169, name: "Ana" },
+    ],
+  },
   { title: "Los de Abril - Cometa roja", kind: "audio", source: "pasted", reviewed: true },
-  { title: "Gato en Casa - Ventana al sur", kind: "audio", source: "written", reviewed: true },
+  {
+    title: "Gato en Casa - Ventana al sur",
+    kind: "audio",
+    source: "written",
+    marks: "lines",
+    reviewed: true,
+    voiceless: true,
+  },
   { title: "Lado B - Cinta azul", kind: "audio", source: "written", marks: "lines", gone: true },
   {
     title: "Kilómetro Nueve - Camino a la sierra (en vivo en el Teatro de la Estación)",
@@ -869,27 +925,36 @@ export const SONG_SEED: SongSeed[] = [
 
 /** Their catalog entries, over the `count` that there are. */
 export function seedSongs(now: number, platform: MockPlatform, count: number): HistoryItem[] {
+  return SONG_SEED.map((seed, i) =>
+    songEntry(seed, count + SONG_SEED.length - i, now - (i + 1) * 9 * 60_000, platform),
+  );
+}
+
+/** The catalog entry `n` of a song that was downloaded then. */
+export function songEntry(
+  { title, kind, gone }: Pick<SongSeed, "title" | "kind" | "gone">,
+  n: number,
+  when: number,
+  platform: MockPlatform,
+): HistoryItem {
   const p = platformPaths(platform);
-  return SONG_SEED.map(({ title, kind, gone }, i) => {
-    const n = count + SONG_SEED.length - i;
-    const [preset, ext] = kind === "audio" ? ["MP3 320 kbps", "mp3"] : ["MP4 1080p", "mp4"];
-    const dir = kind === "audio" ? p.audioDir : p.videoDir;
-    const id = videoIdFor(title);
-    return {
-      id: n,
-      seq: n,
-      presetId: PRESET_IDS[preset],
-      url: `https://www.youtube.com/watch?v=${id}`,
-      title,
-      filepath: joinPath(p.sep, dir, `${safeFileName(title)} [${id}].${ext}`),
-      kind,
-      presetName: preset,
-      size: kind === "audio" ? 9_400_000 : 88_000_000,
-      thumbnail: thumbnail(title, kind),
-      extractor: "youtube",
-      completedAt: new Date(now - (i + 1) * 9 * 60_000).toISOString(),
-      exists: !gone,
-      transcript: false,
-    };
-  });
+  const [preset, ext] = kind === "audio" ? ["MP3 320 kbps", "mp3"] : ["MP4 1080p", "mp4"];
+  const dir = kind === "audio" ? p.audioDir : p.videoDir;
+  const id = videoIdFor(title);
+  return {
+    id: n,
+    seq: n,
+    presetId: PRESET_IDS[preset],
+    url: `https://www.youtube.com/watch?v=${id}`,
+    title,
+    filepath: joinPath(p.sep, dir, `${safeFileName(title)} [${id}].${ext}`),
+    kind,
+    presetName: preset,
+    size: kind === "audio" ? 9_400_000 : 88_000_000,
+    thumbnail: thumbnail(title, kind),
+    extractor: "youtube",
+    completedAt: new Date(when).toISOString(),
+    exists: !gone,
+    transcript: false,
+  };
 }

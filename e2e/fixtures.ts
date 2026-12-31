@@ -14,6 +14,12 @@ export interface OpenOptions {
   ext?: "none" | "synced" | "outdated" | "nobridge";
   /** Karaoke with some songs that are ready. */
   karaoke?: "songs";
+  /** The server of the online rooms. */
+  rooms?: "none" | "ready" | "outdated";
+  /** Cloudflare gives the permission with a button; without it, somebody has to copy one. */
+  cloudflare?: "button";
+  /** In a room, the others do things by themselves. Without it, only what `mock` tells them. */
+  lively?: boolean;
   /** Where the Telegram add-on is. */
   telegram?: "off" | "unlinked" | "on";
   /** Whether its bot has the API of Telegram. */
@@ -29,11 +35,73 @@ export async function openApp(page: Page, opts: OpenOptions = {}): Promise<void>
     ext: opts.ext ?? "none",
     telegram: opts.telegram ?? "off",
     api: opts.api ?? "off",
+    rooms: opts.rooms ?? "none",
+    cloudflare: opts.cloudflare ?? "copy",
+    people: opts.lively ? "lively" : "quiet",
     ...(opts.karaoke && { karaoke: opts.karaoke }),
   });
   await page.goto(`/?${params.toString()}`);
   await page.waitForFunction(() => Boolean(window.__YMD_MOCK__));
 }
+
+interface Mock {
+  snapshot: () => {
+    karaoke: { sing: { runId: string } };
+    rooms: { room: { people: { id: number; name: string }[] } };
+  };
+  karaoke: {
+    handle: (command: string, args: object) => unknown;
+    setPerson: (person: { sings: string[] }) => void;
+    characters: {
+      setGalleryFails: (code: string | null) => void;
+      setFault: (fault: string | null, piece?: string) => void;
+    };
+  };
+  rooms: MockRooms;
+}
+/** What the others do in a room, and what Cloudflare answers: `src/ipc/mock/rooms.ts` says what each
+ * one is. */
+interface MockRooms {
+  server: {
+    setFails: (step: string, code: string | null) => void;
+    hold: (step: string | null) => void;
+    setAccounts: (accounts: { id: string; name: string }[]) => void;
+    setKeepsPermission: (keeps: boolean) => void;
+  };
+  setLively: (lively: boolean) => void;
+  setEntryFails: (why: string | null) => void;
+  setGetFails: (code: string | null) => void;
+  setOrdersFail: (code: string | null) => void;
+  knock: (guest?: object) => number;
+  unknock: (call: number) => void;
+  enter: (guest?: object, copy?: object) => number;
+  copy: (id: number, copy: object) => void;
+  listens: (id: number, listens: boolean) => void;
+  loses: (id: number) => void;
+  returns: (id: number) => void;
+  leave: (id: number) => void;
+  begin: () => void;
+  setStuck: (stuck: boolean) => void;
+  mutes: (id: number, muted: boolean) => void;
+  finish: () => void;
+  passes: () => void;
+  setLeft: (ms: number) => void;
+  setUnheard: (unheard: boolean) => void;
+  lose: () => void;
+  recover: () => void;
+  forgets: () => void;
+  finds: (change: object) => void;
+  out: (why: string, until?: number | null) => void;
+  letIn: () => void;
+  hostSong: (title?: string | null, gettable?: boolean) => void;
+  hostTurns: (who: number[], difficulty?: string) => void;
+  hostStart: () => void;
+  hostStop: () => void;
+  hostSkip: (turn: number) => void;
+}
+/** Does something in the backend of the page. */
+export const mock = async (page: Page, does: (be: Mock) => void) =>
+  page.evaluate(`(${does.toString()})(window.__YMD_MOCK__)`);
 
 /** The name of the focused control if something floats over it; null if it is in sight. */
 export const covered = (page: Page): Promise<string | null> =>

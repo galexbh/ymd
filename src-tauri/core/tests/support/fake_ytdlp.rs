@@ -71,7 +71,7 @@
 //! below its argv, and says how it goes; if the file says `slowly <path>`, half way it writes that
 //! file and waits until somebody deletes it.
 //! Named `ymd-separate`, it reads that audio like `ymd-transcribe`: see [`separator`].
-//! Named `ymd-karaoke`, it prepares and plays a song: see [`karaoke`].
+//! Named `ymd-karaoke`, it prepares and plays a song, and reads a character: see [`karaoke`].
 //! Named `ymd-translate`, it shouts the sentences: see [`translator`].
 //! Named `ymd-transcribe`, it reads that audio and does what each line says: `{…}` is said as it
 //! is, `argv <path>` adds its arguments to a file as a JSON line, `pid <path>` its process id,
@@ -286,10 +286,10 @@ fn after_map(argv: &[String]) -> impl Iterator<Item = &str> {
     pairs.map(|pair| pair[1].as_str())
 }
 
-/// Besides what the transcriber does, `tracks` leaves both of them, `short` leaves one that is not
-/// whole and `wait <path>` waits for that file. A file `probe` next to the program is what it says
-/// of the graphics card, or a script with `pid <path>` and `hang`. A file `separate` there goes
-/// before what the audio says.
+/// Besides what the transcriber does, `tracks` leaves both of them, `music` leaves nothing in that of
+/// the voice, `short` leaves one that is not whole and `wait <path>` waits for that file. A file
+/// `probe` next to the program is what it says of the graphics card, or a script with `pid <path>`
+/// and `hang`. A file `separate` there goes before what the audio says.
 fn separator(me: Option<&Path>, argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "--probe") {
         let script = me.expect("its path").with_file_name("probe");
@@ -309,19 +309,23 @@ fn separator(me: Option<&Path>, argv: &[String]) -> i32 {
     let script = me.expect("its path").with_file_name("separate");
     let audio = std::fs::read(script).unwrap_or(audio);
     let out = Path::new(arg_value(argv, "--out").expect("--out"));
-    let leave = |name: &str, len: usize| {
-        std::fs::write(out.join(name), vec![0; len]).expect("write the track");
+    let leave = |name: &str, sound: u8, len: usize| {
+        std::fs::write(out.join(name), vec![sound; len]).expect("write the track");
     };
     let script = String::from_utf8(audio).expect("a script");
     for line in script.lines() {
         match line.split_once(' ').unwrap_or((line, "")) {
             ("tracks", _) => {
-                leave("voice.pcm", length);
-                leave("instrumental.pcm", length);
+                leave("voice.pcm", b'~', length);
+                leave("instrumental.pcm", b'~', length);
+            }
+            ("music", _) => {
+                leave("voice.pcm", 0, length);
+                leave("instrumental.pcm", b'~', length);
             }
             ("short", _) => {
-                leave("voice.pcm", length);
-                leave("instrumental.pcm", length - 1);
+                leave("voice.pcm", b'~', length);
+                leave("instrumental.pcm", b'~', length - 1);
             }
             ("wait", file) => {
                 while !Path::new(file).exists() {

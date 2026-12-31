@@ -159,7 +159,7 @@
     },
     "separator_missing": {
       "title": "Falta el Separador",
-      "action": "Instálalo en Add-ons y vuelve a separar el archivo."
+      "action": "Instálalo en Add-ons y vuelve a intentarlo."
     },
     "separate_failed": {
       "title": "No se pudo separar la voz",
@@ -181,6 +181,10 @@
       "title": "No se encontró una letra que cantar",
       "action": "Pega la letra tú o prueba con otra opción."
     },
+    "no_voice": {
+      "title": "Esta versión no trae la voz original",
+      "action": "Sin voz no se puede saber cuándo va cada línea. Prueba con Buscar la letra, que casi siempre trae los tiempos, o usa la versión con voz."
+    },
     "lyrics_too_long": {
       "title": "La letra es muy larga",
       "action": "Caben 20.000 caracteres. Pega solo la letra de esta canción."
@@ -192,6 +196,30 @@
     "song_damaged": {
       "title": "No se puede abrir la canción preparada",
       "action": "Quítala de Karaoke y prepárala otra vez desde el Catálogo."
+    },
+    "room_invitation": {
+      "title": "Esa invitación no vale",
+      "action": "Cópiala entera, desde https hasta el final, y pégala otra vez. Si sigue igual, pide una nueva."
+    },
+    "room_not_found": {
+      "title": "Esa sala ya no está",
+      "action": "Terminó, o su invitación cambió. Pide otra a quien la creó."
+    },
+    "room_unreachable": {
+      "title": "No se pudo conectar con la sala",
+      "action": "Revisa tu conexión a internet y vuelve a intentarlo."
+    },
+    "room_limit": {
+      "title": "El servidor de la sala llegó a su tope de hoy",
+      "action": "El plan gratis de Cloudflare se renueva cada día. Vuelve a intentarlo entonces."
+    },
+    "room_server_missing": {
+      "title": "Todavía no tienes un servidor para tus salas",
+      "action": "Pulsa Conectar con Cloudflare y ymd lo monta en tu cuenta."
+    },
+    "room_other_version": {
+      "title": "Tu copia es otra versión de la canción",
+      "action": "Bórrala del Catálogo y en la sala podrás descargar la de quien te invitó."
     },
     "telegram_key": {
       "title": "Telegram no acepta la clave de tu bot",
@@ -221,9 +249,61 @@
       "title": "Algo falló con Telegram",
       "action": "Reintenta. Si vuelve a fallar, copia el detalle técnico si necesitas reportarlo."
     },
+    "cloudflare_denied": {
+      "title": "ymd no recibió el permiso",
+      "action": "Vuelve a intentarlo y dáselo en la página de Cloudflare."
+    },
+    "cloudflare_permission": {
+      "title": "El permiso de Cloudflare no alcanza",
+      "action": "Vuelve a intentarlo desde ymd. La página de Cloudflare ya viene lista: no cambies nada."
+    },
+    "cloudflare_unreachable": {
+      "title": "No se pudo conectar con Cloudflare",
+      "action": "Revisa tu conexión y reintenta."
+    },
+    "cloudflare_email": {
+      "title": "Falta confirmar el correo de tu cuenta de Cloudflare",
+      "action": "Abre el mensaje que te mandó Cloudflare, confírmalo y reintenta."
+    },
+    "cloudflare_name_taken": {
+      "title": "Tu cuenta ya tiene otro ymd-rooms que ymd no creó",
+      "action": "Bórralo o cámbiale el nombre en Cloudflare, y reintenta."
+    },
+    "cloudflare_failed": {
+      "title": "Algo falló con Cloudflare",
+      "action": "Reintenta. Si vuelve a fallar, copia el detalle técnico si necesitas reportarlo."
+    },
     "unknown": {
       "title": "La descarga falló por un motivo inesperado",
       "action": "Reintenta. Si vuelve a fallar, actualiza yt-dlp en Dependencias y copia el detalle técnico si necesitas reportarlo."
+    },
+    "microphone_failed": {
+      "title": "No se puede usar el micrófono",
+      "action": "Revisa que esté conectado y que otro programa no lo esté usando, o elige otro."
+    },
+    "microphone_blocked": {
+      "title": "El sistema no deja usar el micrófono",
+      "action": "Dale permiso a ymd en los ajustes de privacidad. En Windows están en Privacidad y seguridad, Micrófono: permite el acceso a las aplicaciones de escritorio."
+    },
+    "speakers_failed": {
+      "title": "No hay salida de sonido",
+      "action": "Conecta tus parlantes y vuelve a intentarlo."
+    },
+    "delay_unheard": {
+      "title": "El micrófono no oyó los tonos",
+      "action": "Acércalo a los parlantes y sube el volumen. Con audífonos no los puede oír: si la letra no va con la música, muévela con las flechas mientras cantas."
+    },
+    "gallery_unreachable": {
+      "title": "No se pudo abrir la galería",
+      "action": "Revisa tu conexión a internet y vuelve a intentarlo. Los personajes que ya tienes siguen aquí."
+    },
+    "gallery_untrusted": {
+      "title": "La galería no se pudo comprobar",
+      "action": "Llegó algo viejo o que no se puede comprobar, así que ymd no lo usa. Vuelve a intentarlo en unos minutos. Los personajes que ya tienes siguen aquí."
+    },
+    "character_failed": {
+      "title": "Algo falló con el personaje",
+      "action": "Reintenta. Si vuelve a fallar, quita Karaoke en Add-ons, instálalo de nuevo y copia el detalle técnico si necesitas reportarlo."
     }
   },
   "appearance": {
@@ -531,7 +611,7 @@
     }
   },
   "catalog": {
-    "description": "Todo lo que ymd ha archivado. Busca por título, enlace, ruta o número de ingreso.",
+    "description": "Todo lo que ymd ha archivado.",
     "search": "Buscar en el catálogo",
     "searchPlaceholder": "Título, enlace, carpeta o N.º",
     "kind": "Tipo",
@@ -732,6 +812,10 @@
     "absent": {
       "body": "Karaoke es un add-on. Instálalo para cantar las canciones de tu Catálogo."
     },
+    "behind": {
+      "title": "Karaoke tiene una versión nueva",
+      "body": "Esta versión de ymd la necesita para cantar. Tus canciones y tus marcas se quedan como están."
+    },
     "prepare": {
       "title": "Preparar la canción",
       "about": "Se hace una sola vez, en tu equipo, y tarda unos minutos. El archivo original no se toca.",
@@ -791,7 +875,8 @@
         "draft": "Esto es un borrador: ymd escribió lo que oyó. Corrige lo que no coincida.",
         "pasted": "Es la letra que pegaste. Escucha si cada línea entra a tiempo y corrige lo que no coincida.",
         "written": "Alguien escribió esta letra en el sitio de la canción. Si algo no coincide, corrígelo.",
-        "found": "Esta letra es de LRCLIB, donde la escribe la gente. Si algo no coincide, corrígelo."
+        "found": "Esta letra es de LRCLIB, donde la escribe la gente. Si algo no coincide, corrígelo.",
+        "room": "Es la letra de quien creó la sala. Si algo no coincide, corrígelo: en la sala se sigue cantando con la suya."
       },
       "keys": "Lo que cambies se pone a tiempo solo al guardar. Con Enter agregas una línea; las que dejes vacías se quitan.",
       "wholeLines": "En esta canción se marca la línea entera, no cada palabra.",
@@ -828,17 +913,667 @@
       "paused": "En pausa",
       "why": {
         "output": "No hay salida de sonido. Conecta tus parlantes o audífonos y sigue.",
-        "silence": "Se detuvo porque ymd dejó de estar a la vista."
+        "silence": "Se detuvo porque ymd dejó de estar a la vista.",
+        "waiting": "La voz de quien canta no llega. Sigue sola cuando vuelva.",
+        "microphone": "No se puede usar el micrófono. Conéctalo otra vez, o sigue sin puntos.",
+        "permission": "El sistema no deja que ymd use el micrófono. Dale permiso en los ajustes de privacidad, o sigue sin puntos."
       },
       "again": "Empezar de nuevo",
       "over": "Se acabó la canción",
       "once": "Otra vez",
-      "other": "Otra canción"
+      "other": "Otra canción",
+      "points": "{{points}} puntos",
+      "after": "después, {{name}}",
+      "deaf": "No te oigo. Revisa el micrófono.",
+      "level": "Micrófono",
+      "verdict": {
+        "perfect": "Perfecto",
+        "good": "Bien",
+        "almost": "Casi",
+        "missed": "Se fue"
+      },
+      "retry": "Intentar otra vez",
+      "without": "Seguir sin micrófono"
+    },
+    "bestMark": "mejor marca {{points}}",
+    "before": {
+      "title": "Antes de cantar",
+      "who": "Quiénes cantan",
+      "name": "Nombre de quien canta en el turno {{n}}",
+      "someone": "Cantante {{n}}",
+      "invite": "Agregar a alguien",
+      "inviteNamed": "Agregar a {{name}}",
+      "dismiss": "Quitar a {{name}}",
+      "difficulty": "Dificultad",
+      "easy": "Fácil",
+      "normal": "Normal",
+      "hard": "Difícil",
+      "easyHint": "Perdona más al desafinar.",
+      "normalHint": "Perdona desafinar un poco.",
+      "hardHint": "Cada nota tiene que sonar casi exacta.",
+      "microphone": "Micrófono",
+      "system": "El del sistema",
+      "systemNamed": "El del sistema: {{name}}",
+      "none": "Sin micrófono, sin puntos",
+      "level": "Qué tan fuerte te oye",
+      "opening": "Abriendo el micrófono",
+      "say": "Canta un poco: la barra se mueve cuando te oye.",
+      "heard": "Te oye bien.",
+      "closed": "El micrófono se cerró.",
+      "absent": "No hay ningún micrófono conectado. Puedes cantar sin puntos.",
+      "retry": "Intentar otra vez",
+      "voice": "Voz original",
+      "start": "Empezar",
+      "headphones": "Con audífonos los puntos son más justos: el micrófono solo te oye a ti.",
+      "marks": "Mejores marcas",
+      "noMarks": "Todavía nadie la ha cantado con puntos.",
+      "voiceless": {
+        "title": "Esta versión no trae la voz original",
+        "body": "Se canta con la letra, sin puntos. Para tenerlos, prepara la versión con voz."
+      }
+    },
+    "delay": {
+      "title": "Probar retraso",
+      "about": "Suenan ocho tonos por tus parlantes y el micrófono los busca. Así ymd sabe cuánto tarda en llegar tu voz. Dura unos 6 segundos.",
+      "headphones": "Con audífonos no sirve, porque el micrófono no los oye.",
+      "start": "Hacer sonar los tonos",
+      "working": "Buscando los tonos",
+      "done": "El retraso es de {{ms}} ms. ymd lo tendrá en cuenta con este micrófono y estos parlantes.",
+      "again": "Probar otra vez",
+      "close": "Listo"
+    },
+    "turn": {
+      "title": "Le toca a {{name}}",
+      "did": "{{name}} hizo {{points}} puntos, con el {{hits}} % de las notas.",
+      "start": "Empezar",
+      "skip": "Saltar turno"
+    },
+    "results": {
+      "title": "Resultados",
+      "wins": "Gana {{name}}, por {{points}} puntos",
+      "tie": "Hay empate",
+      "hits": "{{hits}} % de las notas.",
+      "best": "Mejor frase: «{{line}}»",
+      "record": "Marca nueva",
+      "mark": "La mejor marca en {{difficulty}} es {{points}}, de {{name}}."
+    },
+    "room": {
+      "mine": "Tu sala",
+      "of": "La sala de {{name}}",
+      "back": "Volver a Karaoke, sin salir de la sala",
+      "leave": "Salir de la sala",
+      "close": "Cerrar la sala",
+      "closeHint": "Se acaba para todos, y la invitación deja de servir. Puedes crear otra cuando quieras.",
+      "left": {
+        "minutes_one": "Queda {{count}} min",
+        "minutes_other": "Quedan {{count}} min",
+        "hours_one": "Queda {{count}} h",
+        "hours_other": "Quedan {{count}} h",
+        "both": "Quedan {{hours}} h {{minutes}} min"
+      },
+      "line": {
+        "label": "En la sala, en el orden en que cantan",
+        "towards": "Cantan en este orden",
+        "order": "Orden",
+        "you": "tú",
+        "menu": "Qué hacer con {{name}}",
+        "sooner": "Cantar antes",
+        "later": "Cantar después",
+        "listen": "Solo escuchar",
+        "listenHint": "Te quedas en la sala, sin turno.",
+        "sing": "Volver a cantar",
+        "putOut": "Sacar de la sala",
+        "putOutHint": "Sale en el acto, y la invitación cambia."
+      },
+      "state": {
+        "here": "En la sala",
+        "hereShort": "Aquí",
+        "missing": "Falta la canción",
+        "missingShort": "Falta",
+        "preparing": "Preparando",
+        "preparingShort": "Casi",
+        "progress": "Preparando {{percent}}",
+        "progressShort": "{{percent}}",
+        "checking": "Comprobando",
+        "checkingShort": "Casi",
+        "other": "Otra versión",
+        "otherShort": "Otra",
+        "ready": "Canción lista",
+        "readyShort": "Listo",
+        "listens": "Solo escucha",
+        "listensShort": "Escucha",
+        "away": "Sin conexión {{time}}",
+        "awayShort": "{{time}}",
+        "sings": "Canta ahora",
+        "singsShort": "Canta"
+      },
+      "door": {
+        "invite": "Invita a tus amigos",
+        "anyone": "¿Falta alguien?",
+        "copy": "Copiar invitación",
+        "copied": "Copiada. Pégala en su chat.",
+        "notCopied": "No se pudo copiar. Prueba otra vez.",
+        "knock": "{{name}} quiere entrar",
+        "no": "No",
+        "noNamed": "No dejar entrar a {{name}}",
+        "yes": "Dejar entrar",
+        "yesNamed": "Dejar entrar a {{name}}",
+        "change": "Cambiar invitación",
+        "changeHint": "Con otra invitación, la de antes deja de servir. Nadie sale de la sala.",
+        "renewed": "La invitación es nueva."
+      },
+      "desk": {
+        "label": "Lo que sigue",
+        "noSong": "Falta la canción",
+        "noSongHost": "Una de las que ya preparaste en Karaoke.",
+        "noSongGuest": "La elige {{name}}.",
+        "pick": "Elegir canción",
+        "change": "Cambiar",
+        "yours": "{{time}} · con tu letra y tus notas",
+        "chosenBy": "{{time}} · la eligió {{name}}",
+        "start": "Empezar",
+        "without": "Empezar sin {{name}}",
+        "withoutMany": "Empezar sin esas {{count}} personas",
+        "alone": "Quien entre con tu invitación aparece en la fila.",
+        "choosing": "Al elegirla, cada quien descarga su copia con su propio ymd.",
+        "order": "Abre {{first}} y sigue {{second}}. Arrastra a alguien para cambiar el orden.",
+        "solo": "Canta {{name}}.",
+        "nobody": "Nadie va a cantar: todos eligieron solo escuchar.",
+        "away": "{{name}} perdió la conexión. Se le guarda el lugar {{time}}.",
+        "preparing": "Solo falta {{name}}, que está preparando la canción.",
+        "progress": "Solo falta {{name}}: va por el {{percent}}.",
+        "checking": "Comprobando que la copia de {{name}} sea la misma canción.",
+        "other": "La copia de {{name}} es otra versión, y no va a la vez que la tuya.",
+        "missing": "Solo falta {{name}}, que aún no descarga la canción.",
+        "many": "Faltan {{names}}."
+      },
+      "guest": {
+        "waiting": "{{name}} todavía no elige la canción.",
+        "get": "Descargar y preparar",
+        "getHint": "La descarga tu ymd desde {{site}}. Tarda unos minutos.",
+        "getWith": "La descarga tu ymd desde {{site}}, junto con el Separador ({{size}}).",
+        "prepare": "Preparar",
+        "prepareHint": "Ya está en tu Catálogo. Solo falta prepararla.",
+        "prepareWith": "Ya está en tu Catálogo. Para prepararla se descarga el Separador ({{size}}).",
+        "byHand": "ymd no puede descargarla aquí. Búscala en {{site}}, descárgala desde Recibir y prepárala en Karaoke.",
+        "preparing": "Se está preparando en tu equipo. Puedes seguir usando ymd.",
+        "downloading": "Descargando",
+        "progress": "Avance de la preparación",
+        "checking": "Comprobando que sea la misma canción.",
+        "other": "Tu copia es otra versión. Bórrala del Catálogo y aquí podrás descargar la de {{name}}.",
+        "catalog": "Abrir Catálogo",
+        "others": "Ya la tienes. {{missing}}",
+        "missing": "Falta {{names}}.",
+        "ready": "Todo listo. {{name}} empieza cuando quiera.",
+        "hostAway": "{{name}} perdió la conexión. La sala espera {{time}}.",
+        "singing": "Canta {{name}}: {{points}} puntos.",
+        "begins": "Le toca a {{name}}."
+      },
+      "strangers": {
+        "one": "{{names}} trae un personaje que no tienes.",
+        "many": "{{names}} traen personajes que no tienes.",
+        "get_one": "Descargar el personaje",
+        "get_other": "Descargar los personajes"
+      },
+      "voice": {
+        "listen": "Sin micrófono, solo escucho",
+        "try": "Probar",
+        "done": "Listo",
+        "again": "Buscar otra vez",
+        "mute": "Que no me oigan",
+        "muteHint": "Solo mandas tus notas y tus puntos."
+      },
+      "pick": {
+        "title": "Elegir la canción",
+        "voiceless": "No trae voz, así que no da puntos",
+        "unknown": "Esa canción no sirve para una sala",
+        "unknownHint": "Los demás no podrían encontrarla: es parte de un video, o no se sabe de qué sitio es.",
+        "none": "Todavía no hay canciones preparadas.",
+        "noneHint": "Vuelve a Karaoke y agrega una. La sala te espera."
+      },
+      "lost": {
+        "title": "Volviendo a entrar…",
+        "body": "Se cortó tu conexión. Te guardan el lugar y tus puntos por 2 minutos."
+      },
+      "sing": {
+        "label": "Cantar {{title}} en la sala",
+        "youNamed": "{{name}} (tú)",
+        "after": "sigue {{name}}",
+        "afterYou": "sigues tú",
+        "yourTurn": "Te toca",
+        "did": "{{name}} hizo {{points}} puntos.",
+        "first": "Abres tú.",
+        "heard": "Cuando empieces, los demás te oyen.",
+        "unheard": "Esta vez nadie te oye.",
+        "warning": "Los demás te oyen cuando cantas, y alguien podría grabarte.",
+        "start": "Empezar",
+        "pass": "Paso esta vez",
+        "theirTurn": "Le toca a {{name}}",
+        "waits": "Empieza en cuanto {{name}} pulse Empezar.",
+        "whenever": "En cuanto {{name}} cante, se oye aquí.",
+        "skip": "Saltar su turno",
+        "comes": "{{name}} está por empezar",
+        "sings": "Canta {{name}}",
+        "youAreHeard": "Te oyen",
+        "youAreNot": "No te oyen",
+        "youMayNot": "Quizá no te oyen",
+        "nobody": "Nadie te oye",
+        "voiceOf": "Voz de {{name}}",
+        "silent": "{{name}} apagó su voz",
+        "waitFor": "Los demás te esperan.",
+        "noMicrophone": "No se puede usar el micrófono. Conéctalo otra vez, o deja tu turno.",
+        "noPermission": "El sistema no deja que ymd use el micrófono. Dale permiso en los ajustes de privacidad, o deja tu turno.",
+        "giveUp": "Dejar mi turno",
+        "paused": "{{name}} puso pausa. La canción sigue cuando quiera.",
+        "late": "La voz de {{name}} no llega. Sigue sola cuando vuelva.",
+        "gone": "{{name}} perdió la conexión",
+        "goneHint": "Tiene {{time}} para volver a su turno.",
+        "back": "{{name}} ya volvió. La canción sigue cuando quiera.",
+        "cut": "Se cortó tu conexión. Sigues donde ibas, con tus puntos.",
+        "goOnWith": "Seguir con {{name}}",
+        "goOnWithMe": "Seguir con mi turno",
+        "goOnToResults": "Seguir con los resultados",
+        "out": "Salir",
+        "closing": "¿Cerrar la sala?",
+        "closingHint": "Si la cierras, se acaba para todos.",
+        "leaving": "¿Salir de la sala?",
+        "leavingHint": "Para volver tienen que dejarte entrar otra vez.",
+        "stay": "Quedarme"
+      },
+      "queue": {
+        "label": "Turnos",
+        "you": "Tú",
+        "sings": "canta",
+        "youSing": "cantas",
+        "waits": "espera",
+        "youWait": "esperas",
+        "now": "ahora",
+        "passed": "pasó"
+      },
+      "results": {
+        "youWin": "Ganaste, por {{points}} puntos",
+        "another": "Otra canción",
+        "again": "Otra vez",
+        "toRoom": "Volver a la sala",
+        "next": "{{name}} elige la que sigue."
+      },
+      "trouble": {
+        "title": "No se pudo",
+        "body": "Prueba otra vez en un momento."
+      },
+      "over": {
+        "put_out": {
+          "title": "Ya no estás en la sala",
+          "body": "{{name}} te sacó. Para volver hace falta una invitación nueva."
+        },
+        "closed": {
+          "title": "La sala terminó",
+          "body": "{{name}} la cerró o perdió la conexión. Para seguir hace falta una invitación nueva."
+        },
+        "time": {
+          "title": "La sala terminó",
+          "body": "Cada una dura 4 horas como mucho. Puedes crear otra ahora mismo.",
+          "guest": "Cada una dura 4 horas como mucho. {{name}} puede crear otra."
+        },
+        "lost": {
+          "title": "No se pudo volver a la sala",
+          "body": "Pasaron 2 minutos sin conexión y la sala se cerró. Puedes crear otra ahora mismo.",
+          "guest": "Pasaron 2 minutos sin conexión y tu lugar se liberó. Puedes tocar otra vez."
+        },
+        "replaced": {
+          "title": "Entraste desde otra computadora",
+          "body": "La sala sigue allá. Aquí ya no estás dentro."
+        },
+        "rude": {
+          "title": "El servidor cortó la conexión",
+          "body": "Recibió algo que ymd no manda. Comprueba que ymd esté al día y vuelve a entrar."
+        },
+        "create": "Crear otra",
+        "knock": "Tocar otra vez"
+      }
     },
     "confirm": {
       "title": "¿Quitar de Karaoke?",
       "body": "Se borra lo que se preparó para cantarla, con la letra que hayas corregido. La canción sigue en el Catálogo.",
       "missing": "Su archivo ya no está en el disco, así que no se podrá preparar otra vez."
+    },
+    "show": {
+      "stars": "{{count}} de {{total}} estrellas",
+      "streak_one": "Racha de {{count}} línea",
+      "streak_other": "Racha de {{count}} líneas",
+      "character": "Personaje de {{name}}: {{character}}",
+      "change": "Cambiar de personaje",
+      "without": "Sin escenario",
+      "withoutHint": "Solo la letra, las notas y los puntos.",
+      "noDecor": "Se apagó el decorado para que la canción no se trabe.",
+      "noShow": "Se apagó el escenario para que la canción no se trabe."
+    },
+    "characters": {
+      "title": "Personajes",
+      "for": "Elige quién actúa por {{name}}.",
+      "included": "Viene con ymd",
+      "by": "De {{author}}",
+      "yours": "De tu carpeta",
+      "withdrawn": "Ya no está en la galería",
+      "damaged": "Su dibujo está dañado",
+      "card": "Ficha de {{name}}",
+      "more": "Ver más",
+      "draw": "Crear el mío",
+      "done": "Listo",
+      "back": "Volver",
+      "gallery": {
+        "title": "Galería",
+        "about": "Cada dibujo se revisa a mano antes de entrar.",
+        "looking": "Buscando personajes",
+        "get": "Descargar",
+        "getNamed": "Descargar a {{name}}",
+        "update": "Actualizar",
+        "updateNamed": "Actualizar a {{name}}",
+        "choose": "Elegir",
+        "chooseNamed": "Elegir a {{name}}",
+        "chosen": "Elegido",
+        "chosenNamed": "{{name}}: elegido",
+        "here": "Ya lo tienes",
+        "got": "{{name}} ya está en tu equipo.",
+        "empty": {
+          "title": "Todavía no hay personajes",
+          "body": "Dibuja el tuyo y envíalo: puede ser el primero."
+        }
+      },
+      "one": {
+        "author": "Autor",
+        "license": "Licencia",
+        "ccBy": "Se puede usar y cambiar si se nombra a su autor.",
+        "size": "Tamaño",
+        "report": "Reportar",
+        "reported": "Se abrió el formulario en tu navegador.",
+        "removeNamed": "Quitar a {{name}}",
+        "removed": "{{name}} ya no está en tu equipo.",
+        "withdrawnHint": "Puedes seguir usándolo. Si lo quitas, no podrás descargarlo otra vez.",
+        "damagedHint": "Descárgalo otra vez para usarlo.",
+        "keep": "Conservar",
+        "sure": "¿Quitar a {{name}}? No podrás descargarlo otra vez."
+      },
+      "own": {
+        "save": {
+          "title": "Guarda la plantilla",
+          "body": "Una carpeta con la hoja para pintar, una guía y las instrucciones.",
+          "action": "Guardar plantilla",
+          "done": "Se guardó en:"
+        },
+        "paint": {
+          "title": "Píntala",
+          "body": "En cualquier editor de imágenes, con cada pieza en su casilla. ymd dibuja los ojos y la boca."
+        },
+        "try": {
+          "title": "Pruébala",
+          "body": "Elige la carpeta y tu personaje canta aquí al momento.",
+          "action": "Probar mi carpeta",
+          "again": "Volver a leer",
+          "other": "Probar otra carpeta",
+          "folder": "Carpeta:"
+        },
+        "send": {
+          "title": "Envíala",
+          "body": "Hace falta una cuenta de GitHub, y el dibujo será público con el nombre de su autor.",
+          "action": "Enviar a la galería",
+          "sent": "Se abrió el formulario en tu navegador. Arrastra ahí la hoja que se abrió al lado."
+        },
+        "waits": "Aquí cantará tu personaje.",
+        "fix": "Arregla el dibujo y pulsa Volver a leer.",
+        "sings": "{{name}}, de {{author}}",
+        "works": "Todo está bien: {{name}} ya canta.",
+        "encore": "Que cante otra vez"
+      },
+      "piece": {
+        "head": "la cabeza",
+        "torso": "el torso",
+        "armR": "el brazo del micrófono",
+        "foreR": "el antebrazo del micrófono",
+        "armL": "el brazo libre",
+        "foreL": "el antebrazo libre",
+        "legR": "la pierna del lado del micrófono",
+        "legL": "la otra pierna",
+        "some": "una pieza"
+      },
+      "fault": {
+        "missing": {
+          "title": "Falta un archivo en la carpeta",
+          "body": "Tiene que haber un sheet.png y un character.json que se puedan abrir."
+        },
+        "format": {
+          "title": "sheet.png no es un PNG que sirva",
+          "body": "Guárdalo como PNG de 8 bits, con transparencia y sin animación."
+        },
+        "size": {
+          "title": "La hoja no mide lo que debe",
+          "body": "sheet.png tiene que medir 2048×1280 y pesar 4 MB como mucho."
+        },
+        "empty": {
+          "title": "Falta {{piece}}",
+          "body": "Su casilla está vacía. Píntala ahí, como enseña la guía."
+        },
+        "edge": {
+          "title": "{{Piece}} toca el borde de su casilla",
+          "body": "Déjale un poco de aire."
+        },
+        "outside": {
+          "title": "Hay algo pintado fuera de las casillas",
+          "body": "Bórralo. La guía enseña dónde va cada pieza."
+        },
+        "data": {
+          "title": "character.json tiene algo que ymd no entiende",
+          "body": "Revisa las comas y las comillas, y deja solo los datos que traía la plantilla."
+        },
+        "text": {
+          "title": "Falta el nombre o el autor, o no vale",
+          "body": "Escríbelos en character.json, con 40 letras como mucho cada uno y sin nada que no se vea."
+        },
+        "point": {
+          "title": "{{Piece}} no se puede unir ahí",
+          "body": "Un punto de character.json está fuera de su casilla o muy lejos. Corrígelo, o quítalo para usar el de la plantilla."
+        }
+      }
+    },
+    "online": {
+      "menu": "Cantar en línea",
+      "create": "Crear sala",
+      "createHint": "Tus amigos entran con una invitación.",
+      "enter": "Entrar a una sala",
+      "enterHint": "Con la invitación que te mandaron.",
+      "mine": "Mi servidor de salas",
+      "mineHint": "Actualizarlo o quitarlo.",
+      "again": "Abrir otra vez",
+      "still": {
+        "label": "La sala",
+        "host": "Tu sala sigue abierta",
+        "guest": "Sigues en la sala de {{name}}",
+        "door": "Sigues tocando la puerta",
+        "yourTurn": "Te toca cantar.",
+        "doorHint": "Quien te invitó tiene que dejarte entrar.",
+        "overHint": "Vuelve para ver cómo quedó.",
+        "look": "Ver",
+        "lost": "Se perdió la conexión. ymd está volviendo a entrar.",
+        "knocks_one": "{{names}} toca la puerta.",
+        "knocks_other": "{{names}} tocan la puerta.",
+        "singing": "Ahora canta {{name}}.",
+        "noSong": "Falta elegir la canción.",
+        "missing_one": "{{title}}: falta {{names}}.",
+        "missing_other": "{{title}}: faltan {{names}}.",
+        "ready": "{{title}}: ya la tiene todo el grupo.",
+        "back": "Volver a la sala"
+      },
+      "knock": {
+        "title_one": "{{name}} quiere entrar a tu sala",
+        "title_other": "{{count}} personas quieren entrar a tu sala",
+        "look": "Ver"
+      },
+      "turn": "Te toca cantar",
+      "me": {
+        "title": "Entras como",
+        "name": "Tu nombre en la sala",
+        "missing": "Escribe tu nombre, para que sepan quién eres."
+      },
+      "heard": {
+        "title": "Te oirán cuando cantes",
+        "body": "Los demás en la sala, y nadie más. Si no quieres, eliges Que no me oigan."
+      },
+      "recorded": {
+        "title": "Podrían grabarte",
+        "body": "Cualquiera de la sala puede hacerlo, como en una llamada. Entra con gente de confianza."
+      },
+      "wide": {
+        "title": "El permiso es amplio",
+        "button": "Deja editar los servidores de tu cuenta. ymd solo toca el que él crea, y lo devuelve al terminar.",
+        "byHand": "Deja editar los servidores de tu cuenta. ymd lo usa una vez, no lo guarda, y al final te ayuda a borrarlo."
+      },
+      "before": {
+        "title": "Canten juntos, cada quien en su casa",
+        "body": "La sala vive en tu cuenta gratis de Cloudflare y ymd la prepara solo. Se hace una vez y tarda medio minuto.",
+        "bodyByHand": "La sala vive en tu cuenta gratis de Cloudflare. Tú le das un permiso a ymd y él la prepara. Se hace una vez.",
+        "account": "¿No tienes cuenta? La creas ahí mismo, con un correo. Tus amigos no necesitan ninguna.",
+        "accept": "Antes de aceptar",
+        "connect": "Conectar con Cloudflare",
+        "byHand": "Usar un permiso copiado"
+      },
+      "browser": {
+        "title": "Acepta en el navegador",
+        "body": "Se abrió Cloudflare. Entra con tu cuenta, o créala, y acepta el permiso.",
+        "waiting": "Cuando aceptes, ymd sigue solo."
+      },
+      "accounts": {
+        "title": "¿En cuál cuenta va tu sala?",
+        "body": "Entras a varias en Cloudflare. Elige una tuya, no una del trabajo.",
+        "use": "Usar esta cuenta"
+      },
+      "byHand": {
+        "title": "Dale el permiso a ymd",
+        "accept": "Antes de crearlo",
+        "open": "Abre Cloudflare. La página ya viene llena: baja, pulsa <b>Continue to summary</b> y luego <b>Create token</b>.",
+        "openIt": "Abrir Cloudflare",
+        "copy": "Copia el permiso que te enseña. ymd lo toma solo.",
+        "waiting": "Esperando a que lo copies",
+        "field": "Permiso",
+        "placeholder": "Pega el permiso",
+        "use": "Usarlo",
+        "wrong": "Eso no es un permiso. Empieza con cfut_ y va sin espacios.",
+        "paste": "Pegarlo a mano",
+        "detect": "Que ymd lo tome solo"
+      },
+      "making": {
+        "make": "Preparando tu sala",
+        "update": "Actualizando tu servidor",
+        "remove": "Quitando tu servidor",
+        "cancel": "Cancelando",
+        "done": "Tu sala está lista",
+        "makeFailed": "La sala no quedó lista",
+        "updateFailed": "Tu servidor no se actualizó",
+        "removeFailed": "Tu servidor no se quitó",
+        "progress": "Paso {{n}} de {{of}}: {{name}}",
+        "steps": {
+          "permission": "Recibir el permiso",
+          "account": "Elegir la cuenta",
+          "address": "Reservar la dirección",
+          "upload": "Subir la sala",
+          "starting": "Encenderla",
+          "removing": "Quitar el servidor",
+          "givingBack": "Devolver el permiso"
+        },
+        "state": {
+          "done": "hecho",
+          "failed": "falló",
+          "now": "en marcha"
+        },
+        "confirmed": "Ya lo confirmé",
+        "reconnect": "Conectar otra vez",
+        "otherAccount": "Usar otra cuenta"
+      },
+      "ready": {
+        "title": "Tu lugar ya está listo",
+        "body": "Caben 8 personas y la sala dura hasta 4 horas. Tú dejas entrar a cada una.",
+        "before": "Antes de entrar"
+      },
+      "outdated": {
+        "title": "Hay una versión más nueva de tu servidor",
+        "body": "Actualizarlo vuelve a pedirte el permiso amplio de tu cuenta.",
+        "action": "Actualizar"
+      },
+      "leftover": {
+        "copied": {
+          "make": "Tu sala está lista. Borra el permiso",
+          "update": "Tu servidor quedó al día. Borra el permiso",
+          "remove": "Tu servidor ya no está. Borra el permiso",
+          "other": "Falta borrar un permiso",
+          "body": "ymd ya no lo necesita, y uno copiado solo lo puedes borrar tú. En la lista, abre el menú de <b>ymd</b> y elige <b>Delete</b>."
+        },
+        "kept": {
+          "make": "Tu sala está lista, pero quedó el permiso",
+          "update": "Tu servidor quedó al día, pero quedó el permiso",
+          "remove": "Tu servidor ya no está, pero quedó el permiso",
+          "other": "Quedó un permiso abierto",
+          "body": "Cloudflare no contestó cuando ymd lo devolvió. Quítalo tú en la lista, para que no quede abierto."
+        },
+        "note": "El permiso sigue abierto. Si ya no lo vas a usar, bórralo.",
+        "list": "Abrir la lista",
+        "deleted": "Ya lo borré",
+        "later": "Borrarlo después"
+      },
+      "finished": {
+        "update": "Tu servidor quedó al día",
+        "updateHint": "Ya puedes crear una sala.",
+        "remove": "Tu servidor ya no está",
+        "removeHint": "Si creas otra sala, ymd lo monta otra vez."
+      },
+      "server": {
+        "where": "Está en tu cuenta de Cloudflare:",
+        "newer": "Hay una versión más nueva.",
+        "current": "Está al día.",
+        "wide": "Para actualizarlo o quitarlo, ymd vuelve a pedirte el permiso amplio de tu cuenta.",
+        "gone": "Si lo quitas, la próxima sala lo monta otra vez.",
+        "update": "Actualizarlo",
+        "remove": "Quitar mi servidor",
+        "close": "Cerrar",
+        "updating": "Actualizar mi servidor"
+      },
+      "paste": {
+        "field": "Invitación",
+        "placeholder": "Pega la que te mandaron",
+        "button": "Pegar",
+        "quiet": "ymd no se conecta a nada hasta que pulses Entrar.",
+        "server": "Lleva a <address>{{server}}</address>. Entra solo si te la mandó alguien que conoces.",
+        "incomplete": "Está incompleta. Cópiala otra vez, desde el principio hasta el final.",
+        "wrong": "Esto no es una invitación de ymd. Empieza con https:// y termina en letras sueltas.",
+        "nothing": "No hay nada copiado. Copia la invitación y pulsa Pegar otra vez.",
+        "enter": "Entrar"
+      },
+      "door": {
+        "waiting": "Tocando la puerta",
+        "waitingHint": "Quien te invitó tiene que dejarte entrar. Avísale que ya llegaste.",
+        "againHint": "Se perdió la conexión con la sala. {{name}} tiene que dejarte entrar otra vez.",
+        "refused": "No te dejaron entrar",
+        "refusedHint": "Escríbele a quien te invitó, y vuelve a tocar.",
+        "full": "La sala está llena",
+        "fullHint": "Caben 8 personas. Vuelve a tocar cuando alguien salga.",
+        "lost": "Se perdió la conexión",
+        "lostHint": "Revisa tu internet y vuelve a tocar.",
+        "failed": "No se pudo entrar",
+        "failedHint": "Vuelve a tocar. Si sigue igual, pide otra invitación.",
+        "knock": "Tocar otra vez",
+        "other": "Pegar otra invitación"
+      },
+      "limit": {
+        "title": "Se acabó lo gratis de hoy",
+        "host": "Cloudflare da unas 28 horas de sala al día.",
+        "guest": "La cuenta de {{name}} llegó a su tope del día.",
+        "someone": "La cuenta de quien creó la sala llegó a su tope del día.",
+        "today_one": "Se renueva hoy a la {{time}}.",
+        "today_other": "Se renueva hoy a las {{time}}.",
+        "tomorrow_one": "Se renueva mañana a la {{time}}.",
+        "tomorrow_other": "Se renueva mañana a las {{time}}.",
+        "daily": "Se renueva cada día.",
+        "yours": "Tu sala",
+        "theirs": "La sala de {{name}}"
+      }
     }
   },
   "telegram": {
@@ -1024,7 +1759,7 @@
     }
   },
   "deps": {
-    "description": "ymd instala estas herramientas en tu carpeta de usuario, comprueba su firma cuando el autor la publica y las mantiene al día.",
+    "description": "Herramientas que ymd instala y mantiene al día.",
     "check": "Buscar actualizaciones",
     "installAll": "Instalar todo lo recomendado",
     "install": "Instalar",
@@ -1110,8 +1845,9 @@
     }
   },
   "addons": {
-    "description": "Funciones que puedes sumar a ymd. Abre una para ver qué hace; se quitan cuando quieras.",
+    "description": "Funciones que puedes sumar a ymd y quitar cuando quieras.",
     "notInstalled": "Sin instalar",
+    "newVersion": "Versión nueva",
     "unavailable": "No disponible",
     "facts": {
       "size": "Espacio que ocupa",
@@ -1178,7 +1914,7 @@
     },
     "karaoke": {
       "tagline": "Canta tus canciones con la letra en pantalla.",
-      "about": "Toma una canción del Catálogo, separa la voz de la música y te muestra la letra a tiempo para que cantes encima. La voz original puede quedar bajita, como guía.",
+      "about": "Toma una canción del Catálogo, separa la voz de la música y te muestra la letra a tiempo para que cantes encima. La voz original puede quedar bajita, como guía. También se canta en línea, hasta ocho personas.",
       "how": "Para usarlo, abre el Catálogo y elige Cantar en el menú de una canción. La primera vez se prepara, y tarda unos minutos. Es para uso personal: los derechos de la canción siguen siendo de sus autores.",
       "use": "Abrir Karaoke",
       "features": {
@@ -1187,8 +1923,8 @@
           "body": "La que alguien escribió en el sitio, la que tú pegues o un borrador para corregir."
         },
         "offline": {
-          "title": "Todo en tu equipo",
-          "body": "La canción se prepara y suena en tu PC. La letra se le pide a su sitio y, si la buscas tú, a LRCLIB."
+          "title": "En tu equipo",
+          "body": "La canción se prepara aquí. La letra se pide a su sitio o, si la buscas, a LRCLIB. Tu voz solo sale si cantas en línea."
         }
       },
       "needs": "El Separador. Si falta, se descarga con la primera canción."

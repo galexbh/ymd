@@ -159,7 +159,7 @@
     },
     "separator_missing": {
       "title": "The Separator is missing",
-      "action": "Install it in Add-ons and separate the file again."
+      "action": "Install it in Add-ons and try again."
     },
     "separate_failed": {
       "title": "Couldn’t separate the voice",
@@ -181,6 +181,10 @@
       "title": "No lyrics to sing were found",
       "action": "Paste the lyrics yourself or try another option."
     },
+    "no_voice": {
+      "title": "This version does not have the original voice",
+      "action": "Without a voice nobody can tell when each line goes. Try Find the lyrics, which almost always has the times, or use the version with a voice."
+    },
     "lyrics_too_long": {
       "title": "The lyrics are too long",
       "action": "They can have 20,000 characters. Paste only the lyrics of this song."
@@ -192,6 +196,30 @@
     "song_damaged": {
       "title": "The prepared song can’t be opened",
       "action": "Remove it from Karaoke and prepare it again from the Catalog."
+    },
+    "room_invitation": {
+      "title": "That invitation doesn’t work",
+      "action": "Copy all of it, from https to the end, and paste it again. If it still fails, ask for a new one."
+    },
+    "room_not_found": {
+      "title": "That room is no longer there",
+      "action": "It ended, or its invitation changed. Ask whoever created it for another one."
+    },
+    "room_unreachable": {
+      "title": "Couldn’t connect to the room",
+      "action": "Check your internet connection and try again."
+    },
+    "room_limit": {
+      "title": "The room’s server reached its limit for today",
+      "action": "Cloudflare’s free plan renews every day. Try again then."
+    },
+    "room_server_missing": {
+      "title": "You don’t have a server for your rooms yet",
+      "action": "Click Connect to Cloudflare and ymd sets it up in your account."
+    },
+    "room_other_version": {
+      "title": "Your copy is another version of the song",
+      "action": "Delete it from the Catalog and you can download the host's in the room."
     },
     "telegram_key": {
       "title": "Telegram doesn’t accept your bot’s key",
@@ -221,9 +249,61 @@
       "title": "Something failed with Telegram",
       "action": "Retry. If it fails again, copy the technical detail if you need to report it."
     },
+    "cloudflare_denied": {
+      "title": "ymd didn’t get the permission",
+      "action": "Try again and give it on the Cloudflare page."
+    },
+    "cloudflare_permission": {
+      "title": "The Cloudflare permission isn’t enough",
+      "action": "Try again from ymd. The Cloudflare page comes ready: don’t change anything."
+    },
+    "cloudflare_unreachable": {
+      "title": "Couldn’t reach Cloudflare",
+      "action": "Check your connection and retry."
+    },
+    "cloudflare_email": {
+      "title": "Your Cloudflare account’s email isn’t confirmed",
+      "action": "Open the message Cloudflare sent you, confirm it and retry."
+    },
+    "cloudflare_name_taken": {
+      "title": "Your account already has another ymd-rooms that ymd didn’t create",
+      "action": "Delete it or rename it in Cloudflare, and retry."
+    },
+    "cloudflare_failed": {
+      "title": "Something failed with Cloudflare",
+      "action": "Retry. If it fails again, copy the technical detail if you need to report it."
+    },
     "unknown": {
       "title": "The download failed for an unexpected reason",
       "action": "Retry. If it fails again, update yt-dlp in Dependencies and copy the technical detail if you need to report it."
+    },
+    "microphone_failed": {
+      "title": "The microphone can't be used",
+      "action": "Check that it is connected and that no other program is using it, or choose another one."
+    },
+    "microphone_blocked": {
+      "title": "Your system doesn't allow the microphone",
+      "action": "Give ymd permission in the privacy settings. On Windows they are in Privacy & security, Microphone: let desktop apps access it."
+    },
+    "speakers_failed": {
+      "title": "There is no sound output",
+      "action": "Connect your speakers and try again."
+    },
+    "delay_unheard": {
+      "title": "The microphone didn't hear the tones",
+      "action": "Move it closer to the speakers and turn up the volume. With headphones it can't hear them: if the lyrics don't match the music, move them with the arrows while you sing."
+    },
+    "gallery_unreachable": {
+      "title": "The gallery could not be opened",
+      "action": "Check your internet connection and try again. The characters you already have are still here."
+    },
+    "gallery_untrusted": {
+      "title": "The gallery could not be verified",
+      "action": "What came is old or can't be verified, so ymd does not use it. Try again in a few minutes. The characters you already have are still here."
+    },
+    "character_failed": {
+      "title": "Something failed with the character",
+      "action": "Try again. If it keeps failing, remove Karaoke in Add-ons, install it again and copy the technical detail if you need to report it."
     }
   },
   "appearance": {
@@ -531,7 +611,7 @@
     }
   },
   "catalog": {
-    "description": "Everything ymd has archived. Search by title, link, path or accession number.",
+    "description": "Everything ymd has archived.",
     "search": "Search the catalog",
     "searchPlaceholder": "Title, link, folder or No.",
     "kind": "Type",
@@ -732,6 +812,10 @@
     "absent": {
       "body": "Karaoke is an add-on. Install it to sing the songs of your Catalog."
     },
+    "behind": {
+      "title": "Karaoke has a new version",
+      "body": "This version of ymd needs it to sing. Your songs and your best scores stay as they are."
+    },
     "prepare": {
       "title": "Prepare the song",
       "about": "It is done only once, on your computer, and takes a few minutes. The original file is not touched.",
@@ -791,7 +875,8 @@
         "draft": "This is a draft: ymd wrote what it heard. Correct what doesn’t match.",
         "pasted": "These are the lyrics you pasted. Listen if each line comes in on time, and correct what doesn’t match.",
         "written": "Somebody wrote these lyrics on the site of the song. If something doesn’t match, correct it.",
-        "found": "These lyrics are from LRCLIB, where people write them. If something doesn’t match, correct it."
+        "found": "These lyrics are from LRCLIB, where people write them. If something doesn’t match, correct it.",
+        "room": "These are the lyrics of whoever created the room. If something doesn’t match, correct it: in the room everyone still sings with theirs."
       },
       "keys": "What you change is timed by itself when you save. Enter adds a line; the ones you leave empty are removed.",
       "wholeLines": "This song marks the whole line, not each word.",
@@ -828,17 +913,667 @@
       "paused": "Paused",
       "why": {
         "output": "There is no sound output. Connect your speakers or headphones and continue.",
-        "silence": "It stopped because ymd was out of view."
+        "silence": "It stopped because ymd was out of view.",
+        "waiting": "The singer’s voice isn’t coming through. It goes on by itself when it’s back.",
+        "microphone": "The microphone can't be used. Connect it again, or go on without points.",
+        "permission": "Your system doesn't let ymd use the microphone. Give it permission in the privacy settings, or go on without points."
       },
       "again": "Start over",
       "over": "The song is over",
       "once": "Once more",
-      "other": "Another song"
+      "other": "Another song",
+      "points": "{{points}} points",
+      "after": "next, {{name}}",
+      "deaf": "I can't hear you. Check the microphone.",
+      "level": "Microphone",
+      "verdict": {
+        "perfect": "Perfect",
+        "good": "Good",
+        "almost": "Almost",
+        "missed": "Missed"
+      },
+      "retry": "Try again",
+      "without": "Go on without it"
+    },
+    "bestMark": "best score {{points}}",
+    "before": {
+      "title": "Before singing",
+      "who": "Who is singing",
+      "name": "Name of the singer in turn {{n}}",
+      "someone": "Singer {{n}}",
+      "invite": "Add someone",
+      "inviteNamed": "Add {{name}}",
+      "dismiss": "Remove {{name}}",
+      "difficulty": "Difficulty",
+      "easy": "Easy",
+      "normal": "Normal",
+      "hard": "Hard",
+      "easyHint": "Forgives more when you are out of tune.",
+      "normalHint": "Forgives being a little out of tune.",
+      "hardHint": "Every note has to be almost exact.",
+      "microphone": "Microphone",
+      "system": "The system one",
+      "systemNamed": "The system one: {{name}}",
+      "none": "No microphone, no points",
+      "level": "How loud it hears you",
+      "opening": "Opening the microphone",
+      "say": "Sing a little: the bar moves when it hears you.",
+      "heard": "It hears you well.",
+      "closed": "The microphone was closed.",
+      "absent": "There is no microphone connected. You can sing without points.",
+      "retry": "Try again",
+      "voice": "Original voice",
+      "start": "Start",
+      "headphones": "Headphones make the points fairer: the microphone only hears you.",
+      "marks": "Best scores",
+      "noMarks": "Nobody has sung it for points yet.",
+      "voiceless": {
+        "title": "This version does not have the original voice",
+        "body": "You sing it with the lyrics, without points. For points, prepare the version with a voice."
+      }
+    },
+    "delay": {
+      "title": "Test the delay",
+      "about": "Your speakers play eight tones and the microphone looks for them. That tells ymd how late your voice arrives. It takes about 6 seconds.",
+      "headphones": "It doesn't work with headphones, because the microphone can't hear them.",
+      "start": "Play the tones",
+      "working": "Looking for the tones",
+      "done": "The delay is {{ms}} ms. ymd will allow for it with this microphone and these speakers.",
+      "again": "Test again",
+      "close": "Done"
+    },
+    "turn": {
+      "title": "{{name}} is next",
+      "did": "{{name}} got {{points}} points, with {{hits}}% of the notes.",
+      "start": "Start",
+      "skip": "Skip turn"
+    },
+    "results": {
+      "title": "Results",
+      "wins": "{{name}} wins by {{points}} points",
+      "tie": "It's a tie",
+      "hits": "{{hits}}% of the notes.",
+      "best": "Best line: “{{line}}”",
+      "record": "New best score",
+      "mark": "The best score in {{difficulty}} is {{points}}, by {{name}}."
+    },
+    "room": {
+      "mine": "Your room",
+      "of": "{{name}}'s room",
+      "back": "Back to Karaoke, without leaving the room",
+      "leave": "Leave the room",
+      "close": "Close the room",
+      "closeHint": "It ends for everybody, and the invitation stops working. You can create another one whenever you want.",
+      "left": {
+        "minutes_one": "{{count}} min left",
+        "minutes_other": "{{count}} min left",
+        "hours_one": "{{count}} h left",
+        "hours_other": "{{count}} h left",
+        "both": "{{hours}} h {{minutes}} min left"
+      },
+      "line": {
+        "label": "In the room, in the order in which they sing",
+        "towards": "They sing in this order",
+        "order": "Order",
+        "you": "you",
+        "menu": "What to do with {{name}}",
+        "sooner": "Sing earlier",
+        "later": "Sing later",
+        "listen": "Just listen",
+        "listenHint": "You stay in the room, without a turn.",
+        "sing": "Sing again",
+        "putOut": "Put out of the room",
+        "putOutHint": "They leave at once, and the invitation changes."
+      },
+      "state": {
+        "here": "In the room",
+        "hereShort": "Here",
+        "missing": "Needs the song",
+        "missingShort": "Needs it",
+        "preparing": "Preparing",
+        "preparingShort": "Soon",
+        "progress": "Preparing {{percent}}",
+        "progressShort": "{{percent}}",
+        "checking": "Checking",
+        "checkingShort": "Soon",
+        "other": "Other version",
+        "otherShort": "Other",
+        "ready": "Ready",
+        "readyShort": "Ready",
+        "listens": "Just listens",
+        "listensShort": "Listens",
+        "away": "No connection {{time}}",
+        "awayShort": "{{time}}",
+        "sings": "Singing now",
+        "singsShort": "Sings"
+      },
+      "door": {
+        "invite": "Invite your friends",
+        "anyone": "Is anyone missing?",
+        "copy": "Copy invitation",
+        "copied": "Copied. Paste it in their chat.",
+        "notCopied": "It could not be copied. Try again.",
+        "knock": "{{name}} wants to come in",
+        "no": "No",
+        "noNamed": "Don't let {{name}} in",
+        "yes": "Let in",
+        "yesNamed": "Let {{name}} in",
+        "change": "Change invitation",
+        "changeHint": "With another invitation, the one before stops working. Nobody leaves the room.",
+        "renewed": "The invitation is new."
+      },
+      "desk": {
+        "label": "What comes next",
+        "noSong": "The song is missing",
+        "noSongHost": "One of those you already prepared in Karaoke.",
+        "noSongGuest": "{{name}} chooses it.",
+        "pick": "Choose a song",
+        "change": "Change",
+        "yours": "{{time}} · your lyrics and notes",
+        "chosenBy": "{{time}} · chosen by {{name}}",
+        "start": "Start",
+        "without": "Start without {{name}}",
+        "withoutMany": "Start without those {{count}} people",
+        "alone": "Whoever comes in with your invitation appears in the line.",
+        "choosing": "Once you choose it, everyone downloads their copy with their own ymd.",
+        "order": "{{first}} opens and {{second}} is next. Drag someone to change the order.",
+        "solo": "{{name}} sings.",
+        "nobody": "Nobody is going to sing: everyone chose to just listen.",
+        "away": "{{name}} lost the connection. Their place is kept for {{time}}.",
+        "preparing": "Only {{name}} is missing, preparing the song.",
+        "progress": "Only {{name}} is missing: {{percent}} done.",
+        "checking": "Checking that {{name}}'s copy is the same song.",
+        "other": "{{name}}'s copy is another version, and does not go along with yours.",
+        "missing": "Only {{name}} is missing, and has not downloaded the song yet.",
+        "many": "{{names}} are missing."
+      },
+      "guest": {
+        "waiting": "{{name}} has not chosen the song yet.",
+        "get": "Download and prepare",
+        "getHint": "Your ymd downloads it from {{site}}. It takes a few minutes.",
+        "getWith": "Your ymd downloads it from {{site}}, along with the Separator ({{size}}).",
+        "prepare": "Prepare",
+        "prepareHint": "It is already in your Catalog. It only has to be prepared.",
+        "prepareWith": "It is already in your Catalog. Preparing it downloads the Separator ({{size}}).",
+        "byHand": "ymd cannot download it here. Look for it on {{site}}, download it from Receive and prepare it in Karaoke.",
+        "preparing": "It is being prepared on your computer. You can keep using ymd.",
+        "downloading": "Downloading",
+        "progress": "Progress of the preparation",
+        "checking": "Checking that it is the same song.",
+        "other": "Your copy is another version. Delete it from the Catalog and you can download {{name}}'s here.",
+        "catalog": "Open Catalog",
+        "others": "You have it. {{missing}}",
+        "missing": "{{names}} is missing.",
+        "ready": "All set. {{name}} starts whenever they want.",
+        "hostAway": "{{name}} lost the connection. The room waits {{time}}.",
+        "singing": "{{name}} is singing: {{points}} points.",
+        "begins": "It is {{name}}'s turn."
+      },
+      "strangers": {
+        "one": "{{names}} has a character you don't have.",
+        "many": "{{names}} have characters you don't have.",
+        "get_one": "Download the character",
+        "get_other": "Download the characters"
+      },
+      "voice": {
+        "listen": "No microphone, I just listen",
+        "try": "Try it",
+        "done": "Done",
+        "again": "Look again",
+        "mute": "Mute my voice",
+        "muteHint": "You only send your notes and your points."
+      },
+      "pick": {
+        "title": "Choose the song",
+        "voiceless": "It has no voice, so it gives no points",
+        "unknown": "That song cannot be used in a room",
+        "unknownHint": "The others could not find it: it is a part of a video, or its site is not known.",
+        "none": "There are no prepared songs yet.",
+        "noneHint": "Go back to Karaoke and add one. The room waits for you."
+      },
+      "lost": {
+        "title": "Coming back in…",
+        "body": "Your connection was lost. They keep your place and your points for 2 minutes."
+      },
+      "sing": {
+        "label": "Sing {{title}} in the room",
+        "youNamed": "{{name}} (you)",
+        "after": "{{name}} is next",
+        "afterYou": "you are next",
+        "yourTurn": "Your turn",
+        "did": "{{name}} got {{points}} points.",
+        "first": "You go first.",
+        "heard": "Once you start, the others hear you.",
+        "unheard": "This time nobody hears you.",
+        "warning": "The others hear you when you sing, and someone could record you.",
+        "start": "Start",
+        "pass": "I'll pass this time",
+        "theirTurn": "{{name}}'s turn",
+        "waits": "It begins as soon as {{name}} presses Start.",
+        "whenever": "As soon as {{name}} sings, you hear it here.",
+        "skip": "Skip their turn",
+        "comes": "{{name}} is about to start",
+        "sings": "{{name}} is singing",
+        "youAreHeard": "They hear you",
+        "youAreNot": "They don't hear you",
+        "youMayNot": "They may not hear you",
+        "nobody": "Nobody hears you",
+        "voiceOf": "{{name}}'s voice",
+        "silent": "{{name}} is muted",
+        "waitFor": "The others are waiting for you.",
+        "noMicrophone": "The microphone cannot be used. Connect it again, or give up your turn.",
+        "noPermission": "The system does not let ymd use the microphone. Allow it in the privacy settings, or give up your turn.",
+        "giveUp": "Give up my turn",
+        "paused": "{{name}} paused it. The song goes on when they want.",
+        "late": "{{name}}'s voice is not arriving. It goes on by itself when it comes back.",
+        "gone": "{{name}} lost the connection",
+        "goneHint": "They have {{time}} to come back to their turn.",
+        "back": "{{name}} is back. The song goes on when they want.",
+        "cut": "You lost the connection. You go on where you were, with your points.",
+        "goOnWith": "Go on with {{name}}",
+        "goOnWithMe": "Go on with my turn",
+        "goOnToResults": "Go on to the results",
+        "out": "Leave",
+        "closing": "Close the room?",
+        "closingHint": "If you close it, it ends for everybody.",
+        "leaving": "Leave the room?",
+        "leavingHint": "To come back they have to let you in again.",
+        "stay": "Stay"
+      },
+      "queue": {
+        "label": "Turns",
+        "you": "You",
+        "sings": "singing",
+        "youSing": "singing",
+        "waits": "waiting",
+        "youWait": "waiting",
+        "now": "now",
+        "passed": "passed"
+      },
+      "results": {
+        "youWin": "You won, by {{points}} points",
+        "another": "Another song",
+        "again": "Again",
+        "toRoom": "Back to the room",
+        "next": "{{name}} chooses the next one."
+      },
+      "trouble": {
+        "title": "That didn't work",
+        "body": "Try again in a moment."
+      },
+      "over": {
+        "put_out": {
+          "title": "You are no longer in the room",
+          "body": "{{name}} took you out. To come back you need a new invitation."
+        },
+        "closed": {
+          "title": "The room is over",
+          "body": "{{name}} closed it or lost the connection. To go on you need a new invitation."
+        },
+        "time": {
+          "title": "The room is over",
+          "body": "Each one lasts 4 hours at most. You can create another one right now.",
+          "guest": "Each one lasts 4 hours at most. {{name}} can create another one."
+        },
+        "lost": {
+          "title": "It could not come back to the room",
+          "body": "2 minutes went by without a connection and the room closed. You can create another one right now.",
+          "guest": "2 minutes went by without a connection and your place was given up. You can knock again."
+        },
+        "replaced": {
+          "title": "You came in from another computer",
+          "body": "The room goes on there. Here you are no longer inside."
+        },
+        "rude": {
+          "title": "The server closed the connection",
+          "body": "It received something that ymd does not send. Check that ymd is up to date and come in again."
+        },
+        "create": "Create another one",
+        "knock": "Knock again"
+      }
     },
     "confirm": {
       "title": "Remove from Karaoke?",
       "body": "What was prepared to sing it is deleted, with the lyrics you corrected. The song stays in the Catalog.",
       "missing": "Its file is no longer on the disk, so it can’t be prepared again."
+    },
+    "show": {
+      "stars": "{{count}} of {{total}} stars",
+      "streak_one": "Streak of {{count}} line",
+      "streak_other": "Streak of {{count}} lines",
+      "character": "{{name}}’s character: {{character}}",
+      "change": "Change character",
+      "without": "No stage",
+      "withoutHint": "Only the lyrics, the notes and the points.",
+      "noDecor": "The scenery was turned off so that the song runs smoothly.",
+      "noShow": "The stage was turned off so that the song runs smoothly."
+    },
+    "characters": {
+      "title": "Characters",
+      "for": "Choose who acts for {{name}}.",
+      "included": "Comes with ymd",
+      "by": "By {{author}}",
+      "yours": "From your folder",
+      "withdrawn": "No longer in the gallery",
+      "damaged": "Its drawing is damaged",
+      "card": "About {{name}}",
+      "more": "See more",
+      "draw": "Create mine",
+      "done": "Done",
+      "back": "Back",
+      "gallery": {
+        "title": "Gallery",
+        "about": "Each drawing is checked by hand before it gets in.",
+        "looking": "Looking for characters",
+        "get": "Download",
+        "getNamed": "Download {{name}}",
+        "update": "Update",
+        "updateNamed": "Update {{name}}",
+        "choose": "Choose",
+        "chooseNamed": "Choose {{name}}",
+        "chosen": "Chosen",
+        "chosenNamed": "{{name}}: chosen",
+        "here": "You have it",
+        "got": "{{name}} is now on your computer.",
+        "empty": {
+          "title": "There are no characters yet",
+          "body": "Draw yours and send it: it can be the first one."
+        }
+      },
+      "one": {
+        "author": "Author",
+        "license": "License",
+        "ccBy": "Anyone can use it and change it if they name its author.",
+        "size": "Size",
+        "report": "Report",
+        "reported": "The form opened in your browser.",
+        "removeNamed": "Remove {{name}}",
+        "removed": "{{name}} is no longer on your computer.",
+        "withdrawnHint": "You can keep using it. If you remove it, you won’t be able to download it again.",
+        "damagedHint": "Download it again to use it.",
+        "keep": "Keep",
+        "sure": "Remove {{name}}? You won’t be able to download it again."
+      },
+      "own": {
+        "save": {
+          "title": "Save the template",
+          "body": "A folder with the sheet to paint, a guide and the instructions.",
+          "action": "Save template",
+          "done": "Saved in:"
+        },
+        "paint": {
+          "title": "Paint it",
+          "body": "In any image editor, with each piece in its cell. ymd draws the eyes and the mouth."
+        },
+        "try": {
+          "title": "Try it",
+          "body": "Choose the folder and your character sings here at once.",
+          "action": "Try my folder",
+          "again": "Read it again",
+          "other": "Try another folder",
+          "folder": "Folder:"
+        },
+        "send": {
+          "title": "Send it",
+          "body": "It takes a GitHub account, and the drawing will be public with its author’s name.",
+          "action": "Send to the gallery",
+          "sent": "The form opened in your browser. Drag there the sheet that opened next to it."
+        },
+        "waits": "Your character will sing here.",
+        "fix": "Fix the drawing and press Read it again.",
+        "sings": "{{name}}, by {{author}}",
+        "works": "Everything is fine: {{name}} is singing.",
+        "encore": "Sing again"
+      },
+      "piece": {
+        "head": "the head",
+        "torso": "the torso",
+        "armR": "the microphone arm",
+        "foreR": "the microphone forearm",
+        "armL": "the free arm",
+        "foreL": "the free forearm",
+        "legR": "the leg on the microphone side",
+        "legL": "the other leg",
+        "some": "a piece"
+      },
+      "fault": {
+        "missing": {
+          "title": "A file is missing from the folder",
+          "body": "There has to be a sheet.png and a character.json that can be opened."
+        },
+        "format": {
+          "title": "sheet.png is not a PNG that works",
+          "body": "Save it as an 8-bit PNG, with transparency and no animation."
+        },
+        "size": {
+          "title": "The sheet is not the right size",
+          "body": "sheet.png has to measure 2048×1280 and weigh 4 MB at most."
+        },
+        "empty": {
+          "title": "Missing: {{piece}}",
+          "body": "Its cell is empty. Paint it there, as the guide shows."
+        },
+        "edge": {
+          "title": "{{Piece}} touches the edge of its cell",
+          "body": "Leave some room around it."
+        },
+        "outside": {
+          "title": "Something is painted outside the cells",
+          "body": "Erase it. The guide shows where each piece goes."
+        },
+        "data": {
+          "title": "character.json has something ymd does not understand",
+          "body": "Check the commas and the quotes, and leave only the data that the template had."
+        },
+        "text": {
+          "title": "The name or the author is missing, or is not valid",
+          "body": "Write them in character.json, with 40 letters at most each and nothing that can't be seen."
+        },
+        "point": {
+          "title": "{{Piece}} can’t be joined there",
+          "body": "A point of character.json is outside its cell or too far away. Fix it, or remove it to use the one of the template."
+        }
+      }
+    },
+    "online": {
+      "menu": "Sing online",
+      "create": "Create a room",
+      "createHint": "Your friends come in with an invitation.",
+      "enter": "Join a room",
+      "enterHint": "With the invitation you were sent.",
+      "mine": "My room server",
+      "mineHint": "Update it or remove it.",
+      "again": "Open it again",
+      "still": {
+        "label": "The room",
+        "host": "Your room is still open",
+        "guest": "You are still in {{name}}'s room",
+        "door": "You are still at the door",
+        "yourTurn": "It's your turn to sing.",
+        "doorHint": "Whoever invited you has to let you in.",
+        "overHint": "Go back to see how it ended.",
+        "look": "View",
+        "lost": "The connection was lost. ymd is going back in.",
+        "knocks_one": "{{names}} is at the door.",
+        "knocks_other": "{{names}} are at the door.",
+        "singing": "{{name}} is singing now.",
+        "noSong": "There is no song yet.",
+        "missing_one": "{{title}}: {{names}} doesn't have it yet.",
+        "missing_other": "{{title}}: {{names}} don't have it yet.",
+        "ready": "{{title}}: everybody has it.",
+        "back": "Back to the room"
+      },
+      "knock": {
+        "title_one": "{{name}} wants to come into your room",
+        "title_other": "{{count}} people want to come into your room",
+        "look": "View"
+      },
+      "turn": "It's your turn to sing",
+      "me": {
+        "title": "You come in as",
+        "name": "Your name in the room",
+        "missing": "Write your name, so they know who you are."
+      },
+      "heard": {
+        "title": "They will hear you sing",
+        "body": "The others in the room, and nobody else. If you'd rather not, choose Mute my voice."
+      },
+      "recorded": {
+        "title": "They could record you",
+        "body": "Anybody in the room can, as in a call. Sing with people you trust."
+      },
+      "wide": {
+        "title": "The permission is wide",
+        "button": "It allows editing the servers of your account. ymd only touches the one it creates, and gives it back when it is done.",
+        "byHand": "It allows editing the servers of your account. ymd uses it once, doesn't keep it, and helps you delete it at the end."
+      },
+      "before": {
+        "title": "Sing together, each one at home",
+        "body": "The room lives in your free Cloudflare account and ymd sets it up by itself. It is done once and takes half a minute.",
+        "bodyByHand": "The room lives in your free Cloudflare account. You give ymd a permission and it sets everything up. It is done once.",
+        "account": "No account? You create one right there, with an email. Your friends don't need any.",
+        "accept": "Before you accept",
+        "connect": "Connect to Cloudflare",
+        "byHand": "Use a copied permission"
+      },
+      "browser": {
+        "title": "Accept in the browser",
+        "body": "Cloudflare is open. Sign in, or create your account, and accept the permission.",
+        "waiting": "Once you accept, ymd goes on by itself."
+      },
+      "accounts": {
+        "title": "Which account is your room for?",
+        "body": "You are in several on Cloudflare. Choose one of your own, not one from work.",
+        "use": "Use this account"
+      },
+      "byHand": {
+        "title": "Give ymd the permission",
+        "accept": "Before you create it",
+        "open": "Open Cloudflare. The page is already filled in: scroll down, press <b>Continue to summary</b> and then <b>Create token</b>.",
+        "openIt": "Open Cloudflare",
+        "copy": "Copy the permission it shows you. ymd takes it by itself.",
+        "waiting": "Waiting for you to copy it",
+        "field": "Permission",
+        "placeholder": "Paste the permission",
+        "use": "Use it",
+        "wrong": "That is not a permission. It begins with cfut_ and has no spaces.",
+        "paste": "Paste it by hand",
+        "detect": "Let ymd take it by itself"
+      },
+      "making": {
+        "make": "Getting your room ready",
+        "update": "Updating your server",
+        "remove": "Removing your server",
+        "cancel": "Canceling",
+        "done": "Your room is ready",
+        "makeFailed": "The room is not ready",
+        "updateFailed": "Your server was not updated",
+        "removeFailed": "Your server was not removed",
+        "progress": "Step {{n}} of {{of}}: {{name}}",
+        "steps": {
+          "permission": "Receive the permission",
+          "account": "Choose the account",
+          "address": "Reserve the address",
+          "upload": "Upload the room",
+          "starting": "Turn it on",
+          "removing": "Remove the server",
+          "givingBack": "Give the permission back"
+        },
+        "state": {
+          "done": "done",
+          "failed": "failed",
+          "now": "under way"
+        },
+        "confirmed": "I confirmed it",
+        "reconnect": "Connect again",
+        "otherAccount": "Use another account"
+      },
+      "ready": {
+        "title": "Your place is ready",
+        "body": "It holds 8 people and lasts up to 4 hours. You let each one in.",
+        "before": "Before you come in"
+      },
+      "outdated": {
+        "title": "There is a newer version of your server",
+        "body": "Updating it asks you again for the wide permission of your account.",
+        "action": "Update"
+      },
+      "leftover": {
+        "copied": {
+          "make": "Your room is ready. Delete the permission",
+          "update": "Your server is up to date. Delete the permission",
+          "remove": "Your server is gone. Delete the permission",
+          "other": "There is a permission to delete",
+          "body": "ymd doesn't need it any more, and only you can delete a copied one. In the list, open the menu of <b>ymd</b> and choose <b>Delete</b>."
+        },
+        "kept": {
+          "make": "Your room is ready, but the permission is still there",
+          "update": "Your server is up to date, but the permission is still there",
+          "remove": "Your server is gone, but the permission is still there",
+          "other": "A permission was left open",
+          "body": "Cloudflare didn't answer when ymd gave it back. Remove it in the list yourself, so it doesn't stay open."
+        },
+        "note": "The permission is still open. If you won't use it again, delete it.",
+        "list": "Open the list",
+        "deleted": "I deleted it",
+        "later": "Delete it later"
+      },
+      "finished": {
+        "update": "Your server is up to date",
+        "updateHint": "You can create a room now.",
+        "remove": "Your server is gone",
+        "removeHint": "If you create another room, ymd sets it up again."
+      },
+      "server": {
+        "where": "It is in your Cloudflare account:",
+        "newer": "There is a newer version.",
+        "current": "It is up to date.",
+        "wide": "To update it or remove it, ymd asks you again for the wide permission of your account.",
+        "gone": "If you remove it, the next room sets it up again.",
+        "update": "Update it",
+        "remove": "Remove my server",
+        "close": "Close",
+        "updating": "Update my server"
+      },
+      "paste": {
+        "field": "Invitation",
+        "placeholder": "Paste the one you were sent",
+        "button": "Paste",
+        "quiet": "ymd connects to nothing until you press Join.",
+        "server": "It goes to <address>{{server}}</address>. Join only if somebody you know sent it.",
+        "incomplete": "It is incomplete. Copy it again, from the beginning to the end.",
+        "wrong": "This is not an invitation to ymd. It begins with https:// and ends in loose letters.",
+        "nothing": "Nothing is copied. Copy the invitation and press Paste again.",
+        "enter": "Join"
+      },
+      "door": {
+        "waiting": "Knocking on the door",
+        "waitingHint": "Whoever invited you has to let you in. Tell them you are here.",
+        "againHint": "The connection with the room was lost. {{name}} has to let you in again.",
+        "refused": "They didn't let you in",
+        "refusedHint": "Write to whoever invited you, and knock again.",
+        "full": "The room is full",
+        "fullHint": "It holds 8 people. Knock again when somebody leaves.",
+        "lost": "The connection was lost",
+        "lostHint": "Check your internet and knock again.",
+        "failed": "You couldn't get in",
+        "failedHint": "Knock again. If nothing changes, ask for another invitation.",
+        "knock": "Knock again",
+        "other": "Paste another invitation"
+      },
+      "limit": {
+        "title": "That was all the free time for today",
+        "host": "Cloudflare gives about 28 hours of room a day.",
+        "guest": "{{name}}'s account reached its limit for today.",
+        "someone": "The account of whoever created the room reached its limit for today.",
+        "today_one": "It starts again today at {{time}}.",
+        "today_other": "It starts again today at {{time}}.",
+        "tomorrow_one": "It starts again tomorrow at {{time}}.",
+        "tomorrow_other": "It starts again tomorrow at {{time}}.",
+        "daily": "It starts again every day.",
+        "yours": "Your room",
+        "theirs": "{{name}}'s room"
+      }
     }
   },
   "telegram": {
@@ -1024,7 +1759,7 @@
     }
   },
   "deps": {
-    "description": "ymd installs these tools in your user folder, checks their signature when the author publishes one, and keeps them up to date.",
+    "description": "Tools that ymd installs and keeps up to date.",
     "check": "Check for updates",
     "installAll": "Install everything recommended",
     "install": "Install",
@@ -1110,8 +1845,9 @@
     }
   },
   "addons": {
-    "description": "Features you can add to ymd. Open one to see what it does; you can remove it whenever you like.",
+    "description": "Features you can add to ymd and remove whenever you like.",
     "notInstalled": "Not installed",
+    "newVersion": "New version",
     "unavailable": "Not available",
     "facts": {
       "size": "Space it takes",
@@ -1178,7 +1914,7 @@
     },
     "karaoke": {
       "tagline": "Sing your songs with the lyrics on screen.",
-      "about": "Takes a song from the Catalog, separates the voice from the music and shows you the lyrics in time, so you can sing over it. The original voice can stay low, as a guide.",
+      "about": "Takes a song from the Catalog, separates the voice from the music and shows you the lyrics in time, so you can sing over it. The original voice can stay low, as a guide. You can also sing online, up to eight people.",
       "how": "To use it, open the Catalog and choose Sing in the menu of a song. The first time it gets the song ready, which takes a few minutes. It is for personal use: the rights to the song still belong to its authors.",
       "use": "Open Karaoke",
       "features": {
@@ -1187,8 +1923,8 @@
           "body": "The ones somebody wrote on the site, the ones you paste, or a draft to correct."
         },
         "offline": {
-          "title": "All on your computer",
-          "body": "The song is prepared and played on your PC. Its site is asked for the lyrics and, if you look for them, so is LRCLIB."
+          "title": "On your computer",
+          "body": "It is prepared here, with lyrics from its site or LRCLIB. Your voice only leaves if you sing online."
         }
       },
       "needs": "The Separator. If it is missing, it downloads with the first song."

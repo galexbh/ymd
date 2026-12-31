@@ -35,4 +35,16 @@ describe("mock backend: the address picks the settings it starts with", () => {
     expect((await api.telegramStatus()).api).toBe(state);
     backend.dispose();
   });
+
+  it.each([
+    ["/", { state: { kind: "none" }, signsIn: false }],
+    ["/?rooms=ready", { state: { kind: "ready", outdated: false } }],
+    ["/?rooms=outdated&cloudflare=button", { state: { outdated: true }, signsIn: true }],
+    ["/?rooms=bogus", { state: { kind: "none" } }],
+  ])("%s", async (address, server) => {
+    window.history.replaceState(null, "", address);
+    const backend = bootMock();
+    expect(await api.roomServer()).toMatchObject(server);
+    backend.dispose();
+  });
 });

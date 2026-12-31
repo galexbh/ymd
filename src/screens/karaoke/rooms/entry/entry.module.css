@@ -1,0 +1,290 @@
+/* The way into a room: the theater of paper, and under it what there is to do. */
+.page {
+  container-type: inline-size;
+  --page-x: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+  min-height: 100%;
+  padding: 0 var(--page-x) var(--space-6);
+}
+.picture {
+  flex: none;
+  height: clamp(9.5rem, 62vh - 11rem, 30rem);
+}
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(15rem, 1fr);
+  gap: var(--space-5) clamp(var(--space-6), 4vw, 5rem);
+  max-width: 66rem;
+}
+/* With large letters there is no room for two: what is at the side goes under it. */
+@container (max-width: 40rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-6);
+  }
+}
+.main,
+.aside {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.title {
+  font-size: var(--text-lg);
+  line-height: 1.35;
+}
+.title:focus {
+  outline: none;
+}
+.big {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-xl);
+}
+.main > p {
+  max-width: 60ch;
+  text-wrap: pretty;
+}
+.muted {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-wrap: pretty;
+}
+.field {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+.label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+.me {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 21rem;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+.wrong {
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+.address {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+  overflow-wrap: anywhere;
+}
+
+/* ───────── what to know before ───────── */
+.warnings {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.warnings li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.warnings svg {
+  margin-top: 0.1em;
+  color: var(--text-muted);
+}
+.warnings h3 {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+.warnings p {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-wrap: pretty;
+}
+
+/* ───────── waiting ───────── */
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+}
+.waiting > svg {
+  flex: none;
+}
+.turning {
+  flex: none;
+  animation: turn 1.6s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ───────── the server ───────── */
+.accounts {
+  display: grid;
+  width: min(100%, 22rem);
+}
+.accounts label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: var(--control-h-lg);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.accounts label:hover {
+  background: var(--control-hover);
+}
+.accounts label:has(input:checked) {
+  background: var(--tint);
+}
+.accounts label:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.accounts input {
+  flex: none;
+  outline: none;
+  accent-color: var(--accent);
+}
+.steps {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.steps li {
+  display: grid;
+  grid-template-columns: 1.5rem auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+}
+.steps li[data-state="later"] {
+  color: var(--text-muted);
+}
+.steps li[data-state="now"],
+.steps li[data-state="failed"] {
+  font-weight: var(--weight-semibold);
+}
+.mark {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-full);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.steps li[data-state="done"] .mark {
+  border-color: transparent;
+  background: var(--tint);
+  color: var(--accent);
+}
+.steps li[data-state="failed"] .mark {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.fact {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.guide {
+  display: grid;
+  gap: var(--space-4);
+  width: 100%;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+.guide li {
+  padding-inline-start: var(--space-2);
+}
+.guide li > * + * {
+  margin-top: var(--space-2);
+}
+.guide li::marker {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.give {
+  display: grid;
+  gap: var(--space-2);
+}
+.paste {
+  display: flex;
+  align-items: end;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+/* ───────── in Karaoke, with a room open ───────── */
+.still {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+}
+.faces {
+  display: flex;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.faces li {
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-full);
+  background: var(--sing-ink);
+}
+.faces li + li {
+  margin-inline-start: -0.625rem;
+}
+.stillText {
+  flex: 1;
+  min-width: 0;
+}
+.stillText h2 {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+.stillText p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}

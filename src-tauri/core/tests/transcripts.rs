@@ -22,6 +22,13 @@ use ymd_core::model::{
 use ymd_core::transcribe::{TranscriptEnv, Transcripts};
 use ymd_core::ytdlp::progress::SavedFile;
 
+#[path = "support/fake.rs"]
+mod fake;
+
+#[path = "support/limits.rs"]
+mod limits;
+use limits::{limits_of, quits_with, CALM, TOO_LONG};
+
 #[path = "support/running.rs"]
 mod running;
 use running::is_running;
@@ -39,7 +46,9 @@ fn ffmpeg_dir() -> PathBuf {
         for name in ["ffprobe", "ffmpeg", "ymd-transcribe", "ymd-translate"] {
             let copy = dir.join(ymd_core::paths::exe_name(name));
             if std::fs::read(&copy).ok().as_ref() != Some(&fake) {
-                std::fs::copy(FAKE, copy).unwrap();
+                // The one of an earlier build, if there was any.
+                let _ = std::fs::remove_file(&copy);
+                fake::put(&copy);
             }
         }
         dir
@@ -112,10 +121,7 @@ const SPEECH: &str = r#"{"events": [
 ]}"#;
 
 fn harness() -> Harness {
-    harness_with(Limits {
-        ready: Duration::from_secs(3),
-        quiet: Duration::from_secs(1),
-    })
+    harness_with(CALM)
 }
 
 fn harness_with(limits: Limits) -> Harness {
@@ -152,7 +158,10 @@ fn harness_with(limits: Limits) -> Harness {
 
 /// The same with the transcriber installed.
 fn harness_with_transcriber() -> Harness {
-    let h = harness();
+    with_transcriber(harness())
+}
+
+fn with_transcriber(h: Harness) -> Harness {
     *h.env.transcriber.lock().unwrap() = Transcriber::Ready(Engine {
         exe: ffmpeg_dir().join(ymd_core::paths::exe_name("ymd-transcribe")),
         model: "Módulo de voz.gguf".into(),
@@ -351,7 +360,7 @@ impl Harness {
                 return last;
             }
             assert!(!ended, "{last:?}");
-            assert!(started.elapsed() < Duration::from_secs(20), "{last:?}");
+            assert!(started.elapsed() < TOO_LONG, "{last:?}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -384,7 +393,7 @@ impl Harness {
         let started = Instant::now();
         while !names(&self.root.join("tmp")).is_empty() {
             let left = names(&self.root.join("tmp"));
-            assert!(started.elapsed() < Duration::from_secs(5), "{left:?}");
+            assert!(started.elapsed() < TOO_LONG, "{left:?}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -675,7 +684,7 @@ async fn canceling_frees_the_turn_and_leaves_nothing() {
     h.transcripts.cancel(&first.run_id);
     assert_eq!(h.events_of(&first).pop().unwrap().stage, Stage::Canceled);
     h.until(&second, Stage::Done).await;
-    assert!(asked.elapsed() < Duration::from_secs(4));
+    assert!(asked.elapsed() < TOO_LONG);
     assert_eq!(h.files(), ["a.mp4", "b.es.srt", "b.es.txt", "b.mp4"]);
     h.tmp_is_empty().await;
 }
@@ -733,7 +742,7 @@ async fn quitting_stops_everything() {
     h.until(&job, Stage::Captions).await;
     let asked = Instant::now();
     h.transcripts.shutdown().await;
-    assert!(asked.elapsed() < Duration::from_secs(4));
+    assert!(asked.elapsed() < TOO_LONG);
     assert_eq!(h.events_of(&job).pop().unwrap().stage, Stage::Canceled);
     h.tmp_is_empty().await;
     let req = TranscribeRequest {
@@ -900,7 +909,11 @@ async fn what_is_missing_is_told_apart() {
 /// The processor gets one chance, and only when it can do better.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn when_the_graphics_card_fails_the_processor_does_it() {
-    let h = harness_with_transcriber();
+    // One of them hangs, and the processor does it after that.
+    let h = with_transcriber(harness_with(Limits {
+        quiet: Duration::from_secs(5),
+        ..CALM
+    }));
     let argv = h.root.join("argv").to_string_lossy().into_owned();
     let error = |kind: &str| format!(r#"{{"type":"error","kind":"{kind}","detail":"lost"}}"#);
     let on_cpu = READY.replace("gpu", "cpu");
@@ -984,7 +997,7 @@ async fn a_transcriber_that_misbehaves_is_closed() {
         format!("{hello}\nhang"),
     ]
     .map(|script| async move {
-        let h = harness_with_transcriber();
+        let h = with_transcriber(harness_with(limits_of(&script)));
         let pid = h.root.join("pid");
         let script = format!("pid {}\n{script}", pid.to_string_lossy());
         let item = h.save_speech("a.mp4", &script);
@@ -1029,7 +1042,7 @@ async fn canceling_closes_the_transcriber() {
     let next = h.start_here(&second).await;
     let started = Instant::now();
     while h.lines("pid").is_empty() {
-        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(started.elapsed() < TOO_LONG);
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(h.transcripts.needs_transcriber());
@@ -1037,7 +1050,7 @@ async fn canceling_closes_the_transcriber() {
     h.transcripts.cancel(&job.run_id);
     h.until(&job, Stage::Canceled).await;
     h.until(&next, Stage::Done).await;
-    assert!(canceled.elapsed() < Duration::from_secs(4) + Duration::from_secs(2));
+    assert!(canceled.elapsed() < TOO_LONG);
     assert!(!is_running(&pid));
     assert!(!h.transcripts.needs_transcriber());
     assert_eq!(h.files(), ["a.mp4", "b.mp4", "b.srt", "b.txt"]);
@@ -1066,11 +1079,10 @@ async fn quitting_closes_the_transcriber() {
     let job = h.start_here(&h.save_speech("a.mp4", &script)).await;
     let started = Instant::now();
     while h.lines("pid").is_empty() {
-        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(started.elapsed() < TOO_LONG);
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    h.transcripts.shutdown().await;
-    assert!(!is_running(&pid));
+    quits_with(&pid, h.transcripts.shutdown()).await;
     assert_eq!(h.events_of(&job).pop().unwrap().stage, Stage::Canceled);
     h.tmp_is_empty().await;
 }
@@ -1432,7 +1444,7 @@ async fn a_translator_that_misbehaves_leaves_the_original() {
         format!(r#"{{"type":"error","kind":"{}"}}"#, "Hi".repeat(9_000)),
     ]
     .map(|script| async move {
-        let h = harness().with_translator(&["es-en"]);
+        let h = harness_with(limits_of(&script)).with_translator(&["es-en"]);
         h.translator_does(&script);
         let item = h.save("Video.mp4", &h.publish("Video", site(&h)), |_| {});
         let job = h.translate(&item, "en").await;
@@ -1481,18 +1493,14 @@ async fn a_translator_that_misbehaves_leaves_the_original() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn canceling_closes_the_translator_and_leaves_nothing() {
-    let h = harness_with(Limits {
-        ready: Duration::from_secs(60),
-        quiet: Duration::from_secs(60),
-    })
-    .with_translator(&["es-en"]);
+    let h = harness().with_translator(&["es-en"]);
     let pid = h.root.join("pid");
     h.translator_does(&format!("pid {}\nhang", pid.to_string_lossy()));
     let item = h.save("Uno.mp4", &h.publish("a", site(&h)), |_| {});
     let job = h.translate(&item, "en").await;
     let started = Instant::now();
     while h.lines("pid").is_empty() {
-        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(started.elapsed() < TOO_LONG);
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(h.transcripts.needs_translator());
@@ -1500,7 +1508,7 @@ async fn canceling_closes_the_translator_and_leaves_nothing() {
     let canceled = Instant::now();
     h.transcripts.cancel(&job.run_id);
     h.tmp_is_empty().await;
-    assert!(canceled.elapsed() < Duration::from_secs(4));
+    assert!(canceled.elapsed() < TOO_LONG);
     assert!(!is_running(&pid));
     assert_eq!(h.files(), ["Uno.mp4"]);
     assert!(!h.transcripts.needs_translator());

@@ -329,11 +329,39 @@ export type ErrorCode =
   | "karaoke_failed"
   /** there was nothing to sing in the lyrics that were asked for */
   | "no_lyrics"
+  /** nobody sings in the original, and the lyrics do not say when each line is sung */
+  | "no_voice"
   /** pasted lyrics over `LYRICS_MAX` */
   | "lyrics_too_long"
   /** what was prepared can't be read: the song has to be prepared again */
   | "song_damaged"
+  /** there is no microphone, it could not be opened, or it was unplugged */
+  | "microphone_failed"
+  /** the system does not let ymd use the microphone */
+  | "microphone_blocked"
+  /** there is nowhere to play the tones that measure the delay */
+  | "speakers_failed"
+  /** the microphone did not hear those tones, as happens with headphones */
+  | "delay_unheard"
   | "song_too_long"
+  /** there is no way to the gallery of characters, or it did not answer */
+  | "gallery_unreachable"
+  /** the list of the gallery is not signed by who takes care of it, or it is an old one */
+  | "gallery_untrusted"
+  /** something of a character failed for a reason that is not of its drawing */
+  | "character_failed"
+  /** it is not the invitation to a room, or it goes to a place where there cannot be one */
+  | "room_invitation"
+  /** the room is over, or its invitation is no longer good */
+  | "room_not_found"
+  /** the server of the room does not answer */
+  | "room_unreachable"
+  /** the server gave all that is free in a day. `detail` is when it starts again (RFC 3339) */
+  | "room_limit"
+  /** there is no server to open rooms in */
+  | "room_server_missing"
+  /** the copy of the song that there is here is another version than that of the host */
+  | "room_other_version"
   /** Telegram does not accept the key of the bot, or it is no longer in the keychain */
   | "telegram_key"
   /** another program gets the messages of the bot */
@@ -348,6 +376,20 @@ export type ErrorCode =
   | "telegram_unreachable"
   /** something of Telegram failed for a reason without a code of its own */
   | "telegram_failed"
+  /** the person did not give the permission of Cloudflare: they said no, closed the page or let the
+   * time pass */
+  | "cloudflare_denied"
+  /** the permission does not do: it is not enough, it is for another account or it is not good any
+   * more */
+  | "cloudflare_permission"
+  /** there is no way to Cloudflare from here */
+  | "cloudflare_unreachable"
+  /** the address of the Cloudflare account was not confirmed yet */
+  | "cloudflare_email"
+  /** the account has something else with the name of the server */
+  | "cloudflare_name_taken"
+  /** something of Cloudflare failed for a reason without a code of its own */
+  | "cloudflare_failed"
   | "unknown";
 
 export interface JobError {
@@ -579,8 +621,8 @@ export interface SeparationOptions {
 export const LYRICS_MAX = 20_000;
 
 /** Where the lyrics came from: a person who wrote them on the site, the person who uses ymd, or
- * what a program heard. */
-export type LyricsSource = "written" | "found" | "pasted" | "draft";
+ * what a program heard. `room`: those of the host of an online room, who had the song first. */
+export type LyricsSource = "written" | "found" | "pasted" | "draft" | "room";
 /** Whether each word has its time, or only the whole line. */
 export type LyricsMarks = "words" | "lines";
 
@@ -596,6 +638,22 @@ export interface KaraokeSong {
   reviewed: boolean;
   /** its file left the disk: it can be sung, and not prepared again */
   missing: boolean;
+  /** the best mark of each difficulty that has one, from the easiest */
+  best: SongMark[];
+  /** Somebody sings in the original. If not, as when it is already a karaoke, it has no points. */
+  hasVoice: boolean;
+}
+
+/** How far from the melody a note can be. */
+export type SingDifficulty = "easy" | "normal" | "hard";
+
+/** The most points that somebody had in a song, with these lyrics and these notes. */
+export interface SongMark {
+  difficulty: SingDifficulty;
+  /** up to 10 000 */
+  points: number;
+  /** who did it */
+  name: string;
 }
 
 /** What there is to choose from before preparing a song. */
@@ -694,6 +752,236 @@ export interface LyricLineEdit {
   start: number | null;
 }
 
+/** A note of the melody, to be drawn. It is not what the points are counted with. */
+export interface KaraokeNote {
+  start: number;
+  end: number;
+  /** in semitones: 69 is the A of 440 Hz; null if it only asks for a voice, as in rap */
+  pitch: number | null;
+}
+
+/** What the music of a song does, for the stage to move with it. It changes no points. */
+export interface KaraokePulse {
+  /** when each beat is, in milliseconds and in order; null if the song has no clear one */
+  beats: number[] | null;
+  /** how loud the music is, from 0 to 1, ten times a second */
+  loudness: number[];
+}
+
+/** Somewhere in a character. */
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export type CharacterPiece =
+  | "head"
+  | "torso"
+  | "armL"
+  | "foreL"
+  | "armR"
+  | "foreR"
+  | "legL"
+  | "legR";
+
+/** A piece in the drawing. */
+export interface PieceData {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** what a pixel of the drawing measures in the character */
+  scale: number;
+  /** where it joins the body, from the corner of the piece */
+  pivot: Point;
+  /** seen in a mirror: the same drawing can be on both sides */
+  flip?: boolean;
+}
+
+/** Facing the right, with its feet at the origin. `L` is the free side, and `R` has the microphone.
+ * What measures something is in units of its own: it is `tall` of them. */
+export interface CharacterData {
+  name: string;
+  tall: number;
+  pieces: Record<CharacterPiece, PieceData>;
+  /** from the hip */
+  joints: Record<"neck" | "shoulderL" | "shoulderR" | "hipL" | "hipR", Point>;
+  /** from the shoulder to the elbow, and from the hip to the floor */
+  arm: number;
+  leg: number;
+  /** the microphone, from the elbow */
+  mic: Point;
+  /** ymd draws the eyes and the mouth, from the neck */
+  face: {
+    scale: number;
+    eyes: Point[];
+    mouth: Point;
+    eye: { w: number; h: number };
+    ink: string;
+    white: string;
+    iris: string;
+    brow: string;
+    lips: string;
+    tongue: string;
+  };
+}
+
+/** The `KaraokeCharacter.id` of the one in the folder that is being tried. */
+export const TRIED = "mine";
+
+/** A character that was downloaded, or that is being tried. Its drawing is asked for apart. What it
+ * says was written by others: it is text, and nothing else. */
+export interface KaraokeCharacter {
+  /** `TRIED` for the one of the folder */
+  id: string;
+  version: number;
+  author: string;
+  /** as SPDX names it */
+  license: string;
+  /** it left the gallery, so it can't be downloaded again */
+  withdrawn: boolean;
+  data: CharacterData;
+}
+
+/** Whether a character of the gallery is on this computer: not yet, as it is, or an older one. */
+export type GalleryState = "new" | "here" | "newer";
+
+export interface GalleryCharacter {
+  character: KaraokeCharacter;
+  /** its drawing with half of its width and of its height: `data:image/png` */
+  small: string;
+  /** what its drawing weighs */
+  bytes: number;
+  state: GalleryState;
+}
+
+/** What is wrong with a folder that is being tried. */
+export type CharacterFault =
+  /** one of its files is not there, or it can't be read */
+  | "missing"
+  /** it is not a PNG that can be used */
+  | "format"
+  /** the drawing does not measure what it has to, or weighs too much */
+  | "size"
+  /** a piece that has to be there is not painted */
+  | "empty"
+  /** a piece gets to the edge of its cell, and would be cut */
+  | "edge"
+  /** something is painted out of the cells */
+  | "outside"
+  /** `character.json` has something that is not understood */
+  | "data"
+  /** the name or the author is not there, is too long or has something that nobody sees */
+  | "text"
+  /** a point is out of its cell, or no arm or leg could be like that */
+  | "point";
+
+/** A folder that somebody is painting. It has either a character or a fault. */
+export interface CharacterTrial {
+  folder: string;
+  character: KaraokeCharacter | null;
+  fault: CharacterFault | null;
+  /** where the fault is, if it is in one piece */
+  piece: CharacterPiece | null;
+}
+
+/** A microphone, or somewhere to sound. Its name can have that of a person: no log gets it. */
+export interface SoundDevice {
+  id: string;
+  name: string;
+  /** the one that the system uses */
+  default: boolean;
+}
+
+export interface SoundDevices {
+  microphones: SoundDevice[];
+  outputs: SoundDevice[];
+}
+
+export type SoundCheckKind =
+  /** how loud somebody is heard, until it is told to stop */
+  | "level"
+  /** how late a voice comes: it plays some tones and looks for them in the microphone */
+  | "delay";
+
+export interface SoundCheckRequest {
+  kind: SoundCheckKind;
+  /** `SoundDevice.id`; null for the one that the system uses */
+  microphone: string | null;
+}
+
+/** A microphone that is being tried before singing; `running` is with it open. It takes `alive` and
+ * `stop`, like a song, and without them it closes in two seconds. Payload of `EVT_KARAOKE_CHECK`. */
+export interface SoundCheck {
+  runId: string;
+  kind: SoundCheckKind;
+  phase: "opening" | "running" | "ended" | "error";
+  /** how loud it is now, from 0 to 1 */
+  level: number;
+  /** somebody was heard loud enough, or for long enough, to have points */
+  heard: boolean;
+  /** how much of the measurement is done, from 0 to 1 */
+  progress: number;
+  /** what was measured, in milliseconds, once it is over */
+  delay: number | null;
+  error: JobError | null;
+}
+
+/** Who sings, for the points. */
+export interface SingTurn {
+  /** for the mark of the song */
+  name: string;
+  difficulty: SingDifficulty;
+  /** `SoundDevice.id`; null for the one that the system uses */
+  microphone: string | null;
+  /** how much later than the program believes a voice comes, in milliseconds */
+  delay: number;
+}
+
+export interface SingRequest {
+  itemId: number;
+  /** both from 0 to 1 */
+  music: number;
+  voice: number;
+  /** null: without a microphone, and without points */
+  turn: SingTurn | null;
+  /** The run of this song that was closed after a long pause, to go on from its place and with its
+   * points. If it can't be, it starts again. */
+  after: string | null;
+}
+
+/** How a line went. */
+export type SingVerdict = "perfect" | "good" | "almost" | "missed";
+
+export interface SingScore {
+  /** up to 10 000 */
+  points: number;
+  /** how much of what there is to sing in the whole song was sung well, from 0 to 100 */
+  hits: number;
+  /** the last line that is over, by its place in the lyrics; each one is told, one by one */
+  last: { line: number; verdict: SingVerdict } | null;
+  /** the line that went best, if one went well */
+  best: number | null;
+  /** the song is over, and nobody had so many points in this difficulty */
+  record: boolean;
+}
+
+/** A moment of who sings, some thirty times a second: all that is known of a voice. Payload of
+ * `EVT_KARAOKE_VOICE`. */
+export interface SingVoice {
+  runId: string;
+  /** the place of the song that was being heard */
+  ms: number;
+  /** in semitones, as in `KaraokeNote`; null if there is no clear note */
+  note: number | null;
+  /** from 0 to 1 */
+  level: number;
+  /** loud enough to be the voice of who sings: only then it counts */
+  heard: boolean;
+}
+
+/** `loading`: it is being opened. With `remote`, until something of who sings is heard here: they can
+ * take some seconds to begin. */
 export type SingPhase = "loading" | "paused" | "playing" | "ended" | "error";
 
 /** How the song that is being sung goes. Payload of `EVT_KARAOKE_SING`. */
@@ -706,21 +994,256 @@ export interface SingState {
    * itself */
   ms: number;
   at: number;
-  /** why it stopped: it was asked, there is no way to the speakers, or nobody was there. With
-   * `ended`, `silence` says that it was closed after a long pause, and null that the song is over. */
-  why: "asked" | "output" | "silence" | null;
+  /** why it stopped: it was asked, there is no way to the speakers or to the microphone, the system
+   * does not let ymd use that one, nobody was there, or the voice of who sings somewhere else no
+   * longer arrives (`waiting`). With `ended`, `silence` says that it was closed after a long pause, and
+   * null that the song is over. */
+  why: "asked" | "output" | "microphone" | "permission" | "silence" | "waiting" | null;
+  /** whether the microphone is open */
+  microphone: boolean;
+  /** null when it is sung without points */
+  score: SingScore | null;
+  /** Somebody else sings it in an online room, and here it is heard: it only takes `volume`,
+   * `alive` and `stop`. */
+  remote: boolean;
   error: JobError | null;
 }
 
 export type SingOrder =
-  | { do: "play" }
+  /** without the microphone there are no more points, and those that there were are of no use */
+  | { do: "play"; microphone: boolean }
   | { do: "pause" }
+  /** the points start again */
   | { do: "seek"; ms: number }
+  /** `SingTurn.delay`, for the voice that comes from now on */
+  | { do: "delay"; ms: number }
   /** both from 0 to 1 */
   | { do: "volume"; music: number; voice: number }
   /** the screen is still in view: without an order for two seconds, the song stops */
   | { do: "alive" }
   | { do: "stop" };
+
+// ───────────── Rooms ─────────────
+/** Where the server of the rooms is on its way to the Cloudflare account of the person. To take it
+ * away, it goes from `account` to `giving_back`. */
+export type RoomServerStep =
+  /** waiting for the person to agree in the browser, which ymd opened. `RoomServer.page` opens it
+   * again */
+  | "browser"
+  /** waiting for the person to create a permission in `RoomServer.page`, which ymd did not open, and
+   * to copy it. `roomServerPaste` gives it too */
+  | "token"
+  /** looking at which accounts the permission is for */
+  | "account"
+  /** waiting for one of `RoomServer.accounts`: `roomServerMake` with it goes on */
+  | "choice"
+  /** the name that every server of the account ends in */
+  | "address"
+  | "upload"
+  /** it is there, and does not answer yet */
+  | "starting"
+  /** without it ymd can do nothing else in the account. Whatever happened, this comes before it is
+   * told */
+  | "giving_back";
+
+export type RoomServerState =
+  | { kind: "none" }
+  /** it is being put there, or taken away */
+  | { kind: "making"; step: RoomServerStep }
+  /** `name` is `ymd-rooms.<account>.workers.dev`; `outdated`: this ymd brings a newer one */
+  | { kind: "ready"; name: string; outdated: boolean }
+  /** the last try, and the step that did not go well. The server there was, if any, is still there:
+   * `roomServerCancel` forgets the failure and shows it */
+  | { kind: "failed"; step: RoomServerStep; error: JobError };
+
+/** An account of Cloudflare the server can go in. */
+export interface RoomAccount {
+  id: string;
+  name: string;
+}
+
+/** The server of the rooms of the person. Payload of `EVT_ROOM_SERVER`. */
+export interface RoomServer {
+  state: RoomServerState;
+  /** the permission can be given with a button of Cloudflare. If not, the only way is to create it
+   * there and copy it */
+  signsIn: boolean;
+  /** the permission of now, or the one that was left, is one that the person copied */
+  byHand: boolean;
+  /** the ones to choose from, in `choice` */
+  accounts: RoomAccount[];
+  /** the one it goes in, once it is known. Also after a failure */
+  account: RoomAccount | null;
+  /** the name the server will have, once it is known. Also after a failure */
+  address: string | null;
+  /** what there is to open now in Cloudflare: where the permission is given or, with `leftover`,
+   * where it is deleted */
+  page: string | null;
+  /** a permission is still good and only the person can delete it. Until they say that they did, with
+   * `roomServerForgetPermission` */
+  leftover: boolean;
+}
+
+/** A character of ymd or of its gallery, by its name there. */
+export interface RoomCharacter {
+  id: string;
+  version: number;
+}
+
+/** Who opens a room or comes into one. */
+export interface RoomMe {
+  name: string;
+  character: RoomCharacter | null;
+}
+
+export type RoomOut =
+  /** the host did not let them in */
+  | "refused"
+  /** the host put them out */
+  | "put_out"
+  /** its time is over, or the host closed it */
+  | "over"
+  /** there is no place for more people */
+  | "full"
+  /** the server saw something that no ymd does */
+  | "rude"
+  /** they came in again from another computer */
+  | "replaced"
+  /** the connection was lost, and did not come back in time */
+  | "lost"
+  /** the server gave all that is free in a day */
+  | "limit";
+
+export type RoomPhase =
+  | { kind: "connecting" }
+  /** until the host lets them in */
+  | { kind: "waiting" }
+  | { kind: "in" }
+  /** without a connection: ymd tries to come back by itself */
+  | { kind: "lost" }
+  /** with `limit`, `until` is when it starts again: milliseconds since 1970 */
+  | { kind: "out"; why: RoomOut; until: number | null };
+
+/** How the copy that somebody has of the song of the room is. */
+export type RoomCopy =
+  /** they do not have it, or it is not prepared */
+  | { kind: "missing" }
+  /** from 0 to 1, of what it is doing now */
+  | { kind: "preparing"; progress: number | null }
+  /** looking at whether it is the same recording as that of the host */
+  | { kind: "checking" }
+  /** it is another version */
+  | { kind: "other" }
+  | { kind: "ready" };
+
+export interface RoomPerson {
+  /** The host is always 0. From 256 on, the server lost the room, and they are waited for because they
+   * still have to sing. */
+  id: number;
+  name: string;
+  character: RoomCharacter | null;
+  /** they lost the connection, and their place waits for them until then: milliseconds since 1970 */
+  awayUntil: number | null;
+  /** they only want to listen: they are in no plan of who sings */
+  listens: boolean;
+  /** nobody hears them when they sing, because they want it so: only their points come */
+  muted: boolean;
+  copy: RoomCopy;
+}
+
+/** Somebody at the door. */
+export interface RoomKnock {
+  /** for `roomAdmit` and `roomRefuse`; inside they will have another number */
+  call: number;
+  name: string;
+  character: RoomCharacter | null;
+}
+
+export interface RoomSong {
+  /** `HistoryItem.id` of the copy of this computer, once it is in the catalog */
+  itemId: number | null;
+  title: string;
+  ms: number;
+  /** the name of the site that it is of */
+  site: string;
+  /** ymd can download it by itself. If not, whoever does not have it has to look for it there. */
+  gettable: boolean;
+  /** why `roomGetSong` could not */
+  error: JobError | null;
+}
+
+export type RoomTurnState =
+  | "next"
+  | "singing"
+  | "done"
+  /** they passed, the host skipped it or stopped, or they left the room */
+  | "left";
+
+export interface RoomTurn {
+  turn: number;
+  /** `RoomPerson.id`, or from 256 on if they are no longer in the room: each of those has their own */
+  who: number;
+  /** they may no longer be there when the table is shown */
+  name: string;
+  character: RoomCharacter | null;
+  state: RoomTurnState;
+  /** While they sing, it is only of now for whoever cannot hear them: the others have it in the
+   * `SingState` of what they hear. With `next`, they lost the connection in the middle and had that:
+   * they go on from there. */
+  score: SingScore | null;
+}
+
+/** An online room, as it is seen from here. Payload of `EVT_ROOM_UPDATE`. */
+export interface Room {
+  roomId: string;
+  phase: RoomPhase;
+  /** the name of its server */
+  server: string;
+  /** `RoomPerson.id`: 0 for the host, and for who is not in yet */
+  me: number;
+  host: boolean;
+  /** when its time is over, in milliseconds since 1970; 0 until it is known */
+  endsAt: number;
+  /** only for the host. It is another one when somebody is put out. */
+  invitation: string | null;
+  people: RoomPerson[];
+  knocks: RoomKnock[];
+  song: RoomSong | null;
+  difficulty: SingDifficulty;
+  /** Who sings and in which order. While it is played, the first one that is not over is the one who
+   * sings. */
+  turns: RoomTurn[];
+  /** from `roomStart` until every turn is over, or the host stops it */
+  playing: boolean;
+  /** nobody hears who sings here: only their points go out */
+  muted: boolean;
+  /** While somebody sings here, nothing comes from the server for some seconds: what they sing may
+   * not get to anybody now. The song goes on, and so does the connection if it can. */
+  unheard: boolean;
+}
+
+/** What the song of a room is sung with, which is the same for everybody. Its places are those of the
+ * copy of this computer, if it has one that is the same song. */
+export interface RoomSheet {
+  /** how long the song is, in milliseconds */
+  ms: number;
+  marks: LyricsMarks;
+  lines: LyricLine[];
+  notes: KaraokeNote[];
+}
+
+/** How somebody sings their turn in a room. The song, the difficulty and the name are those of the
+ * room. */
+export interface RoomSingRequest {
+  /** from 0 to 1 */
+  music: number;
+  /** that of the original voice */
+  voice: number;
+  /** `SoundDevice.id`; null for the one that the system uses */
+  microphone: string | null;
+  /** `SingTurn.delay` */
+  delay: number;
+}
 
 // ───────────── Telegram ─────────────
 export type TelegramStage =
@@ -882,6 +1405,10 @@ export const EVT_KARAOKE_PREP = "karaoke://prep";
 /** No payload: the songs changed, and are read again. */
 export const EVT_KARAOKE_SONGS = "karaoke://songs";
 export const EVT_KARAOKE_SING = "karaoke://sing";
+export const EVT_KARAOKE_VOICE = "karaoke://voice";
+export const EVT_KARAOKE_CHECK = "karaoke://check";
+export const EVT_ROOM_UPDATE = "room://update";
+export const EVT_ROOM_SERVER = "room://server";
 export const EVT_TELEGRAM_STATUS = "telegram://status";
 export const EVT_TELEGRAM_SEND = "telegram://send";
 export const EVT_DEPS_PROGRESS = "deps://progress";

@@ -1,12 +1,13 @@
-// Singing in the running app. The player, the screen and the fake program share the clock: the
-// real one, that the tests move by hand.
+// Singing in the running app, without a microphone; `turns.test.tsx` has one. The player, the screen
+// and the fake program share the clock: the real one, that the tests move by hand.
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calls, renderApp } from "../../../app/__tests__/harness";
 import { api } from "../../../ipc/commands";
-import type { SingOrder } from "../../../ipc/types";
+import type { SingOrder, SingRequest } from "../../../ipc/types";
 import { useKaraoke } from "../../../store/karaoke";
 import { useNav } from "../../../store/nav";
+import { useSinging } from "../../../store/singing";
 
 let hidden = false;
 const hide = (on: boolean) => {
@@ -29,9 +30,11 @@ const key = (name: string) => fireEvent.keyDown(document.activeElement!, { key: 
 async function open(title = "Taller Kirie - Noche de papel") {
   vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
   const { be } = await renderApp({ clock: "real", karaoke: "songs", route: "karaoke" });
+  act(() => useSinging.getState().choose({ scored: false }));
   const song = await screen.findByRole("button", { name: new RegExp(`^${title}`) });
   vi.useFakeTimers();
   fireEvent.click(song);
+  fireEvent.click(screen.getByRole("button", { name: "Empezar" }));
   const orders = () => calls(be, "karaoke_order").map((c) => c.args!.order as SingOrder);
   return { be, orders, did: () => orders().map((order) => order.do) };
 }
@@ -107,11 +110,12 @@ describe("Cantar", () => {
       fireEvent.click(screen.getByRole("button", { name: "Adelantar la letra" }));
     }
     expect(moved).toHaveTextContent("0,05 s antes");
-    expect(localStorage.getItem("ymd.karaokeLag")).toBe("-50");
+    const kept = JSON.parse(localStorage.getItem("ymd.karaokeSinging")!) as { lags: object };
+    expect(kept.lags).toEqual({ "out:headset": -50 });
     // Nobody told the program: only what is drawn changes.
     expect(did().filter((what) => what !== "alive")).toEqual(["play"]);
 
-    act(() => useKaraoke.getState().setLag(1000));
+    act(() => useSinging.getState().setLag(1000));
     expect(later).toBeDisabled();
   });
 
@@ -174,6 +178,37 @@ describe("Cantar", () => {
     expect(be.snapshot().karaoke.sing).toBeNull();
   });
 
+  it("says that somebody is there while what it needs to play opens", async () => {
+    // Bluetooth headphones can take longer than the two seconds that the program waits for a word.
+    const send = api.karaokeOrder;
+    const said: string[] = [];
+    vi.spyOn(api, "karaokeOrder").mockImplementation(async (runId, order) => {
+      said.push(order.do);
+      if (order.do !== "play") return send(runId, order);
+      setTimeout(() => void send(runId, order), 2600);
+      return true;
+    });
+    const alive = () => said.filter((what) => what === "alive").length;
+    await open();
+    await wait(300 + 3 * 600 + 50);
+    expect(said.slice(-1)).toEqual(["play"]);
+    await wait(2500);
+    expect(phase()).toBe("counting");
+    expect(alive()).toBe(3);
+    await wait(200);
+    expect(phase()).toBe("playing");
+    // Whoever changes their mind before it plays is no longer there.
+    fireEvent.click(screen.getByRole("button", { name: "Pausa" }));
+    await wait(50);
+    fireEvent.click(screen.getByRole("button", { name: "Seguir" }));
+    await wait(3 * 600 + 1000);
+    expect(phase()).toBe("counting");
+    key("Escape");
+    const before = alive();
+    await wait(5000);
+    expect(alive()).toBe(before);
+  });
+
   it("says that somebody is there only while it plays in view", async () => {
     const { did } = await start();
     const alive = () => did().filter((what) => what === "alive").length;
@@ -210,18 +245,18 @@ describe("Cantar", () => {
   });
 
   it("a long pause closes the program, and it goes on where it was", async () => {
-    const { be, orders } = await start();
+    const { be } = await start();
     await wait(6000);
     key(" ");
     await wait(31_000);
+    const { runId } = be.snapshot().karaoke.sing!;
     expect(be.snapshot().karaoke.sing!.phase).toBe("ended");
     expect(phase()).toBe("paused");
     fireEvent.click(screen.getByRole("button", { name: "Seguir" }));
     await wait(2300);
     expect(phase()).toBe("playing");
-    expect(calls(be, "karaoke_sing")).toHaveLength(2);
-    const seek = orders().find((order) => order.do === "seek") as { ms: number };
-    expect(seek.ms).toBeGreaterThan(5800);
+    const asked = calls(be, "karaoke_sing").map((c) => (c.args!.request as SingRequest).after);
+    expect(asked).toEqual([null, runId]);
     expect(screen.getByText(/^0:06 de/)).toBeInTheDocument();
   });
 
@@ -279,8 +314,29 @@ describe("Cantar", () => {
     key("Escape");
     await wait(0);
     fireEvent.click(screen.getByRole("button", { name: /^Taller Kirie/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Empezar" }));
     await wait(400);
-    expect(calls(be, "karaoke_sing").slice(-1)[0].args).toMatchObject({ music: 0.8, voice: 0.4 });
+    expect(calls(be, "karaoke_sing").slice(-1)[0].args!.request).toMatchObject({
+      music: 0.8,
+      voice: 0.4,
+    });
+  });
+
+  it("without the original voice there is one volume, and no points for anybody", async () => {
+    const { be, orders } = await open("Gato en Casa - Ventana al sur");
+    act(() => useSinging.getState().choose({ scored: true }));
+    await wait(300 + 3 * 600 + 50);
+    expect(phase()).toBe("playing");
+    // What the separator took for a voice is of the music, and sounds with it.
+    const asked = calls(be, "karaoke_sing")[0].args!.request;
+    expect(asked).toMatchObject({ music: 0.8, voice: 0.8, turn: null });
+    expect(calls(be, "karaoke_notes")).toHaveLength(0);
+    expect(screen.queryByTestId("sing-points")).toBeNull();
+    expect(screen.queryByRole("slider", { name: "Voz original" })).toBeNull();
+    fireEvent.change(screen.getByRole("slider", { name: "Música" }), { target: { value: "50" } });
+    expect(orders().slice(-1)).toEqual([{ do: "volume", music: 0.5, voice: 0.5 }]);
+    // The one of the voice is for the songs that have it.
+    expect(useKaraoke.getState().volume).toEqual({ music: 0.5, voice: 0.2 });
   });
 
   it("the lyrics can be read whole by a screen reader", async () => {

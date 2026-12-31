@@ -210,6 +210,7 @@ A 6px track with a violet fill (gray when nothing is moving it) whose width is e
 - **Buttons** are pills: primary (one per view), secondary (translucent, outlined), ghost, and danger only in the confirmation of something irreversible. Inside an error notice the main action is secondary.
 - **Fields and selects** are pills too. In the counter the link field drops its outline, since the panel is its frame; the ring still shows on focus.
 - **Segmented control**: a well with one raised pill. Options may carry a count, which is part of their name.
+- **Menu**: hangs from a **⋯**, or from any button with a chevron when what it holds is worth a name (**Cantar en línea**). Each action may have a line with what it is for.
 - **Checkbox and playlist entries** always draw their mark. A selected entry gets a violet ring and a check.
 
 ### Notices
@@ -222,15 +223,59 @@ Lucide only, stroke 1.75, 16px (14 in chips and metadata, 18 in notices and sett
 Filed cards with a download arrow. Three drawings (16, 24 and 64 grids) live in `src/assets/brand/geometry.ts`; `node scripts/brand.mjs` writes every file that shows the mark, including the favicon, the app, tray and extension icons, and the installer art. Don't edit those by hand.
 
 ### Motion
-State changes only: 150ms for hover and colour, 200ms for a dialog, 180ms for the check. With reduced motion nothing animates.
+State changes only: 150ms for hover and colour, 200ms for a dialog, 180ms for the check. With reduced motion nothing animates. The stage of karaoke is the one exception, with the limits below.
 
 ### Singing
 The one screen that is not the app's world: the side panel goes away and the song is all there is.
 
 - It has tokens of its own, `--sing-*`. The bar above and the one below are night in both themes, as in a theater; the band between them, where the lyrics go, is paper in the light one and violet in the dark one.
 - The line being sung is the largest text of ymd, and the next one is below, smaller and muted. What has been sung changes colour from left to right, word by word. Where the times of the words are not certain, the whole line does.
+- With a microphone, half of the screen is for the notes: bars on a night of its own, in both themes, that come from the right. The voice is a line over them, gold while it is right and lilac while it is not, and what was sung right fills its bar with pink. They never cover the lyrics.
+- How each line went is a paper tag over the notes, with its word: gold, pink, lilac or grey. The points are the one large figure of the bar above.
 - That colour and the bar above follow the song between two notices of the program: here time is what is shown, and it can be known. It is the exception to progress that is never estimated.
-- With reduced motion, words change whole and nothing slides.
+- With reduced motion, words change whole and nothing slides, but the notes still come: they are the song. The tag of a line stays until the next one.
+
+#### The stage
+With a microphone, a theater of cut paper takes the upper part, and a character acts with who sings. It is the only thing in ymd that moves for the sake of it, so it has limits:
+
+- It is only on this screen, and only while somebody sings or has just sung. Nothing moves in a pause, and after the results it rests in some seconds.
+- It is an extra for the eyes. What it says is also in text, it changes no points, and **Sin escenario** takes it away.
+- The notes hang in front of it as a sheet of paper, and the lyrics have a band of their own. When there is little room, the character shrinks; the text never does. One that takes more room than the two of ymd is drawn smaller.
+- The lamps change their light with the beat, by little and never more than three times a second. Nothing blinks, shakes or covers the screen, except the curtain between two turns.
+- With reduced motion it is a still picture, that changes only with a turn, the lights or the results.
+- If the computer can't keep 40 frames a second, the scenery goes first and then the characters, and a line says so.
+- Everything is paper: flat pieces with a cream edge and a soft shadow, in the violets, corals, pinks and golds of `--sing-*`. No gradients on the pieces, and no sacred symbols as ornament.
+- A character celebrates and cheers. It never makes fun of a line that went away.
+
+#### The wings
+While nobody sings, an online room is a still picture of the same paper: those who are in it, in line behind the curtain, and the door where others call.
+
+- It only changes when the room does: somebody comes in, a lamp is lit, the curtain opens. Each change takes 280ms, once, and at rest there is no frame nor timer. With reduced motion it changes at once.
+- Everything in it is also in the labels under it, in the same columns, with a word and an icon for how each one is. The keyboard does the same as the pointer: what is dragged can also be moved from the menu of each label.
+- A lit lamp is somebody who is ready, the shade is somebody who is missing the song, and only the shape is left of who lost the connection.
+- What there is to do is in one calm card below, and only one button stands out at a time: inviting, letting somebody in, choosing the song or beginning.
+- What only some need is not there until they do: changing the invitation shows up once somebody was refused, or when nobody else fits at the door. Then the new one is the button that stands out, until it is copied.
+- When somebody sings, it gives way to the stage, with the limits of above. Whoever calls at the door is then told in the footer, in the place of the turns: nothing covers the notes nor the lyrics, and the stage does not change its size.
+- What could not be done is told over the picture, once, and it goes away: the button to try again is below, and nothing covers it.
+- When the lyrics come is set next to them, in a margin that they never get to, also while somebody else sings.
+
+#### The window of characters
+Where each one chooses who acts for them. The characters are what one looks at, and the rest is as quiet as any dialog of ymd:
+
+- Each one is whole on a bit of stage: a night, a moon and a floor, flat and from `--sing-*`, the same in both themes. Around it there is only a name and one muted line. The moon is lit for the one that is chosen, that also has the accent border and a check.
+- They are still. One waves and sways while somebody looks at it, for less than five seconds, and never with reduced motion. The only stage here is the one of **Crear el mío**, for the character that is being tried.
+- Choosing is one click and it is done: nothing closes, and there is nothing to accept.
+- The window measures the same in all its views, so **Volver** and **Listo** stay where they were.
+- What others wrote, a name or an author, is text on one line, cut with an ellipsis; the card of the character has all of it.
+
+#### The way into an online room
+Creating a room and coming into one share a page: the theater of paper on top, seen from its wings or from its door, and under it what to do.
+
+- The picture says how far it is, and the text says it too: the lamps light as the steps are done, the curtain and the door open when the room is ready, a light at the door while somebody calls. It is still, and a screen reader skips it.
+- On the left there is one thing to do; on the right, what is worth knowing before it. When the moment changes, the keyboard goes to its title.
+- What gives away something is said before the button that does it: how wide the permission is, who will hear, who could record.
+- An invitation and a permission are secrets: their fields show dots, and no notice repeats them. An invitation is in sight only where its host copies it.
+- A room goes on while somebody looks at something else. A card over the songs says what waits for them there, in one line, with the way back; it takes the place of **Cantar en línea**. In another section, a single notice says who is at the door until nobody is; it only leads to the room, where the host sees them.
 
 ## Browser extension
 
@@ -246,6 +291,7 @@ The popup and the welcome page import the app's `base.css` and tokens, so a toke
 - Don't add a second accent, a green "success", or red for anything but failure and irreversible actions.
 - Don't put glass on glass, or on anything that repeats.
 - Don't animate, smooth or estimate progress. A song being sung is the exception.
+- Don't take the motion of the karaoke stage anywhere else than the window of characters. The wings of a room only go from one picture to the next.
 - Don't tell states or selection apart by colour alone.
 - Don't use capitals, tracking or a type size above the headline.
 - Don't add webfonts, icons from another set, emoji, or third-party marks such as YouTube's logo.

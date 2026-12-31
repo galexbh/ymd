@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
   type Ref,
 } from "react";
 import { createPortal } from "react-dom";
@@ -25,14 +26,33 @@ export interface MenuItem {
   disabled?: boolean;
 }
 
-export interface MenuProps {
+/** What makes a button open a menu: all of it goes in the button. */
+export interface MenuTrigger {
+  ref: Ref<HTMLButtonElement>;
+  "aria-haspopup": "menu";
+  "aria-expanded": boolean;
+  "aria-controls": string | undefined;
+  onClick: () => void;
+  onKeyDown: (e: KeyboardEvent) => void;
+}
+
+export interface MenuOfProps {
+  /** accessible name of the menu */
+  label: string;
+  items: MenuItem[];
+  /** the side of the button it lines up with. Default "start". */
+  align?: "start" | "end";
+  /** the button, to give it the focus */
+  ref?: Ref<HTMLButtonElement>;
+  /** draws the button */
+  children: (trigger: MenuTrigger) => ReactNode;
+}
+
+export interface MenuProps extends Pick<MenuOfProps, "items" | "ref"> {
   /** accessible name of the button and of the menu: says of what it is */
   label: string;
   /** short text of the hint */
   tooltip: string;
-  items: MenuItem[];
-  /** the button, to give it the focus */
-  ref?: Ref<HTMLButtonElement>;
   "data-testid"?: string;
 }
 
@@ -40,12 +60,31 @@ export interface MenuProps {
 const GAP = 4;
 const EDGE = 8;
 
+/** Actions behind a «⋯» button. */
+export function Menu({ label, tooltip, items, ref, "data-testid": testId }: MenuProps) {
+  return (
+    <MenuOf label={label} items={items} align="end" ref={ref}>
+      {(trigger) => (
+        <Tooltip align="end" content={tooltip} hidden={trigger["aria-expanded"]}>
+          <IconButton
+            {...trigger}
+            icon={Ellipsis}
+            size="sm"
+            aria-label={label}
+            data-testid={testId}
+          />
+        </Tooltip>
+      )}
+    </MenuOf>
+  );
+}
+
 /**
- * Actions behind a «⋯» button (WAI-ARIA APG "menu button"). The arrows, Home, End and the first
+ * Actions behind any button (WAI-ARIA APG "menu button"). The arrows, Home, End and the first
  * letter move; Escape and Tab close it. The focus goes back to the button before the action runs,
  * so a dialog it opens gives it back to the same place.
  */
-export function Menu({ label, tooltip, items, ref, "data-testid": testId }: MenuProps) {
+export function MenuOf({ label, items, align = "start", ref, children }: MenuOfProps) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -71,10 +110,11 @@ export function Menu({ label, tooltip, items, ref, "data-testid": testId }: Menu
     const { offsetHeight: height, offsetWidth: width, style } = menu.current;
     const below = at.bottom + GAP;
     const top = below + height > window.innerHeight - EDGE ? at.top - GAP - height : below;
+    const left = align === "end" ? at.right - width : at.left;
     style.top = `${Math.max(EDGE, top)}px`;
-    style.left = `${Math.max(EDGE, at.right - width)}px`;
+    style.left = `${Math.max(EDGE, Math.min(left, window.innerWidth - EDGE - width))}px`;
     focus(first === "start" ? 0 : -1);
-  }, [first]);
+  }, [first, align]);
 
   // The action that had the focus may be gone: without it, the keyboard would do nothing here.
   const actions = items.map((item) => item.label).join("\n");
@@ -143,24 +183,18 @@ export function Menu({ label, tooltip, items, ref, "data-testid": testId }: Menu
 
   return (
     <>
-      <Tooltip align="end" content={tooltip} hidden={open}>
-        <IconButton
-          ref={button}
-          icon={Ellipsis}
-          size="sm"
-          aria-label={label}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-controls={open ? id : undefined}
-          data-testid={testId}
-          onClick={() => setFirst(open ? null : "start")}
-          onKeyDown={(e) => {
-            if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-            e.preventDefault();
-            setFirst(e.key === "ArrowDown" ? "start" : "end");
-          }}
-        />
-      </Tooltip>
+      {children({
+        ref: button,
+        "aria-haspopup": "menu",
+        "aria-expanded": open,
+        "aria-controls": open ? id : undefined,
+        onClick: () => setFirst(open ? null : "start"),
+        onKeyDown: (e) => {
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+          e.preventDefault();
+          setFirst(e.key === "ArrowDown" ? "start" : "end");
+        },
+      })}
       {open &&
         createPortal(
           <div

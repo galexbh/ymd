@@ -57,6 +57,17 @@ describe("shell", () => {
     expect(screen.getByTestId("nav-settings")).toHaveAttribute("aria-current", "page");
   });
 
+  it("each screen opens at its top, also one that opens over another", async () => {
+    const { user } = await renderApp();
+    const main = document.getElementById("main")!;
+    main.scrollTop = 300;
+    await user.click(screen.getByTestId("nav-catalog"));
+    expect(main.scrollTop).toBe(0);
+    main.scrollTop = 300;
+    act(() => useNav.getState().openOnline("enter"));
+    expect(main.scrollTop).toBe(0);
+  });
+
   it("Ctrl+L goes to the counter and focuses the link field", async () => {
     const { tick } = await renderApp({ route: "deps" });
     fireEvent.keyDown(window, { key: "l", ctrlKey: true });

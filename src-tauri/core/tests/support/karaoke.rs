@@ -1,18 +1,33 @@
 //! Stand-in for `ymd-karaoke`, and part of `fake-ytdlp` (see `fake_ytdlp.rs`). It neither plays
 //! anything nor opens a microphone.
 //!
-//! What it does is in a file next to the program with the name of what was asked, `prepare` or
-//! `sing`, or in [`PREPARES`] and [`SINGS`] without one. Its lines are those of the transcriber, and:
-//! - `song <ms>` leaves in `--out` a song that lasts that: the two tracks and `song.json`. That of the
-//!   voice is a copy of the file `voice` next to the program, for the transcriber to do what it says;
+//! What it does is in a file next to the program with the name of what was asked (`prepare`, `sing`,
+//! `listen`, `delay`, `devices`, `template` or `character`), or in the script it has here without one.
+//! Its lines are those of the transcriber, and:
+//! - `song <ms>` leaves in `--out` a song that lasts that: the two tracks and `song.json`, with a voice
+//!   that sings the notes of [`NOTES`]. That of the voice is a copy of the file `voice` next to the
+//!   program, for the transcriber to do what it says;
 //! - `until <order>` waits for that order, and `orders` answers all of them as the real program does.
 //!   Both add each one to the file `orders` next to the program, and end it when nobody can give any
-//!   more.
+//!   more;
+//! - `voice <from> <to> <note> <level>` hears that note from one place of the song to the other;
+//! - `paper` leaves in `--out` what there is to paint, and `drawn` a character with the name and the
+//!   author of the folder `--in`, whose sheet is always the same one. It only looks at whether the
+//!   two files of the folder are there and make some sense;
+//! - `copy <path>` leaves in `--out` the two files of a character that are in that folder;
+//! - `performs <ms>` is somebody who sings the song well, for others too, and `performs <ms> <alone>`
+//!   closes after a pause of those milliseconds. `follows` plays what comes of them: see [`live`]. They note what they are told in `orders` and in `heard`.
+//!
+//! With a file `loudness` next to it, every song that it prepares is that loud.
+
+#[path = "karaoke_live.rs"]
+mod live;
 
 use crate::{append, arg_value, note_pid, say, sleep_forever};
 use serde_json::{json, Value};
-use std::io::BufRead;
+use std::io::{BufRead, Write};
 use std::path::Path;
+use std::time::Duration;
 
 const PREPARES: &str = r#"{"type":"ready","protocol":1,"total":10}
 {"type":"progress","done":5,"total":10}
@@ -23,12 +38,44 @@ song 100000
 const SINGS: &str = r#"{"type":"ready","protocol":1,"ms":100000}
 orders"#;
 
+const HEARS: &str = "follows";
+
+const LISTENS: &str = r#"{"type":"ready","protocol":1}
+{"type":"voice","note":57.12,"level":0.61}
+orders"#;
+
+const MEASURES: &str = r#"{"type":"ready","protocol":1,"total":8}
+{"type":"progress","done":4,"total":8}
+{"type":"progress","done":8,"total":8}
+{"type":"delay","ms":120}
+{"type":"done","ended":true}"#;
+
+const FINDS: &str = r#"{"type":"devices","protocol":1,"microphones":[{"id":"usb","name":"Micrófono (USB)","default":true}],"outputs":[{"id":"hdmi","name":"Tele","default":false}]}
+{"type":"done"}"#;
+
+const TEMPLATE: &str = r#"{"type":"ready","protocol":1}
+paper
+{"type":"done"}"#;
+
+const CHARACTER: &str = r#"{"type":"ready","protocol":1}
+drawn
+{"type":"done"}"#;
+
+/// The notes of the voice of every song: from, to, and which one.
+const NOTES: [(u64, u64, f64); 2] = [(10_000, 11_900, 57.1), (13_000, 15_000, 60.0)];
+
 pub fn karaoke(me: Option<&Path>, argv: &[String]) -> i32 {
     let me = me.expect("its path");
     let does = argv.first().expect("what to do").as_str();
     let usual = match does {
         "prepare" => PREPARES,
         "sing" => SINGS,
+        "hear" => HEARS,
+        "listen" => LISTENS,
+        "delay" => MEASURES,
+        "devices" => FINDS,
+        "template" => TEMPLATE,
+        "character" => CHARACTER,
         other => panic!("{other} is not for ymd to ask yet"),
     };
     let script = std::fs::read_to_string(me.with_file_name(does)).unwrap_or(usual.into());
@@ -52,6 +99,32 @@ pub fn karaoke(me: Option<&Path>, argv: &[String]) -> i32 {
                 answer(&orders);
                 return 0;
             }
+            ("voice", what) => sing(what),
+            ("paper", _) => leave_paper(argv),
+            ("copy", from) => {
+                let out = Path::new(arg_value(argv, "--out").expect("--out"));
+                for name in ["sheet.png", "character.json"] {
+                    std::fs::copy(Path::new(from).join(name), out.join(name)).expect("a copy");
+                }
+            }
+            ("drawn", _) => {
+                if let Err(why) = leave_character(argv) {
+                    let detail = "what the program says";
+                    let error = json!({ "type": "error", "kind": "character", "why": why, "detail": detail });
+                    say(&error.to_string());
+                    return 1;
+                }
+            }
+            ("performs", how) => {
+                let mut how = how.split(' ').map(|n| n.parse().expect("milliseconds"));
+                let step = how.next().expect("how fast");
+                live::performs(argv, step, how.next().map(Duration::from_millis), &orders);
+                return 0;
+            }
+            ("follows", _) => {
+                live::follows(argv, &me.with_file_name("heard").to_string_lossy());
+                return 0;
+            }
             _ => say(line),
         }
     }
@@ -66,12 +139,80 @@ fn leave_song(me: &Path, argv: &[String], ms: u64) {
     let voice = std::fs::read(me.with_file_name("voice"));
     std::fs::write(out.join("voice.opus"), voice.unwrap_or(b"100 s".into())).expect("the voice");
     std::fs::write(out.join("instrumental.opus"), "100 s").expect("the music");
+    let note = |at: u64| {
+        NOTES
+            .iter()
+            .find(|(from, to, _)| (*from..*to).contains(&at))
+    };
+    let moments = || (0..ms.min(1_000_000) / 10).map(|moment| note(moment * 10));
+    let pitch: Vec<_> = moments().map(|note| note.map(|note| note.2)).collect();
+    let sure: Vec<_> = moments()
+        .map(|n| if n.is_some() { 93 } else { 0 })
+        .collect();
+    let notes = NOTES.iter().filter(|(_, to, _)| *to <= ms);
+    let loudness = std::fs::read(me.with_file_name("loudness"));
+    let loudness: Value = loudness.map_or(json!([0, 0.31]), |text| {
+        serde_json::from_slice(&text).expect("how loud it is")
+    });
     // More than ymd reads of it.
     let sheet = json!({
-        "version": 1, "ms": ms, "notes": [[1000, 1300, 57.1]], "bpm": null, "beats": null,
-        "melody": { "pitch": [null, 57.1], "sure": [0, 93] }, "loudness": [0, 0.31],
+        "version": 1, "ms": ms, "notes": notes.collect::<Vec<_>>(), "bpm": null, "beats": null,
+        "melody": { "pitch": pitch, "sure": sure }, "loudness": loudness,
     });
     std::fs::write(out.join("song.json"), sheet.to_string()).expect("the song");
+}
+
+/// The data of who draws, as in `docs/specs/personajes.md`.
+const WRITTEN: &str = r##"{
+  "version": 1,
+  "name": "Luna",
+  "author": "Ana",
+  "license": "CC-BY-4.0",
+  "face": { "ink": "#2a1840", "eye": [19, 27] }
+}"##;
+
+fn leave_paper(argv: &[String]) {
+    let out = Path::new(arg_value(argv, "--out").expect("--out"));
+    for (name, what) in [
+        ("sheet.png", "blank"),
+        ("guide.png", "cells"),
+        ("character.json", WRITTEN),
+    ] {
+        let mut file = std::fs::File::create_new(out.join(name)).expect("a new file");
+        file.write_all(what.as_bytes())
+            .expect("what there is to paint");
+    }
+}
+
+/// Or what is wrong with it.
+fn leave_character(argv: &[String]) -> Result<(), &'static str> {
+    const SHEET: &[u8] = include_bytes!("../fixtures/gallery/xolo-1.1.png");
+    const DATA: &str = include_str!("../fixtures/gallery/character.json");
+    let folder = Path::new(arg_value(argv, "--in").expect("--in"));
+    let written = std::fs::read(folder.join("character.json")).map_err(|_| "missing")?;
+    std::fs::metadata(folder.join("sheet.png")).map_err(|_| "missing")?;
+    let written: Value = serde_json::from_slice(&written).map_err(|_| "data")?;
+    let mut data: Value = serde_json::from_str(DATA).expect("a character");
+    for text in ["name", "author", "license"] {
+        data[text] = written.get(text).ok_or("text")?.clone();
+    }
+    let out = Path::new(arg_value(argv, "--out").expect("--out"));
+    std::fs::write(out.join("sheet.png"), SHEET).expect("the sheet");
+    std::fs::write(out.join("small.png"), SHEET).expect("the small one");
+    std::fs::write(out.join("character.json"), data.to_string()).expect("the data");
+    Ok(())
+}
+
+/// Somebody sings, some thirty times a second.
+fn sing(what: &str) {
+    let what: Vec<f64> = what
+        .split(' ')
+        .map(|n| n.parse().expect("a number"))
+        .collect();
+    let (from, to) = (what[0] as u64, what[1] as u64);
+    for ms in (from..to).step_by(33) {
+        say(&json!({ "type": "voice", "ms": ms, "note": what[2], "level": what[3] }).to_string());
+    }
 }
 
 /// The next order, once it is noted.
@@ -86,20 +227,20 @@ fn order(orders: &str) -> Option<Value> {
 }
 
 fn answer(orders: &str) {
-    let (mut playing, mut ms) = (false, 0);
+    let (mut playing, mut microphone, mut ms) = (false, false, 0);
     while let Some(order) = order(orders) {
         match order["do"].as_str().expect("what to do") {
             // It already plays.
             "play" if playing => continue,
-            "play" => playing = true,
+            "play" => (playing, microphone) = (true, order["microphone"] == true),
             "pause" if !playing => continue,
             "pause" => playing = false,
             "seek" => ms = order["ms"].as_u64().expect("where to"),
-            "volume" | "alive" => continue,
+            "volume" | "alive" | "delay" => continue,
             other => panic!("{other} is not an order"),
         }
         let line = if playing {
-            json!({ "type": "playing", "ms": ms, "microphone": order["microphone"] })
+            json!({ "type": "playing", "ms": ms, "microphone": microphone })
         } else {
             json!({ "type": "paused", "ms": ms, "why": "asked" })
         };

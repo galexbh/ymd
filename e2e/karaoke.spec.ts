@@ -4,6 +4,7 @@ import { covered, expect, test } from "./fixtures";
 
 const song = (page: Page, title: string) =>
   page.getByRole("button", { name: new RegExp(`^${title}`) });
+const start = (page: Page) => page.getByRole("button", { name: "Empezar", exact: true });
 
 test("a song of the Catálogo is prepared once and sung", async ({ page, app }) => {
   await app.open({ karaoke: "songs" });
@@ -21,6 +22,7 @@ test("a song of the Catálogo is prepared once and sung", async ({ page, app }) 
   // The second time there is nothing to ask.
   await more.click();
   await page.getByRole("menuitem", { name: "Cantar" }).click();
+  await start(page).click();
   await expect(page.getByTestId("sing")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Secciones" })).toBeHidden();
   await expect(page.getByTestId("sing-line")).toHaveText(/Esta\s*noche/);
@@ -53,6 +55,10 @@ test("singing goes with the keyboard alone", async ({ page, app }) => {
   await page.getByTestId("nav-karaoke").click();
   await song(page, "Taller Kirie").focus();
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Antes de cantar" })).toBeFocused();
+  await page.getByRole("textbox", { name: /turno 1$/ }).focus();
+  await page.keyboard.type("Ana");
+  await page.keyboard.press("Enter");
   const sing = page.getByTestId("sing");
   await expect(sing).toHaveAttribute("data-phase", "playing");
   await page.keyboard.press("Space");
@@ -71,6 +77,46 @@ test("singing goes with the keyboard alone", async ({ page, app }) => {
   await expect(page.getByRole("heading", { name: "Karaoke" })).toBeFocused();
 });
 
+test("two people sing in turns, and it says who won", async ({ page, app }) => {
+  // Twelve times faster there is no time to draw a stage that moves; singing.spec.ts looks at it.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await app.open({ karaoke: "songs", speed: 12 });
+  await page.getByTestId("nav-karaoke").click();
+  await song(page, "Taller Kirie").click();
+  await expect(page.getByRole("meter", { name: "Qué tan fuerte te oye" })).toBeVisible();
+  const name = (n: number) => page.getByRole("textbox", { name: new RegExp(`turno ${n}$`) });
+  await name(1).fill("Ana");
+  await page.getByRole("button", { name: "Agregar a alguien" }).click();
+  await expect(name(2)).toBeFocused();
+  await page.keyboard.type("Luis");
+  await start(page).click();
+  await expect(page.getByTestId("sing")).toContainText("después, Luis");
+  const next = page.getByRole("group", { name: "Le toca a Luis" });
+  await expect(next).toBeVisible({ timeout: 15_000 });
+  await expect(start(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  const results = page.getByRole("group", { name: "Resultados" });
+  await expect(results).toBeVisible({ timeout: 15_000 });
+  await expect(results.getByRole("listitem")).toHaveCount(2);
+  await results.getByRole("button", { name: "Otra canción" }).click();
+  await expect(song(page, "Taller Kirie")).toContainText("mejor marca");
+});
+
+test("a song without the original voice only has to be started", async ({ page, app }) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await app.open({ karaoke: "songs", speed: 1 });
+  await page.getByTestId("nav-karaoke").click();
+  await song(page, "Gato en Casa").press("Enter");
+  await expect(page.getByText("Esta versión no trae la voz original")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("meter")).toHaveCount(0);
+  await expect(start(page)).toBeInViewport({ ratio: 1 });
+  await start(page).press("Enter");
+  await expect(page.getByTestId("sing")).toHaveAttribute("data-phase", "playing");
+  await expect(page.getByTestId("sing-line")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("sing").locator("canvas")).toHaveCount(0);
+  await expect(page.getByRole("slider", { name: "Voz original" })).toHaveCount(0);
+});
+
 test("a draft is corrected and sung", async ({ page, app }) => {
   await app.open({ karaoke: "songs" });
   await page.getByTestId("nav-karaoke").click();
@@ -86,6 +132,7 @@ test("a draft is corrected and sung", async ({ page, app }) => {
   await expect(line(2)).toBeFocused();
   await page.keyboard.type("y nadie se va");
   await page.getByRole("button", { name: "Guardar y cantar" }).click();
+  await start(page).click();
   await expect(page.getByTestId("sing-line")).toHaveText(/levanta/);
 });
 
@@ -119,9 +166,20 @@ for (const [width, height] of [
 
     await page.getByRole("button", { name: "Volver a Karaoke" }).click();
     await song(page, "Kilómetro Nueve").click();
+    await expect(page.getByRole("meter")).toBeVisible();
+    expect(await sideways()).toBeLessThanOrEqual(0);
+    await start(page).scrollIntoViewIfNeeded();
+    await start(page).click();
     const line = page.getByTestId("sing-line");
     await expect(line).toBeInViewport({ ratio: 1 });
     await expect(page.getByTestId("sing-next")).toBeInViewport({ ratio: 1 });
+    // The notes never cover the lyrics.
+    const notes = (await page.getByTestId("notes").boundingBox())!;
+    expect(notes.height).toBeGreaterThan(150);
+    expect(notes.y + notes.height).toBeLessThanOrEqual((await line.boundingBox())!.y);
+    // Some titles are as long as the whole window.
+    const title = page.getByTestId("sing").getByText(/^Kilómetro Nueve/);
+    await title.evaluate((el) => (el.textContent = `${el.textContent} `.repeat(4)));
     await expect(page.getByRole("slider", { name: "Voz original" })).toBeInViewport({ ratio: 1 });
     expect(await sideways()).toBeLessThanOrEqual(0);
     // Read from the sofa: large, and larger where there is room.

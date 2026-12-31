@@ -4,8 +4,28 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Karaoke**: ahora es un juego. Conecta un micrófono y canta por puntos, hasta 10 000 por canción. Las notas vienen como barras, tu voz es un trazo encima y cada línea dice cómo te fue: **Perfecto**, **Bien**, **Casi** o **Se fue**. La octava no cuenta, así que cualquier voz puede con cualquier canción.
+- **Karaoke**: pueden cantar de una a cuatro personas por turnos, con un solo micrófono, y al final salen los **Resultados**. La mejor marca se guarda por canción y dificultad.
+- **Karaoke**: antes de cantar eliges quiénes cantan, la dificultad (**Fácil**, **Normal** o **Difícil**) y el micrófono, con su nivel en vivo. **Probar retraso** mide cuánto tarda en llegar tu voz. Sin micrófono se canta como hasta ahora.
+- **Karaoke**: con micrófono, un personaje de papel canta contigo en un escenario. Abre la boca con tu voz, se mueve con la música y celebra tus aciertos. Con 4 líneas seguidas en **Bien** o **Perfecto** se encienden las luces, y con 8 el escenario florece. Marca **Sin escenario** para dejar solo la letra, las notas y los puntos.
+- **Karaoke**: elige quién actúa por cada persona en **Personajes**, junto a su nombre. Vienen Kiri y Amate, y **Ver más** abre una galería con los que dibujan otras personas. Cada uno se revisa a mano antes de entrar, y ymd solo consulta la galería cuando la abres.
+- **Karaoke**: **Crear el mío** te da una plantilla para pintar tu personaje en cualquier editor de imágenes. Lo ves cantar al momento y, si algo está mal, te dice qué pieza es y cómo arreglarla. Si quieres compartirlo, **Enviar a la galería** abre el formulario con los datos puestos; hace falta una cuenta de GitHub.
+- **Karaoke**: si la canción ya venía sin la voz original, como una versión de karaoke, ymd lo nota al prepararla. Se canta con la música y la letra, sin puntos, y **Antes de cantar** lo dice. Usa **Buscar la letra**: sin una voz que oír, ymd no puede poner a tiempo la que pegues ni hacer un borrador.
+- **Karaoke**: **Cantar en línea** los junta aunque cada quien esté en su casa. **Crear sala** la monta en tu cuenta gratis de Cloudflare y te dice qué permiso le das a ymd antes de abrir el navegador; se hace una sola vez. Tus amigos usan **Entrar a una sala** con la invitación que les mandes, no necesitan cuenta, y nadie entra sin que tú lo dejes: si alguien toca mientras haces otra cosa, ymd te avisa. **Mi servidor de salas** lo actualiza o lo quita.
+- **Karaoke**: en una sala en línea cantan hasta ocho personas por turnos, cada una desde su equipo. Quien la crea elige la canción, el orden y la dificultad, y puede cambiar la invitación sin sacar a nadie. Cuando te toca, los demás te oyen y ven tus puntos; con **Que no me oigan** solo mandas tus notas y tus puntos. Si alguien pierde la conexión, su lugar se guarda 2 minutos, y quien cantaba sigue donde iba, con sus puntos.
+- **Karaoke**: ymd no graba tu voz, y solo sale de tu equipo cuando cantas en una sala en línea, para que te oigan los demás. El micrófono solo está abierto antes de cantar y mientras suena la canción, y se cierra al pausar, al salir y al esconder la ventana.
+- **Karaoke**: esta versión de ymd usa un programa de Karaoke nuevo. Si ya lo tenías, al abrir **Karaoke** sale **Actualizar**. Pesa poco y tus canciones se quedan como están.
+
 ### Correcciones
 
+- Cada pantalla se abre desde arriba. Antes heredaba la altura a la que habías dejado la anterior.
+- **Karaoke**: una canción con un título muy largo ya no saca los controles de la pantalla.
+- **Errores**: el detalle técnico que copias para reportar algo ya no lleva tu carpeta personal, que suele tener tu nombre. En su lugar sale `~`.
+- **Add-ons**: cuando un add-on tiene una versión nueva, su tarjeta lo dice. Antes solo salía un punto rojo en el panel lateral y no se sabía de cuál era. El punto ya no es rojo, y al pasar el mouse dice qué significa.
+- **Add-ons**: el estado de cada tarjeta queda a la misma altura que el de las demás de su fila.
+- **Catálogo**, **Dependencias** y **Add-ons**: la descripción bajo el título es una sola oración corta.
 - **Ajustes → Avanzado → ymd**: si la versión nueva no tiene instalador para tu sistema, como pasa a veces en Mac, **Buscar actualización** lo dice. Antes salía un error.
 - **Linux**: otro programa de la misma PC ya no puede cortarle a ymd las notificaciones y el llavero del sistema, ni hacer que gaste memoria de más (RUSTSEC-2026-0740 y RUSTSEC-2026-0741).
 

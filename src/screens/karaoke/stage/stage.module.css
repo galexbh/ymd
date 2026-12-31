@@ -1,0 +1,136 @@
+/* The theater of paper: a canvas, and the notes hanging in it. */
+.theater {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--sing-board);
+}
+.canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* A board of paper, that hangs from two strings. */
+.notes {
+  position: absolute;
+  /* until its place is known */
+  inset: 14% 7.5% auto 33.5%;
+  height: 48%;
+  border: 5px solid var(--sing-ink);
+  border-radius: var(--radius-md);
+  background: var(--sing-ink);
+  box-shadow: 0 7px 16px var(--shadow-sing);
+}
+/* Nobody is singing. */
+.notes:empty {
+  display: none;
+}
+.notes::before,
+.notes::after {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  width: 2px;
+  height: 2.5rem;
+  background: var(--sing-muted);
+}
+/* There is nothing to hang from. */
+.theater[data-decor="false"] .notes::before,
+.theater[data-decor="false"] .notes::after {
+  display: none;
+}
+.notes::before {
+  left: 14%;
+}
+.notes::after {
+  right: 14%;
+}
+.notes > * {
+  height: 100%;
+  overflow: visible;
+}
+
+/* how it goes, by the points */
+.stars,
+.streak {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.stars {
+  gap: 2px;
+  color: var(--sing-focus);
+}
+.stars span,
+.streak span:has(svg) {
+  display: grid;
+}
+.stars svg {
+  fill: none;
+  stroke: var(--sing-muted);
+}
+.stars [data-on] svg {
+  fill: currentColor;
+  stroke: currentColor;
+}
+.streak svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: var(--sing-track);
+  transform: scale(0.6);
+  transition:
+    transform 350ms var(--ease-out),
+    fill 200ms;
+}
+.streak [data-on] svg {
+  fill: var(--sing-right);
+  transform: none;
+}
+.streak [data-on] circle {
+  fill: var(--sing-focus);
+}
+.times {
+  display: none;
+  color: var(--sing-right);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .streak svg {
+    transition: none;
+  }
+}
+/* One flower that counts, where eight don't fit. */
+@media (max-width: 1099px) {
+  .streak {
+    gap: var(--space-1);
+  }
+  .streak span:has(svg):not(:first-child) {
+    display: none;
+  }
+  .times {
+    display: inline;
+  }
+}
+
+/* before singing */
+.pick {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-full);
+  /* the paper of the stage, in both themes: they are drawn for it */
+  background: var(--sing-ink);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-standard);
+}
+.pick:hover {
+  border-color: var(--accent);
+}

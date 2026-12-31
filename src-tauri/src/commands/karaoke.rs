@@ -1,9 +1,14 @@
 use super::State;
 use crate::shell::in_view;
-use tauri::WebviewWindow;
+use std::path::PathBuf;
+use tauri::ipc::Response;
+use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
 use ymd_core::model::{
-    CmdResult, DepsReport, JobId, KaraokeFound, KaraokeLyrics, KaraokeOptions, KaraokePrep,
-    KaraokePrepRequest, KaraokeSong, LyricLineEdit, SingOrder, SingState,
+    CharacterTrial, CmdResult, CommandError, DepsReport, GalleryCharacter, JobId, KaraokeCharacter,
+    KaraokeFound, KaraokeLyrics, KaraokeNote, KaraokeOptions, KaraokePrep, KaraokePrepRequest,
+    KaraokePulse, KaraokeSong, LyricLineEdit, SingOrder, SingRequest, SingState, SoundCheck,
+    SoundCheckRequest, SoundDevices,
 };
 
 /// The songs that can be sung, from the last one that was prepared.
@@ -87,18 +92,53 @@ pub async fn karaoke_remove(state: State<'_>, item_id: i64) -> CmdResult<()> {
     state.karaoke.remove(item_id).await
 }
 
-/// Opens a song, in pause. The one that was open is closed.
+/// The notes of a song, to be drawn.
 #[tauri::command]
-pub async fn karaoke_sing(
-    state: State<'_>,
-    item_id: i64,
-    music: f64,
-    voice: f64,
-) -> CmdResult<SingState> {
-    state.karaoke.sing(item_id, music, voice).await
+pub async fn karaoke_notes(state: State<'_>, item_id: i64) -> CmdResult<Vec<KaraokeNote>> {
+    state.karaoke.notes(item_id).await
 }
 
-/// Gives an order to the song that is being sung. It is not `async`, so that they come one after
+/// What the music of a song does, for the stage to move with it.
+#[tauri::command]
+pub async fn karaoke_pulse(state: State<'_>, item_id: i64) -> CmdResult<KaraokePulse> {
+    state.karaoke.pulse(item_id).await
+}
+
+/// What microphones and speakers there are. It opens none.
+#[tauri::command]
+pub async fn karaoke_devices(state: State<'_>) -> CmdResult<SoundDevices> {
+    state.karaoke.devices().await
+}
+
+/// Tries a microphone. What was open is closed: a song, or another microphone.
+#[tauri::command]
+pub async fn karaoke_check(
+    window: WebviewWindow,
+    state: State<'_>,
+    request: SoundCheckRequest,
+) -> CmdResult<SoundCheck> {
+    look(&window, &state);
+    state.karaoke.check(request).await
+}
+
+/// Opens a song, in pause. What was open is closed.
+#[tauri::command]
+pub async fn karaoke_sing(
+    window: WebviewWindow,
+    state: State<'_>,
+    request: SingRequest,
+) -> CmdResult<SingState> {
+    look(&window, &state);
+    state.karaoke.sing(request).await
+}
+
+/// Tells Karaoke whether somebody sees the window. Some systems give no event when it changes.
+pub(super) fn look(window: &WebviewWindow, state: &State<'_>) {
+    let seen = in_view(window.is_visible(), window.is_minimized());
+    state.karaoke.in_view(seen);
+}
+
+/// Gives an order to the song that is being sung, or to the microphone that is being tried. It is not `async`, so that they come one after
 /// another and in the thread of the window, which can say there whether somebody sees it.
 #[tauri::command]
 pub fn karaoke_order(
@@ -107,7 +147,102 @@ pub fn karaoke_order(
     run_id: JobId,
     order: SingOrder,
 ) -> CmdResult<bool> {
-    let seen = in_view(window.is_visible(), window.is_minimized());
-    state.karaoke.in_view(seen);
+    look(&window, &state);
     state.karaoke.order(&run_id, order)
+}
+
+/// Those that can sing on the stage besides the ones of ymd.
+#[tauri::command]
+pub async fn karaoke_characters(state: State<'_>) -> CmdResult<Vec<KaraokeCharacter>> {
+    state.characters.all().await
+}
+
+/// The PNG of one of them, as it is.
+#[tauri::command]
+pub async fn karaoke_character_sheet(state: State<'_>, id: String) -> CmdResult<Response> {
+    state.characters.sheet(&id).await.map(Response::new)
+}
+
+/// Those that others drew. It asks the gallery for its list.
+#[tauri::command]
+pub async fn karaoke_gallery(state: State<'_>) -> CmdResult<Vec<GalleryCharacter>> {
+    state.characters.gallery().await
+}
+
+/// Downloads one of the gallery, or its new version.
+#[tauri::command]
+pub async fn karaoke_character_get(state: State<'_>, id: String) -> CmdResult<KaraokeCharacter> {
+    state.characters.get(&id).await
+}
+
+/// Deletes one that was downloaded, or stops trying the one that somebody draws.
+#[tauri::command]
+pub async fn karaoke_character_remove(state: State<'_>, id: String) -> CmdResult<()> {
+    state.characters.remove(&id).await
+}
+
+/// «Crear el mío»: asks where to leave the folder with what there is to paint, and opens it. `None`
+/// when the dialog is cancelled.
+#[tauri::command]
+pub async fn karaoke_character_template(
+    app: AppHandle,
+    state: State<'_>,
+) -> CmdResult<Option<String>> {
+    let Some(place) = ask_folder(&app, None).await? else {
+        return Ok(None);
+    };
+    let folder = state.characters.template(place).await?;
+    Ok(Some(folder.to_string_lossy().into_owned()))
+}
+
+/// «Probar»: asks for the folder of who draws, or reads `again` the one there is. `None` when the
+/// dialog is cancelled.
+#[tauri::command]
+pub async fn karaoke_character_try(
+    app: AppHandle,
+    state: State<'_>,
+    again: bool,
+) -> CmdResult<Option<CharacterTrial>> {
+    let last = state.characters.folder();
+    let folder = match last {
+        Some(folder) if again => Some(folder),
+        last => ask_folder(&app, last).await?,
+    };
+    let Some(folder) = folder else {
+        return Ok(None);
+    };
+    state.characters.try_out(folder).await.map(Some)
+}
+
+/// «Enviar a la galería»: opens the form with what was drawn, and shows its sheet. Nothing is sent
+/// from here.
+#[tauri::command]
+pub async fn karaoke_character_send(state: State<'_>) -> CmdResult<()> {
+    state.characters.send().await
+}
+
+/// Opens the form to report one of the gallery.
+#[tauri::command]
+pub async fn karaoke_character_report(state: State<'_>, id: String) -> CmdResult<()> {
+    state.characters.report(&id).await
+}
+
+/// Asks for a folder, beginning in `last` or among the pictures. The window never says where one is.
+async fn ask_folder(app: &AppHandle, last: Option<PathBuf>) -> CmdResult<Option<PathBuf>> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut dialog = app.dialog().file();
+    let begins = last.filter(|last| last.is_dir());
+    if let Some(dir) = begins.or_else(|| app.path().picture_dir().ok()) {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.pick_folder(move |picked| {
+        // Nobody waits for it when ymd closes.
+        let _ = tx.send(picked);
+    });
+    let Some(picked) = rx.await.ok().flatten() else {
+        return Ok(None);
+    };
+    let folder = picked.into_path();
+    let folder = folder.map_err(|e| CommandError::unknown(format!("invalid folder: {e}")))?;
+    Ok(Some(folder))
 }

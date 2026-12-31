@@ -1,7 +1,7 @@
 // Visual snapshots of the first viewport (Recibir), Add-ons and Ajustes, in both themes.
 // The page clock is faked so the mock's simulated downloads stop at the same instant every run.
 import type { Page } from "@playwright/test";
-import { expect, test, troubleChat } from "./fixtures";
+import { expect, mock, test, troubleChat } from "./fixtures";
 
 const T0 = new Date("2026-10-08T15:00:00Z");
 
@@ -116,6 +116,16 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page).toHaveScreenshot(`karaoke-${name}-${colorScheme}.png`);
     };
 
+    /** Its last lines and its end. All of the song is a minute of frames, and a computer without a
+     * graphics card takes too long to show them. */
+    const end = async () => {
+      await mock(page, (be) => {
+        const { runId } = be.snapshot().karaoke.sing;
+        be.karaoke.handle("karaoke_order", { runId, order: { do: "seek", ms: 50_000 } });
+      });
+      await page.clock.runFor(14_000);
+    };
+
     await page.getByTestId("nav-karaoke").click();
     await expect(page.getByTestId("karaoke-songs")).toBeVisible();
     await shot("canciones");
@@ -126,6 +136,16 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     await page.getByRole("button", { name: "Volver a Karaoke" }).click();
     await page.getByRole("button", { name: /^Taller Kirie/ }).click();
+    await page.getByRole("textbox", { name: /turno 1$/ }).fill("Ana");
+    await page.getByRole("button", { name: "Agregar a alguien" }).click();
+    await page.getByRole("textbox", { name: /turno 2$/ }).fill("Luis");
+    await page.clock.runFor(2500);
+    await expect(page.getByText("Te oye bien.")).toBeVisible();
+    await shot("antes");
+
+    // From here on time only goes when it is told to: a song never stands still.
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+    await page.getByRole("button", { name: "Empezar" }).click();
     await expect(page.getByText("Abriendo la canción")).toBeVisible();
     // It opens, «3, 2, 1», and seven seconds of the song.
     await page.clock.runFor(300);
@@ -137,7 +157,18 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.clock.runFor(100);
     await expect(page.getByRole("button", { name: "Seguir" })).toBeFocused();
     await shot("pausa");
+    await page.getByRole("button", { name: "Seguir" }).click();
+    await page.clock.runFor(1900);
+    await end();
+    await shot("turno");
+    await page.getByRole("button", { name: "Empezar" }).click();
+    await expect(page.getByText("Abriendo la canción")).toBeVisible();
+    await page.clock.runFor(300);
+    await page.clock.runFor(1800);
+    await end();
+    await shot("resultados");
     await page.keyboard.press("Escape");
+    await page.clock.resume();
 
     await page.getByTestId("nav-catalog").click();
     await page.getByRole("button", { name: /^Más acciones de Martes de Lluvia/ }).click();
@@ -150,6 +181,41 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.clock.runFor(600);
     await expect(page.getByRole("radio", { name: /Dura lo mismo/ })).toBeChecked();
     await shot("buscar");
+  });
+
+  test(`personajes — ${colorScheme}`, async ({ page, app }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.clock.install({ time: T0 });
+    await app.open({ scenario: "ready", speed: 1, karaoke: "songs" });
+    await page.clock.runFor(500);
+    const shot = async (name: string, drawings: number) => {
+      await page.mouse.move(0, 0);
+      await expect(page.locator("dialog canvas[data-drawn]")).toHaveCount(drawings);
+      await expect(page).toHaveScreenshot(`personajes-${name}-${colorScheme}.png`);
+    };
+    const press = (name: string) =>
+      page.getByRole("dialog").getByRole("button", { name, exact: true }).click();
+
+    await page.getByTestId("nav-karaoke").click();
+    await page.getByRole("button", { name: /^Taller Kirie/ }).click();
+    await page.getByRole("textbox", { name: /turno 1$/ }).fill("Ana");
+    await page.getByRole("button", { name: /^Personaje de Ana/ }).click();
+    await page.getByRole("radio", { name: "Amate" }).check();
+    await shot("tuyos", 5);
+    await press("Ver más");
+    await page.clock.runFor(800);
+    await expect(page.getByRole("button", { name: "Descargar a Sol" })).toBeVisible();
+    await shot("galeria", 4);
+    await press("Ficha de Sol");
+    await shot("ficha", 1);
+    await press("Volver");
+    await press("Volver");
+    await press("Crear el mío");
+    await mock(page, (be) => be.karaoke.characters.setFault("edge", "armR"));
+    await press("Probar mi carpeta");
+    await page.clock.runFor(600);
+    await expect(page.getByText("Déjale un poco de aire.")).toBeVisible();
+    await shot("crear", 0);
   });
 
   test(`ajustes — red — ${colorScheme}`, async ({ page, app }) => {

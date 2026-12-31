@@ -134,6 +134,10 @@
   width: min(26rem, calc(100vw - 2rem));
   pointer-events: none;
 }
+/* under the title and what is next to it */
+.toastRegion[data-high] {
+  inset-block: 4.25rem auto;
+}
 /* solid: it lands over whatever is on screen */
 .toast {
   pointer-events: auto;

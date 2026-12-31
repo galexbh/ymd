@@ -15,21 +15,26 @@ use ymd_core::deps::manifest::{Entry, Manifest};
 use ymd_core::deps::{karaoke, separator};
 use ymd_core::history::songs::{Lyrics, Song};
 use ymd_core::history::{History, PENDING_MAX_AGE_DAYS};
+use ymd_core::karaoke::characters::LIMIT;
 use ymd_core::model::{
-    CookieSource, DepId, DepState, EnqueueRequest, Job, JobId, JobStage, KaraokeLyricsFrom,
-    KaraokePrepRequest, KaraokeStage, Language, LyricLine, LyricsMarks, LyricsSource, OpenTarget,
-    PendingJob, SeparateRequest, SeparationOutput, SeparationQuality, SeparationStage, Settings,
-    SiteCredential, TranscribeRequest, TranscriptStage,
+    CmdResult, CookieSource, DepId, DepState, EnqueueRequest, ErrorCode, Job, JobId, JobStage,
+    KaraokeLyricsFrom, KaraokePrepRequest, KaraokeStage, Language, LyricLine, LyricsMarks,
+    LyricsSource, OpenTarget, PendingJob, SeparateRequest, SeparationOutput, SeparationQuality,
+    SeparationStage, Settings, SiteCredential, TranscribeRequest, TranscriptStage,
 };
 use ymd_core::paths::exe_name;
+use ymd_core::rooms::RoomsEnv;
 use ymd_core::ytdlp::progress::SavedFile;
 
-const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
+#[path = "support/fake.rs"]
+mod fake;
 
 /// What the window was told, in order.
 #[derive(Default)]
 struct FakeShell {
     told: Mutex<Vec<(&'static str, Value)>>,
+    /// The pages, folders and files that were opened.
+    opened: Mutex<Vec<String>>,
 }
 
 impl Shell for FakeShell {
@@ -44,6 +49,18 @@ impl Shell for FakeShell {
         None
     }
     fn clear_clipboard(&self) {}
+    fn open_page(&self, page: &str) -> CmdResult<()> {
+        self.opened.lock().unwrap().push(page.into());
+        Ok(())
+    }
+    fn open_folder(&self, folder: &Path) -> CmdResult<()> {
+        let folder = folder.to_string_lossy().into_owned();
+        self.opened.lock().unwrap().push(folder);
+        Ok(())
+    }
+    fn show_file(&self, file: &Path) -> CmdResult<()> {
+        self.open_folder(file)
+    }
 }
 
 /// The site, the user and the password of each one.
@@ -88,7 +105,7 @@ impl Home {
         for name in ["data/tmp", "config", "bin", "Videos", "Music"] {
             std::fs::create_dir_all(root.join(name)).unwrap();
         }
-        std::fs::copy(FAKE, root.join("bin").join(exe_name("yt-dlp"))).unwrap();
+        fake::put(&root.join("bin").join(exe_name("yt-dlp")));
         let mut settings = ymd_core::settings::defaults(&root.join("Videos"), &root.join("Music"));
         settings.bin_dir = Some(root.join("bin").to_string_lossy().into_owned());
         settings.auto_update = false;
@@ -108,6 +125,23 @@ impl Home {
 
     fn tmp(&self, name: &str) -> PathBuf {
         self.root.join("data").join("tmp").join(name)
+    }
+
+    /// Notes the program of Karaoke that is there as one that ymd installed.
+    fn note_karaoke(&self) {
+        let entry = Entry {
+            tag: "v0.1.0".into(),
+            revision: "v0.1.0".into(),
+            asset: "program.tar.gz".into(),
+            verified: true,
+            installed_at: "2026-12-29T10:00:00Z".into(),
+            files: vec![exe_name("ymd-karaoke")],
+        };
+        let manifest = Manifest {
+            deps: [("karaoke".into(), entry)].into(),
+            ..Manifest::default()
+        };
+        manifest.save(&self.root.join("bin")).unwrap();
     }
 
     fn history(&self) -> History {
@@ -415,6 +449,33 @@ async fn the_window_is_told_what_happens_to_a_download() {
     assert!(app.jobs.list().is_empty());
 }
 
+/// What a room asks for is only its sound, and it comes even if it was downloaded and deleted once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_song_of_a_room_is_a_download_like_any_other() {
+    let home = Home::new();
+    let (app, shell) = home.open();
+    for (usual, archive, preset) in [
+        ("best", false, "m4a"),
+        ("mp3-320", false, "mp3-320"),
+        ("best", true, "other-m4a"),
+    ] {
+        app.core.update_settings(|settings| {
+            settings.default_preset_id = usual.into();
+            settings.use_download_archive = archive;
+        });
+        let id = app.core.download("fake://success").await.unwrap();
+        until(&app, &id, JobStage::Done).await;
+        assert_eq!(app.jobs.job(&id).unwrap().preset_id, preset);
+    }
+    assert!(shell.names().contains(&"job://update"));
+    assert!(app.rooms.room().is_none());
+    // Until nobody has the database open, Windows does not delete it.
+    app.shutdown().await;
+    let core = Arc::downgrade(&app.core);
+    drop(app);
+    wait_for("everything to close", || core.strong_count() == 0).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_was_left_unfinished_goes_on_or_is_forgotten() {
     let home = Home::new();
@@ -479,7 +540,7 @@ async fn a_tool_in_use_is_not_changed() {
 async fn the_tools_of_a_transcript_stay_while_it_works() {
     let home = Home::new();
     for tool in ["ffmpeg", "ffprobe"] {
-        std::fs::copy(FAKE, home.root.join("bin").join(exe_name(tool))).unwrap();
+        fake::put(&home.root.join("bin").join(exe_name(tool)));
     }
     let (app, _) = home.open();
     // The site never says which captions it has.
@@ -558,6 +619,7 @@ fn song_in(folder: JobId) -> Song {
     Song {
         folder,
         ms: 1000,
+        has_voice: true,
         lyrics: Lyrics {
             source: LyricsSource::Pasted,
             marks: LyricsMarks::Lines,
@@ -615,19 +677,7 @@ async fn removing_karaoke_leaves_the_songs() {
         std::fs::write(folder.join("voice.opus"), "sound").unwrap();
         let song = song_in(id);
         assert!(app.core.history.save_song(item_id, &song).unwrap());
-        let entry = Entry {
-            tag: "v0.1.0".into(),
-            revision: "v0.1.0".into(),
-            asset: "program.tar.gz".into(),
-            verified: true,
-            installed_at: "2026-12-29T10:00:00Z".into(),
-            files: vec![exe_name("ymd-karaoke")],
-        };
-        let manifest = Manifest {
-            deps: [("karaoke".into(), entry)].into(),
-            ..Manifest::default()
-        };
-        manifest.save(&home.root.join("bin")).unwrap();
+        home.note_karaoke();
         app.remove_tool(DepId::Karaoke).await.unwrap();
         assert!(!program.exists());
         app.sweep_temporaries();
@@ -638,6 +688,80 @@ async fn removing_karaoke_leaves_the_songs() {
     let songs = app.karaoke.songs().await.unwrap();
     assert_eq!(app.karaoke.lyrics(songs[0].item_id).await.unwrap(), lyrics);
     assert!(folder.join("voice.opus").is_file());
+}
+
+/// Somebody draws a character. While the program reads it nothing takes that program nor its work
+/// away, and what has to be opened goes to the window.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_character_is_read_and_sent() {
+    if karaoke::program(Platform::current()).is_none() {
+        return;
+    }
+    let home = Home::new();
+    let bin = home.root.join("bin");
+    let program = bin.join(exe_name("ymd-karaoke"));
+    fake::put(&program);
+    home.note_karaoke();
+    let half = home.root.join("data/characters/xolo-1.png.new");
+    std::fs::create_dir_all(half.parent().unwrap()).unwrap();
+    std::fs::write(&half, "half a sheet").unwrap();
+    let (app, shell) = home.open();
+    // What a crash left.
+    assert!(!half.exists());
+    app.characters.never_hurry();
+
+    let place = home.root.join("Videos");
+    let folder = app.characters.template(place.clone()).await.unwrap();
+    // The language of the system.
+    assert_eq!(folder, place.join("Mi personaje"));
+    app.characters.try_out(folder.clone()).await.unwrap();
+    app.characters.send().await.unwrap();
+    let opened = std::mem::take(&mut *shell.opened.lock().unwrap());
+    assert_eq!(opened.len(), 3, "{opened:?}");
+    assert_eq!(opened[0], folder.to_string_lossy());
+    assert!(opened[1].starts_with("https://github.com/Sakuori/ymd-skins/issues/new?"));
+    assert_eq!(opened[2], folder.join("sheet.png").to_string_lossy());
+
+    let script = "{\"type\":\"ready\",\"protocol\":1}\nhang";
+    std::fs::write(bin.join("character"), script).unwrap();
+    let characters = Arc::clone(&app.characters);
+    let trial = tokio::spawn(async move { characters.try_out(folder).await });
+    let works = || app.characters.ids().into_iter().next();
+    wait_for("the program", || {
+        works().is_some_and(|id| home.tmp(&id.to_string()).exists())
+    })
+    .await;
+    let work = home.tmp(&works().unwrap().to_string());
+    std::fs::write(&half, "half a sheet").unwrap();
+    app.sweep_temporaries();
+    assert!(work.exists() && !half.exists());
+    let refused = app.remove_tool(DepId::Karaoke).await;
+    let why = refused.expect_err("it is in use").detail;
+    assert!(why.contains("while it is in use"), "{why}");
+    app.shutdown().await;
+    assert!(trial.await.unwrap().is_err() && !work.exists());
+}
+
+/// Its tests say themselves when its time is up, so here it is waited for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_reads_a_character_has_ten_seconds() {
+    if karaoke::program(Platform::current()).is_none() {
+        return;
+    }
+    let home = Home::new();
+    let bin = home.root.join("bin");
+    fake::put(&bin.join(exe_name("ymd-karaoke")));
+    home.note_karaoke();
+    let script = "{\"type\":\"ready\",\"protocol\":1}\nhang";
+    std::fs::write(bin.join("template"), script).unwrap();
+    let (app, _) = home.open();
+    let started = Instant::now();
+    let failed = app.characters.template(home.root.join("Videos")).await;
+    let failed = failed.unwrap_err();
+    assert_eq!(failed.code, ErrorCode::CharacterFailed);
+    assert!(failed.detail.contains("took too long"), "{}", failed.detail);
+    assert_eq!(LIMIT, Duration::from_secs(10));
+    assert!(started.elapsed() >= LIMIT);
 }
 
 /// It says what is to be downloaded, all together, or that there is none for this system.

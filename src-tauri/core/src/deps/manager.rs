@@ -28,7 +28,7 @@ use super::{archive, jsruntime, nodejs, verify, Tools};
 use crate::model::{
     DepId, DepPhase, DepProgress, DepState, DepStatus, DepsReport, JsRuntimeInfo, UpdateChannel,
 };
-use crate::paths::{exe_name, AppPaths};
+use crate::paths::{exe_name, without_home, AppPaths};
 use anyhow::{anyhow, bail, Context};
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -436,7 +436,7 @@ fn emit(
         phase,
         received,
         total,
-        message,
+        message: message.map(|text| without_home(&text)),
     });
 }
 
@@ -937,7 +937,7 @@ impl DepsManager {
             manual_hint: spec.manual_hint.map(str::to_string),
             size,
             languages,
-            error,
+            error: error.map(|text| without_home(&text)),
         }
     }
 
@@ -1003,12 +1003,17 @@ impl DepsManager {
     pub fn karaoke(&self) -> Karaoke {
         self.clean_now();
         let spec = self.spec(DepId::Karaoke);
-        if spec.source.is_none() {
+        let Some(source) = &spec.source else {
             return Karaoke::Unavailable;
-        }
+        };
         let bin_dir = &self.paths.bin_dir;
         let exe = self.paths.bin(spec.exe);
-        if !exe.is_file() || !is_whole(bin_dir, &spec, &Manifest::load(bin_dir)) {
+        let manifest = Manifest::load(bin_dir);
+        let its = |entry: &manifest::Entry| Some(&entry.tag) == source.tag.as_ref();
+        if !exe.is_file()
+            || !is_whole(bin_dir, &spec, &manifest)
+            || !manifest.get(spec.id).is_some_and(its)
+        {
             return Karaoke::Missing;
         }
         Karaoke::Ready(exe)

@@ -65,12 +65,15 @@ jobs:
             rust:
               - *ci
               - src-tauri/**
+              # The app carries it inside.
+              - rooms/server.js
             frontend:
               - *ci
               - src/**
               - e2e/**
               - public/**
               - scripts/**
+              - rooms/**
               - index.html
               - package.json
               - pnpm-lock.yaml
