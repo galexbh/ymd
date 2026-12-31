@@ -77,6 +77,7 @@ Medido con SQLite 3.50.4 en este equipo: 20 000 archivos, 300 álbumes y unas 45
 | Agregar 500 archivos a un álbum y quitarlos       | 3,1 ms   | 4,7 ms  |
 | Borrar el álbum de 5000                           | 6,0 ms   | 13 ms   |
 | Los álbumes de 500 archivos seleccionados         | 2,8 ms   | 5,8 ms  |
+| Los álbumes de 20 000 canciones de Karaoke        | 14 ms    | 24 ms   |
 
 Hicieron falta dos cosas para bajar de 10 ms, porque la primera versión tardaba 25:
 
@@ -146,6 +147,19 @@ La maqueta va aparte y se aprobó el 2026-12-31.
 - **Selección:** la barra es la de Registro. La casilla ocupa el alto de la fila, pero pulsar la fila no la marca. No hay «seleccionar todo» ni rangos.
 - **Varios archivos en el diálogo:** cada álbum tiene tres estados: todos, algunos o ninguno. Al pulsar pasa de algunos a todos, a ninguno y otra vez a algunos. Solo cambia lo que se toca; si no se toca nada, la selección sigue.
 - **Textos:** una frase corta por explicación, en español e inglés.
+
+### Karaoke
+
+La maqueta no lo dibuja. El selector es el mismo de la ficha del enlace, con su nombre al lado, entre el título y las canciones. **Siguiente: …** es el botón principal de **Resultados** y va solo en su línea, porque un título puede ser largo.
+
+- **La lista.** El selector ofrece solo los álbumes que tienen alguna canción. El elegido dura mientras ymd está abierto y no se guarda. Si se borra, o si su última canción sale de él, vuelve a **Todas las canciones**. Lo que se está preparando, y lo que falló, sale con cualquier álbum: ahí es donde se sigue y se cancela.
+- **Con varias personas,** «siguiente» es primero el turno de quien falta. La canción siguiente solo se ofrece cuando ya cantaron todos, y los nombres se quedan puestos para ella.
+- **Cuál es la siguiente.** El orden es el de la pantalla. Se saltan las que no están listas: su archivo no está en el disco, o se están preparando otra vez. Una que todavía no tiene la letra revisada sí se ofrece, porque también se puede cantar.
+- **Sin micrófono y sin puntos** no hay **Resultados**, y el botón sale igual en **Se acabó la canción**.
+- **Si la canción no es del álbum elegido,** porque se abrió desde el Catálogo, no se ofrece ninguna.
+- **En las salas en línea** no cambia nada: ahí se elige entre todas.
+- **Al cambiar un álbum en el Catálogo,** el núcleo manda `karaoke://songs` y la ventana vuelve a pedir las canciones. Al crearlo o cambiarle el nombre no hace falta: las canciones solo llevan su `id`. Los álbumes de todas salen de una sola consulta. Lo comprueban `a_song_says_which_albums_it_is_in` y `karaoke_hears_that_the_albums_change`.
+- **Los nombres** (S4) tampoco llegan al programa que suena y escucha, ni a sus registros: `nothing_of_who_sings_is_logged`.
 
 ## Orden de trabajo
 

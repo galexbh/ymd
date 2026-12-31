@@ -943,6 +943,8 @@
     "cancelNamed": "Cancel the preparation of {{title}}",
     "progressNamed": "Progress of the preparation of {{title}}",
     "left": "{{time}} left",
+    "album": "Album",
+    "everySong": "All songs",
     "stage": {
       "queued": "Queued to be prepared",
       "lyrics": "Looking for the lyrics",
@@ -1072,6 +1074,7 @@
       "over": "The song is over",
       "once": "Once more",
       "other": "Another song",
+      "next": "Next: {{title}}",
       "points": "{{points}} points",
       "after": "next, {{name}}",
       "deaf": "I can't hear you. Check the microphone.",

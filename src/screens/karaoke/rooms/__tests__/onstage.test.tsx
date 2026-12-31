@@ -965,6 +965,22 @@ describe("the results", () => {
     expect(goes).toHaveBeenLastCalledWith({ at: "results", first: [2, 3], record: false });
   });
 
+  it("offer no next song, whatever album is chosen in Karaoke", async () => {
+    await results();
+    const { songs, setAlbum } = useKaraoke.getState();
+    const albums = [7];
+    act(() => {
+      useKaraoke.setState({ songs: songs!.map((song) => ({ ...song, albums })) });
+      setAlbum(7);
+    });
+    const answers = within(sheet()).getAllByRole("button");
+    expect(answers.map((one) => one.textContent)).toEqual([
+      "Otra canción",
+      "Otra vez",
+      "Volver a la sala",
+    ]);
+  });
+
   it("go away to choose another song", async () => {
     await results();
     press("Otra canción");

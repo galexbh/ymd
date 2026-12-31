@@ -183,6 +183,33 @@ for (const colorScheme of ["light", "dark"] as const) {
     await shot("buscar");
   });
 
+  test(`karaoke — un álbum — ${colorScheme}`, async ({ page, app }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.clock.install({ time: T0 });
+    await app.open({ scenario: "ready", speed: 1, karaoke: "songs", albums: "some" });
+    await page.clock.runFor(500);
+    await page.getByTestId("nav-karaoke").click();
+    await page.getByRole("combobox", { name: "Álbum" }).selectOption({ label: "Para cantar" });
+    await expect(page.getByTestId("karaoke-songs").getByRole("listitem")).toHaveCount(4);
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot(`karaoke-album-${colorScheme}.png`);
+
+    await page.getByRole("button", { name: /^Taller Kirie/ }).click();
+    await page.getByRole("textbox", { name: /turno 1$/ }).fill("Ana");
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+    await page.getByRole("button", { name: "Empezar" }).click();
+    await expect(page.getByText("Abriendo la canción")).toBeVisible();
+    await page.clock.runFor(300);
+    await page.clock.runFor(1800);
+    await mock(page, (be) => {
+      const { runId } = be.snapshot().karaoke.sing;
+      be.karaoke.handle("karaoke_order", { runId, order: { do: "seek", ms: 50_000 } });
+    });
+    await page.clock.runFor(14_000);
+    await expect(page.getByRole("button", { name: /^Siguiente: Los de Abril/ })).toBeFocused();
+    await expect(page).toHaveScreenshot(`karaoke-siguiente-${colorScheme}.png`);
+  });
+
   test(`personajes — ${colorScheme}`, async ({ page, app }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.clock.install({ time: T0 });
