@@ -320,8 +320,8 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
           <Sync />
           <KeyStep song={song} look="bar" />
           <Volumes singer={singer} hasVoice={hasVoice} />
+          <WholeScreen whole={whole} onToggle={toggle} />
         </div>
-        <WholeScreen whole={whole} onToggle={toggle} />
       </footer>
     </section>
   );

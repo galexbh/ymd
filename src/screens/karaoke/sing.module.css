@@ -500,17 +500,34 @@
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-6);
 }
-.mix {
-  align-items: center;
-  margin-inline-start: auto;
-}
-/* What a room has not: with the key, everything has to be in one line at the usual size. */
+/* With the key there is more than in a room, and it has to be in one line at the usual size. With wider
+   or larger letters the volumes get shorter first; if that is not enough, all of this goes below. */
 .foot:has(> .mix) .level {
   width: 3.5rem;
 }
-.mix,
+.mix {
+  --between: clamp(var(--space-4), 1.75vw, var(--space-6));
+  flex: 1 1 min-content;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  column-gap: var(--between);
+  white-space: nowrap;
+}
 .mix .volumes {
-  column-gap: clamp(var(--space-4), 1.75vw, var(--space-6));
+  display: contents;
+}
+.mix .volume {
+  flex: 1 1 min-content;
+  max-width: max-content;
+}
+.mix .volume input {
+  width: 100%;
+  min-width: 3rem;
+  max-width: clamp(5rem, 6.8vw, 7.5rem);
+}
+.mix .whole {
+  margin-inline-start: calc(var(--space-3) - var(--between));
 }
 .mix .sync {
   gap: var(--space-1);
@@ -520,9 +537,6 @@
 }
 .mix .lag {
   min-width: 5.75rem;
-}
-.mix .volume input {
-  width: clamp(5rem, 6.8vw, 7.5rem);
 }
 .sync {
   display: flex;

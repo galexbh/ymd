@@ -79,11 +79,11 @@ test("the key is chosen with the keyboard, and the space bar still stops the son
 /** In how many lines what is in the bar is. */
 const linesOf = (bar: Locator) =>
   bar.evaluate((foot) => {
-    const parts = [...foot.children].flatMap((one) =>
+    const inside = (one: Element): Element[] =>
       getComputedStyle(one).display === "contents" || one.querySelector(":scope > [role=group]")
-        ? [...one.children]
-        : [one],
-    );
+        ? [...one.children].flatMap(inside)
+        : [one];
+    const parts = [...foot.children].flatMap(inside);
     const boxes = parts.map((one) => one.getBoundingClientRect()).filter((box) => box.width > 0);
     const lines: { top: number; bottom: number }[] = [];
     for (const { top, bottom } of boxes.sort((a, b) => a.top - b.top)) {
@@ -144,8 +144,36 @@ for (const language of ["es", "en"] as Language[]) {
       expect(await bar.boundingBox()).toEqual(before);
       await fits();
       await expect(page.getByTestId("sing-line")).toBeInViewport({ ratio: 1 });
+      // As wide as the letters of some Linux are.
+      await page.evaluate(() =>
+        document.documentElement.style.setProperty("--font-sans", 'Verdana, "DejaVu Sans"'),
+      );
+      await fits();
     });
   }
+
+  test(`with the largest letters the bar is in two lines — ${language}`, async ({ page, app }) => {
+    await page.setViewportSize({ width: 1180, height: 760 });
+    await app.open({ karaoke: "songs", speed: 1 });
+    await page.getByTestId("nav-settings").click();
+    await page.getByTestId("settings-tab-language").click();
+    await page.getByRole("radio", { name: text.name }).check();
+    await choose(page, /^Taller Kirie/);
+    await button(page, text.start).click();
+    await expect(page.getByTestId("sing")).toHaveAttribute("data-phase", "playing");
+    await page.evaluate(() => {
+      const { style } = document.documentElement;
+      style.setProperty("--font-sans", 'Verdana, "DejaVu Sans"');
+      style.setProperty("--font-scale", "1.25");
+    });
+    const bar = page.getByTestId("sing").locator("footer");
+    expect(await linesOf(bar)).toBe(2);
+    // The last button is not left alone below.
+    const [last, higher] = [button(page, text.whole), button(page, text.higher)];
+    const boxes = await Promise.all([last, higher].map((one) => one.boundingBox()));
+    expect(Math.abs(boxes[0]!.y - boxes[1]!.y)).toBeLessThan(10);
+    await expect(last).toBeInViewport({ ratio: 1 });
+  });
 }
 
 test("a key that can't be saved is said over the song, and not over the bar", async ({
