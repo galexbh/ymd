@@ -4,9 +4,14 @@
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// How long it leaves a body unread before it hangs up. Closed at once, Windows can still take
+/// 8 MB for nobody, and ymd does not send again what may have arrived. Unread, whoever sends has to
+/// stop: the system keeps 1.5 MB at most.
+const UNREAD: Duration = Duration::from_millis(200);
 
 /// What it does with a request, instead of what it should.
 pub enum Reply {
@@ -68,10 +73,12 @@ impl Telegram {
         std::thread::spawn(move || {
             for connection in listener.incoming().flatten() {
                 let server = server.clone();
+                // Here, and not in its thread: one that is yet to start has somebody too.
+                server.state.lock().unwrap().open += 1;
                 // An error is a client that left.
                 std::thread::spawn(move || {
-                    server.state.lock().unwrap().open += 1;
-                    let _ = server.attend(connection);
+                    let _ = server.attend(&connection);
+                    // Before it closes: who sees it closed does not find it in the count.
                     server.state.lock().unwrap().open -= 1;
                 });
             }
@@ -100,7 +107,13 @@ impl Telegram {
         asked
     }
 
+    /// How many are open, with those that had arrived and nobody had taken yet: they are taken in
+    /// order, and this one goes after them.
     pub fn connections(&self) -> usize {
+        let mut last = TcpStream::connect(self.url.trim_start_matches("http://")).unwrap();
+        last.shutdown(Shutdown::Write).unwrap();
+        // It ends when somebody takes it: it asks for nothing.
+        let _ = last.read(&mut [0]);
         self.state.lock().unwrap().open
     }
 
@@ -150,8 +163,8 @@ impl Telegram {
         }));
     }
 
-    fn attend(&self, connection: TcpStream) -> std::io::Result<()> {
-        let mut reader = BufReader::new(connection.try_clone()?);
+    fn attend(&self, connection: &TcpStream) -> std::io::Result<()> {
+        let mut reader = BufReader::new(connection);
         let mut writer = connection;
         loop {
             let mut line = String::new();
@@ -205,7 +218,13 @@ impl Telegram {
                 std::thread::sleep(delay);
             }
             let answer = match reply {
-                Some(Reply::HangUp(_) | Reply::Silence) => return Ok(()),
+                Some(Reply::HangUp(_)) => {
+                    if most < length {
+                        std::thread::sleep(UNREAD);
+                    }
+                    return Ok(());
+                }
+                Some(Reply::Silence) => return Ok(()),
                 Some(Reply::Freeze(_)) => {
                     std::thread::sleep(Duration::from_secs(30));
                     return Ok(());
@@ -223,7 +242,7 @@ impl Telegram {
                     "parameters": { "retry_after": seconds },
                 }),
                 None => {
-                    json!({ "ok": true, "result": self.result(method, &poll, &writer) })
+                    json!({ "ok": true, "result": self.result(method, &poll, writer) })
                 }
             };
             let text = answer.to_string();
