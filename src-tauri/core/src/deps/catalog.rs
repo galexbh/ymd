@@ -425,7 +425,7 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                 id,
                 transcriber::EXE,
                 transcriber::REPO,
-                transcriber::version(platform),
+                transcriber::VERSION,
                 transcriber::program(platform),
             )
         },

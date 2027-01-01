@@ -8,13 +8,17 @@ const host = process.env.TAURI_DEV_HOST;
 const PURE = { lines: 80 };
 
 // https://vitejs.dev/config/
-export default defineConfig(() => ({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
 
   // Split the bundle so no chunk carries everything: framework, Tauri bindings and the
   // generated yt-dlp site list (~95 KB) each get their own cacheable file.
   build: {
     rollupOptions: {
+      // Without this, what the mock backend computes as it loads stays in the window of everybody.
+      treeshake: mode !== "mock" && {
+        moduleSideEffects: [{ test: /[\\/]src[\\/]ipc[\\/]mock[\\/]/, sideEffects: false }],
+      },
       output: {
         manualChunks(rawId: string) {
           const id = rawId.split("\\").join("/");
@@ -77,7 +81,6 @@ export default defineConfig(() => ({
         "src/theme/**": PURE,
         "src/store/**": PURE,
         "src/ipc/**": PURE,
-        "src/screens/receive/clip.ts": PURE,
         "src/screens/settings/network.ts": PURE,
       },
     },

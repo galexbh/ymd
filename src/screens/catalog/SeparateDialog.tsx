@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { ExternalLink, Split } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { openItem } from "../../app/native";
+import { openItem } from "../../ipc/native";
 import { currentLocale } from "../../i18n";
 import { toCommandError } from "../../ipc/commands";
 import type {

@@ -11,7 +11,7 @@ import type {
   OwnedItem,
   ProbeResult,
 } from "../ipc/types";
-import { validateClip, type ClipCheck } from "../screens/receive/clip";
+import { validateClip, type ClipCheck } from "./clip";
 
 export type ProbeStatus = "idle" | "loading" | "ready" | "error";
 

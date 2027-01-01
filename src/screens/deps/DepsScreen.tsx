@@ -13,7 +13,7 @@ import {
   Tag,
   Tooltip,
 } from "../../ui";
-import { openItem } from "../../app/native";
+import { openItem } from "../../ipc/native";
 import { isAddon, recommendedMissing, useDeps } from "../../store/deps";
 import { useNav } from "../../store/nav";
 import { JS_RUNTIME_NAMES } from "../shared/labels";

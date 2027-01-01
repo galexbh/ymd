@@ -8,7 +8,7 @@ import { api } from "../../ipc/commands";
 import type { ExtensionStatus, ExtensionSync } from "../../ipc/types";
 import { Button, Figure, Notice, StatusChip } from "../../ui";
 import { currentLocale } from "../../i18n";
-import { copyText, osPlatform, showInFolder } from "../../app/native";
+import { copyText, osPlatform, showInFolder } from "../../ipc/native";
 import { useSettings } from "../../store/settings";
 import { BROWSER_NAMES } from "../shared/errorFixes";
 import {

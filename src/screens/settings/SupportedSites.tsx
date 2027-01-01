@@ -17,7 +17,7 @@ import {
   type SupportedSite,
 } from "../../data/supportedSites";
 import { currentLocale } from "../../i18n";
-import { openExternal } from "../../app/native";
+import { openExternal } from "../../ipc/native";
 import {
   Button,
   Figure,

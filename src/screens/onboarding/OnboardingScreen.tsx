@@ -1,7 +1,7 @@
 import { Download, FolderOpen, KeyRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button, Notice, Section, Skeleton } from "../../ui";
-import { pickFolder } from "../../app/native";
+import { pickFolder } from "../../ipc/native";
 import { recommendedMissing, requiredReady, useDeps } from "../../store/deps";
 import { useNav } from "../../store/nav";
 import { useSettings } from "../../store/settings";

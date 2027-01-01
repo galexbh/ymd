@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { showInFolder } from "../../app/native";
+import { showInFolder } from "../../ipc/native";
 import { currentLocale } from "../../i18n";
 import type { HistoryItem, SeparationJob } from "../../ipc/types";
 import { depById, isPresent, useDeps } from "../../store/deps";

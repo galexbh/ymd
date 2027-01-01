@@ -51,8 +51,9 @@ for (const colorScheme of ["light", "dark"] as const) {
 ```
 
 Snapshots live in `e2e/__screenshots__/` and are committed. Mock thumbnails are generated SVGs
-and data is deterministic, so screenshots are stable; mask anything time-dependent (relative
-dates, speeds) with `mask: [locator]`. The baselines are of Windows, and the job `snapshots` of CI
+and data is deterministic, so screenshots are the same pixel by pixel, and very few may change: with
+1 % of them allowed, a text that changed went through. `page.clock.install()` lets time go on, so
+something that moves by itself needs `stopTheClock` (`visual.spec.ts`) and `page.clock.runFor`. The baselines are of Windows, and the job `snapshots` of CI
 compares them there; Linux and macOS run the same tests without comparing. Update them on Windows
 with `--update-snapshots`, and look at each one that changes.
 

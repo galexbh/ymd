@@ -23,7 +23,7 @@ import { sections, useNav, type Route } from "../store/nav";
 import { useRoomStage } from "../store/roomStage";
 import { ClosingWithRoom } from "./ClosingWithRoom";
 import { DropFiles } from "./DropFiles";
-import { openExternal, osPlatform } from "./native";
+import { openExternal, osPlatform } from "../ipc/native";
 import { SHORTCUTS, keysOf, useShortcutHelp } from "./shortcuts";
 import { WindowControls } from "./WindowControls";
 import s from "./shell.module.css";

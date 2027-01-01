@@ -1,4 +1,4 @@
-import { openExternal } from "../../../../app/native";
+import { openExternal } from "../../../../ipc/native";
 
 /** The servers of the account, whichever it is. */
 export const CLOUDFLARE_SERVERS = "https://dash.cloudflare.com/?to=/:account/workers-and-pages";

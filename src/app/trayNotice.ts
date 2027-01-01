@@ -2,9 +2,8 @@
 // (`app://hidden-to-tray`) and a system notification explains where ymd went.
 import i18n from "../i18n";
 import { events } from "../ipc/events";
+import { notifySystem, osPlatform, type OsPlatform } from "../ipc/native";
 import { useSettings } from "../store/settings";
-import { osPlatform, type OsPlatform } from "./native";
-import { notifySystem } from "./updateNotice";
 
 export interface TrayNoticeDeps {
   platform: () => OsPlatform;

@@ -45,6 +45,8 @@ pnpm ext:lint && pnpm ext:test && pnpm ext:build && pnpm ext:e2e
 - Two crates: `src-tauri/core/` (`ymd-core`, everything ymd does, no Tauri) and `src-tauri/`
   (window, tray and commands, which only receive, call `ymd_core::app` and answer). The layers of
   the core are in `docs/specs/nucleo.md` and `core/tests/architecture.rs` keeps them.
+- `src/` has layers too, in `docs/specs/ventana.md`, and `src/__tests__/architecture.test.ts` keeps
+  them. Only `src/ipc` imports `@tauri-apps/*`.
 - `src-tauri/core/src/model.rs` is the source of truth of the IPC contract. `src/ipc/commands.ts` is the
   only place that calls `invoke`.
 - Frontend tests use `installMockBackend({ scenario, clock: "manual" })` from `src/ipc/mock`, not
@@ -80,6 +82,8 @@ pnpm ext:lint && pnpm ext:test && pnpm ext:build && pnpm ext:e2e
 8. **Keep in step**, in the same PR:
    - `release.yml` matrix/env with `warm-release-cache.yml`.
    - The bridge protocol with `extension/` and `native_host.rs`.
+   - The drawings of the characters and of the stages, in `Sakuori/ymd-karaoke`, with where each
+     piece is in them, in `src/assets/stage/*.json`: linked PRs, and the add-on goes out first.
 
    In the linked `ymd-web` PR: both `puente-de-cookies.md` pages (their tests read the key block and
    the extension ID line) and the diagrams that cite the changed code. The site also reads

@@ -1,7 +1,7 @@
 // The wings of paper on a canvas: the line of who is going to sing, seen from behind the curtain, and
 // the door of the theater, seen from the street. It is a still picture: it is drawn again only when
 // the room changes, and gets from one picture to the other in a quarter of a second.
-import parts from "../../../assets/stage/props.json";
+import parts from "../../../assets/stage/theater.json";
 import type { Performer } from "../../../store/characters";
 import type { VenuePiece } from "../../../ipc/types";
 import type { Art } from "../../../store/venues";

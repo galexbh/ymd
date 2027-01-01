@@ -16,7 +16,7 @@ import {
   StatusChip,
   Tag,
 } from "../../ui";
-import { copyText } from "../../app/native";
+import { copyText } from "../../ipc/native";
 import { isAddon, isInstalling, useDeps } from "../../store/deps";
 import { jobTotals, useJobs } from "../../store/jobs";
 import { depName } from "../shared/labels";

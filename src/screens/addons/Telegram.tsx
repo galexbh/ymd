@@ -18,7 +18,7 @@ import type { TFunction } from "i18next";
 import cover from "../../assets/addons/telegram.webp";
 import fromCatalog from "../../assets/addons/telegram-catalog.webp";
 import fromPhone from "../../assets/addons/telegram-share.webp";
-import { copyText, openExternal, osPlatform } from "../../app/native";
+import { copyText, openExternal, osPlatform } from "../../ipc/native";
 import { api, toCommandError } from "../../ipc/commands";
 import type { CommandError, ErrorCode, TelegramStatus } from "../../ipc/types";
 import { chatAddress, useTelegram, type TelegramWay } from "../../store/telegram";

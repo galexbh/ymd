@@ -3,11 +3,11 @@
 // together arrive as one notification. Desktop notifications have no click event, so when one
 // announced a failure, the next time the window gets focus ymd opens the Registro once.
 import i18n from "../i18n";
+import { notifySystem } from "../ipc/native";
 import type { Job } from "../ipc/types";
 import { useNav } from "../store/nav";
 import { onJobChange } from "../store/jobs";
 import { useSettings } from "../store/settings";
-import { notifySystem } from "./updateNotice";
 
 /** Downloads ending within this window share one notification. */
 export const GROUP_MS = 2000;

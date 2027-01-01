@@ -2,7 +2,7 @@
 import i18n from "../i18n";
 import type { TelegramSend } from "../ipc/types";
 import { chatAddress, onTelegramSend, useTelegram } from "../store/telegram";
-import { openExternal } from "./native";
+import { openExternal } from "../ipc/native";
 import { tellRun, type RunNotice } from "./runNotice";
 
 /** What a file tells, or null while there is nothing to tell. */
