@@ -80,6 +80,8 @@ pnpm ext:lint && pnpm ext:test && pnpm ext:build && pnpm ext:e2e
 8. **Keep in step**, in the same PR:
    - `release.yml` matrix/env with `warm-release-cache.yml`.
    - The bridge protocol with `extension/` and `native_host.rs`.
+   - The drawings of the characters and of the stages, in `Sakuori/ymd-karaoke`, with where each
+     piece is in them, in `src/assets/stage/*.json`: linked PRs, and the add-on goes out first.
 
    In the linked `ymd-web` PR: both `puente-de-cookies.md` pages (their tests read the key block and
    the extension ID line) and the diagrams that cite the changed code. The site also reads
