@@ -15,7 +15,8 @@ without `en/`):
   extension or the job queue.
 - `puente-de-cookies.md`: cookie bridge protocol. `releases.md`: publishing and signing.
 
-Also: `docs/PRODUCT.md` (product), `docs/DESIGN.md` (UI), `e2e/README.md` (Playwright conventions),
+Also: `docs/specs/ci.md` and `docs/specs/repositorios.md` (what CI may take, and the GitHub rules:
+`main` only takes a pull request with the job `ci` green), `docs/PRODUCT.md` (product), `docs/DESIGN.md` (UI), `e2e/README.md` (Playwright conventions),
 `../ymd-web/diagrams/README.md` (diagrams). Rust modules open with a `//!` header: read it first.
 
 ## Commands

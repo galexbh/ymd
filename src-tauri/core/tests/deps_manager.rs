@@ -20,6 +20,9 @@ use ymd_core::deps::translator::{self, Translator};
 use ymd_core::model::{CommandError, DepId, DepPhase, DepProgress, DepState, UpdateChannel};
 use ymd_core::paths::{exe_name, without_home, AppPaths};
 
+#[path = "support/home.rs"]
+mod home;
+
 const CHANNEL: UpdateChannel = UpdateChannel::Stable;
 /// Path of the fake nodejs.org `dist/` on the mock server.
 const NODE_DIST: &str = "/node/dist";
@@ -40,8 +43,11 @@ struct Env {
 }
 
 fn env() -> Env {
+    env_in(tempfile::tempdir().unwrap())
+}
+
+fn env_in(dir: tempfile::TempDir) -> Env {
     let server = MockServer::start();
-    let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
     let paths = AppPaths::new(
         dir.path().join("data"),
@@ -559,10 +565,10 @@ async fn checksum_mismatch_keeps_installed_binary() {
     assert!(last.message.unwrap().contains("checksum mismatch"));
 }
 
-/// It is what people copy to report it. Where the tests run is in a home folder on Windows.
+/// It is what people copy to report it.
 #[tokio::test]
 async fn the_error_of_an_install_does_not_say_whose_it_is() {
-    let e = env();
+    let e = env_in(home::folder());
     std::fs::write(&e.bin, "not a folder").unwrap();
     let events = Events::default();
     let failed = e.mgr.install(DepId::Ytdlp, events.callback()).await;

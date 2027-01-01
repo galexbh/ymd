@@ -2,7 +2,8 @@
 #
 # - When a pull request closes, deletes its caches. They are scoped to refs/pull/N/merge, so no
 #   other run can restore them, and left alone they push main's caches out of the budget.
-# - Daily (or by hand), prunes main's superseded caches. Every Cargo.lock change (each version
+# - When CI or Warm release cache end on main, which are the ones that save, and daily (or by hand),
+#   prunes main's superseded caches. Every Cargo.lock change (each version
 #   bump included, since it holds ymd's own version) or new stable Rust saves a new ~4 GB set
 #   of Rust caches while the old ones linger. Caches are grouped by key with the trailing hash
 #   segments removed (`v0-rust-debug-Linux-x64-9273cf05-76490bd0` -> `v0-rust-debug-Linux-x64`,
@@ -13,6 +14,11 @@ name: Cache cleanup
 on:
   pull_request:
     types: [closed]
+  # Without waiting for the night: two sets do not fit, and GitHub would delete the ones in use.
+  workflow_run:
+    workflows: [CI, Warm release cache]
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: "23 3 * * *" # daily, 03:23 UTC
   workflow_dispatch:
