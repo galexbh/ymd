@@ -58,6 +58,7 @@ impl RoomsEnv for Core {
                 title: None,
                 thumbnail: None,
                 clip: None,
+                album: None,
             };
             Ok(self.queue()?.enqueue(request).await?.id)
         })

@@ -510,6 +510,14 @@
       "shelf": "Shelf",
       "askEachTime": "Asked when filing"
     },
+    "album": {
+      "label": "Album",
+      "none": "None",
+      "named": "New: {{name}}",
+      "new": "New album…",
+      "use": "Use",
+      "how": "It is created when the first file is saved."
+    },
     "clip": {
       "title": "Section",
       "start": "From",
@@ -603,6 +611,7 @@
       "file": "The file was downloaded, but it isn’t in the Catalog",
       "list": "At least one file of the playlist was downloaded, but it isn’t in the Catalog"
     },
+    "noAlbum": "There is no room for more albums: the download is in the Catalog, without an album",
     "action": {
       "pause": "Pause",
       "pauseNamed": "Pause {{title}}",

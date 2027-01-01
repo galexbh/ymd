@@ -75,6 +75,7 @@ import {
   inRange,
   normalizeProxy,
 } from "../../screens/settings/network";
+import { albumNamed, cleanAlbumName } from "../../store/albumName";
 import { ManualClock, RealClock, type MockClock, type TimerId } from "./clock";
 import { MockKaraoke } from "./karaoke";
 import { MockRooms, type RoomsOptions } from "./rooms";
@@ -318,8 +319,7 @@ interface SimJob {
 
 /** `MOST` in Rust. */
 const OWN_FILES_MAX = 50;
-/** `NAME_CHARS` and `MOST` of the albums in Rust. */
-const ALBUM_NAME_CHARS = 60;
+/** `MOST` of the albums in Rust. */
 const ALBUMS_MAX = 500;
 const atMost = (ids: number[]) => {
   if (ids.length > ALBUMS_MAX) throw commandError("unknown", `at most ${ALBUMS_MAX} at once`);
@@ -329,6 +329,13 @@ const SONG_MAX_SECONDS = 20 * 60;
 
 export function commandError(code: ErrorCode, detail: string): CommandError {
   return { code, detail };
+}
+
+/** Like `AlbumName::new`. */
+function readableName(text: string): string {
+  const name = cleanAlbumName(text);
+  if (!name) throw commandError("album_name_invalid", "there is nothing to read in the name");
+  return name;
 }
 
 function clone<T>(v: T): T {
@@ -754,6 +761,7 @@ export class MockBackend {
           createdAt: j.createdAt,
           needsSecret: given(sim.req.videoPassword) || given(sim.req.twofactor),
           clip: j.clip ? { ...j.clip } : null,
+          album: sim.req.album,
         };
         this.pending.set(row.id, row);
         added.push(clone(row));
@@ -1526,6 +1534,7 @@ export class MockBackend {
             title: p.title,
             thumbnail: p.thumbnail,
             clip: p.clip ?? null,
+            album: p.album ?? null,
           },
           p,
         ),
@@ -1556,6 +1565,8 @@ export class MockBackend {
         );
       }
     }
+    let album = req.album ?? null;
+    if (album && "name" in album) album = { name: readableName(album.name) };
     if (!this.ytdlpUsable()) {
       throw commandError("binary_missing", "yt-dlp is not installed");
     }
@@ -1612,13 +1623,14 @@ export class MockBackend {
       finishedAt: null,
       clip: clip ? { ...clip } : null,
       notFiled: false,
+      noAlbum: false,
     };
     const lower = url.toLowerCase();
     const rule = FAILURE_RULES.find((r) => lower.includes(r.match));
     const rand = rng(hash(url) ^ this.seed ^ this.seq);
     const sim: SimJob = {
       job,
-      req: clone(req),
+      req: { ...clone(req), album },
       preset,
       timer: null,
       items,
@@ -1775,7 +1787,9 @@ export class MockBackend {
     }
     if (!j.clip) this.videoIds.set(this.nextHistoryId, it.id);
     // one entry per file: the new one goes in the albums of the one it replaces
-    const { albums } = this.history.find((h) => h.filepath === filepath) ?? { albums: [] };
+    const had = this.history.find((h) => h.filepath === filepath)?.albums ?? [];
+    const asked = this.placeIn(sim);
+    const albums = asked === null || had.includes(asked) ? had : [...had, asked];
     this.history = this.history.filter((h) => h.filepath !== filepath);
     this.history.unshift({
       id: this.nextHistoryId++,
@@ -1795,6 +1809,25 @@ export class MockBackend {
       albums,
     });
     this.forgetRuns();
+  }
+
+  /**
+   * The album of what a download saves, like `albums::place`: one that only has a name is made with
+   * the first file, and from then on the download remembers which one it is.
+   */
+  private placeIn(sim: SimJob): number | null {
+    const { album } = sim.req;
+    if (!album) return null;
+    let there: Pick<Album, "id"> | undefined;
+    if ("id" in album) {
+      there = this.albums.find((a) => a.id === album.id);
+    } else {
+      there = albumNamed(this.albums, album.name);
+      if (!there && this.albums.length < ALBUMS_MAX) there = this.albumCreate(album.name);
+      if (!there) sim.job.noAlbum = true;
+    }
+    sim.req.album = there ? { id: there.id } : null;
+    return there?.id ?? null;
   }
 
   /** Like `JobManager`: keep only the newest MAX_FINISHED_JOBS finished rows in memory. */
@@ -1837,6 +1870,7 @@ export class MockBackend {
       finishedAt: null,
       playlistIndex: sim.job.playlistCount !== null ? 1 : null,
       notFiled: false,
+      noAlbum: false,
     } satisfies Partial<Job>);
     this.emitJob(sim);
     const queued = clone(sim.job);
@@ -1948,12 +1982,9 @@ export class MockBackend {
 
   /** Like `AlbumName::new`; `id` is the album that has the name already. */
   private albumName(text: string, id: number | null = null): string {
-    const seen = text.replace(/\p{Cc}/gu, " ").replace(/(?![\u200c\u200d])\p{Cf}/gu, "");
-    const name = [...seen.split(/\s+/).filter(Boolean).join(" ")].slice(0, ALBUM_NAME_CHARS);
-    const clean = name.join("").trimEnd();
-    if (!clean) throw commandError("album_name_invalid", "there is nothing to read in the name");
-    const same = (a: Pick<Album, "name">) => a.name.toLowerCase() === clean.toLowerCase();
-    if (this.albums.some((a) => a.id !== id && same(a))) {
+    const clean = readableName(text);
+    const others = this.albums.filter((a) => a.id !== id);
+    if (albumNamed(others, clean)) {
       throw commandError("album_name_taken", "another album has that name");
     }
     return clean;

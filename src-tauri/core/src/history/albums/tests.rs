@@ -1,8 +1,10 @@
 use super::super::{HistoryPage, HistoryQuery, Newer, Own, MIGRATIONS, SCHEMA_VERSION};
 use super::{
-    of_songs, Album, AlbumItemsChange, AlbumName, ErrorCode, History, ItemAlbums, MOST, NAME_CHARS,
+    of_songs, Album, AlbumChoice, AlbumItemsChange, AlbumName, ErrorCode, History, ItemAlbums,
+    Placed, MOST, NAME_CHARS,
 };
-use crate::model::{JobId, MediaKind};
+use crate::model::{Job, JobId, MediaKind, PendingJob};
+use crate::ytdlp::progress::SavedFile;
 use pretty_assertions::assert_eq;
 use rusqlite::{params, Connection};
 use std::path::Path;
@@ -207,6 +209,55 @@ fn a_file_is_noted_with_its_album_or_not_at_all() {
     assert_eq!(h.add_own(&own, Some(album)).unwrap().1, Some(album));
     assert_eq!(counts(&h), [("Una".to_string(), 1)]);
     assert_eq!(all(), 1);
+}
+
+/// F8 and S3: the album, the file and what the download remembers are one change.
+#[test]
+fn a_download_makes_its_album_with_its_file_or_not_at_all() {
+    let h = History::open_in_memory().unwrap();
+    let id = JobId::from_u128(1);
+    let mut row = serde_json::json!({
+        "id": id, "seq": 1, "url": "https://example.com", "presetId": "mp3", "title": "Mix",
+        "playlistItems": [], "outputDir": "/m", "thumbnail": null, "kind": "audio",
+        "createdAt": "2026-12-31T10:00:00Z", "needsSecret": false, "album": { "name": "Mix" },
+    });
+    let waits: PendingJob = serde_json::from_value(row.clone()).unwrap();
+    h.pending_save(&waits).unwrap();
+    (row["stage"], row["progress"]) = ("downloading".into(), 0.into());
+    let job: Job = serde_json::from_value(row).unwrap();
+    let file = SavedFile {
+        path: "/m/a.mp3".into(),
+        site: None,
+        video_id: None,
+        title: None,
+        url: None,
+        thumbnail: None,
+    };
+    let preset = crate::settings::builtin_presets().remove(0);
+    let record = |asked: &AlbumChoice| h.record_in(&job, &preset, &file, Some(asked));
+    let mix = AlbumChoice::Name("Mix".into());
+    let waiting = || h.pending_list().unwrap().remove(0).album;
+
+    // It fails in the last thing it does.
+    let fails = "CREATE TRIGGER fails BEFORE UPDATE ON last_number
+        BEGIN SELECT RAISE(ABORT, 'no room'); END";
+    h.conn().execute_batch(fails).unwrap();
+    record(&mix).unwrap_err();
+    assert_eq!((counts(&h), waiting()), (vec![], Some(mix.clone())));
+    h.conn().execute_batch("DROP TRIGGER fails").unwrap();
+
+    let Placed::In(album) = record(&mix).unwrap() else {
+        panic!("it has an album");
+    };
+    assert_eq!(counts(&h), [("Mix".to_string(), 1)]);
+    assert_eq!(waiting(), Some(AlbumChoice::Id(album)));
+    // Gone, the row does not ask for it any more.
+    h.delete_album(album).unwrap();
+    let gone = record(&AlbumChoice::Id(album)).unwrap();
+    assert_eq!((gone, waiting()), (Placed::Nowhere, None));
+    // Only a row that somebody changed has a name with nothing to read.
+    let odd = record(&AlbumChoice::Name("\u{202e}".into())).unwrap();
+    assert_eq!((odd, counts(&h)), (Placed::Nowhere, vec![]));
 }
 
 #[test]

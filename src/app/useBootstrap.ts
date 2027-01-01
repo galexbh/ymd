@@ -41,8 +41,11 @@ export function announce(job: Job, prev: Job | undefined) {
   if (job.stage !== "done") return;
   const title = job.title ?? job.url;
   const list = job.playlistCount !== null && job.playlistCount > 1;
-  const how: Pick<Toast, "tone" | "title" | "body"> = job.notFiled
-    ? { tone: "warning", title: i18n.t(`ledger.notFiled.${list ? "list" : "file"}`), body: title }
+  const missing = job.notFiled
+    ? i18n.t(`ledger.notFiled.${list ? "list" : "file"}`)
+    : job.noAlbum && i18n.t("ledger.noAlbum");
+  const how: Pick<Toast, "tone" | "title" | "body"> = missing
+    ? { tone: "warning", title: missing, body: title }
     : { tone: "success", title: i18n.t("toast.archived", { title }) };
   useToasts.getState().push({
     ...how,

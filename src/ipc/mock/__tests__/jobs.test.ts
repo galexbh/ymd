@@ -20,6 +20,7 @@ function req(
     videoPassword: null,
     twofactor: null,
     clip: null,
+    album: null,
     title: null,
     thumbnail: null,
     ...extra,

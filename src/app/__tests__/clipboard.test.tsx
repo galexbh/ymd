@@ -148,6 +148,7 @@ describe("clipboard links on Recibir", () => {
         videoPassword: null,
         twofactor: null,
         clip: null,
+        album: null,
         title: null,
         thumbnail: null,
       },

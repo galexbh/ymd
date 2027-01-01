@@ -3,8 +3,10 @@ import { Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toCommandError } from "../../ipc/commands";
 import type { Album, CommandError } from "../../ipc/types";
-import { ALBUM_NAME_CHARS, useAlbums } from "../../store/albums";
+import { ALBUM_NAME_CHARS } from "../../store/albumName";
+import { useAlbums } from "../../store/albums";
 import { Button, Checkbox, Dialog, Notice, TextField, useToasts } from "../../ui";
+import { NameDialog } from "../shared/NameDialog";
 import s from "./albums.module.css";
 
 /** What is said next to the name. The rest has nothing to do with it. */
@@ -13,66 +15,26 @@ const OF_THE_NAME = ["album_name_invalid", "album_name_taken", "too_many_albums"
 /** Asks for the name of a new album, or for another one for `album`. */
 export function AlbumNameDialog({ album, onClose }: { album?: Album; onClose: () => void }) {
   const { t } = useTranslation();
-  const form = useId();
-  const [name, setName] = useState(album?.name ?? "");
-  const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState<CommandError | null>(null);
-  const save = async () => {
-    setSaving(true);
-    try {
-      if (album) {
-        await useAlbums.getState().rename(album.id, name);
-      } else {
-        const created = await useAlbums.getState().create(name);
-        useToasts.getState().push({
-          tone: "success",
-          title: t("catalog.album.created", { name: created.name }),
-          body: t("catalog.album.how"),
-        });
-      }
-      onClose();
-    } catch (e) {
-      setFailed(toCommandError(e));
-      setSaving(false);
+  const save = async (name: string) => {
+    if (album) {
+      await useAlbums.getState().rename(album.id, name);
+      return;
     }
+    const created = await useAlbums.getState().create(name);
+    useToasts.getState().push({
+      tone: "success",
+      title: t("catalog.album.created", { name: created.name }),
+      body: t("catalog.album.how"),
+    });
   };
   return (
-    <Dialog
-      open
-      onClose={onClose}
+    <NameDialog
       title={t(album ? "catalog.album.rename" : "catalog.album.new")}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          <Button variant="primary" type="submit" form={form} loading={saving}>
-            {t(album ? "catalog.album.save" : "catalog.album.create")}
-          </Button>
-        </>
-      }
-    >
-      <form
-        id={form}
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!saving) void save();
-        }}
-      >
-        <TextField
-          label={t("catalog.album.name")}
-          maxLength={ALBUM_NAME_CHARS}
-          autoComplete="off"
-          value={name}
-          error={failed && t(`error.${failed.code}.title`)}
-          onChange={(e) => {
-            setName(e.target.value);
-            setFailed(null);
-          }}
-          onFocus={(e) => e.target.select()}
-        />
-      </form>
-    </Dialog>
+      action={t(album ? "catalog.album.save" : "catalog.album.create")}
+      initial={album?.name}
+      onSave={save}
+      onClose={onClose}
+    />
   );
 }
 

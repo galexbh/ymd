@@ -19,11 +19,11 @@ use ymd_core::history::songs::{Lyrics, Song};
 use ymd_core::history::{History, PENDING_MAX_AGE_DAYS};
 use ymd_core::karaoke::characters::LIMIT;
 use ymd_core::model::{
-    AlbumItemsChange, CmdResult, CookieSource, DepId, DepState, EnqueueRequest, ErrorCode,
-    FilesAdded, HistoryItem, Job, JobId, JobStage, KaraokeLyricsFrom, KaraokePrepRequest,
-    KaraokeStage, Language, LyricLine, LyricsMarks, LyricsSource, MediaKind, OpenTarget,
-    PendingJob, SeparateRequest, SeparationOutput, SeparationQuality, SeparationStage, Settings,
-    SiteCredential, TranscribeRequest, TranscriptStage,
+    AlbumChoice, AlbumItemsChange, CmdResult, CookieSource, DepId, DepState, EnqueueRequest,
+    ErrorCode, FilesAdded, HistoryItem, Job, JobId, JobStage, KaraokeLyricsFrom,
+    KaraokePrepRequest, KaraokeStage, Language, LyricLine, LyricsMarks, LyricsSource, MediaKind,
+    OpenTarget, PendingJob, SeparateRequest, SeparationOutput, SeparationQuality, SeparationStage,
+    Settings, SiteCredential, TranscribeRequest, TranscriptStage,
 };
 use ymd_core::paths::exe_name;
 use ymd_core::rooms::RoomsEnv;
@@ -209,6 +209,7 @@ fn request(url: &str) -> EnqueueRequest {
         title: None,
         thumbnail: None,
         clip: None,
+        album: None,
     }
 }
 
@@ -1390,6 +1391,45 @@ async fn a_file_that_is_downloaded_again_begins_again() {
     assert!(app.separations.list().is_empty());
 }
 
+/// Its entry is another one, and it can be in one more album: Karaoke reads its songs again after
+/// the change, not before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn karaoke_hears_of_a_song_that_is_downloaded_into_an_album() {
+    let home = Home::new();
+    let (app, shell) = home.open();
+    let told = || shell.payloads("karaoke://songs").len();
+    let download = |album: Option<AlbumChoice>| {
+        let mut request = request("fake://success");
+        request.album = album;
+        let app = &app;
+        async move {
+            let job = app.jobs.enqueue(request).await.unwrap();
+            until(app, &job.id, JobStage::Done).await;
+        }
+    };
+    download(None).await;
+    let all = serde_json::from_value(json!({
+        "search": null, "kind": null, "limit": 10, "offset": 0,
+    }))
+    .unwrap();
+    let entry = || app.core.history.query(&all).unwrap().items.remove(0);
+    let first = entry();
+    let song = song_in(JobId::new_v4());
+    assert!(app.core.history.save_song(first.id, &song).unwrap());
+    std::fs::create_dir_all(home.root.join("data/karaoke").join(song.folder.to_string())).unwrap();
+    app.karaoke.forget_gone();
+    let before = told();
+
+    std::fs::remove_file(&first.filepath).unwrap();
+    download(Some(AlbumChoice::Name("Para cantar".into()))).await;
+    let again = entry();
+    assert_eq!((again.id != first.id, again.albums.len()), (true, 1));
+    let songs = app.karaoke.songs().await.unwrap();
+    assert_eq!((songs.len(), songs[0].item_id), (1, again.id));
+    assert_eq!(songs[0].albums, again.albums);
+    assert_eq!(told(), before + 1);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_what_ymd_knows_can_be_opened() {
     let home = Home::new();
@@ -1503,6 +1543,17 @@ async fn the_diagnosis_does_not_name_albums() {
     for why in [taken, gone].map(|e| format!("{e:?}").to_lowercase()) {
         assert!(!why.contains("terapia") && !why.contains("boda"), "{why}");
     }
+    // One download that waits and one that failed, each with the name of an album to make.
+    for (url, stage) in [
+        ("fake://error-bot", JobStage::Error),
+        ("fake://hang", JobStage::Downloading),
+    ] {
+        let job = app.jobs.enqueue(EnqueueRequest {
+            album: Some(AlbumChoice::Name("Boda de Ana".into())),
+            ..request(url)
+        });
+        until(&app, &job.await.unwrap().id, stage).await;
+    }
     let out = home.root.join("informe.zip");
     let made = app.export_diagnostics(out, "11".into()).await.unwrap();
     let mut zip = zip::ZipArchive::new(std::fs::File::open(made).unwrap()).unwrap();
@@ -1515,6 +1566,7 @@ async fn the_diagnosis_does_not_name_albums() {
     }
     let info = std::io::read_to_string(zip.by_name("info.txt").unwrap()).unwrap();
     assert!(info.contains("Albums in the catalog: 2"), "{info}");
+    app.shutdown().await;
 }
 
 /// S2. The file is downloaded again to have everything that could take the name: the arguments of
@@ -1526,22 +1578,19 @@ async fn a_name_is_never_a_path_nor_an_argument() {
     std::fs::write(&argv, "").unwrap();
     let (app, _) = home.open();
     let history = &app.core.history;
+    let odd = r"..\..\x --exec";
     let download = || async {
-        let job = app.jobs.enqueue(request("fake://success")).await.unwrap();
+        let job = app.jobs.enqueue(EnqueueRequest {
+            album: Some(AlbumChoice::Name(odd.into())),
+            ..request("fake://success")
+        });
+        let job = job.await.unwrap();
         until(&app, &job.id, JobStage::Done).await;
         let id = history.saved_by(job.seq).unwrap().unwrap();
         (id, history.file_of(id).unwrap().unwrap())
     };
     let (id, file) = download().await;
-    let odd = r"..\..\x --exec";
-    let album = history.create_album(&AlbumName::new(odd).unwrap()).unwrap();
-    assert_eq!(album.name, odd);
-    let change = AlbumItemsChange {
-        item_ids: vec![id],
-        add: vec![album.id],
-        remove: vec![],
-    };
-    history.change_album_items(&change).unwrap();
+    assert_eq!(history.albums().unwrap()[0].name, odd);
     std::fs::remove_file(&file).unwrap();
     let before = std::fs::read_to_string(&argv).unwrap().lines().count();
     let (again, same) = download().await;

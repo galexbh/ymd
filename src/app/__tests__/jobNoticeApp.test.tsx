@@ -27,6 +27,7 @@ const req = (url: string) => ({
   videoPassword: null,
   twofactor: null,
   clip: null,
+  album: null,
   title: null,
   thumbnail: null,
 });

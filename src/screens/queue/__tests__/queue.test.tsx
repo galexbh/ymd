@@ -43,6 +43,7 @@ describe("Cola → Programar inicio", () => {
         videoPassword: null,
         twofactor: null,
         clip: null,
+        album: null,
         title: null,
         thumbnail: null,
       });
@@ -88,6 +89,7 @@ describe("Cola → pausar y reanudar", () => {
           videoPassword: null,
           twofactor: null,
           clip: null,
+          album: null,
           title: `Video ${i}`,
           thumbnail: null,
         });

@@ -5,9 +5,6 @@ import { api } from "../ipc/commands";
 import type { Album, AlbumItemsChange } from "../ipc/types";
 import { useSelection } from "./selection";
 
-/** Characters of a name: `NAME_CHARS` in Rust. */
-export const ALBUM_NAME_CHARS = 60;
-
 interface AlbumsState {
   /** in alphabetical order; null while they have not been asked for */
   albums: Album[] | null;

@@ -34,6 +34,7 @@ const job = (stage: Job["stage"]): Job => ({
   finishedAt: null,
   clip: null,
   notFiled: false,
+  noAlbum: false,
 });
 
 beforeEach(() => {
@@ -93,6 +94,19 @@ describe("announce (a download that is not in the catalog)", () => {
     expect(toast).toMatchObject({ tone: "warning", title, body: "Clip" });
     // the file is there
     expect(toast.actions).toHaveLength(1);
+  });
+
+  it("says once that there was no room for its album", () => {
+    const over = { filepath: "C:\\a.mp4", noAlbum: true, playlistCount: 3 };
+    for (const [stage, before] of [
+      ["downloading", "queued"],
+      ["merging", "downloading"],
+      ["done", "merging"],
+    ] as const) {
+      announce({ ...job(stage), ...over }, { ...job(before), ...over });
+    }
+    const title = "No caben más álbumes: la descarga está en el Catálogo, sin álbum";
+    expect(useToasts.getState().toasts).toMatchObject([{ tone: "warning", title, body: "Clip" }]);
   });
 });
 

@@ -10,13 +10,14 @@ use crate::deps::separator::Separator;
 use crate::deps::transcriber::Transcriber;
 use crate::deps::translator::Translator;
 use crate::deps::Tools;
+use crate::history::albums::Placed;
 use crate::history::History;
 use crate::jobs::{JobEnv, JobManager};
 use crate::karaoke::characters::CharacterEnv;
 use crate::karaoke::{Karaoke, KaraokeEnv};
 use crate::model::{
-    CmdResult, CommandError, EnqueueRequest, Job, JobId, KaraokePrep, PendingJob, Preset,
-    ProbeResult, QueueSchedule, RoomServer, SeparationJob, Settings, SingState, SingVoice,
+    AlbumChoice, CmdResult, CommandError, EnqueueRequest, Job, JobId, KaraokePrep, PendingJob,
+    Preset, ProbeResult, QueueSchedule, RoomServer, SeparationJob, Settings, SingState, SingVoice,
     SoundCheck, TelegramSend, TelegramStatus, TranscriptJob,
 };
 use crate::paths::AppPaths;
@@ -270,11 +271,17 @@ impl JobEnv for Core {
     }
     /// Records history only: the UI decides whether a system notification is worth it
     /// (`src/app/jobNotice.ts`: in the background, with «notifyDownloads» on, bursts grouped).
-    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) -> anyhow::Result<()> {
-        self.history.record(job, preset, file)?;
+    fn saved(
+        &self,
+        job: &Job,
+        preset: &Preset,
+        file: &SavedFile,
+        album: Option<&AlbumChoice>,
+    ) -> anyhow::Result<Placed> {
+        let placed = self.history.record_in(job, preset, file, album)?;
         // The entry of a file that was downloaded again is a new one.
         self.forget_gone();
-        Ok(())
+        Ok(placed)
     }
     fn is_filed(&self, path: &str) -> bool {
         self.history.has_file(path).unwrap_or_else(|e| {

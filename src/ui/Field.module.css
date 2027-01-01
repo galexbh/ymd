@@ -162,16 +162,27 @@
   .select {
     /* the closed field stays as before: .control draws the frame, .chevron the arrow. The
        select covers the whole control (through its padding and border) so the text sits
-       centred and the open list lines up with the field's edges. */
-    display: flex;
-    align-items: center;
+       centred and the open list lines up with the field's edges. The text is in a box of the
+       browser that `text-overflow` does not reach: it is one line of a clamp, and its box is as
+       high as that line so that no other shows. */
+    --h: var(--control-h);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    overflow: clip;
+    overflow-clip-margin: content-box;
+    word-break: break-all;
     align-self: stretch;
     height: auto;
+    padding-block: calc((var(--h) - 1lh) / 2);
     margin-block: -1px;
     margin-inline: calc(-1 * var(--space-4) - 1px);
     padding-inline: calc(var(--space-4) + 1px) var(--space-8);
     border: 0;
     background: transparent;
+  }
+  .largeSelect .select {
+    --h: var(--control-h-lg);
   }
   .select::picker-icon {
     display: none;
@@ -180,6 +191,7 @@
     /* both ways: the list opens upward when there is no room below */
     margin-block: var(--space-1);
     min-width: anchor-size(width);
+    max-width: max(anchor-size(width), 32rem);
     max-height: min(20rem, 50vh);
     padding: var(--space-1);
     overflow-y: auto;
@@ -199,6 +211,9 @@
     border-radius: var(--radius-sm);
     font: inherit;
     font-size: var(--text-md);
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: anywhere;
     cursor: pointer;
   }
   .select option:hover {

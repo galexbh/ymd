@@ -170,7 +170,7 @@ Nothing is set in capitals or tracked out. All sizes follow the user's text scal
 - **Window:** on Windows ymd draws its own minimize, maximize and close buttons; on macOS the native ones sit over the rail; Linux keeps the system title bar. The 3.5rem title strip is the drag area.
 - **Rail:** a floating glass panel, 11.5rem wide. At 1000px and below it folds to 4.125rem: icons only, with labels kept for screen readers.
 - **Screens** fill the width, and the title column absorbs the extra space. No list or table scrolls sideways from 880px to 2560px (`e2e/layout.spec.ts`).
-- **Recibir:** one glass panel holds the counter and, under a line, what was handed over (the video, a batch or an error). The session's downloads follow as cards. The counter drops the link to its own row at 800px of its own width; on windows 700px tall or less the panel compacts so the list stays in view.
+- **Recibir:** one glass panel holds the counter and, under a line, what was handed over (the video, a batch or an error). The session's downloads follow as cards. The counter drops the link to its own row at 800px of its own width; on windows 700px tall or less the panel compacts so the list stays in view. What the person decides for this link (**Álbum**, and then **Tramo** and the one-off options, folded) goes under its facts, and the next link begins without it.
 - **Registro:** filters with their counts, the cards, and a floating bar with the total speed, pause and resume for everything, and the scheduled start.
 - **Add-ons:** a shelf of cards, each with its picture, name, one line and state. The whole card opens a wide dialog with what it does, its facts and its actions. Pictures share one violet ground, so they work in both themes. An add-on that has to be set up (Telegram) does it in that same dialog, one step at a time, and goes on by itself when it can tell that the step is done. If there is more than one way to use it, it asks first: one radio card per way, side by side, with what each gives, what it asks for and its steps.
 - **Catálogo:** each row keeps **Abrir archivo** and **Mostrar en la carpeta** in sight, and everything else in one **⋯** menu. While something works on a file, its X joins them. New actions go in the menu, never as another button. An action may have a second line with what will happen; one that can't be chosen stays in the list with the reason there.
@@ -211,7 +211,7 @@ A 6px track with a violet fill (gray when nothing is moving it) whose width is e
 
 ### Controls
 - **Buttons** are pills: primary (one per view), secondary (translucent, outlined), ghost, and danger only in the confirmation of something irreversible. Inside an error notice the main action is secondary.
-- **Fields and selects** are pills too. In the counter the link field drops its outline, since the panel is its frame; the ring still shows on focus.
+- **Fields and selects** are pills too. In the counter the link field drops its outline, since the panel is its frame; the ring still shows on focus. A select cuts a long choice with an ellipsis, and its open list wraps it.
 - **Segmented control**: a well with one raised pill. Options may carry a count, which is part of their name.
 - **Stepper**: a value between a minus and a plus, in a well (**Tono**). At the end of the range the button is muted and keeps the focus.
 - **Menu**: hangs from a **⋯**, or from any button with a chevron when what it holds is worth a name (**Cantar en línea**). Each action may have a line with what it is for.

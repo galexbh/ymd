@@ -49,6 +49,7 @@ fn req(dir: Option<&str>) -> EnqueueRequest {
         title: None,
         thumbnail: None,
         clip: None,
+        album: None,
     }
 }
 
@@ -215,8 +216,14 @@ impl JobEnv for Bare {
         self.tmp_dir().join("archive.txt")
     }
     fn emit(&self, _job: &Job) {}
-    fn saved(&self, _job: &Job, _preset: &Preset, _file: &SavedFile) -> anyhow::Result<()> {
-        Ok(())
+    fn saved(
+        &self,
+        _job: &Job,
+        _preset: &Preset,
+        _file: &SavedFile,
+        _album: Option<&AlbumChoice>,
+    ) -> anyhow::Result<Placed> {
+        Ok(Placed::Nowhere)
     }
     fn is_filed(&self, _path: &str) -> bool {
         false

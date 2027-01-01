@@ -19,6 +19,7 @@ const req: EnqueueRequest = {
   videoPassword: null,
   twofactor: null,
   clip: null,
+  album: null,
   title: null,
   thumbnail: null,
 };
@@ -46,6 +47,7 @@ const job = (p: Partial<Job>): Job => ({
   finishedAt: null,
   clip: null,
   notFiled: false,
+  noAlbum: false,
   ...p,
 });
 

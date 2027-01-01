@@ -38,9 +38,10 @@
 //! yt-dlp prints into lines, and [`crate::tmp`] looks after the jobs' folders.
 
 use crate::deps::Tools;
+use crate::history::albums::{AlbumName, Placed};
 use crate::model::{
-    CommandError, EnqueueRequest, ErrorCode, Job, JobId, JobStage, MediaKind, PendingJob, Preset,
-    Settings,
+    AlbumChoice, CommandError, EnqueueRequest, ErrorCode, Job, JobId, JobStage, MediaKind,
+    PendingJob, Preset, Settings,
 };
 use crate::settings;
 use crate::tmp::sweep_orphan_tmp;
@@ -80,9 +81,15 @@ pub trait JobEnv: Send + Sync + 'static {
     /// are called with the list held: they must not wait for anything nor call the queue.
     fn emit(&self, job: &Job);
     /// A file is in its final place: record it. Once per file, so a playlist that fails or is
-    /// canceled halfway keeps the ones it saved. An error means that it has no entry. May block
-    /// (SQLite).
-    fn saved(&self, job: &Job, preset: &Preset, file: &SavedFile) -> anyhow::Result<()>;
+    /// canceled halfway keeps the ones it saved. An error means that it has no entry. It goes in
+    /// `album` too, and the answer is what the download goes on with. May block (SQLite).
+    fn saved(
+        &self,
+        job: &Job,
+        preset: &Preset,
+        file: &SavedFile,
+        album: Option<&AlbumChoice>,
+    ) -> anyhow::Result<Placed>;
     /// Whether this file is already recorded: one from an earlier download keeps its name. May
     /// block (SQLite).
     fn is_filed(&self, path: &str) -> bool;
@@ -121,6 +128,7 @@ pub fn pending_of(job: &Job, req: &EnqueueRequest) -> PendingJob {
         created_at: job.created_at.clone(),
         needs_secret: has_secret(req),
         clip: req.clip,
+        album: req.album.clone(),
     }
 }
 
@@ -330,6 +338,9 @@ impl JobManager {
             return Err(cmd_err(ErrorCode::UnsupportedUrl, "empty URL"));
         }
         validate_clip(&req)?;
+        if let Some(AlbumChoice::Name(name)) = &mut req.album {
+            *name = AlbumName::new(name)?.as_str().into();
+        }
         let settings = self.env.settings();
         let preset = settings::preset(&settings, &req.preset_id).ok_or_else(|| {
             cmd_err(
@@ -394,6 +405,7 @@ impl JobManager {
                 finished_at: None,
                 clip: req.clip,
                 not_filed: false,
+                no_album: false,
             };
             let pending = pending_of(&job, &req);
             g.jobs.insert(
@@ -506,6 +518,7 @@ impl JobManager {
                 title: p.title,
                 thumbnail: p.thumbnail,
                 clip: p.clip,
+                album: p.album,
             };
             let resumed = Resumed {
                 id: p.id,

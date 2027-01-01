@@ -116,6 +116,7 @@ mod tests {
             title: None,
             thumbnail: None,
             clip: None,
+            album: None,
         }
     }
 

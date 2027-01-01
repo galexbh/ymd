@@ -499,6 +499,29 @@ pub struct EnqueueRequest {
     /// `playlist_items`.
     #[serde(default)]
     pub clip: Option<Clip>,
+    /// Where what it saves goes, besides the catalog.
+    #[serde(default)]
+    pub album: Option<AlbumChoice>,
+}
+
+/// The album that a download asks for.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AlbumChoice {
+    /// One that is there, by its `Album::id`.
+    Id(i64),
+    /// The one with this name. Its first file makes it if there is none.
+    Name(String),
+}
+
+/// By hand: a name says something of the person, and what is printed can end in a log.
+impl std::fmt::Debug for AlbumChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Id(id) => f.debug_tuple("Id").field(id).finish(),
+            Self::Name(_) => f.write_str("Name([hidden])"),
+        }
+    }
 }
 
 /// By hand so that printing a request never shows its secrets. Naming every field makes a new
@@ -515,6 +538,7 @@ impl std::fmt::Debug for EnqueueRequest {
             title,
             thumbnail,
             clip,
+            album,
         } = self;
         let hidden = |s: &Option<String>| s.as_ref().map(|_| "[hidden]");
         f.debug_struct("EnqueueRequest")
@@ -527,6 +551,7 @@ impl std::fmt::Debug for EnqueueRequest {
             .field("title", title)
             .field("thumbnail", thumbnail)
             .field("clip", clip)
+            .field("album", album)
             .finish()
     }
 }
@@ -750,6 +775,9 @@ pub struct Job {
     /// At least one of its files is on disk, but the catalog could not store it.
     #[serde(default)]
     pub not_filed: bool,
+    /// There was no room for the album it was to make: what it saves is only in the catalog.
+    #[serde(default)]
+    pub no_album: bool,
 }
 
 /// A download that was queued or running when ymd closed (table `pending_jobs`). It keeps the
@@ -774,6 +802,9 @@ pub struct PendingJob {
     /// The time range of the download, kept so a resumed job cuts the same section.
     #[serde(default)]
     pub clip: Option<Clip>,
+    /// Its album: the name only until the first file is noted, and then which one it is.
+    #[serde(default)]
+    pub album: Option<AlbumChoice>,
 }
 
 /// What the UI may ask the system to open. Never a path: the backend looks it up, so the web
@@ -2409,6 +2440,18 @@ mod tests {
         };
         let said = json!({ "items": [], "already": [], "refused": [], "album": 4 });
         assert_eq!(serde_json::to_value(added).unwrap(), said);
+        let request = |album: serde_json::Value| -> EnqueueRequest {
+            let mut request = json!({ "url": "a", "presetId": "b" });
+            request["album"] = album;
+            serde_json::from_value(request).unwrap()
+        };
+        assert_eq!(request(json!(null)).album, None);
+        assert_eq!(request(json!({ "id": 4 })).album, Some(AlbumChoice::Id(4)));
+        let named = request(json!({ "name": "Terapia" }));
+        assert_eq!(named.album, Some(AlbumChoice::Name("Terapia".into())));
+        // It can end in a log.
+        let printed = format!("{named:?} {:?}", request(json!({ "id": 4 })));
+        assert!(!printed.contains("Terapia") && printed.contains("Id(4)"));
         let codes = [
             ErrorCode::AlbumNameInvalid,
             ErrorCode::AlbumNameTaken,
