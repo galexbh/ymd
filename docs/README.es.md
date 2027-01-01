@@ -106,7 +106,7 @@ Algunos videos piden que hayas iniciado sesión. ymd puede usar la de tu navegad
 
 ## Desarrollo
 
-Hacen falta Node 24+, Rust estable y, en Linux, los [prerrequisitos de Tauri 2](https://v2.tauri.app/start/prerequisites/).
+Hacen falta Node 26+, Rust estable y, en Linux, los [prerrequisitos de Tauri 2](https://v2.tauri.app/start/prerequisites/).
 
 ```sh
 corepack enable

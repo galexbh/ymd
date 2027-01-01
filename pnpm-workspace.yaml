@@ -1,2 +1,12 @@
 packages:
   - "extension"
+
+# Exact versions in package.json (no ^ or ~): an upgrade is always a reviewed change.
+saveExact: true
+
+# The only packages that run something of their own when they are installed.
+allowBuilds:
+  esbuild: true
+
+overrides:
+  "css-select@6>domutils": ^4.1.0

@@ -4,6 +4,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Cambios
+
+- **Linux**: ymd necesita ahora Ubuntu 24.04, Debian 13 u otra distribución con glibc 2.39 o más nueva. A cambio, el AppImage trae un WebKit más reciente.
+
 ## [0.24.0] - 2026-12-31
 
 ### Novedades
