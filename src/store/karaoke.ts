@@ -15,31 +15,28 @@ import type {
 } from "../ipc/types";
 import { useDeps, type AddonId } from "./deps";
 import { settleListeners } from "./listen";
-
-type PrepListener = (run: KaraokePrep, prev: KaraokePrep | undefined) => void;
-const listeners = new Set<PrepListener>();
-
-/** Called on every update, after the store has it. Returns the cleanup. */
-export function onPrepChange(fn: PrepListener): () => void {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
+import {
+  isOver,
+  makeRuns,
+  stopWaiting,
+  waitFor,
+  without,
+  type Runs,
+  type WaitingRuns,
+} from "./runs";
 
 /** A line under review. The key follows it while others come and go. */
 export interface EditedLine extends LyricLineEdit {
   key: number;
 }
 
-interface KaraokeState {
+interface KaraokeState extends Runs<KaraokePrep>, WaitingRuns {
   /** newest first; null until they are read */
   songs: KaraokeSong[] | null;
   songsError: CommandError | null;
   /** The album whose songs are shown, for as long as ymd is open; null for all of them. It always has
    * some song. */
   album: number | null;
-  byItem: Record<number, KaraokePrep>;
-  /** runs that go on by themselves once what they need is installed, by catalog entry */
-  waiting: Record<number, string>;
   /** What each one was asked for with. It is in memory only: pasted lyrics are nobody else's. */
   asked: Record<number, KaraokePrepRequest>;
   /** lines that were changed and not saved, by catalog entry */
@@ -68,8 +65,6 @@ interface KaraokeState {
   /** Of several in a row, the last one is what stays. It rejects if that one can't be saved, and the
    * song has again the last one that was. */
   setKey: (song: Keyed, key: number) => Promise<void>;
-  apply: (run: KaraokePrep) => void;
-  load: () => Promise<void>;
 }
 
 type Keyed = Pick<KaraokeSong, "itemId" | "key">;
@@ -124,10 +119,19 @@ function goOn(run: KaraokePrep) {
   }
 }
 
-function without<T>(of: Record<number, T>, itemId: number): Record<number, T> {
-  const { [itemId]: _gone, ...rest } = of;
-  return rest;
-}
+const runs = makeRuns<KaraokePrep>({
+  what: "the songs being prepared",
+  list: () => api.karaokePreps(),
+  onUpdate: (run, prev) => {
+    const { itemId, stage } = run;
+    const { asked, setEdits } = useKaraoke.getState();
+    if (prev && isOver(run)) useKaraoke.setState({ asked: without(asked, itemId) });
+    // Its lines are others now.
+    if (stage === "done") setEdits(itemId, null);
+    goOn(run);
+  },
+});
+export const onPrepChange = runs.onChange;
 
 /** Only the last answer counts. */
 let reads = 0;
@@ -136,7 +140,7 @@ export const useKaraoke = create<KaraokeState>((set, get) => ({
   songs: null,
   songsError: null,
   album: null,
-  byItem: {},
+  ...runs.slice(set, get),
   waiting: {},
   asked: {},
   edits: {},
@@ -168,24 +172,18 @@ export const useKaraoke = create<KaraokeState>((set, get) => ({
     }
   },
 
-  installAndRetry: async (run) => {
-    const { itemId, runId } = run;
-    set({ waiting: { ...get().waiting, [itemId]: runId } });
-    // It may be given up, dismissed, or started again, meanwhile.
-    const wanted = () => get().waiting[itemId] === runId && get().byItem[itemId]?.runId === runId;
-    const request = get().asked[itemId];
-    try {
+  installAndRetry: (run) =>
+    waitFor(run, { set, get }, async (wanted) => {
+      const { itemId, runId } = run;
+      const request = get().asked[itemId];
       const ready = await useDeps
         .getState()
         .installForRun("karaoke", { runId, needs: needsOf(run) }, wanted);
       if (ready && wanted() && request) await get().prepare(request);
-    } finally {
-      if (get().waiting[itemId] === runId) set({ waiting: without(get().waiting, itemId) });
-    }
-  },
+    }),
 
   giveUp: async ({ itemId, runId }) => {
-    set({ waiting: without(get().waiting, itemId) });
+    stopWaiting(itemId, { set, get });
     await useDeps.getState().cancelForRun(runId);
   },
 
@@ -243,32 +241,6 @@ export const useKaraoke = create<KaraokeState>((set, get) => ({
       saving.delete(itemId);
     }
   },
-
-  apply: (run) => {
-    const { itemId } = run;
-    const prev = get().byItem[itemId];
-    if (run.stage === "done" || run.stage === "canceled") {
-      // An old one says nothing about the one that took its place.
-      if (prev?.runId === run.runId) {
-        set({ byItem: without(get().byItem, itemId), asked: without(get().asked, itemId) });
-      }
-      // Its lines are others now.
-      if (run.stage === "done") get().setEdits(itemId, null);
-    } else {
-      set({ byItem: { ...get().byItem, [itemId]: run } });
-    }
-    goOn(run);
-    listeners.forEach((fn) => fn(run, prev?.runId === run.runId ? prev : undefined));
-  },
-
-  load: async () => {
-    try {
-      const runs = await api.karaokePreps();
-      set({ byItem: Object.fromEntries(runs.map((run) => [run.itemId, run])) });
-    } catch (e) {
-      console.error("ymd: could not read the songs being prepared", toCommandError(e).detail);
-    }
-  },
 }));
 
 export async function connectKaraoke(): Promise<() => void> {
@@ -281,7 +253,7 @@ export async function connectKaraoke(): Promise<() => void> {
 }
 
 export function resetKaraokeStore() {
-  listeners.clear();
+  runs.reset();
   agreed.clear();
   saving.clear();
   reads++;

@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { openExternal } from "../../app/native";
+import { openExternal } from "../../ipc/native";
 import type { ErrorCode, TelegramSend } from "../../ipc/types";
 import { chatAddress, useTelegram } from "../../store/telegram";
 import { ErrorNotice } from "../../ui";

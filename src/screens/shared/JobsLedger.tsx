@@ -39,9 +39,9 @@ import {
 import { currentLocale } from "../../i18n";
 import { isActive, isTerminal, pausable, useJobs } from "../../store/jobs";
 import { useSettings } from "../../store/settings";
-import { openItem, showInFolder } from "../../app/native";
+import { openItem, showInFolder } from "../../ipc/native";
 import { useErrorFixes } from "./errorFixes";
-import { formatClipRange } from "../receive/clip";
+import { formatClipRange } from "../../store/clip";
 import { presetName, presetOf } from "./labels";
 import { SeqFigure } from "./SeqFigure";
 import s from "./jobs.module.css";

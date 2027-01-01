@@ -437,6 +437,10 @@ jobs:
           --config '{"build":{"beforeBuildCommand":"pnpm exec vite build && pnpm ext:build"}}'
           -- --locked
 
+      # The drawings of the karaoke come with its add-on, and the mock backend is only for tests.
+      - name: The window has no drawings nor mock data
+        run: node scripts/check-dist.mjs
+
   # The only one that `main` asks for, so the others can change their names. A Mac only runs on
   # `main`, and the audit stays out: a new advisory without a fix must not stop everything.
   ci:

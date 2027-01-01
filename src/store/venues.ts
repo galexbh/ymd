@@ -3,7 +3,7 @@
 // pieces: it has no code, moves like all of them and changes no points. In the code they are venues:
 // `stage` is where they act, whichever it is.
 import patio from "../assets/stage/patio.json";
-import theater from "../assets/stage/props.json";
+import theater from "../assets/stage/theater.json";
 import terrace from "../assets/stage/terrace.json";
 
 import { api } from "../ipc/commands";

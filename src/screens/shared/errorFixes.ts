@@ -1,6 +1,6 @@
 // Every error code maps to a concrete next step the user can take from where they are.
 import { useTranslation } from "react-i18next";
-import { openExternal } from "../../app/native";
+import { openExternal } from "../../ipc/native";
 import type { Browser, ErrorCode } from "../../ipc/types";
 import type { NoticeAction } from "../../ui";
 import { useDeps } from "../../store/deps";
@@ -17,39 +17,87 @@ export type FixKind =
   | "addons"
   | "none";
 
-export function fixKind(code: ErrorCode): FixKind {
-  switch (code) {
-    case "bot_check":
-    case "age_restricted":
-    case "login_required":
-    case "private":
-    case "cookies_decrypt":
-      return "accounts";
-    case "rate_limited":
-      return "openLink";
-    case "ffmpeg_missing":
-    case "js_runtime_missing":
-    case "binary_missing":
-      return "install";
-    case "cookies_locked":
-      return "closeBrowser";
-    case "disk_full":
-    case "permission_denied":
-      return "folders";
-    case "unsupported_url":
-    case "transcribe_failed":
-    case "unknown":
-      return "updateYtdlp";
-    case "telegram_key":
-    case "telegram_busy":
-    case "telegram_api":
-    case "karaoke_missing":
-    case "separator_missing":
-      return "addons";
-    default:
-      return "none";
-  }
-}
+/** Each code, with its own line: one that is new does not compile until its fix is decided here,
+ * even if it is that there is none. */
+const FIXES: Record<ErrorCode, FixKind> = {
+  bot_check: "accounts",
+  rate_limited: "openLink",
+  age_restricted: "accounts",
+  login_required: "accounts",
+  private: "accounts",
+  unavailable: "none",
+  geoblocked: "none",
+  ffmpeg_missing: "install",
+  js_runtime_missing: "install",
+  unsupported_url: "updateYtdlp",
+  network: "none",
+  cookies_locked: "closeBrowser",
+  cookies_decrypt: "accounts",
+  disk_full: "folders",
+  permission_denied: "folders",
+  binary_missing: "install",
+  no_captions: "none",
+  file_changed: "none",
+  folder_not_writable: "none",
+  in_catalog: "none",
+  not_media: "none",
+  file_damaged: "none",
+  file_in_cloud: "none",
+  too_many_files: "none",
+  disk_unreachable: "none",
+  album_name_invalid: "none",
+  album_name_taken: "none",
+  album_gone: "none",
+  too_many_albums: "none",
+  transcriber_missing: "none",
+  language_unsupported: "none",
+  no_speech: "none",
+  transcribe_failed: "updateYtdlp",
+  translator_missing: "none",
+  translate_failed: "none",
+  same_language: "none",
+  video_failed: "none",
+  separator_missing: "addons",
+  separate_failed: "none",
+  no_audio: "none",
+  karaoke_missing: "addons",
+  karaoke_failed: "none",
+  no_lyrics: "none",
+  no_voice: "none",
+  lyrics_too_long: "none",
+  song_damaged: "none",
+  microphone_failed: "none",
+  microphone_blocked: "none",
+  speakers_failed: "none",
+  delay_unheard: "none",
+  song_too_long: "none",
+  gallery_unreachable: "none",
+  gallery_untrusted: "none",
+  character_failed: "none",
+  venue_failed: "none",
+  room_invitation: "none",
+  room_not_found: "none",
+  room_unreachable: "none",
+  room_limit: "none",
+  room_server_missing: "none",
+  room_other_version: "none",
+  telegram_key: "addons",
+  telegram_busy: "addons",
+  telegram_blocked: "none",
+  telegram_too_large: "none",
+  telegram_api: "addons",
+  telegram_unreachable: "none",
+  telegram_failed: "none",
+  cloudflare_denied: "none",
+  cloudflare_permission: "none",
+  cloudflare_unreachable: "none",
+  cloudflare_email: "none",
+  cloudflare_name_taken: "none",
+  cloudflare_failed: "none",
+  unknown: "updateYtdlp",
+};
+
+export const fixKind = (code: ErrorCode): FixKind => FIXES[code];
 
 export const BROWSER_NAMES: Record<Browser, string> = {
   brave: "Brave",
@@ -136,7 +184,7 @@ export function useErrorFixes() {
       case "addons":
         out.push({ label: t("fix.addons"), primary: true, onClick: () => navigate("addons") });
         break;
-      default:
+      case "none":
         break;
     }
     if (retry) out.push({ label: t("common.retry"), primary: out.length === 0, onClick: retry });

@@ -24,7 +24,7 @@ import {
   formatDate,
 } from "../../ui";
 import { currentLocale } from "../../i18n";
-import { openExternal, osPlatform } from "../../app/native";
+import { openExternal, osPlatform } from "../../ipc/native";
 import { useSettings } from "../../store/settings";
 import { BROWSER_NAMES } from "../shared/errorFixes";
 import screen from "../shared/screen.module.css";

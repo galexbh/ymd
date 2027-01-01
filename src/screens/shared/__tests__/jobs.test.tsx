@@ -2,7 +2,7 @@
 import { act } from "react";
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import * as native from "../../../app/native";
+import * as native from "../../../ipc/native";
 import { renderApp } from "../../../app/__tests__/harness";
 import { api } from "../../../ipc/commands";
 import type { Job, JobStage } from "../../../ipc/types";

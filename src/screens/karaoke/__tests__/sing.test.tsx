@@ -119,6 +119,15 @@ describe("Cantar", () => {
     expect(later).toBeDisabled();
   });
 
+  it("space pauses from the volume", async () => {
+    await start();
+    await wait(6000);
+    act(() => screen.getByRole("slider", { name: "Música" }).focus());
+    key(" ");
+    await wait(50);
+    expect(phase()).toBe("paused");
+  });
+
   it("Space stops it and goes on after counting, and what was sung stays", async () => {
     const { did } = await start();
     await wait(6000);

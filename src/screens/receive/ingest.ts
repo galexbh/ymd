@@ -1,7 +1,7 @@
 // "Descargar": probe if needed, resolve the destination, file the job, clear the counter.
 import { toCommandError } from "../../ipc/commands";
 import type { MediaKind, Preset, Settings } from "../../ipc/types";
-import { pickFolder } from "../../app/native";
+import { pickFolder } from "../../ipc/native";
 import i18n from "../../i18n";
 import { useJobs } from "../../store/jobs";
 import { ownedVideo, useReceive } from "../../store/receive";

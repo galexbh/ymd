@@ -12,7 +12,7 @@ import {
   Thumb,
   formatFiledDate,
 } from "../../ui";
-import { openItem, showInFolder } from "../../app/native";
+import { openItem, showInFolder } from "../../ipc/native";
 import { currentLocale } from "../../i18n";
 import { api } from "../../ipc/commands";
 import { useJobs } from "../../store/jobs";
@@ -20,7 +20,7 @@ import { clipAvailable, ownedVideo, useReceive } from "../../store/receive";
 import { useSettings } from "../../store/settings";
 import { historyPresetName, presetName } from "../shared/labels";
 import { SeqFigure } from "../shared/SeqFigure";
-import { formatClipRange, formatClock, validateClip } from "./clip";
+import { formatClipRange, formatClock, validateClip } from "../../store/clip";
 import { activePreset, destinationFor } from "./ingest";
 import { AlbumSelect } from "./AlbumSelect";
 import { PlaylistPicker } from "./PlaylistPicker";

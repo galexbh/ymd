@@ -1,6 +1,6 @@
 // «Tramo»: the time range of a single video typed as clock times ("90", "1:30", "1:02:03").
 // Pure: parsing, formatting and validation; the store turns a valid range into `Clip`.
-import type { Clip } from "../../ipc/types";
+import type { Clip } from "../ipc/types";
 
 export type ClipErrorKey =
   | "receive.clip.errorFormat"
