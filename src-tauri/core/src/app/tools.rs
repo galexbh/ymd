@@ -87,7 +87,7 @@ impl App {
             DepId::Translator => (transcripts.needs_translator(), TRANSLATOR_BUSY),
             DepId::Separator => (separator(), SEPARATOR_BUSY),
             DepId::Karaoke => (sung(), KARAOKE_BUSY),
-            // What is running keeps the file it began with (`deps::manager`).
+            // What is running keeps the file it began with (`deps::files`).
             DepId::Ffmpeg | DepId::Node | DepId::Aria2c | DepId::Atomicparsley => return Ok(()),
         };
         if needed {
