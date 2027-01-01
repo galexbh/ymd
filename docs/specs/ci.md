@@ -1,0 +1,41 @@
+# El CI y los tiempos de compilación
+
+Qué tiene que tardar cada parte, cómo se reparte y qué se midió antes de decidirlo. Las reglas de los repositorios están en [`repositorios.md`](repositorios.md).
+
+Ninguna prueba se quita para ir más rápido.
+
+## Requisitos
+
+| #   | Requisito                                                                                                                                                       | Cómo se comprueba                                                              |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| C1  | El CI de un PR tarda 6,5 min o menos                                                                                                                            | La mediana de cinco ejecuciones                                                |
+| C2  | La ventana se revisa en trabajos a la vez: revisión y compilación, pruebas con cobertura, y navegador en tres partes                                            | Las tres partes suman las pruebas de `pnpm e2e --list`                         |
+| C3  | Las capturas se comparan, en Windows, con las de `e2e/__screenshots__/win32`. Los demás sistemas hacen las mismas pruebas sin comparar, porque su letra es otra | Un color cambiado hace fallar `snapshots`. Una captura sin referencia, también |
+| C5  | El formato de Rust se revisa una sola vez, en Linux                                                                                                             | Un archivo mal formateado hace fallar el trabajo                               |
+| C7  | Las cachés caben en los 10 GB de GitHub: las que se sustituyen se borran cuando `main` guarda las nuevas                                                        | El tamaño total después de una versión                                         |
+| C10 | Publicar Windows no pasa de 12 min                                                                                                                              | `release.yml`                                                                  |
+
+Un PR no revisa lo que no toca, y `main` lo revisa todo menos la extensión, que casi nunca cambia: también ahí corre solo si cambia ella o algo que usa.
+
+## Lo que se midió
+
+En las máquinas de GitHub, el 1 de enero de 2027. Las pruebas de Rust en Windows:
+
+| Cómo                                                                 | Ejecutar las pruebas |
+| -------------------------------------------------------------------- | -------------------: |
+| `cargo test`, como estaba: 4 a la vez                                |                249 s |
+| 8 a la vez                                                           |                219 s |
+| 16 a la vez                                                          |                256 s |
+| `cargo-nextest`, 8 a la vez                                          |                215 s |
+| La carpeta temporal en el disco rápido, 4 a la vez                   |                214 s |
+| **La carpeta temporal en el disco rápido, 8 a la vez**               |            **148 s** |
+| La carpeta temporal en el disco rápido y `cargo-nextest`, 8 a la vez |                104 s |
+
+Con eso y los trabajos a la vez, el PR que lo cambió todo pasó de unos 12 minutos a 5,4, sin contar lo que se espera por una máquina. Lo que más tarda ahora es Rust en Windows, 312 s. GitHub da 20 máquinas a la vez a toda la organización: con varios PR abiertos a la vez, los últimos trabajos esperan.
+
+Lo que frenaba era el disco del sistema. Lo que se decidió no usar:
+
+- **`cargo-nextest`.** Sobre lo elegido baja otros 44 s, que no cambian lo que se espera por un PR. A cambio es una herramienta más, y las pruebas que comparten una carpeta por archivo tendrían que dejar de hacerlo.
+- **`rust-lld`** para enlazar en Windows. Volver a enlazar las pruebas baja de 61 a 55 s en GitHub, y en una PC de 16 hilos se queda dentro de la variación de una medida a otra.
+- **Cuatro navegadores a la vez.** El escenario de Karaoke se dibuja sin tarjeta gráfica: con cuatro, las pruebas se pasan de su tiempo, y no acaban antes que con dos.
+- **Máquinas de pago y cachés de terceros.** Cuestan, o son alguien más en quien confiar.
