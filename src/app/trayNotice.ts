@@ -3,7 +3,7 @@
 import i18n from "../i18n";
 import { events } from "../ipc/events";
 import { useSettings } from "../store/settings";
-import { osPlatform, type OsPlatform } from "./native";
+import { osPlatform, type OsPlatform } from "../ipc/native";
 import { notifySystem } from "./updateNotice";
 
 export interface TrayNoticeDeps {

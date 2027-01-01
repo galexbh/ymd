@@ -2,7 +2,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ClipboardPaste, DoorOpen } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
-import { readClipboardText } from "../../../../app/native";
+import { readClipboardText } from "../../../../ipc/native";
 import { useNav } from "../../../../store/nav";
 import { placeOf, useRooms } from "../../../../store/rooms";
 import { ownerOf, useRoomStage } from "../../../../store/roomStage";

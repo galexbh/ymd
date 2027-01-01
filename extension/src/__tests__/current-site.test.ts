@@ -38,7 +38,7 @@ describe("siteToOffer", () => {
   });
 
   it("uses the same provider list as the app", () => {
-    const app = readFileSync(resolve(EXTENSION_DIR, "../src/app/clipboardLink.ts"), "utf8");
+    const app = readFileSync(resolve(EXTENSION_DIR, "../src/store/clipboardLink.ts"), "utf8");
     expect(app).toContain('from "../shared/providers"');
     expect(PROVIDERS.length).toBeGreaterThan(10);
   });

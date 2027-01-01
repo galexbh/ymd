@@ -5,10 +5,10 @@
 // setting allows it, and its text is never stored, logged or sent anywhere. The only thing
 // kept, in memory, is the last URL offered and the last one dismissed, so nothing repeats.
 import { create } from "zustand";
-import { classify } from "../app/clipboardLink";
+import { classify } from "./clipboardLink";
 import { api } from "../ipc/commands";
 import { events } from "../ipc/events";
-import { readClipboardText } from "../app/native";
+import { readClipboardText } from "../ipc/native";
 import { useJobs } from "./jobs";
 import { useNav } from "./nav";
 import { useReceive } from "./receive";

@@ -3,8 +3,8 @@
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { api } from "../ipc/commands";
-import type { OpenTarget } from "../ipc/types";
+import { api } from "./commands";
+import type { OpenTarget } from "./types";
 
 export type OsPlatform = "windows" | "macos" | "linux" | "other";
 

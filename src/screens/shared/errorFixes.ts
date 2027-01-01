@@ -1,6 +1,6 @@
 // Every error code maps to a concrete next step the user can take from where they are.
 import { useTranslation } from "react-i18next";
-import { openExternal } from "../../app/native";
+import { openExternal } from "../../ipc/native";
 import type { Browser, ErrorCode } from "../../ipc/types";
 import type { NoticeAction } from "../../ui";
 import { useDeps } from "../../store/deps";

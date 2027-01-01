@@ -4,7 +4,7 @@ import type { TranscriptJob } from "../ipc/types";
 import { useHistory } from "../store/history";
 import { onTranscriptChange, useTranscripts } from "../store/transcripts";
 import type { NoticeAction } from "../ui";
-import { openItem } from "./native";
+import { openItem } from "../ipc/native";
 import { onCatalog, tellRun, type RunNotice } from "./runNotice";
 
 /** The original is saved, and only its translation is missing. */

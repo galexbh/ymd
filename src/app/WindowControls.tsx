@@ -5,7 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Minus, Square, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../ui";
-import { hasTauriBridge, osPlatform } from "./native";
+import { hasTauriBridge, osPlatform } from "../ipc/native";
 import s from "./shell.module.css";
 
 /** A resize fires on every frame of a drag; ask once it settles. */

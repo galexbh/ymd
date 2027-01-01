@@ -14,7 +14,7 @@ import {
   useToasts,
 } from "../../ui";
 import { inTauri, useAppUpdate } from "../../store/appUpdate";
-import { openExternal, openItem, osPlatform, showInFolder } from "../../app/native";
+import { openExternal, openItem, osPlatform, showInFolder } from "../../ipc/native";
 import { useDeps } from "../../store/deps";
 import { useSettings } from "../../store/settings";
 import screen from "../shared/screen.module.css";

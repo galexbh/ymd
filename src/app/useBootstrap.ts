@@ -18,7 +18,7 @@ import { connectTelegram } from "../store/telegram";
 import { connectTranscripts } from "../store/transcripts";
 import { connectJobNotice } from "./jobNotice";
 import { connectKaraokeNotice } from "./karaokeNotice";
-import { showInFolder } from "./native";
+import { showInFolder } from "../ipc/native";
 import { connectRoomNotice } from "./roomNotice";
 import { connectSeparationNotice } from "./separationNotice";
 import { connectTelegramNotice } from "./telegramNotice";

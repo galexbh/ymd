@@ -84,7 +84,7 @@ import {
   type MenuItem,
 } from "../../ui";
 import { currentLocale } from "../../i18n";
-import { openItem, showInFolder } from "../../app/native";
+import { openItem, showInFolder } from "../../ipc/native";
 import { api, toCommandError } from "../../ipc/commands";
 import { useAlbums } from "../../store/albums";
 import { PAGE_SIZE, useHistory } from "../../store/history";

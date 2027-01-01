@@ -3,7 +3,7 @@ import { FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ClipboardWatch } from "../../ipc/types";
 import { Button, Figure, SegmentedControl, Section, Switch, TextField } from "../../ui";
-import { pickFolder } from "../../app/native";
+import { pickFolder } from "../../ipc/native";
 import { depById, isPresent, useDeps } from "../../store/deps";
 import { useSettings } from "../../store/settings";
 import { renderTemplate, templateHasExt } from "./template";
