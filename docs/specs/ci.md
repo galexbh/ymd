@@ -31,6 +31,8 @@ En las máquinas de GitHub, el 1 de enero de 2027. Las pruebas de Rust en Window
 | **La carpeta temporal en el disco rápido, 8 a la vez**               |            **148 s** |
 | La carpeta temporal en el disco rápido y `cargo-nextest`, 8 a la vez |                104 s |
 
+Con eso y los trabajos a la vez, el PR que lo cambió todo pasó de unos 12 minutos a 5,4, sin contar lo que se espera por una máquina. Lo que más tarda ahora es Rust en Windows, 312 s. GitHub da 20 máquinas a la vez a toda la organización: con varios PR abiertos a la vez, los últimos trabajos esperan.
+
 Lo que frenaba era el disco del sistema. Lo que se decidió no usar:
 
 - **`cargo-nextest`.** Sobre lo elegido baja otros 44 s, que no cambian lo que se espera por un PR. A cambio es una herramienta más, y las pruebas que comparten una carpeta por archivo tendrían que dejar de hacerlo.
