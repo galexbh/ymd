@@ -1,16 +1,15 @@
 //! Site credentials in the OS keychain (Credential Manager / Keychain / Secret Service). Owner: C.
 //! An index of extractor+username (no secrets) is kept so the UI can list accounts.
 //!
-//! One keychain entry per account: service [`SERVICE`], user = netrc machine / extractor key
-//! (lower-cased), secret = `{"username": …, "password": …}` so a single lookup returns both.
+//! One entry of the [`Vault`] per account: its name is the netrc machine / extractor key
+//! (lower-cased), and its secret = `{"username": …, "password": …}` so a single lookup returns both.
 
+use super::vault::Vault;
 use crate::model::SiteCredential;
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::sync::Mutex;
-
-pub const SERVICE: &str = "ymd";
+use std::sync::{Arc, Mutex};
 
 /// Abstraction so tests never touch the real keychain.
 pub trait SecretStore: Send + Sync {
@@ -29,6 +28,8 @@ pub fn normalize_key(extractor: &str) -> anyhow::Result<String> {
         && key
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+    // It shares the keychain with what the cookies are sealed with.
+    let valid = valid && key != super::jar::KEY_ENTRY;
     anyhow::ensure!(valid, "invalid site key {extractor:?}");
     Ok(key)
 }
@@ -45,8 +46,9 @@ struct Secret {
     password: String,
 }
 
-/// Real store backed by the `keyring` crate; `index_file` holds the non-secret listing.
+/// Real store: the passwords are in `vault`, and `index_file` holds the non-secret listing.
 pub struct OsKeychain {
+    pub vault: Arc<dyn Vault>,
     pub index_file: std::path::PathBuf,
 }
 
@@ -86,10 +88,6 @@ fn write_index(file: &Path, mut list: Vec<SiteCredential>) -> anyhow::Result<()>
 }
 
 impl OsKeychain {
-    fn entry(key: &str) -> anyhow::Result<keyring::Entry> {
-        keyring::Entry::new(SERVICE, key).context("opening keychain entry")
-    }
-
     /// Changes the keychain (`secret`) and then the listing (`f`). The listing is read before
     /// either: when that fails nothing changes, so no password is left without its row.
     fn change(
@@ -108,15 +106,12 @@ impl OsKeychain {
 impl SecretStore for OsKeychain {
     fn get(&self, extractor: &str) -> anyhow::Result<Option<(String, String)>> {
         let key = normalize_key(extractor)?;
-        match Self::entry(&key)?.get_password() {
-            Ok(raw) => {
-                let s: Secret =
-                    serde_json::from_str(&raw).context("keychain entry is not in ymd's format")?;
-                Ok(Some((s.username, s.password)))
-            }
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(e).context("reading keychain"),
-        }
+        let Some(raw) = self.vault.get(&key)? else {
+            return Ok(None);
+        };
+        let s: Secret =
+            serde_json::from_str(&raw).context("keychain entry is not in ymd's format")?;
+        Ok(Some((s.username, s.password)))
     }
 
     fn set(&self, extractor: &str, username: &str, password: &str) -> anyhow::Result<()> {
@@ -126,11 +121,7 @@ impl SecretStore for OsKeychain {
             username: username.to_string(),
             password: password.to_string(),
         })?;
-        let write = || {
-            Self::entry(&key)?
-                .set_password(&secret)
-                .context("writing keychain")
-        };
+        let write = || self.vault.set(&key, &secret);
         self.change(write, |list| {
             list.retain(|c| c.extractor != key);
             list.push(SiteCredential {
@@ -142,10 +133,7 @@ impl SecretStore for OsKeychain {
 
     fn delete(&self, extractor: &str) -> anyhow::Result<()> {
         let key = normalize_key(extractor)?;
-        let forget = || match Self::entry(&key)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(e).context("deleting from keychain"),
-        };
+        let forget = || self.vault.delete(&key);
         self.change(forget, |list| list.retain(|c| c.extractor != key))
     }
 
@@ -199,6 +187,7 @@ impl SecretStore for MemoryStore {
 
 #[cfg(test)]
 mod tests {
+    use super::super::vault::{MemoryVault, SystemVault};
     use super::*;
 
     #[test]
@@ -209,6 +198,7 @@ mod tests {
         assert!(normalize_key("-x").is_err());
         assert!(normalize_key("a b").is_err());
         assert!(normalize_key("a&b").is_err());
+        assert!(normalize_key("Cookie-Jar-Key").is_err());
     }
 
     #[test]
@@ -264,13 +254,18 @@ mod tests {
         }
     }
 
+    fn in_memory(dir: &Path) -> OsKeychain {
+        OsKeychain {
+            vault: Arc::new(MemoryVault::default()),
+            index_file: dir.join("accounts.json"),
+        }
+    }
+
     #[test]
     fn unreadable_index_stops_the_change_before_the_keychain() {
         let dir = tempfile::tempdir().unwrap();
         // Reading a folder fails with something other than "not found".
-        let store = OsKeychain {
-            index_file: dir.path().join("accounts.json"),
-        };
+        let store = in_memory(dir.path());
         std::fs::create_dir(&store.index_file).unwrap();
         let mut touched = false;
         let change = store.change(
@@ -288,9 +283,7 @@ mod tests {
     #[test]
     fn damaged_index_is_set_aside_not_overwritten() {
         let dir = tempfile::tempdir().unwrap();
-        let store = OsKeychain {
-            index_file: dir.path().join("accounts.json"),
-        };
+        let store = in_memory(dir.path());
         std::fs::write(&store.index_file, "[{\"extractor\":\"dropout\",").unwrap();
         store
             .change(|| Ok(()), |list| list.push(account("vimeo")))
@@ -310,9 +303,7 @@ mod tests {
     #[test]
     fn failed_keychain_write_leaves_the_index_alone() {
         let dir = tempfile::tempdir().unwrap();
-        let store = OsKeychain {
-            index_file: dir.path().join("accounts.json"),
-        };
+        let store = in_memory(dir.path());
         store
             .change(|| Ok(()), |list| list.push(account("dropout")))
             .unwrap();
@@ -327,6 +318,7 @@ mod tests {
     fn os_keychain_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let store = OsKeychain {
+            vault: Arc::new(SystemVault::default()),
             index_file: dir.path().join("accounts.json"),
         };
         let key = format!("ymd-test-{}", uuid::Uuid::new_v4().simple());

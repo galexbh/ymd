@@ -12,6 +12,7 @@
 //!
 //! File format: `YMDJAR1\n` ‖ 12-byte nonce ‖ ciphertext+tag, with a fixed associated-data label.
 
+use super::vault::Vault;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use std::sync::{Mutex, PoisonError};
@@ -20,9 +21,9 @@ use std::time::Instant;
 const MAGIC: &[u8] = b"YMDJAR1\n";
 const AAD: &[u8] = b"ymd cookies.txt v1";
 const NONCE_LEN: usize = 12;
-/// Keychain entry (service `ymd`) holding the hex key.
-#[cfg_attr(any(test, feature = "test-support"), allow(dead_code))]
-const KEY_ENTRY: &str = "cookie-jar-key";
+/// Keychain entry holding the hex key. No account can take it
+/// ([`super::keychain::normalize_key`]).
+pub(super) const KEY_ENTRY: &str = "cookie-jar-key";
 
 pub type JarKey = [u8; 32];
 
@@ -99,47 +100,40 @@ fn parse_hex_key(hex_key: &str) -> Option<JarKey> {
 
 /// The key to use after writing `written`: the one the keychain holds now when it reads back
 /// as a valid key (another process may have stored its own meanwhile), else `written`.
-#[cfg_attr(any(test, feature = "test-support"), allow(dead_code))]
 fn settle_key(written: JarKey, read_back: Option<&str>) -> JarKey {
     read_back.and_then(parse_hex_key).unwrap_or(written)
 }
 
-#[cfg_attr(any(test, feature = "test-support"), allow(dead_code))]
 fn new_key() -> anyhow::Result<JarKey> {
     let mut k = [0u8; 32];
     getrandom::fill(&mut k).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
     Ok(k)
 }
 
-/// The keychain key, created on first use. `None` when the keychain can't be used.
-#[cfg_attr(any(test, feature = "test-support"), allow(dead_code))]
-fn keychain_key() -> Option<JarKey> {
-    let entry = match keyring::Entry::new(super::keychain::SERVICE, KEY_ENTRY) {
-        Ok(e) => e,
-        Err(e) => {
-            log::warn!("cookie jar: keychain unavailable, storing cookies unencrypted: {e}");
-            return None;
-        }
-    };
-    match entry.get_password() {
-        Ok(hex_key) => match parse_hex_key(&hex_key) {
+/// The key there is in `vault`, created on first use. `None` when the keychain can't be used.
+pub fn key_in(vault: &dyn Vault) -> Option<JarKey> {
+    match vault.get(KEY_ENTRY) {
+        Ok(Some(hex_key)) => match parse_hex_key(&hex_key) {
             Some(k) => return Some(k),
             None => log::warn!("cookie jar: keychain key is malformed; creating a new one"),
         },
-        Err(keyring::Error::NoEntry) => {}
+        Ok(None) => {}
         Err(e) => {
-            log::warn!("cookie jar: keychain unavailable, storing cookies unencrypted: {e}");
+            log::warn!("cookie jar: keychain unavailable, storing cookies unencrypted: {e:#}");
             return None;
         }
     }
     let key = new_key().ok()?;
-    match entry.set_password(&hex::encode(key)) {
+    match vault.set(KEY_ENTRY, &hex::encode(key)) {
         // Two first runs (the app and a native host, or two hosts) can race to create the key:
         // whichever write landed last is the key everyone uses, so read it back.
-        Ok(()) => Some(settle_key(key, entry.get_password().ok().as_deref())),
+        Ok(()) => Some(settle_key(
+            key,
+            vault.get(KEY_ENTRY).ok().flatten().as_deref(),
+        )),
         Err(e) => {
             log::warn!(
-                "cookie jar: cannot save a key in the keychain, storing cookies unencrypted: {e}"
+                "cookie jar: cannot save a key in the keychain, storing cookies unencrypted: {e:#}"
             );
             None
         }
@@ -189,13 +183,14 @@ pub fn key() -> Option<JarKey> {
         }
         #[cfg(not(any(test, feature = "test-support")))]
         {
-            keychain_key()
+            key_in(&super::vault::SystemVault::default())
         }
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::vault::MemoryVault;
     use super::*;
 
     const K: JarKey = [7u8; 32];
@@ -264,6 +259,37 @@ mod tests {
         assert_eq!(settle_key(mine, Some(&hex::encode(mine))), mine);
         assert_eq!(settle_key(mine, Some("garbage")), mine);
         assert_eq!(settle_key(mine, None), mine);
+    }
+
+    #[test]
+    fn the_key_is_made_once_and_kept() {
+        let vault = MemoryVault::default();
+        let key = key_in(&vault).unwrap();
+        assert_eq!(vault.has(KEY_ENTRY).unwrap(), hex::encode(key));
+        assert_eq!(key_in(&vault), Some(key));
+    }
+
+    /// What was sealed with the one before cannot be read, and the next sync seals it again.
+    #[test]
+    fn a_malformed_key_is_made_again() {
+        let vault = MemoryVault::default();
+        for malformed in ["", "abcd", &"z".repeat(64), &"0".repeat(66)] {
+            vault.set(KEY_ENTRY, malformed).unwrap();
+            let key = key_in(&vault).unwrap();
+            assert_eq!(vault.has(KEY_ENTRY).unwrap(), hex::encode(key));
+            assert_eq!(key_in(&vault), Some(key));
+        }
+    }
+
+    /// Another one would leave the cookies there are without the key that opens them.
+    #[test]
+    fn a_locked_keychain_gives_no_key_and_keeps_its_own() {
+        let vault = MemoryVault::default();
+        let key = key_in(&vault).unwrap();
+        vault.lock(true);
+        assert_eq!(key_in(&vault), None);
+        vault.lock(false);
+        assert_eq!(key_in(&vault), Some(key));
     }
 
     #[test]

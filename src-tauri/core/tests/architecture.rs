@@ -23,6 +23,80 @@ const LAYERS: [&[&str]; 6] = [
     &["app"],
 ];
 
+/// Something outside ymd: how the code names it, and the only files that may.
+struct Outside {
+    what: &'static str,
+    names: &'static [&'static str],
+    files: &'static [&'static str],
+}
+
+/// Everybody else asks these files, or an interface that the tests replace. Before adding one here,
+/// see whether one of them does it already.
+const OUTSIDE: [Outside; 4] = [
+    Outside {
+        what: "the network",
+        names: &["reqwest", "tokio_tungstenite", "grammers_mtsender", "net"],
+        files: &[
+            "deps/download.rs",
+            "deps/github.rs",
+            "deps/manager.rs",
+            "deps/nodejs.rs",
+            "karaoke/lrclib.rs",
+            "karaoke/skins/fetch.rs",
+            "karaoke/venues.rs",
+            "karaoke/venues/gallery.rs",
+            "rooms/cloud/api.rs",
+            "rooms/cloud/door.rs",
+            "rooms/link.rs",
+            "telegram/api.rs",
+            "telegram/direct.rs",
+        ],
+    },
+    Outside {
+        what: "other programs",
+        // Also what `crate::process` offers.
+        names: &["process"],
+        files: &[
+            "addon/media.rs",
+            "addon/program.rs",
+            "auth/browsers.rs",
+            "auth/cookies.rs",
+            "auth/default_browser.rs",
+            "auth/extension.rs",
+            "deps/files.rs",
+            "deps/version.rs",
+            "jobs/run.rs",
+            "karaoke/check.rs",
+            "karaoke/devices.rs",
+            "karaoke/engine.rs",
+            "karaoke/hear.rs",
+            "karaoke/sing.rs",
+            "karaoke/skins/program.rs",
+            "karaoke/talk.rs",
+            "open_url.rs",
+            "process/appimage.rs",
+            "process/job.rs",
+            "process/mod.rs",
+            "process/run.rs",
+            "separate/engine.rs",
+            "transcribe/captions.rs",
+            "transcribe/engine.rs",
+            "transcribe/translate.rs",
+            "ytdlp/probe.rs",
+        ],
+    },
+    Outside {
+        what: "SQLite",
+        names: &["rusqlite"],
+        files: &["history.rs", "history/albums.rs", "history/songs.rs"],
+    },
+    Outside {
+        what: "the keychain",
+        names: &["keyring", "keyring_core"],
+        files: &["auth/vault.rs"],
+    },
+];
+
 fn layer(module: &str) -> usize {
     let found = LAYERS.iter().position(|layer| layer.contains(&module));
     found.unwrap_or_else(|| panic!("`{module}` is in no layer: add it to LAYERS"))
@@ -98,6 +172,15 @@ fn named(code: &str) -> Vec<(usize, &str)> {
     // The rest are types and functions of the root.
     modules.retain(|(_, m)| m.starts_with(|c: char| c.is_ascii_lowercase()));
     modules
+}
+
+/// Whether `code` uses something of `name`: `name::a`, also after another path, or `name as b`.
+fn uses_of(code: &str, name: &str) -> bool {
+    let in_a_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    code.match_indices(name).any(|(at, _)| {
+        let after = &code[at + name.len()..];
+        !code[..at].ends_with(in_a_word) && (after.starts_with("::") || after.starts_with(" as "))
+    })
 }
 
 /// Who uses whom, with one place where it does.
@@ -182,6 +265,36 @@ fn the_core_knows_no_window() {
     assert!(!manifest.contains("tauri"), "{manifest}");
 }
 
+/// A new file that opens a connection, a program, a database or the keychain is a decision, not an
+/// accident. And the lists say what there is: who stops doing it leaves them.
+#[test]
+fn only_adapters_reach_outside() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    sources(&src, &mut files);
+    let code = files.iter().map(|file| {
+        let inside = file.strip_prefix(&src).unwrap().iter();
+        let inside: Vec<_> = inside.map(|part| part.to_string_lossy()).collect();
+        (
+            inside.join("/"),
+            code(&std::fs::read_to_string(file).unwrap()),
+        )
+    });
+    let code: BTreeMap<String, String> = code.collect();
+    let mut wrong = Vec::new();
+    for Outside { what, names, files } in OUTSIDE {
+        let reach = |code: &String| names.iter().any(|name| uses_of(code, name));
+        let found = code.iter().filter(|(_, code)| reach(code));
+        let found: BTreeSet<&str> = found.map(|(file, _)| file.as_str()).collect();
+        let listed = BTreeSet::from_iter(files.iter().copied());
+        let new = found.difference(&listed);
+        wrong.extend(new.map(|file| format!("{file} reaches {what}, and is not in OUTSIDE")));
+        let gone = listed.difference(&found);
+        wrong.extend(gone.map(|file| format!("{file} does not reach {what} any more")));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// FFmpeg guesses what a file is, and a list of other files makes it open them. `addon::media::source`
 /// says what a downloaded one may be, and `-f` what one of ymd's own is.
 #[test]
@@ -203,6 +316,25 @@ fn every_read_says_what_it_takes() {
         }
     }
     assert!(reads > 0, "the arguments are written in another way now");
+}
+
+#[test]
+fn it_sees_what_reaches_outside() {
+    for code in [
+        "use std::process::Command;",
+        "use crate::process;\nfn a() { process::command(a) }",
+        "use crate::{paths, process::run};",
+        "use std::process as programs;",
+    ] {
+        assert!(uses_of(code, "process"), "{code}");
+    }
+    for code in [
+        "fn process(a: u8) {}",
+        "use crate::post_process::a;",
+        "processes::a()",
+    ] {
+        assert!(!uses_of(code, "process"), "{code}");
+    }
 }
 
 #[test]

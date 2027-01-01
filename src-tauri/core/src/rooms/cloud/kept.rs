@@ -7,6 +7,10 @@
 use base64::prelude::{Engine as _, BASE64_URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 
+/// What it is called in the keychain ([`crate::auth::vault`]). It can't be that of an account, which
+/// has no spaces (`auth::keychain::normalize_key`).
+pub const ENTRY: &str = "room server";
+
 /// The end of every address of the free plan.
 const WORKERS: &str = ".workers.dev";
 /// Bytes of what nobody may guess.
@@ -119,68 +123,6 @@ pub(super) fn is_account(id: &str) -> bool {
     (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-/// Where it outlives ymd. Faked in tests, which never touch the real keychain. May block: the
-/// person can be asked to unlock it.
-pub trait ServerStore: Send + Sync {
-    fn get(&self) -> anyhow::Result<Option<String>>;
-    fn set(&self, server: &str) -> anyhow::Result<()>;
-    fn delete(&self) -> anyhow::Result<()>;
-}
-
-/// The keychain of the system.
-pub struct SystemStore;
-
-#[cfg(not(any(test, feature = "test-support")))]
-impl SystemStore {
-    /// It can't be that of an account, which has no spaces (`auth::keychain::normalize_key`).
-    const ENTRY: &str = "room server";
-
-    fn entry() -> anyhow::Result<keyring::Entry> {
-        use anyhow::Context;
-        keyring::Entry::new(crate::auth::keychain::SERVICE, Self::ENTRY)
-            .context("opening the keychain entry")
-    }
-}
-
-#[cfg(not(any(test, feature = "test-support")))]
-impl ServerStore for SystemStore {
-    fn get(&self) -> anyhow::Result<Option<String>> {
-        match Self::entry()?.get_password() {
-            Ok(server) => Ok(Some(server)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(anyhow::Error::new(e).context("reading the keychain")),
-        }
-    }
-
-    fn set(&self, server: &str) -> anyhow::Result<()> {
-        use anyhow::Context;
-        Self::entry()?
-            .set_password(server)
-            .context("writing to the keychain")
-    }
-
-    fn delete(&self) -> anyhow::Result<()> {
-        match Self::entry()?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(anyhow::Error::new(e).context("deleting from the keychain")),
-        }
-    }
-}
-
-/// A build for tests has no keychain at all: the server is known until it closes.
-#[cfg(any(test, feature = "test-support"))]
-impl ServerStore for SystemStore {
-    fn get(&self) -> anyhow::Result<Option<String>> {
-        Ok(None)
-    }
-    fn set(&self, _: &str) -> anyhow::Result<()> {
-        anyhow::bail!("a build for tests has no keychain")
-    }
-    fn delete(&self) -> anyhow::Result<()> {
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,6 +177,6 @@ mod tests {
     /// Accounts and this are entries of the same service.
     #[test]
     fn no_account_can_take_its_entry() {
-        assert!(crate::auth::keychain::normalize_key("room server").is_err());
+        assert!(crate::auth::keychain::normalize_key(ENTRY).is_err());
     }
 }

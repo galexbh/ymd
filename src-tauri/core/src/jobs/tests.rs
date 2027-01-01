@@ -8,7 +8,6 @@ use crate::tmp::{drop_partial_copies, note_saved, prepare, saved_items, skip_lis
 use crate::ytdlp::progress::{self, Event, SavedFile};
 use std::path::Path;
 use tokio::sync::mpsc;
-use tracing_subscriber::layer::SubscriberExt;
 
 fn preset(kind: MediaKind, dir: Option<&str>) -> Preset {
     Preset {
@@ -113,16 +112,7 @@ fn only_the_lines_of_ymd_can_be_long() {
 #[test]
 fn a_line_of_ymd_that_is_lost_is_told_without_what_it_says() {
     let told = |act: &dyn Fn()| {
-        let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("log");
-        let file = Arc::new(std::fs::File::create(&log).unwrap());
-        let layer = crate::diagnostics::logging::json_layer(file);
-        // The first thread that comes by a line decides whether somebody hears it, and another test
-        // has nobody. Once it is known, whoever comes to hear is asked.
-        act();
-        let subscriber = tracing_subscriber::registry().with(layer);
-        tracing::subscriber::with_default(subscriber, act);
-        let log = std::fs::read_to_string(log).unwrap();
+        let log = crate::diagnostics::logging::written_by(act);
         assert!(!log.contains("private"), "{log}");
         log.lines().count()
     };

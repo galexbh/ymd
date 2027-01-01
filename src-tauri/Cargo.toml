@@ -8,7 +8,7 @@ authors = ["galexbh"]
 license = "MIT"
 repository = "https://github.com/Sakuori/ymd"
 edition = "2021"
-# Tauri 2 already needs 1.90; ymd itself uses `std::fs::File::lock` (1.89).
+# ymd itself uses `std::fs::File::lock` (1.89).
 rust-version = "1.90"
 
 [package]
@@ -19,7 +19,8 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# The plugins of Tauri for dialogs and files need it. The core does not.
+rust-version = "1.94"
 
 [lib]
 # The `_lib` suffix keeps the lib name distinct from the bin on Windows (cargo#8519).
@@ -89,19 +90,28 @@ opt-level = 3
 [profile.dev.package.grammers-mtsender]
 opt-level = 3
 
-# Optimized for size: over a quarter off the executable, for a few milliseconds more hashing a
-# download. Fat LTO in a single unit takes off another 7 %, but doubles the build time.
+# Optimized for size, in a single unit: 11 % off the installer next to "s" in four, and it opens as
+# fast. Fat LTO makes the program smaller and the installer larger, in twice the time.
 # Unwinding stays on: the job queue catches panics.
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = "thin"
-codegen-units = 4
+codegen-units = 1
 strip = true
 
-# Each crate is compiled in its own units, and each unit has its own copy of what they share: with
-# four for each half of ymd, splitting it added 49 KB to the installer. With two it adds none.
-[profile.release.package.ymd]
-codegen-units = 2
+# Where the time does go: the sum of each download, and the encryption of a large file for Telegram.
+# They cost 27 KB and are a fifth faster than with "s".
+[profile.release.package.sha2]
+opt-level = 3
 
-[profile.release.package.ymd-core]
-codegen-units = 2
+[profile.release.package.aes]
+opt-level = 3
+
+[profile.release.package.grammers-crypto]
+opt-level = 3
+
+[profile.release.package.grammers-mtproto]
+opt-level = 3
+
+[profile.release.package.grammers-mtsender]
+opt-level = 3

@@ -30,6 +30,7 @@ mod sends;
 
 use crate::addon::runs::Runs;
 use crate::addon::{blocking, Gone};
+use crate::auth::vault::Vault;
 use crate::deps::Tools;
 use crate::history::History;
 use crate::model::{
@@ -43,7 +44,7 @@ use anyhow::Context;
 use api::{Api, Failure};
 use app::App;
 use direct::Login;
-use key::{Key, KeyStore, Print, Secret};
+use key::{Key, Print, Secret};
 use news::News;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -70,7 +71,7 @@ pub trait TelegramEnv: Send + Sync + 'static {
     fn english(&self) -> bool;
     fn tmp_dir(&self) -> PathBuf;
     fn history(&self) -> &History;
-    fn keys(&self) -> &dyn KeyStore;
+    fn vault(&self) -> &dyn Vault;
     /// What is remembered between sessions and is no secret.
     fn notes(&self) -> PathBuf;
     /// The text of the clipboard. May block.
@@ -569,7 +570,7 @@ impl Telegram {
         let env = Arc::clone(&self.env);
         let found = blocking(move || {
             let locked = |e| CommandError::new(ErrorCode::TelegramFailed, format!("{e:#}"));
-            env.keys().get(Secret::Bot).map_err(locked)
+            env.vault().get(Secret::Bot.entry()).map_err(locked)
         });
         let key = found.await?.as_deref().and_then(Key::parse);
         let key = Arc::new(key.ok_or_else(nothing)?);
@@ -639,8 +640,8 @@ impl Telegram {
         let (env, app) = (Arc::clone(&self.env), Arc::clone(app));
         let locked = |e| CommandError::unknown(format!("{e:#}"));
         blocking(move || {
-            let keys = env.keys();
-            keys.set(Secret::App, &app.for_keychain()).map_err(locked)
+            let (vault, app) = (env.vault(), app.for_keychain());
+            vault.set(Secret::App.entry(), &app).map_err(locked)
         })
         .await
     }
@@ -651,7 +652,11 @@ impl Telegram {
         }
         let env = Arc::clone(&self.env);
         let locked = |e| CommandError::unknown(format!("{e:#}"));
-        blocking(move || env.keys().delete(Secret::App).map_err(locked)).await
+        blocking(move || {
+            let deleted = env.vault().delete(Secret::App.entry());
+            deleted.map_err(locked)
+        })
+        .await
     }
 
     /// The data of the app in use. The first time, from the keychain.
@@ -662,7 +667,7 @@ impl Telegram {
         let env = Arc::clone(&self.env);
         let found = blocking(move || {
             let locked = |e| CommandError::new(ErrorCode::TelegramFailed, format!("{e:#}"));
-            env.keys().get(Secret::App).map_err(locked)
+            env.vault().get(Secret::App.entry()).map_err(locked)
         });
         let Some(app) = found.await?.as_deref().and_then(App::from_keychain) else {
             self.refuse(None);
@@ -967,7 +972,8 @@ fn remembered(env: &dyn TelegramEnv) -> Option<Session> {
 /// first: with it, whatever happens next, the key can be deleted from ymd.
 fn remember(env: &dyn TelegramEnv, key: &Key, notes: &Notes) -> anyhow::Result<()> {
     write_notes(env, &json(notes)?)?;
-    env.keys().set(Secret::Bot, key.secret()).inspect_err(|_| {
+    let kept = env.vault().set(Secret::Bot.entry(), key.secret());
+    kept.inspect_err(|_| {
         if let Err(e) = std::fs::remove_file(env.notes()) {
             log::warn!("telegram: what it remembers stays: {}", e.kind());
         }
@@ -983,8 +989,8 @@ fn write_notes(env: &dyn TelegramEnv, json: &[u8]) -> anyhow::Result<()> {
 }
 
 fn forget(env: &dyn TelegramEnv) -> anyhow::Result<()> {
-    env.keys().delete(Secret::Bot)?;
-    env.keys().delete(Secret::App)?;
+    env.vault().delete(Secret::Bot.entry())?;
+    env.vault().delete(Secret::App.entry())?;
     match std::fs::remove_file(env.notes()) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
             Err(e).context("deleting what it remembers")

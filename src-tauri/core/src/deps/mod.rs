@@ -5,6 +5,7 @@
 pub mod archive;
 pub mod catalog;
 pub mod download;
+mod files;
 pub mod github;
 pub mod jsruntime;
 pub mod karaoke;

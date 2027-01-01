@@ -62,7 +62,7 @@ impl App {
         Self::with_telegram(core, |core| Telegram::new(core))
     }
 
-    /// For tests: the real one uses the keychain of whoever runs them.
+    /// For tests: the real one talks to Telegram.
     pub fn with_telegram(
         core: Core,
         telegram: impl FnOnce(Arc<Core>) -> Arc<Telegram>,
