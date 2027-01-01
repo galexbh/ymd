@@ -14,6 +14,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 - **Karaoke** necesita su versión 0.4.0: al abrirlo, pulsa **Actualizar**. Tus canciones se quedan como están.
 - **Karaoke**: los dibujos de los escenarios y de los personajes vienen ahora con el add-on, y no con ymd. Quien no canta ya no los descarga.
+- El instalador de Windows pesa 0,8 MB menos.
 
 ### Correcciones
 
