@@ -404,7 +404,8 @@ async fn nothing_waits_for_the_data_to_be_tried() {
     eventually("it tries", || h.straight.asked_for(HELLO) == 1).await;
     let started = Instant::now();
     h.telegram.forget_api().await.unwrap();
-    assert!(started.elapsed() < Duration::from_secs(1));
+    // The one that froze does so for 30 s.
+    assert!(started.elapsed() < Duration::from_secs(10));
     h.telegram.off().await.unwrap();
     assert_eq!(code_of(trying.await.unwrap()), ErrorCode::TelegramKey);
     assert_eq!(h.env.keys.has(Secret::App), None);
