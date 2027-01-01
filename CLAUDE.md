@@ -45,6 +45,8 @@ pnpm ext:lint && pnpm ext:test && pnpm ext:build && pnpm ext:e2e
 - Two crates: `src-tauri/core/` (`ymd-core`, everything ymd does, no Tauri) and `src-tauri/`
   (window, tray and commands, which only receive, call `ymd_core::app` and answer). The layers of
   the core are in `docs/specs/nucleo.md` and `core/tests/architecture.rs` keeps them.
+- `src/` has layers too, in `docs/specs/ventana.md`, and `src/__tests__/architecture.test.ts` keeps
+  them. Only `src/ipc` imports `@tauri-apps/*`.
 - `src-tauri/core/src/model.rs` is the source of truth of the IPC contract. `src/ipc/commands.ts` is the
   only place that calls `invoke`.
 - Frontend tests use `installMockBackend({ scenario, clock: "manual" })` from `src/ipc/mock`, not
