@@ -16,6 +16,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - **Karaoke**: los dibujos de los escenarios y de los personajes vienen ahora con el add-on, y no con ymd. Quien no canta ya no los descarga.
 - El instalador de Windows pesa 0,8 MB menos.
 
+- **Transcriptor** 0.2.0 tarda menos de la mitad con el procesador, y un 20 % menos con la tarjeta gráfica. Transcribe igual de bien. **Actualizar** sale en **Add-ons**.
+
 ### Correcciones
 
 - **Karaoke**: en una sala en línea, la barra espaciadora detiene tu canción también justo después de mover un volumen. Antes no hacía nada hasta que pulsabas otra parte de la ventana.
