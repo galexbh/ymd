@@ -28,6 +28,7 @@ import { Theater } from "./stage/Theater";
 import { useStage } from "./stage/useStage";
 import { useStreak } from "./stage/useStreak";
 import { useSinger } from "./useSinger";
+import { useSingKeys } from "./useSingKeys";
 import { useWholeScreen } from "./useWholeScreen";
 import s from "./sing.module.css";
 
@@ -132,24 +133,7 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
   }, [stopped]);
   const { whole, rests, toggle, takes: isOfScreen } = useWholeScreen(screen, stopped);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (isOfScreen(e)) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        leave();
-      }
-      // A button that has the focus is pressed with it.
-      if (e.key !== " " || (e.target as Element).closest?.("button, [role=dialog], dialog")) return;
-      e.preventDefault();
-      if (e.repeat) return;
-      if (phase === "paused") singer.countIn();
-      else if (phase === "playing" || phase === "counting") singer.pause();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  useSingKeys({ player: singer, phase, sings: true, isOfScreen, onEscape: leave });
 
   const noMicrophone = why === "microphone" || why === "permission";
   const first = phase === "over" && next === undefined ? firstOf(ranking(cast, done)) : [];

@@ -201,6 +201,17 @@ describe("the own turn", () => {
     expect(orders(room)).toEqual(["play", "pause", "play"]);
   });
 
+  it("space pauses from the volume", async () => {
+    const room = await myTurn();
+    press("Empezar");
+    await wait(OPENS + 5000);
+    act(() => screen.getByRole("slider", { name: "Música" }).focus());
+    key(" ");
+    await wait(100);
+    expect(phase()).toBe("paused");
+    expect(orders(room)).toEqual(["play", "pause"]);
+  });
+
   it("goes on where it was, with its points, also after a pause that closes the song", async () => {
     const room = await myTurn();
     press("Empezar");

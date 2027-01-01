@@ -15,6 +15,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - **Karaoke** necesita su versión 0.4.0: al abrirlo, pulsa **Actualizar**. Tus canciones se quedan como están.
 - **Karaoke**: los dibujos de los escenarios y de los personajes vienen ahora con el add-on, y no con ymd. Quien no canta ya no los descarga.
 
+### Correcciones
+
+- **Karaoke**: en una sala en línea, la barra espaciadora detiene tu canción también justo después de mover un volumen. Antes no hacía nada hasta que pulsabas otra parte de la ventana.
+
 ## [0.25.0] - 2027-01-01
 
 ### Cambios
