@@ -25,6 +25,8 @@ use Output::{Instrumental, Karaoke, Vocals};
 
 #[path = "support/fake.rs"]
 mod fake;
+#[path = "support/folder.rs"]
+mod folder;
 
 #[path = "support/limits.rs"]
 mod limits;
@@ -83,8 +85,6 @@ struct Harness {
     env: Arc<FakeEnv>,
     turn: Arc<Semaphore>,
     separations: Arc<Separations>,
-    /// The last one: while the database is open, Windows does not delete it.
-    _dir: tempfile::TempDir,
 }
 
 const READY: &str = r#"{"type":"ready","protocol":1,"total":100}"#;
@@ -101,8 +101,7 @@ fn harness() -> Harness {
 }
 
 fn harness_with(limits: Limits) -> Harness {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().to_path_buf();
+    let root = folder::new();
     for name in ["tmp", "Música", "bin"] {
         std::fs::create_dir(root.join(name)).unwrap();
     }
@@ -122,7 +121,6 @@ fn harness_with(limits: Limits) -> Harness {
     });
     let turn = Arc::new(Semaphore::new(1));
     Harness {
-        _dir: dir,
         root,
         separations: Separations::with_limits(env.clone(), Arc::clone(&turn), limits),
         turn,

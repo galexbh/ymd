@@ -6,6 +6,8 @@
 mod direct;
 #[path = "support/fake.rs"]
 mod fake;
+#[path = "support/folder.rs"]
+mod folder;
 
 #[path = "support/telegram.rs"]
 #[allow(dead_code)] // The other one uses the rest.
@@ -198,8 +200,6 @@ struct Harness {
     server: server::Telegram,
     straight: straight::Servers,
     telegram: Arc<Telegram>,
-    /// The last one: while the database is open, Windows does not delete it.
-    _dir: tempfile::TempDir,
 }
 
 fn pace() -> Pace {
@@ -220,8 +220,7 @@ fn harness() -> Harness {
 
 fn harness_with(pace: Pace) -> Harness {
     logged();
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().to_path_buf();
+    let root = folder::new();
     for name in ["tmp", "Música", "bin"] {
         std::fs::create_dir(root.join(name)).unwrap();
     }
@@ -242,7 +241,6 @@ fn harness_with(pace: Pace) -> Harness {
     let (server, straight) = (server::Telegram::start(), straight::Servers::start());
     let telegram = Telegram::at(env.clone(), places(&server, &straight), pace);
     Harness {
-        _dir: dir,
         root,
         telegram,
         server,

@@ -33,6 +33,8 @@ use ymd_core::ytdlp::progress::SavedFile;
 mod child;
 #[path = "support/fake.rs"]
 mod fake;
+#[path = "support/folder.rs"]
+mod folder;
 
 /// What the window was told, in order.
 #[derive(Default)]
@@ -97,7 +99,6 @@ impl SecretStore for Accounts {
 
 /// The folders ymd opens on.
 struct Home {
-    _dir: tempfile::TempDir,
     root: PathBuf,
 }
 
@@ -105,8 +106,7 @@ impl Home {
     /// The tools are always in a folder of the test: without `bin_dir` it would be the one of the
     /// person who runs it.
     fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().to_path_buf();
+        let root = folder::new();
         for name in ["data/tmp", "config", "bin", "Videos", "Music"] {
             std::fs::create_dir_all(root.join(name)).unwrap();
         }
@@ -114,7 +114,7 @@ impl Home {
         let mut settings = ymd_core::settings::defaults(&root.join("Videos"), &root.join("Music"));
         settings.bin_dir = Some(root.join("bin").to_string_lossy().into_owned());
         settings.auto_update = false;
-        let home = Self { _dir: dir, root };
+        let home = Self { root };
         ymd_core::settings::save(&home.settings_file(), &settings).unwrap();
         home
     }

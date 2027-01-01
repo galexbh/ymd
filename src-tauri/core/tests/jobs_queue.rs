@@ -17,6 +17,8 @@ use ymd_core::model::{
 use ymd_core::tmp;
 use ymd_core::ytdlp::progress::SavedFile;
 
+#[path = "support/folder.rs"]
+mod folder;
 #[path = "support/process.rs"]
 mod process;
 use process::{is_alive, kill};
@@ -177,8 +179,6 @@ struct Harness {
     root: PathBuf,
     env: Arc<FakeEnv>,
     jobs: Arc<JobManager>,
-    /// The last one: while the database is open, Windows does not delete it.
-    _dir: tempfile::TempDir,
 }
 
 fn harness_with(concurrency: u32, ytdlp: Option<PathBuf>) -> Harness {
@@ -192,8 +192,7 @@ fn harness_with(concurrency: u32, ytdlp: Option<PathBuf>) -> Harness {
 }
 
 fn harness_of(concurrency: u32, tools: Tools) -> Harness {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().to_path_buf();
+    let root = folder::new();
     let env = Arc::new(FakeEnv {
         settings: Mutex::new(settings(&root, concurrency)),
         tools,
@@ -212,12 +211,7 @@ fn harness_of(concurrency: u32, tools: Tools) -> Harness {
         catalog_full: Mutex::new(false),
     });
     let jobs = JobManager::new(env.clone());
-    Harness {
-        _dir: dir,
-        root,
-        env,
-        jobs,
-    }
+    Harness { root, env, jobs }
 }
 
 fn harness(concurrency: u32) -> Harness {
@@ -587,14 +581,7 @@ async fn cancel_kills_tree_and_cleans_tmp() {
     assert_eq!(j.stage, JobStage::Canceled);
     assert!(j.error.is_none() && j.filepath.is_none());
     assert!(!tmp.exists(), "tmp dir removed");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while pids.iter().any(|p| is_alive(*p)) {
-        assert!(
-            Instant::now() < deadline,
-            "process tree still alive: {pids:?}"
-        );
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    wait_gone(&pids).await;
     assert!(h.env.saved.lock().unwrap().is_empty());
     assert_eq!(h.jobs.file_of(&job.id), None, "nothing was saved");
     // Cancelling again is a no-op; unknown ids are errors.
@@ -965,6 +952,15 @@ async fn wait_no_pending(history: &History) {
     }
 }
 
+/// yt-dlp and what it started. Windows takes a moment to let go of a program that was ended.
+async fn wait_gone(pids: &[u32]) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while pids.iter().any(|p| is_alive(*p)) {
+        assert!(Instant::now() < deadline, "process tree alive: {pids:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 fn has_part(dir: &Path) -> bool {
     std::fs::read_dir(dir)
         .is_ok_and(|mut it| it.any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".part")))
@@ -1092,11 +1088,7 @@ async fn quitting_keeps_partial_files_but_cancel_deletes_them() {
         .unwrap();
 
     h.jobs.shutdown().await;
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while pids.iter().any(|p| is_alive(*p)) {
-        assert!(Instant::now() < deadline, "process tree alive: {pids:?}");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    wait_gone(&pids).await;
     assert!(quit_tmp.exists(), "quitting keeps tmp/<id>");
     assert!(has_part(&quit_tmp));
     let ids: Vec<_> = h
@@ -1246,7 +1238,7 @@ async fn a_paused_download_goes_on_with_its_files_id_and_number() {
 
         h.jobs.pause(&[job.id]);
         let paused = h.wait_stage(&job.id, JobStage::Paused).await;
-        assert!(pids.iter().all(|p| !is_alive(*p)), "yt-dlp is still there");
+        wait_gone(&pids).await;
         assert_eq!(paused.progress, running.progress, "the bar stays");
         assert_eq!((paused.speed, paused.eta), (None, None));
         assert!(paused.finished_at.is_none() && paused.error.is_none());

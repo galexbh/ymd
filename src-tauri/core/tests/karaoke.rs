@@ -38,6 +38,8 @@ use ymd_core::ytdlp::progress::SavedFile;
 
 #[path = "support/fake.rs"]
 mod fake;
+#[path = "support/folder.rs"]
+mod folder;
 
 #[path = "support/limits.rs"]
 mod limits;
@@ -163,8 +165,6 @@ struct Harness {
     env: Arc<FakeEnv>,
     turn: Arc<Semaphore>,
     karaoke: Arc<Karaoke>,
-    /// The last one: while the database is open, Windows does not delete it.
-    _dir: tempfile::TempDir,
 }
 
 /// What a test leaves under way has the database open too.
@@ -229,8 +229,7 @@ fn patience(limits: Limits) -> Patience {
 }
 
 fn harness_with(ffmpeg: PathBuf, patience: Patience, lrclib: String) -> Harness {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().to_path_buf();
+    let root = folder::new();
     for name in ["tmp", "Música", "bin", "site"] {
         std::fs::create_dir(root.join(name)).unwrap();
     }
@@ -260,7 +259,6 @@ fn harness_with(ffmpeg: PathBuf, patience: Patience, lrclib: String) -> Harness 
     });
     let turn = Arc::new(Semaphore::new(1));
     let h = Harness {
-        _dir: dir,
         karaoke: Karaoke::with_patience(env.clone(), Arc::clone(&turn), patience),
         turn,
         root,

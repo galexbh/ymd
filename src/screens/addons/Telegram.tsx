@@ -881,10 +881,16 @@ function LinkStep({ status, main, of, onCancel }: StepProps) {
     else void api.telegramStopLinking().catch(() => {});
   };
   useEffect(() => {
+    let here = true;
     alive.current = true;
-    void ask();
+    // Not at once: in development React mounts every step twice, and the button would open the
+    // address of the first time when ymd already waits at the second.
+    queueMicrotask(() => {
+      if (here) void ask();
+    });
     return () => {
       // Nobody is waiting any more, and ymd stops listening to the bot.
+      here = false;
       alive.current = false;
       void api.telegramStopLinking().catch(() => {});
     };

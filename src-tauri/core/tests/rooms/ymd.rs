@@ -1,6 +1,7 @@
 //! A whole ymd for somebody of a room: its catalog, its Karaoke with the programs that make believe
 //! (`tests/support/karaoke.rs`) and its rooms, in a folder of its own.
 
+use super::folder;
 use super::server::{Server, KEY};
 use pretty_assertions::assert_eq;
 use serde_json::{json, Value};
@@ -184,8 +185,6 @@ pub struct Ymd {
     pub name: &'static str,
     /// To know when it has a door. Nobody can ask that to the real one.
     server: Option<Server>,
-    /// The last one: while the database is open, Windows does not delete it.
-    _dir: tempfile::TempDir,
 }
 
 /// What a test leaves under way has the database open too.
@@ -293,8 +292,7 @@ impl Ymd {
         server: Option<Server>,
         patience: Patience,
     ) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().to_path_buf();
+        let root = folder::new();
         for name in ["tmp", "Música", "bin", "karaoke"] {
             std::fs::create_dir(root.join(name)).unwrap();
         }
@@ -329,7 +327,6 @@ impl Ymd {
         let rooms = Rooms::with_patience(env.clone(), Arc::clone(&karaoke), patience);
         assert!(env.rooms.set(Arc::downgrade(&rooms)).is_ok());
         let ymd = Self {
-            _dir: dir,
             env,
             karaoke,
             rooms,
