@@ -12,10 +12,12 @@ import type {
   CookieTestResult,
   DepId,
   DepsReport,
-  ExtensionStatus,
   EnqueueRequest,
+  ExtensionStatus,
   FilesAdded,
   GalleryCharacter,
+  GalleryVenue,
+  IncludedArt,
   HistoryPage,
   HistoryQuery,
   ItemAlbums,
@@ -30,6 +32,7 @@ import type {
   KaraokePrepRequest,
   KaraokePulse,
   KaraokeSong,
+  KaraokeVenue,
   LyricLineEdit,
   MediaRef,
   OpenTarget,
@@ -49,14 +52,15 @@ import type {
   SingOrder,
   SingRequest,
   SingState,
+  SiteCredential,
   SoundCheck,
   SoundCheckRequest,
   SoundDevices,
   TelegramSend,
   TelegramStatus,
-  SiteCredential,
   TranscribeRequest,
   TranscriptJob,
+  VenueTrial,
 } from "./types";
 
 export function isCommandError(e: unknown): e is CommandError {
@@ -229,6 +233,21 @@ export const api = {
   karaokeCharacterSend: () => invoke<void>("karaoke_character_send"),
   /** opens the form to say that something is wrong with one */
   karaokeCharacterReport: (id: string) => invoke<void>("karaoke_character_report", { id }),
+
+  // the stages: the same as with the characters
+  /** a WebP */
+  karaokeIncluded: (art: IncludedArt) => invoke<ArrayBuffer>("karaoke_included", { art }),
+  karaokeVenues: () => invoke<KaraokeVenue[]>("karaoke_venues"),
+  karaokeVenueSheet: (id: string) => invoke<ArrayBuffer>("karaoke_venue_sheet", { id }),
+  /** a small one, for the gallery */
+  karaokeVenueSmall: (id: string) => invoke<ArrayBuffer>("karaoke_venue_small", { id }),
+  karaokeVenueGallery: () => invoke<GalleryVenue[]>("karaoke_venue_gallery"),
+  karaokeVenueGet: (id: string) => invoke<KaraokeVenue>("karaoke_venue_get", { id }),
+  karaokeVenueRemove: (id: string) => invoke<void>("karaoke_venue_remove", { id }),
+  karaokeVenueTemplate: () => invoke<string | null>("karaoke_venue_template"),
+  karaokeVenueTry: (again: boolean) => invoke<VenueTrial | null>("karaoke_venue_try", { again }),
+  karaokeVenueSend: () => invoke<void>("karaoke_venue_send"),
+  karaokeVenueReport: (id: string) => invoke<void>("karaoke_venue_report", { id }),
 
   // telegram
   /** whether there is a bot, and whose files it takes */

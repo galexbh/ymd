@@ -1,11 +1,11 @@
 //! ymd without its window: what the commands ask for, and the rules they follow.
 //!
 //! - [`Core`] is what everything shares: folders, settings, tools, catalog and accounts. It is
-//!   the real side of the `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `CharacterEnv`,
+//!   the real side of the `JobEnv`, `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `SkinEnv`,
 //!   `TelegramEnv`, `CloudEnv` and `RoomsEnv` ports.
 //! - [`App`] has the queue, the add-ons, Telegram and the rooms on top of it. Its methods are the
-//!   use cases, by subject: [`accounts`], [`catalog`], [`diagnostics`], [`own`], [`queue`],
-//!   [`settings`], [`start`] and [`tools`].
+//!   use cases, by subject: [`accounts`], [`catalog`], [`diagnostics`], [`drawn`], [`own`],
+//!   [`queue`], [`settings`], [`start`] and [`tools`].
 //! - What only a window can do goes through [`Shell`]. The commands of the app receive,
 //!   call a method of these and answer: a rule there could not be tested without a window.
 
@@ -13,6 +13,7 @@ pub mod accounts;
 pub mod catalog;
 pub mod core;
 pub mod diagnostics;
+pub mod drawn;
 pub mod own;
 pub mod queue;
 pub mod rooms;
@@ -28,6 +29,8 @@ pub use start::Folders;
 use self::core::Works;
 use crate::jobs::JobManager;
 use crate::karaoke::characters::Characters;
+use crate::karaoke::included::Included;
+use crate::karaoke::venues::Venues;
 use crate::karaoke::Karaoke;
 use crate::model::{CmdResult, CommandError};
 use crate::rooms::cloud::Cloud;
@@ -44,6 +47,9 @@ pub struct App {
     pub separations: Arc<Separations>,
     pub karaoke: Arc<Karaoke>,
     pub characters: Arc<Characters>,
+    pub venues: Arc<Venues>,
+    /// The drawings that come with Karaoke.
+    pub included: Arc<Included>,
     pub telegram: Arc<Telegram>,
     /// The server of the rooms of the person.
     pub cloud: Arc<Cloud>,
@@ -68,6 +74,8 @@ impl App {
         let separations = Separations::new(core.clone(), Arc::clone(&turn));
         let karaoke = Karaoke::new(core.clone(), turn);
         let characters = Characters::new(core.clone());
+        let venues = Venues::new(core.clone());
+        let included = Included::new(core.clone());
         let telegram = telegram(core.clone());
         let cloud = Cloud::new(core.clone());
         let jobs = JobManager::new(core.clone());
@@ -87,6 +95,8 @@ impl App {
             separations,
             karaoke,
             characters,
+            venues,
+            included,
             telegram,
             cloud,
             rooms,
@@ -106,6 +116,8 @@ impl App {
             self.separations.shutdown(),
             self.karaoke.shutdown(),
             self.characters.shutdown(),
+            self.venues.shutdown(),
+            self.included.shutdown(),
             self.cloud.shutdown()
         );
     }

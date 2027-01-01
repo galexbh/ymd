@@ -250,7 +250,7 @@ export function Performance({
 
   // ───────────── the stage ─────────────
   const [stage, saving, saveFrames] = useStage();
-  const performers = useCharacters((st) => st.performers);
+  const performers = useCharacters((st) => st.usable);
   const faces = turns.map((one) => performerOf(one, performers));
   const ranked = over ? rankingOf(turns) : [];
   const before = beforeIn(turns, over ? turns.length : at);

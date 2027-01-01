@@ -1,6 +1,7 @@
 // The Karaoke part of the fake backend: preparing songs, their lyrics, and the program that plays
 // them. `MockBackend` gives it the clock, the catalog and the turn, and passes the commands on.
 import {
+  type IncludedArt,
   EVT_KARAOKE_CHECK,
   EVT_KARAOKE_PREP,
   EVT_KARAOKE_SING,
@@ -34,7 +35,10 @@ import {
   type SoundCheckRequest,
   type SoundDevices,
 } from "../types";
+import { artOf } from "./art";
 import { MockCharacters } from "./characters";
+import { bytesOf } from "./shelf";
+import { MockVenues } from "./venues";
 import type { MockClock, TimerId } from "./clock";
 import {
   DEP_CATALOG,
@@ -174,22 +178,23 @@ export class MockKaraoke {
   private readonly tooLong = new Set<number>();
   private nextRun = 1;
   characters: MockCharacters;
+  venues: MockVenues;
 
   constructor(private readonly host: KaraokeHost) {
-    this.characters = this.withCharacters(false);
+    [this.characters, this.venues] = this.drawn(false);
   }
 
-  private withCharacters = (downloaded: boolean) =>
-    new MockCharacters(
-      { clock: this.host.clock, installed: () => this.host.installed("karaoke") },
-      downloaded,
-    );
+  /** The characters and the stages, with some of each on this computer. */
+  private drawn(downloaded: boolean): [MockCharacters, MockVenues] {
+    const host = { clock: this.host.clock, installed: () => this.host.installed("karaoke") };
+    return [new MockCharacters(host, downloaded), new MockVenues(host, downloaded)];
+  }
 
   // ───────────── what a test can do ─────────────
 
-  /** The songs of `SONG_SEED`, with their catalog entries, and some characters. */
+  /** The songs of `SONG_SEED`, with their catalog entries, and some characters and stages. */
   seed(items: HistoryItem[]): void {
-    this.characters = this.withCharacters(true);
+    [this.characters, this.venues] = this.drawn(true);
     this.songs = SONG_SEED.flatMap((seed, i) =>
       seed.source ? [this.prepared(items[i], seed.source, seed)] : [],
     );
@@ -409,6 +414,11 @@ export class MockKaraoke {
       }
       case "karaoke_pulse":
         return pulseFor(this.find(Number(a.itemId)).song.marks);
+      case "karaoke_included":
+        if (!this.host.installed("karaoke")) {
+          throw commandError("karaoke_missing", "it is not installed");
+        }
+        return artOf(a.art as IncludedArt).then(bytesOf);
       case "karaoke_devices":
         return copy(this.devices);
       case "karaoke_check":
@@ -418,7 +428,7 @@ export class MockKaraoke {
       case "karaoke_order":
         return this.order(String(a.runId), a.order as SingOrder);
       default:
-        return this.characters.handle(cmd, a);
+        return (this.venues.knows(cmd) ? this.venues : this.characters).handle(cmd, a);
     }
   }
 

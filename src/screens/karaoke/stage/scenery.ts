@@ -1,6 +1,7 @@
 // The paper theater on a canvas. What does not move is put together once, at the size it is seen,
 // and after that it is only copied: a frame is some thirty pictures.
-import type { Art, VenuePiece } from "../../../store/venues";
+import type { VenuePiece } from "../../../ipc/types";
+import type { Art } from "../../../store/venues";
 import type { Box, Layout } from "./layout";
 import { clamp, ease, spring } from "./motion";
 import type { Petal, Show } from "./show";

@@ -17,58 +17,24 @@ pub mod gallery;
 pub mod list;
 mod send;
 pub mod shelf;
-mod text;
 pub mod trial;
 
-use super::{closing, ready};
-use crate::addon::program::Failure;
-use crate::addon::{blocking, Later, Stop, SHUTDOWN_LIMIT};
-use crate::deps::karaoke::Karaoke as Program;
+use super::skins::folder::SHEET;
+use super::skins::program::{Desk, Seat};
+use super::skins::shelf::Seen;
+use super::skins::{self, locked, signed, SkinEnv};
+use crate::addon::{blocking, SHUTDOWN_LIMIT};
 use crate::model::{
-    CharacterTrial, CmdResult, CommandError, ErrorCode, GalleryCharacter, GalleryState, JobId,
-    KaraokeCharacter,
+    CharacterTrial, CmdResult, CommandError, ErrorCode, GalleryCharacter, JobId, KaraokeCharacter,
 };
+use folder::KIT;
 use list::{Entry, List};
+use shelf::Shelf;
 use std::collections::HashSet;
-use std::future::Future;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
-use tokio::sync::{watch, Semaphore};
+use std::sync::{Arc, Mutex};
+use tokio::sync::Semaphore;
 use trial::{Drawn, Wrong};
-
-/// How long the program may take with a character. It usually takes less than two seconds.
-pub const LIMIT: Duration = Duration::from_secs(10);
-
-/// Everything the characters need from the outside world; faked in tests.
-pub trait CharacterEnv: Send + Sync + 'static {
-    /// The program that reads what somebody drew.
-    fn karaoke(&self) -> Later<'_, Program>;
-    /// Whether ymd speaks English now.
-    fn english(&self) -> bool;
-    fn tmp_dir(&self) -> PathBuf;
-    /// Where those that were downloaded are.
-    fn characters_dir(&self) -> PathBuf;
-    /// Where the gallery is.
-    fn gallery(&self) -> &str {
-        gallery::GALLERY
-    }
-    /// Who signs its list. Without a key there is no gallery.
-    fn gallery_key(&self) -> Option<&str> {
-        gallery::GALLERY_KEY
-    }
-    /// Opens a page in the browser. May block, as the next two.
-    fn open_page(&self, page: &str) -> CmdResult<()>;
-    fn open_folder(&self, folder: &Path) -> CmdResult<()>;
-    /// Shows a file in the folder it is in.
-    fn show_file(&self, file: &Path) -> CmdResult<()>;
-    /// Ends when the program has had its time ([`LIMIT`]), since this begins to be waited for.
-    fn time_is_up(&self) -> Later<'_, ()> {
-        // Made beforehand, it would also count what the system takes to start the program.
-        Box::pin(async { tokio::time::sleep(LIMIT).await })
-    }
-}
 
 /// The character that somebody is drawing, while ymd is open.
 #[derive(Default)]
@@ -94,19 +60,13 @@ impl Trial {
 }
 
 pub struct Characters {
-    env: Arc<dyn CharacterEnv>,
+    env: Arc<dyn SkinEnv>,
     /// Held while what was downloaded changes, and while the gallery is asked.
     changing: Semaphore,
     /// The last list that was read: a character of it is downloaded without asking for it again.
     list: Mutex<Option<Arc<List>>>,
     trial: Mutex<Trial>,
-    /// Held while the program works.
-    working: Semaphore,
-    /// The folder in `tmp/` where the program leaves its work.
-    work: Mutex<Option<JobId>>,
-    closing: watch::Sender<bool>,
-    #[cfg(feature = "test-support")]
-    patient: std::sync::atomic::AtomicBool,
+    desk: Desk,
 }
 
 fn failed(why: impl Into<String>) -> CommandError {
@@ -117,70 +77,49 @@ fn not_there() -> CommandError {
     failed("it is not there, or it is not the one that was downloaded")
 }
 
-/// What the window is told when the program did not do its work.
-fn reason(failure: Failure) -> CommandError {
-    match failure {
-        Failure::Stopped(Stop::Failed(e)) => e,
-        Failure::Stopped(Stop::Canceled) => closing(),
-        Failure::Broken(why) | Failure::Failed(why) => failed(why),
-    }
-}
-
-/// Why a folder could not be made in the place that somebody chose.
-fn not_made(e: &std::io::Error) -> CommandError {
-    let code = match e.kind() {
-        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => ErrorCode::FolderNotWritable,
-        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => ErrorCode::DiskFull,
-        _ => ErrorCode::CharacterFailed,
-    };
-    CommandError::new(code, format!("the folder cannot be made: {e}"))
-}
-
-fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
-    what.lock().unwrap_or_else(PoisonError::into_inner)
+/// What the program makes of a folder.
+async fn read(seat: &Seat<'_>, folder: &Path) -> CmdResult<Result<Drawn, Wrong>> {
+    seat.in_a_folder(|work| async move {
+        if let Err(wrong) = seat.clean(trial::KIND, folder, &work).await? {
+            return Ok(Err(wrong));
+        }
+        blocking(move || trial::made(&work)).await
+    })
+    .await
 }
 
 impl Characters {
-    pub fn new(env: Arc<dyn CharacterEnv>) -> Arc<Self> {
+    pub fn new(env: Arc<dyn SkinEnv>) -> Arc<Self> {
+        let desk = Desk::new(Arc::clone(&env), ErrorCode::CharacterFailed);
         Arc::new(Self {
             env,
             changing: Semaphore::new(1),
             list: Mutex::default(),
             trial: Mutex::default(),
-            working: Semaphore::new(1),
-            work: Mutex::default(),
-            closing: watch::Sender::new(false),
-            #[cfg(feature = "test-support")]
-            patient: Default::default(),
+            desk,
         })
     }
 
-    /// From now on the time of the program is never up, for the tests of something else: a busy
-    /// computer can need longer.
+    /// See [`Desk::never_hurry`].
     #[cfg(feature = "test-support")]
     pub fn never_hurry(&self) {
-        self.patient
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.desk.never_hurry();
     }
 
-    fn time_is_up(&self) -> Later<'_, ()> {
-        #[cfg(feature = "test-support")]
-        if self.patient.load(std::sync::atomic::Ordering::SeqCst) {
-            return Box::pin(std::future::pending());
-        }
-        self.env.time_is_up()
+    fn shelf(&self) -> Shelf {
+        Shelf::new(self.env.characters_dir())
     }
 
     /// Those that can sing besides the ones of ymd: the downloaded ones, by their name, and the one
     /// that is being tried.
     pub async fn all(&self) -> CmdResult<Vec<KaraokeCharacter>> {
-        let shelf = self.env.characters_dir();
+        let shelf = self.shelf();
         let downloaded = blocking(move || {
-            let mut all = shelf::all(&shelf);
-            let seen = shelf::seen(&shelf).unwrap_or_else(|e| {
+            let mut all = shelf.all();
+            let seen = shelf.seen().unwrap_or_else(|e| {
                 // They can sing all the same.
                 log::warn!("karaoke: nobody knows who was withdrawn: {:?}", e.code);
-                shelf::Seen::default()
+                Seen::default()
             });
             for one in &mut all {
                 one.withdrawn = seen.withdrawn.contains(&one.id);
@@ -200,22 +139,22 @@ impl Characters {
             return Ok(drawn.sheet.clone());
         }
         let (shelf, id) = self.place_of(id)?;
-        blocking(move || shelf::sheet(&shelf, &id).ok_or_else(not_there)).await
+        blocking(move || shelf.sheet(&id).ok_or_else(not_there)).await
     }
 
     /// Where a downloaded one is. What cannot be an id is never part of a path.
-    fn place_of(&self, id: &str) -> CmdResult<(PathBuf, String)> {
+    fn place_of(&self, id: &str) -> CmdResult<(Shelf, String)> {
         if !data::is_id(id) {
             return Err(failed("it is not one of the gallery"));
         }
-        Ok((self.env.characters_dir(), id.to_owned()))
+        Ok((self.shelf(), id.to_owned()))
     }
 
     /// Those that the gallery offers. It asks for its list.
     pub async fn gallery(&self) -> CmdResult<Vec<GalleryCharacter>> {
         let _changing = self.changing.acquire().await;
         let list = self.ask().await?;
-        let shelf = self.env.characters_dir();
+        let shelf = self.shelf();
         blocking(move || {
             let shown = list.entries.iter().map(|entry| {
                 let Entry {
@@ -224,11 +163,7 @@ impl Characters {
                     small,
                     ..
                 } = entry;
-                let state = match shelf::find(&shelf, &character.id) {
-                    None => GalleryState::New,
-                    Some(here) if here.version < character.version => GalleryState::Newer,
-                    Some(_) => GalleryState::Here,
-                };
+                let state = shelf.state(&character.id, character.version);
                 GalleryCharacter {
                     character: character.clone(),
                     small: format!("data:image/png;base64,{small}"),
@@ -246,28 +181,19 @@ impl Characters {
     async fn ask(&self) -> CmdResult<Arc<List>> {
         let key = self.env.gallery_key();
         let key = key
-            .ok_or_else(|| list::untrusted("has no key yet"))?
+            .ok_or_else(|| signed::untrusted("has no key yet"))?
             .to_owned();
         let file = self
+            .desk
             .unless_closed(gallery::list(self.env.gallery()))
             .await?;
-        let shelf = self.env.characters_dir();
+        let shelf = self.shelf();
         let list = blocking(move || {
             let list = list::read(&file, &key)?;
-            let seen = shelf::seen(&shelf)?;
-            if list.number < seen.number {
-                let (number, last) = (list.number, seen.number);
-                let why = format!("sent the list {number}, and the {last} was seen already");
-                return Err(list::untrusted(&why));
-            }
-            let now = shelf::Seen {
+            shelf.saw(&Seen {
                 number: list.number,
                 withdrawn: list.withdrawn.iter().cloned().collect(),
-            };
-            if now != seen {
-                std::fs::create_dir_all(&shelf).map_err(|e| not_made(&e))?;
-                shelf::remember(&shelf, &now)?;
-            }
+            })?;
             Ok(Arc::new(list))
         });
         let list = list.await?;
@@ -293,20 +219,20 @@ impl Characters {
                 offered.ok_or_else(|| failed("the gallery does not have it"))?
             }
         };
-        let (place, wanted) = (shelf.clone(), entry.clone());
+        let (place, wanted) = (self.shelf(), entry.clone());
         let here = blocking(move || {
-            std::fs::create_dir_all(&place).map_err(|e| not_made(&e))?;
-            Ok(shelf::has(&place, &wanted))
+            place.make()?;
+            Ok(place.has(&wanted))
         });
         if here.await? {
             return Ok(entry.character);
         }
-        let coming = shelf::coming(&shelf, &id);
+        let coming = shelf.coming(&id);
         let came = gallery::sheet(self.env.gallery(), &entry, &coming);
-        let came = self.unless_closed(came).await;
+        let came = self.desk.unless_closed(came).await;
         blocking(move || {
-            let put = came.and_then(|()| shelf::put(&shelf, &entry));
-            put.inspect_err(|_| shelf::discard(&shelf, &id))?;
+            let put = came.and_then(|()| shelf.put(&entry));
+            put.inspect_err(|_| shelf.discard(&id))?;
             Ok(entry.character)
         })
         .await
@@ -321,25 +247,13 @@ impl Characters {
         }
         let (shelf, id) = self.place_of(id)?;
         let _changing = self.changing.acquire().await;
-        blocking(move || shelf::remove(&shelf, &id)).await
+        blocking(move || shelf.remove(&id)).await
     }
 
     /// Makes a folder inside `place` with what there is to paint and how to do it, and opens it.
     pub async fn template(&self, place: PathBuf) -> CmdResult<PathBuf> {
-        let exe = ready(self.env.karaoke().await)?;
-        let _working = self.working.acquire().await;
-        let english = self.env.english();
-        let made = blocking(move || folder::create(&place, english).map_err(|e| not_made(&e)));
-        let made = made.await?;
-        let left = trial::template(&exe, &made, self.time_is_up(), self.closed()).await;
-        let folder = made.clone();
-        blocking(move || {
-            let explained = left
-                .map_err(reason)
-                .and_then(|()| folder::explain(&folder, english).map_err(|e| not_made(&e)));
-            explained.inspect_err(|_| folder::take_back(&folder))
-        })
-        .await?;
+        let seat = self.desk.sit().await?;
+        let made = KIT.make(&seat, place, self.env.english()).await?;
         {
             let mut trial = locked(&self.trial);
             // Unless somebody is trying another one, it is the next that will be read.
@@ -363,15 +277,14 @@ impl Characters {
     /// Reads a folder, and says what is wrong with it if it is no character. From then on it is the
     /// one that is being tried.
     pub async fn try_out(&self, folder: PathBuf) -> CmdResult<CharacterTrial> {
-        let exe = ready(self.env.karaoke().await)?;
-        let _working = self.working.acquire().await;
+        let seat = self.desk.sit().await?;
         {
             let mut trial = locked(&self.trial);
             if trial.folder.as_ref() != Some(&folder) {
                 (trial.folder, trial.drawn) = (Some(folder.clone()), None);
             }
         }
-        let read = self.read(&exe, &folder).await?;
+        let read = read(&seat, &folder).await?;
         let shown = folder.to_string_lossy().into_owned();
         let mut trial = locked(&self.trial);
         // Somebody took it out meanwhile.
@@ -396,29 +309,6 @@ impl Characters {
         }
     }
 
-    /// What the program makes of a folder. `working` has to be held.
-    async fn read(&self, exe: &Path, folder: &Path) -> CmdResult<Result<Drawn, Wrong>> {
-        let id = JobId::new_v4();
-        let work = crate::tmp::job_dir(&self.env.tmp_dir(), &id);
-        *locked(&self.work) = Some(id);
-        let read = async {
-            tokio::fs::create_dir_all(&work)
-                .await
-                .map_err(|e| not_made(&e))?;
-            let cleaned = trial::clean(exe, folder, &work, self.time_is_up(), self.closed()).await;
-            if let Err(wrong) = cleaned.map_err(reason)? {
-                return Ok(Err(wrong));
-            }
-            let work = work.clone();
-            blocking(move || trial::made(&work).map_err(reason)).await
-        };
-        let read = read.await;
-        // If it stays, the next sweep takes it.
-        crate::tmp::remove_dir_retrying(&work).await;
-        *locked(&self.work) = None;
-        read
-    }
-
     /// Reads the folder that is being tried once more, opens the form with its data and shows its
     /// sheet, for whoever drew it to add it there.
     pub async fn send(&self) -> CmdResult<()> {
@@ -432,10 +322,10 @@ impl Characters {
         })?;
         let env = Arc::clone(&self.env);
         blocking(move || {
-            let written = shelf::read(&folder.join(trial::DATA), trial::DATA_MAX);
+            let written = skins::read(&folder.join(trial::DATA), trial::DATA_MAX);
             let written = written.map_err(|e| failed(format!("{}: {e}", trial::DATA)))?;
             env.open_page(&send::proposal(&character, &written)?)?;
-            env.show_file(&folder.join(trial::SHEET))
+            env.show_file(&folder.join(SHEET))
         })
         .await
     }
@@ -447,30 +337,14 @@ impl Characters {
         blocking(move || env.open_page(&page)).await
     }
 
-    /// Until ymd closes.
-    fn closed(&self) -> impl Future<Output = ()> {
-        let mut closed = self.closing.subscribe();
-        async move {
-            // It only fails when the characters are gone, which is the same.
-            let _ = closed.wait_for(|closed| *closed).await;
-        }
-    }
-
-    async fn unless_closed<T>(&self, work: impl Future<Output = CmdResult<T>>) -> CmdResult<T> {
-        tokio::select! {
-            done = work => done,
-            () = self.closed() => Err(closing()),
-        }
-    }
-
     /// Folders in `tmp/` that are in use.
     pub fn ids(&self) -> HashSet<JobId> {
-        locked(&self.work).iter().copied().collect()
+        self.desk.ids()
     }
 
     /// Whether the program of Karaoke is at work, so its files have to stay as they are.
     pub fn needs_karaoke(&self) -> bool {
-        self.working.available_permits() == 0
+        self.desk.is_busy()
     }
 
     /// Deletes what was left half done, unless something is coming, and returns how many files went.
@@ -479,13 +353,13 @@ impl Characters {
         let Ok(_changing) = self.changing.try_acquire() else {
             return 0;
         };
-        shelf::sweep(&self.env.characters_dir())
+        self.shelf().sweep()
     }
 
     /// Stops everything and waits, not for long, until nothing is running.
     pub async fn shutdown(&self) {
-        self.closing.send_replace(true);
-        let idle = async { tokio::join!(self.changing.acquire(), self.working.acquire()) };
+        self.desk.close();
+        let idle = async { tokio::join!(self.changing.acquire(), self.desk.idle()) };
         if tokio::time::timeout(SHUTDOWN_LIMIT, idle).await.is_err() {
             log::warn!("characters: closing without waiting any longer");
         }

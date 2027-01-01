@@ -17,10 +17,10 @@ use ymd_core::deps::{karaoke, separator};
 use ymd_core::history::albums::AlbumName;
 use ymd_core::history::songs::{Lyrics, Song};
 use ymd_core::history::{History, PENDING_MAX_AGE_DAYS};
-use ymd_core::karaoke::characters::LIMIT;
+use ymd_core::karaoke::skins::program::LIMIT;
 use ymd_core::model::{
     AlbumChoice, AlbumItemsChange, CmdResult, CookieSource, DepId, DepState, EnqueueRequest,
-    ErrorCode, FilesAdded, HistoryItem, Job, JobId, JobStage, KaraokeLyricsFrom,
+    ErrorCode, FilesAdded, HistoryItem, IncludedArt, Job, JobId, JobStage, KaraokeLyricsFrom,
     KaraokePrepRequest, KaraokeStage, Language, LyricLine, LyricsMarks, LyricsSource, MediaKind,
     OpenTarget, PendingJob, SeparateRequest, SeparationOutput, SeparationQuality, SeparationStage,
     Settings, SiteCredential, TranscribeRequest, TranscriptStage,
@@ -824,6 +824,162 @@ async fn who_reads_a_character_has_ten_seconds() {
     assert!(failed.detail.contains("took too long"), "{}", failed.detail);
     assert_eq!(LIMIT, Duration::from_secs(10));
     assert!(started.elapsed() >= LIMIT);
+}
+
+/// The same with a stage.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stage_is_read_and_sent() {
+    if karaoke::program(Platform::current()).is_none() {
+        return;
+    }
+    let home = Home::new();
+    let bin = home.root.join("bin");
+    let program = bin.join(exe_name("ymd-karaoke"));
+    fake::put(&program);
+    home.note_karaoke();
+    let half = home.root.join("data/venues/patio-1.png.new");
+    std::fs::create_dir_all(half.parent().unwrap()).unwrap();
+    std::fs::write(&half, "half a sheet").unwrap();
+    let (app, shell) = home.open();
+    // What a crash left.
+    assert!(!half.exists());
+    app.venues.never_hurry();
+
+    let place = home.root.join("Videos");
+    let folder = app.venues.template(place.clone()).await.unwrap();
+    // The language of the system.
+    assert_eq!(folder, place.join("Mi escenario"));
+    app.venues.try_out(folder.clone()).await.unwrap();
+    app.venues.send().await.unwrap();
+    let opened = std::mem::take(&mut *shell.opened.lock().unwrap());
+    assert_eq!(opened.len(), 3, "{opened:?}");
+    assert_eq!(opened[0], folder.to_string_lossy());
+    assert!(opened[1].starts_with("https://github.com/Sakuori/ymd-skins/issues/new?"));
+    assert_eq!(opened[2], folder.join("sheet.png").to_string_lossy());
+
+    let script = "{\"type\":\"ready\",\"protocol\":1}\nhang";
+    std::fs::write(bin.join("stage"), script).unwrap();
+    let venues = Arc::clone(&app.venues);
+    let trial = tokio::spawn(async move { venues.try_out(folder).await });
+    let works = || app.venues.ids().into_iter().next();
+    wait_for("the program", || {
+        works().is_some_and(|id| home.tmp(&id.to_string()).exists())
+    })
+    .await;
+    let work = home.tmp(&works().unwrap().to_string());
+    std::fs::write(&half, "half a sheet").unwrap();
+    app.sweep_temporaries();
+    assert!(work.exists() && !half.exists());
+    let refused = app.remove_tool(DepId::Karaoke).await;
+    let why = refused.expect_err("it is in use").detail;
+    assert!(why.contains("while it is in use"), "{why}");
+    app.shutdown().await;
+    assert!(trial.await.unwrap().is_err() && !work.exists());
+}
+
+/// Its tests say themselves when its time is up, so here it is waited for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_reads_a_stage_has_ten_seconds() {
+    if karaoke::program(Platform::current()).is_none() {
+        return;
+    }
+    let home = Home::new();
+    let bin = home.root.join("bin");
+    fake::put(&bin.join(exe_name("ymd-karaoke")));
+    home.note_karaoke();
+    let script = "{\"type\":\"ready\",\"protocol\":1}\nhang";
+    std::fs::write(bin.join("stage-template"), script).unwrap();
+    let (app, _) = home.open();
+    let started = Instant::now();
+    let failed = app.venues.template(home.root.join("Videos")).await;
+    let failed = failed.unwrap_err();
+    assert_eq!(failed.code, ErrorCode::VenueFailed);
+    assert!(failed.detail.contains("took too long"), "{}", failed.detail);
+    assert_eq!(LIMIT, Duration::from_secs(10));
+    assert!(started.elapsed() >= LIMIT);
+}
+
+/// While the program takes them out it stays, and so does the folder where it leaves them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_drawings_of_karaoke_hold_their_program() {
+    if karaoke::program(Platform::current()).is_none() {
+        return;
+    }
+    let home = Home::new();
+    let bin = home.root.join("bin");
+    fake::put(&bin.join(exe_name("ymd-karaoke")));
+    home.note_karaoke();
+    let script = "{\"type\":\"ready\",\"protocol\":1}\nhang";
+    std::fs::write(bin.join("art"), script).unwrap();
+    let (app, _) = home.open();
+    app.included.never_hurry();
+    let included = Arc::clone(&app.included);
+    let kiri = tokio::spawn(async move { included.get(IncludedArt::Kiri).await });
+    let works = || app.included.ids().into_iter().next();
+    wait_for("the program", || {
+        works().is_some_and(|id| home.tmp(&id.to_string()).exists())
+    })
+    .await;
+    let work = home.tmp(&works().unwrap().to_string());
+    app.sweep_temporaries();
+    assert!(work.exists());
+    let refused = app.remove_tool(DepId::Karaoke).await;
+    let why = refused.expect_err("it is in use").detail;
+    assert!(why.contains("while it is in use"), "{why}");
+    app.shutdown().await;
+    assert!(kiri.await.unwrap().is_err() && !work.exists());
+}
+
+/// Who paints tries the same folder many times, and is asked for it only once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn try_again_uses_the_last_folder() {
+    if karaoke::program(Platform::current()).is_none() {
+        return;
+    }
+    let home = Home::new();
+    fake::put(&home.root.join("bin").join(exe_name("ymd-karaoke")));
+    home.note_karaoke();
+    let (app, _) = home.open();
+    app.characters.never_hurry();
+    app.venues.never_hurry();
+    let place = home.root.join("Videos");
+    // Where each dialog began, and the folder that somebody chose in it.
+    let asked = Mutex::new(Vec::new());
+    let ask = |chosen: Option<&Path>| {
+        let chosen = chosen.map(Path::to_path_buf);
+        |last: Option<PathBuf>| {
+            asked.lock().unwrap().push(last);
+            async { Ok(chosen) }
+        }
+    };
+    let begun = || std::mem::take(&mut *asked.lock().unwrap());
+
+    // There is none yet, and the dialog is closed without choosing.
+    assert!(app.try_character(true, ask(None)).await.unwrap().is_none());
+    assert!(app.try_venue(true, ask(None)).await.unwrap().is_none());
+    assert_eq!(begun(), [None, None]);
+
+    let one = app.characters.template(place.clone()).await.unwrap();
+    let other = app.characters.template(place.clone()).await.unwrap();
+    for (again, chosen, tried) in [(true, None, &other), (false, Some(&one), &one)] {
+        let chosen = chosen.map(PathBuf::as_path);
+        let trial = app.try_character(again, ask(chosen)).await.unwrap();
+        assert_eq!(trial.unwrap().folder, tried.to_string_lossy());
+    }
+    let trial = app.try_character(true, ask(None)).await.unwrap();
+    assert_eq!(trial.unwrap().folder, one.to_string_lossy());
+    assert_eq!(begun(), [Some(other)]);
+
+    let one = app.venues.template(place.clone()).await.unwrap();
+    let other = app.venues.template(place).await.unwrap();
+    for (again, chosen, tried) in [(true, None, &other), (false, Some(&one), &one)] {
+        let chosen = chosen.map(PathBuf::as_path);
+        let trial = app.try_venue(again, ask(chosen)).await.unwrap();
+        assert_eq!(trial.unwrap().folder, tried.to_string_lossy());
+    }
+    let trial = app.try_venue(true, ask(None)).await.unwrap();
+    assert_eq!(trial.unwrap().folder, one.to_string_lossy());
+    assert_eq!(begun(), [Some(other)]);
 }
 
 /// It says what is to be downloaded, all together, or that there is none for this system.

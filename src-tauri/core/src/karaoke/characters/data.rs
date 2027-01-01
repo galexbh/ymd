@@ -3,14 +3,11 @@
 //! It is only numbers, colors and three short texts, and each one has its limits: with others, a
 //! character could cover the notes of whoever sings.
 
-use super::text;
+use crate::karaoke::skins::text;
+pub use crate::karaoke::skins::{is_id, MINE};
 use crate::model::{CharacterCut, CharacterData, CharacterEye, CharacterFace, CharacterPoint};
 use std::ops::RangeInclusive;
 
-/// The id of the one that is being tried. None of the gallery can have it.
-pub const MINE: &str = "mine";
-/// The longest id.
-const ID_CHARS: usize = 40;
 /// Bytes of the largest sheet, and the most pixels that a side of it has.
 pub const SHEET_MAX: u64 = 1024 * 1024;
 const SHEET_SIDE: f64 = 1024.0;
@@ -22,19 +19,6 @@ const SCALE: RangeInclusive<f64> = 0.1..=8.0;
 const LIMB: f64 = 2.0;
 /// The size of an eye. A cell of the head is 640 wide.
 const EYE: RangeInclusive<f64> = 1.0..=320.0;
-
-/// Whether it can be the id of one of the gallery: lower case letters, numbers and hyphens, and at
-/// the end the number of its proposal. It is the name of its files.
-pub fn is_id(id: &str) -> bool {
-    let known = |b: u8| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-');
-    let named = |(name, number): (&str, &str)| {
-        !name.is_empty()
-            && !name.starts_with('-')
-            && !number.is_empty()
-            && number.bytes().all(|b| b.is_ascii_digit())
-    };
-    id.len() <= ID_CHARS && id.bytes().all(known) && id.rsplit_once('-').is_some_and(named)
-}
 
 fn is_color(color: &str) -> bool {
     let digits = color.strip_prefix('#');
@@ -223,21 +207,6 @@ mod tests {
             let mut data = included("kiri");
             data["face"]["eyes"] = eyes;
             assert!(serde_json::from_value::<CharacterData>(data).is_err());
-        }
-    }
-
-    #[test]
-    fn an_id_is_a_name_for_a_file() {
-        let long = format!("{}-1", "a".repeat(ID_CHARS - 2));
-        for id in ["xolo-1", "la-luna-2-30", "3-4", long.as_str()] {
-            assert!(is_id(id), "{id}");
-        }
-        let long = format!("a{long}");
-        for id in [
-            "", "-1", "xolo", "xolo-", "xolo-a", "--1", "Xolo-1", "ñu-1", "../a-1", "a/b-1",
-            "a b-1", "a.png-1", "com1", MINE, "kiri", "amate", &long,
-        ] {
-            assert!(!is_id(id), "{id}");
         }
     }
 

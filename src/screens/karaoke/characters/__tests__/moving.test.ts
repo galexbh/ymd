@@ -11,7 +11,7 @@ import {
   linesAt,
   streakOf,
   voiceAt,
-} from "../pretend";
+} from "../../shelf/pretend";
 
 const { data } = INCLUDED[0];
 

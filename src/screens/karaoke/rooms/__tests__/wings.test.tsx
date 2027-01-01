@@ -1,7 +1,8 @@
 // The wings on a canvas. There is none here, so there is one that only takes note.
 import { act, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { INCLUDED, resetCharactersStore } from "../../../../store/characters";
+import { loadArt } from "../../../../ipc/mock/art";
 import { installMockBackend } from "../../../../ipc/mock";
 import { extentOf, fitOf } from "../../stage/extent";
 import { REST } from "../../stage/gestures";
@@ -19,10 +20,11 @@ const SIZE = { w: 1000, h: 430 };
 const drawn = { pictures: 0, at: [] as number[] };
 let still = false;
 
+beforeAll(loadArt);
 beforeEach(() => {
   Object.assign(drawn, { pictures: 0, at: [] });
   still = false;
-  installMockBackend({ scenario: "ready", clock: "manual" });
+  installMockBackend({ scenario: "complete", clock: "manual" });
   const paints = (canvas: HTMLCanvasElement) =>
     new Proxy({} as Record<string, unknown>, {
       get: (kept, name: string) => {

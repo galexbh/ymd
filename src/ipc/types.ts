@@ -373,12 +373,14 @@ export type ErrorCode =
   /** the microphone did not hear those tones, as happens with headphones */
   | "delay_unheard"
   | "song_too_long"
-  /** there is no way to the gallery of characters, or it did not answer */
+  /** there is no way to the gallery of characters or of stages, or it did not answer */
   | "gallery_unreachable"
   /** the list of the gallery is not signed by who takes care of it, or it is an old one */
   | "gallery_untrusted"
   /** something of a character failed for a reason that is not of its drawing */
   | "character_failed"
+  /** the same, of a stage */
+  | "venue_failed"
   /** it is not the invitation to a room, or it goes to a place where there cannot be one */
   | "room_invitation"
   /** the room is over, or its invitation is no longer good */
@@ -942,7 +944,7 @@ export interface KaraokeCharacter {
   data: CharacterData;
 }
 
-/** Whether a character of the gallery is on this computer: not yet, as it is, or an older one. */
+/** Whether one of the gallery is on this computer: not yet, as it is, or an older one. */
 export type GalleryState = "new" | "here" | "newer";
 
 export interface GalleryCharacter {
@@ -982,6 +984,73 @@ export interface CharacterTrial {
   fault: CharacterFault | null;
   /** where the fault is, if it is in one piece */
   piece: CharacterPiece | null;
+}
+
+/** What a stage is made of. Of `side`, `bloom`, `branch` and `curtain` only the left one is drawn:
+ * the other one is the same in a mirror. `valance` and `floor` repeat from side to side. */
+export type VenuePiece =
+  | "sky"
+  | "curtain"
+  | "side"
+  | "valance"
+  | "floor"
+  | "bloom"
+  | "branch"
+  | "lampA"
+  | "lampB"
+  | "petalA"
+  | "petalB";
+
+/** A drawing that comes with Karaoke, inside its program. A stage has three: what is behind, the
+ * curtain, and its other pieces. */
+export type IncludedArt =
+  | `${"theater" | "patio" | "terrace"}-${"sky" | "drape" | "props"}`
+  | "kiri"
+  | "amate";
+
+export interface VenueBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface VenueData {
+  name: string;
+  /** where each one is in the sheet; all of these numbers are even */
+  pieces: Record<VenuePiece, VenueBox>;
+}
+
+/** A stage that was downloaded, or that is being tried. Its sheet is asked for apart. */
+export interface KaraokeVenue {
+  /** `TRIED` for the one of the folder */
+  id: string;
+  version: number;
+  author: string;
+  license: string;
+  withdrawn: boolean;
+  data: VenueData;
+}
+
+export interface GalleryVenue {
+  venue: KaraokeVenue;
+  /** what its sheet weighs */
+  bytes: number;
+  state: GalleryState;
+}
+
+/** The same as with a character, but for what only a body has. */
+export type VenueFault =
+  | Exclude<CharacterFault, "point">
+  /** a piece that has to fill its cell leaves something without paint */
+  | "gap";
+
+/** A folder that somebody is painting. It has either a stage or a fault. */
+export interface VenueTrial {
+  folder: string;
+  venue: KaraokeVenue | null;
+  fault: VenueFault | null;
+  piece: VenuePiece | null;
 }
 
 /** A microphone, or somewhere to sound. Its name can have that of a person: no log gets it. */

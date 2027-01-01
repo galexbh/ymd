@@ -1,18 +1,20 @@
 // The window of characters in the running app, with the gallery of the fake backend. There is no
 // canvas here: what each one looks like is seen in e2e/characters.spec.ts.
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { calls, renderApp, type Harness } from "../../../../app/__tests__/harness";
 import es from "../../../../i18n/es.json";
 import { CHARACTER_SEED } from "../../../../ipc/mock/characters";
 import type { MockBackendOptions } from "../../../../ipc/mock";
 import type { CharacterFault, CharacterPiece } from "../../../../ipc/types";
+import { loadArt } from "../../../../ipc/mock/art";
 import { useCharacters } from "../../../../store/characters";
 import { useNav } from "../../../../store/nav";
 import { useSinging } from "../../../../store/singing";
 
 /** The addresses of drawings that are in memory. */
 let made: string[] = [];
+beforeAll(loadArt);
 beforeEach(() => {
   let next = 0;
   made = [];
@@ -69,10 +71,10 @@ const offer = (name: string) =>
     .find((one) => within(one).queryByText(name))!;
 
 describe("the characters that there are", () => {
-  it("F1: two come with ymd, and nothing is asked of the internet for them", async () => {
+  it("F1: two come with Karaoke, and nothing is asked of the internet for them", async () => {
     const app = await open((a) => a.be.karaoke.characters.setGalleryFails("gallery_unreachable"));
     expect(names().slice(0, 2)).toEqual(["Kiri", "Amate"]);
-    expect(radios()[0]).toHaveAccessibleDescription("Viene con ymd");
+    expect(radios()[0]).toHaveAccessibleDescription("Viene con Karaoke");
     expect(screen.queryByRole("button", { name: "Ficha de Kiri" })).toBeNull();
     await app.user.click(radios()[1]);
     expect(pick()).toHaveAccessibleName("Personaje de Ana: Amate");
@@ -170,7 +172,7 @@ describe("the characters that there are", () => {
     const app = await open();
     act(() => {
       app.be.karaoke.characters.damage("luna-3");
-      const luna = useCharacters.getState().performers.find((one) => one.id === "luna-3")!;
+      const luna = useCharacters.getState().usable.find((one) => one.id === "luna-3")!;
       luna.drawing().catch(() => {});
     });
     await app.tick();
@@ -239,7 +241,7 @@ describe("the gallery", () => {
   ] as const)("%s is said, and it can be tried again", async (code, title) => {
     const app = await gallery((a) => a.be.karaoke.characters.setGalleryFails(code));
     expect(win("Galería")).toHaveTextContent(title);
-    expect(win("Galería")).toHaveTextContent("Los personajes que ya tienes siguen aquí.");
+    expect(win("Galería")).toHaveTextContent("Lo que ya tienes sigue aquí.");
     app.be.karaoke.characters.setGalleryFails(null);
     await press(app, "Reintentar");
     await app.tick(700);
@@ -407,7 +409,7 @@ describe("drawing one", () => {
 });
 
 describe("the drawings", () => {
-  const luna = () => useCharacters.getState().performers.find((one) => one.id === "luna-3")!;
+  const luna = () => useCharacters.getState().usable.find((one) => one.id === "luna-3")!;
 
   it("each one is read once, and let go when it is another one", async () => {
     const app = await open();
@@ -427,7 +429,7 @@ describe("the drawings", () => {
 
   it("the one of the folder is read again each time", async () => {
     const app = await own();
-    const mine = () => useCharacters.getState().performers.find((one) => one.id === "mine")!;
+    const mine = () => useCharacters.getState().usable.find((one) => one.id === "mine")!;
     await press(app, "Probar mi carpeta");
     await app.tick(500);
     const first = await mine().drawing();

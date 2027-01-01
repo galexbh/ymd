@@ -1,5 +1,5 @@
-/* The stages, before singing and in their window. What they share with the characters is in its
-   stylesheet. */
+/* The stages, before singing and in their window. What they share with the characters is in the
+   stylesheet of the window. */
 .field {
   display: grid;
   gap: var(--space-2);
@@ -76,6 +76,21 @@
 .view > canvas {
   position: absolute;
   inset: 0;
+}
+.large {
+  margin: 0;
+  border-radius: var(--radius-lg);
+}
+/* a stage is wide: its picture takes most of the window */
+.one {
+  display: grid;
+  align-items: start;
+  gap: var(--space-6);
+}
+@container (min-width: 44rem) {
+  .one {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 3fr);
+  }
 }
 /* nothing but a line of lyrics and some notes */
 .bare {

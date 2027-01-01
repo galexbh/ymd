@@ -24,6 +24,7 @@ import { resetSingingStore } from "../../store/singing";
 import { resetTelegramStore } from "../../store/telegram";
 import { resetSettingsStore } from "../../store/settings";
 import { resetTranscriptsStore } from "../../store/transcripts";
+import { resetVenuesStore } from "../../store/venues";
 import { useShortcutHelp } from "../shortcuts";
 
 export function resetStores() {
@@ -40,6 +41,7 @@ export function resetStores() {
   resetKaraokeStore();
   resetSingingStore();
   resetCharactersStore();
+  resetVenuesStore();
   resetRoomsStore();
   resetRoomStageStore();
   resetFullScreenStore();

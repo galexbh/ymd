@@ -3,9 +3,11 @@
 //! It comes in the same file as its signature. Nothing of it is looked at before the signature is
 //! known to be that of the gallery, and even then what it says has its limits.
 
-use super::{data, text};
-use crate::model::{CharacterData, CmdResult, CommandError, ErrorCode, KaraokeCharacter};
-use minisign_verify::{PublicKey, Signature};
+use super::data;
+use crate::karaoke::skins::signed::{self, is_sum, odd, untrusted};
+use crate::karaoke::skins::text;
+use crate::model::{CharacterData, CmdResult, KaraokeCharacter};
+use serde::de::{Deserializer, IgnoredAny};
 use serde::Deserialize;
 use std::collections::HashSet;
 
@@ -17,13 +19,6 @@ const VERSION: u32 = 1;
 /// How the small pictures begin: a PNG with less than 65,536 pixels in each side.
 const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAA";
 
-/// The file, as it comes.
-#[derive(Deserialize)]
-struct Signed {
-    list: String,
-    signature: String,
-}
-
 #[derive(Deserialize)]
 struct Written {
     version: u32,
@@ -31,6 +26,16 @@ struct Written {
     characters: Vec<Row>,
     #[serde(default)]
     withdrawn: Vec<String>,
+    /// What the list of the stages has, and this one never does. That one has the same signature.
+    #[serde(default, deserialize_with = "is_there")]
+    kind: bool,
+    #[serde(default, deserialize_with = "is_there")]
+    stages: bool,
+}
+
+/// Whatever it is.
+fn is_there<'de, D: Deserializer<'de>>(it: D) -> Result<bool, D::Error> {
+    IgnoredAny::deserialize(it).map(|_| true)
 }
 
 #[derive(Deserialize)]
@@ -64,27 +69,9 @@ pub struct Entry {
     pub small: String,
 }
 
-pub fn untrusted(why: &str) -> CommandError {
-    CommandError::new(ErrorCode::GalleryUntrusted, format!("the gallery {why}"))
-}
-
-/// What serde says of a wrong value can quote it.
-fn odd(what: &str, e: &serde_json::Error) -> CommandError {
-    untrusted(&format!(
-        "has {what} that is not what it should be, at column {}",
-        e.column()
-    ))
-}
-
 /// The list that `file` has, if `key` signed it.
 pub fn read(file: &[u8], key: &str) -> CmdResult<List> {
-    let Signed { list, signature } = serde_json::from_slice(file).map_err(|e| odd("a file", &e))?;
-    let signed = PublicKey::from_base64(key).and_then(|key| {
-        let signature = Signature::decode(&signature)?;
-        key.verify(list.as_bytes(), &signature, false)
-    });
-    signed.map_err(|e| untrusted(&format!("is not signed by who it should be: {e}")))?;
-    understood(&list)
+    understood(&signed::list(file, key)?)
 }
 
 fn understood(list: &str) -> CmdResult<List> {
@@ -93,7 +80,12 @@ fn understood(list: &str) -> CmdResult<List> {
         number,
         characters,
         withdrawn,
+        kind,
+        stages,
     } = serde_json::from_str(list).map_err(|e| odd("a list", &e))?;
+    if kind || stages {
+        return Err(untrusted("has a list of something else"));
+    }
     if version != VERSION {
         return Err(untrusted(&format!("has a list of version {version}")));
     }
@@ -164,10 +156,6 @@ fn entry(row: Row) -> CmdResult<Entry> {
     })
 }
 
-pub fn is_sum(sha256: &str) -> bool {
-    sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
 /// Whether it is a PNG in Base64, and nothing else: it goes in an address.
 fn is_picture(small: &str) -> bool {
     let known = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=');
@@ -177,6 +165,7 @@ fn is_picture(small: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::ErrorCode;
     use pretty_assertions::assert_eq;
     use serde_json::{json, Value};
 
@@ -279,21 +268,6 @@ mod tests {
         why(read(b"<html>", key()));
     }
 
-    /// The old signatures of minisign are of the text itself. The gallery makes none, so one of those
-    /// is of another place.
-    #[test]
-    fn an_old_kind_of_signature_is_refused() {
-        let file = include_str!("../../../tests/fixtures/gallery/legacy.json");
-        let key = include_str!("../../../tests/fixtures/gallery/legacy.pub");
-        let key = key.lines().last().unwrap();
-        // There is nothing else wrong with it.
-        let Signed { list, signature } = serde_json::from_str(file).unwrap();
-        let signature = Signature::decode(&signature).unwrap();
-        let known = PublicKey::from_base64(key).unwrap();
-        known.verify(list.as_bytes(), &signature, true).unwrap();
-        assert!(why(read(file.as_bytes(), key)).contains("not signed"));
-    }
-
     /// Even signed, what it says has to make sense.
     #[test]
     fn what_makes_no_sense_is_refused_whole() {
@@ -337,6 +311,27 @@ mod tests {
         rows.pop();
         many["characters"] = rows.into();
         assert!(understood(&many.to_string()).is_ok());
+    }
+
+    /// The list of the stages has the same signature.
+    #[test]
+    fn the_list_of_the_stages_is_not_this_one() {
+        for (name, what) in [
+            ("kind", json!("stages")),
+            ("kind", json!("characters")),
+            ("kind", Value::Null),
+            ("stages", json!([])),
+            ("stages", Value::Null),
+        ] {
+            let mut list = list();
+            list[name] = what;
+            let why = why(understood(&list.to_string()));
+            assert!(why.contains("something else"), "{why}");
+        }
+        // The ymd of before this knew nothing of them, and refuses it all the same: it has no characters.
+        let mut list = list();
+        list.as_object_mut().unwrap().remove("characters");
+        why(understood(&list.to_string()));
     }
 
     /// What a later version of ymd adds to a row is not of this one.

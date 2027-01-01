@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { CharacterData } from "../../../ipc/types";
 import { picture } from "../stage/pictures";
 import { Posing } from "./posing";
-import s from "./characters.module.css";
+import s from "../shelf/shelf.module.css";
 
 /** A character, whole, on its bit of stage. Whoever shows it says who it is. */
 export function Model({

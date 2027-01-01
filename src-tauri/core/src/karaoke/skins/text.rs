@@ -1,4 +1,4 @@
-//! The short texts of a character: its name, who made it and its license.
+//! The short texts of what others draw: its name, who made it and its license.
 //!
 //! They can be in any script, and nothing in them can be hidden: neither a name that nobody sees nor
 //! that of another with something that is not seen. `ymd-karaoke` has the same rule in its

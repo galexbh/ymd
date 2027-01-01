@@ -12,7 +12,8 @@
 //!   ([`stage`]).
 //! - An original without a voice ([`original`]) has nothing to compare: it is sung with its words, and
 //!   without a microphone.
-//! - Who sings on the stage can be drawn by others ([`characters`]). It is only to be seen.
+//! - Who sings on the stage can be drawn by others ([`characters`]), and so can the stage
+//!   ([`venues`]). They are only to be seen. Some come with its program ([`included`]).
 //! - It can also be sung for others who are somewhere else, and heard when they do ([`together`],
 //!   [`share`], [`hear`]).
 //! - Nothing asks a site for anything until somebody wants the options of a song, looks for its
@@ -25,6 +26,7 @@ pub mod check;
 pub mod devices;
 pub mod engine;
 pub mod hear;
+pub mod included;
 pub mod library;
 pub mod lrclib;
 pub mod lyrics;
@@ -34,10 +36,12 @@ pub mod prepare;
 pub mod score;
 pub mod share;
 pub mod sing;
+pub mod skins;
 pub mod stage;
 pub(crate) mod talk;
 pub mod timing;
 pub mod together;
+pub mod venues;
 
 use crate::addon::program::{Failure, Limits};
 use crate::addon::runs::Runs;

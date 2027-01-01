@@ -1,55 +1,61 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { TRIED, type KaraokeCharacter } from "../../../ipc/types";
-import { INCLUDED, useCharacters } from "../../../store/characters";
+import { TRIED } from "../../../ipc/types";
+import type { Drawn } from "../../../store/shelf";
 import { ErrorNotice, cx } from "../../../ui";
-import { useDrawing, useLooked } from "./looks";
-import { CardButton, Stage } from "./parts";
-import s from "./characters.module.css";
+import type { Kind } from "./kind";
+import { useLooked } from "./looked";
+import { CardButton } from "./parts";
+import s from "./shelf.module.css";
 
-/** The characters that there are, to choose who acts for somebody. */
+/** The ones that there are, to choose one. */
 export function Yours({
-  name,
+  kind,
+  about,
   chosen,
   onChoose,
   onCard,
   onRetry,
+  children,
 }: {
-  /** who sings */
-  name: string;
+  kind: Kind;
+  /** what is being chosen */
+  about: string;
   chosen: string;
   onChoose: (id: string) => void;
   onCard: (id: string) => void;
   /** what was pressed goes away */
   onRetry: () => void;
+  /** another choice, after all of them */
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const about = useId();
-  const mine = useCharacters((st) => st.mine);
-  const error = useCharacters((st) => st.mineError);
-  const damaged = useCharacters((st) => st.damaged);
-  const noteOf = ({ id, author, withdrawn }: KaraokeCharacter) => {
+  const own = useId();
+  const mine = kind.use((st) => st.mine);
+  const error = kind.use((st) => st.mineError);
+  const damaged = kind.use((st) => st.damaged);
+  const noteOf = ({ id, author, withdrawn }: Drawn) => {
     if (damaged.includes(id)) return t("karaoke.characters.damaged");
     if (id === TRIED) return t("karaoke.characters.yours");
     if (withdrawn) return t("karaoke.characters.withdrawn");
     return t("karaoke.characters.by", { author });
   };
-  const choice = (id: string, called: string, note: string, onOpen?: () => void) => (
+  const choice = (id: string, name: string, note: string, onOpen?: () => void) => (
     <Choice
       key={id}
-      id={id}
-      name={called}
+      name={name}
       note={note}
       chosen={id === chosen}
       disabled={damaged.includes(id)}
+      picture={(looked) => <kind.Picture id={id} chosen={id === chosen} looked={looked} />}
       onChoose={() => onChoose(id)}
-      onOpen={onOpen}
+      more={onOpen && <CardButton id={id} name={name} onOpen={onOpen} />}
     />
   );
   return (
     <>
-      <p id={about} className={s.about}>
-        {t("karaoke.characters.for", { name })}
+      <p id={own} className={s.about}>
+        {about}
       </p>
       {error && (
         <ErrorNotice
@@ -61,46 +67,47 @@ export function Yours({
               primary: true,
               onClick: () => {
                 onRetry();
-                void useCharacters.getState().load();
+                void kind.use.getState().load();
               },
             },
           ]}
         />
       )}
-      <div role="radiogroup" aria-labelledby={about} className={s.grid}>
-        {INCLUDED.map(({ id, data }) => choice(id, data.name, t("karaoke.characters.included")))}
+      <div role="radiogroup" aria-labelledby={own} className={kind.look.grid}>
+        {kind.included.map(({ id, name }) => choice(id, name(t), t("karaoke.characters.included")))}
         {mine?.map((one) => choice(one.id, one.data.name, noteOf(one), () => onCard(one.id)))}
+        {children}
       </div>
     </>
   );
 }
 
-function Choice({
-  id,
+export function Choice({
   name,
   note,
   chosen,
-  disabled,
+  disabled = false,
+  picture,
   onChoose,
-  onOpen,
+  more,
 }: {
-  id: string;
   name: string;
   note: string;
   chosen: boolean;
-  disabled: boolean;
+  disabled?: boolean;
+  picture: (looked: boolean) => ReactNode;
   onChoose: () => void;
-  onOpen?: () => void;
+  /** the button of what there is to know of it */
+  more?: ReactNode;
 }) {
   const own = useId();
-  const of = useDrawing(id);
   const [looked, watch] = useLooked();
   return (
     <div className={cx("card", s.card)} data-chosen={chosen || undefined} {...watch}>
       <label className={s.choice} data-disabled={disabled || undefined} title={`${name} · ${note}`}>
         <input
           type="radio"
-          name="character"
+          name="choice"
           className={s.radio}
           checked={chosen}
           disabled={disabled}
@@ -109,7 +116,7 @@ function Choice({
           aria-describedby={`${own}-note`}
           onChange={onChoose}
         />
-        <Stage of={disabled ? null : of} chosen={chosen} looked={looked} />
+        {picture(looked)}
         <span id={`${own}-name`} className={s.name}>
           {name}
         </span>
@@ -117,7 +124,7 @@ function Choice({
           {note}
         </span>
       </label>
-      {onOpen && <CardButton id={id} name={name} onOpen={onOpen} />}
+      {more}
     </div>
   );
 }

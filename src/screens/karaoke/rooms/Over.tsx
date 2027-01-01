@@ -15,7 +15,7 @@ import s from "./room.module.css";
 
 export function Over({ room }: { room: Room }) {
   const { t } = useTranslation();
-  const performers = useCharacters((st) => st.performers);
+  const performers = useCharacters((st) => st.usable);
   const [now] = useState(() => Date.now());
   const { host } = room;
   const why = endingOf(room, now);

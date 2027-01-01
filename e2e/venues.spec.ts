@@ -25,8 +25,9 @@ test("each stage is another picture, and blooms while it is looked at", async ({
   await app.open({ karaoke: "songs", speed: 1 });
   await openSong(page);
   await page.getByRole("button", { name: /^Escenario: / }).click();
-  const pictures = win(page).locator("canvas");
-  await expect(pictures).toHaveCount(3);
+  // The three of ymd, and the ones that were downloaded.
+  const pictures = win(page).locator("canvas[data-drawn]");
+  await expect(pictures).toHaveCount(6);
   // Away from all of them.
   await win(page).getByRole("button", { name: "Listo" }).focus();
   const seen = async () => Promise.all([0, 1, 2].map((i) => look(pictures.nth(i))));
@@ -100,3 +101,39 @@ for (const venue of IDS) {
     expect(ground).toMatch(/^rgb\(/);
   });
 }
+
+test("one of the gallery is seen, downloaded and sung on", async ({ page, app }) => {
+  await before(page);
+  await app.open({ karaoke: "songs", speed: 1 });
+  await openSong(page);
+  await page.getByRole("button", { name: /^Escenario: / }).click();
+  await page.getByRole("button", { name: "Ver más" }).click();
+  const gallery = page.getByRole("dialog", { name: "Más escenarios" });
+  const pictures = gallery.locator("canvas[data-drawn]");
+  await expect(pictures).toHaveCount(4);
+  expect(new Set(await Promise.all([0, 1, 2, 3].map((i) => look(pictures.nth(i))))).size).toBe(4);
+  await gallery.getByRole("button", { name: "Descargar Faro" }).click();
+  await gallery.getByRole("button", { name: "Elegir Faro" }).click();
+  await gallery.getByRole("button", { name: "Ficha de Faro" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Faro" }).locator("canvas[data-drawn]"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Listo" }).click();
+  await page.getByRole("button", { name: "Empezar", exact: true }).click();
+  await expect(page.getByTestId("stage")).toHaveAttribute("data-venue", "faro-35");
+});
+
+test("the one of a folder is tried with somebody who sings", async ({ page, app }) => {
+  await before(page);
+  await app.open({ karaoke: "songs", speed: 1 });
+  await openSong(page);
+  await page.getByRole("button", { name: /^Escenario: / }).click();
+  await page.getByRole("button", { name: "Crear el mío" }).click();
+  const view = page.getByRole("dialog", { name: "Crear el mío" });
+  await view.getByRole("button", { name: "Probar mi carpeta" }).click();
+  const stage = view.getByTestId("stage");
+  await expect(stage).toHaveAttribute("data-venue", "mine");
+  const first = await look(stage);
+  await expect.poll(() => look(stage)).not.toBe(first);
+  await expect(view.getByText("Mi escenario, de Ana")).toBeVisible();
+});

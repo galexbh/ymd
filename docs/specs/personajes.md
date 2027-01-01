@@ -1,6 +1,6 @@
 # Personajes y galería
 
-Un personaje es una hoja de dibujos y un archivo de datos. No trae código, se mueve como todos y no da ventaja. Dos vienen con ymd; los demás se descargan de un solo sitio, el repositorio [`ymd-skins`](https://github.com/Sakuori/ymd-skins), y nada entra ahí sin que quien lo cuida lo acepte.
+Un personaje es una hoja de dibujos y un archivo de datos. No trae código, se mueve como todos y no da ventaja. Dos vienen con Karaoke; los demás se descargan de un solo sitio, el repositorio [`ymd-skins`](https://github.com/Sakuori/ymd-skins), y nada entra ahí sin que quien lo cuida lo acepte.
 
 ## Cómo se usa
 

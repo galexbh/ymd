@@ -24,6 +24,7 @@ export function Theater({
   streak,
   cover,
   decor,
+  venue: other,
   alone = false,
   onSlow,
   children,
@@ -40,7 +41,9 @@ export function Theater({
   cover: string | null;
   /** false: only the characters */
   decor: boolean;
-  /** a smaller one, for a character that is being tried: it has no notes */
+  /** another stage than the one that was chosen */
+  venue?: string;
+  /** a smaller one, for what is being tried: it has no notes */
   alone?: boolean;
   onSlow: () => void;
   /** the notes; they are not there when nobody sings */
@@ -65,7 +68,7 @@ export function Theater({
   }, [show, pulse]);
 
   const characters = useCast(cast);
-  const venue = useVenue();
+  const venue = useVenue(other);
   const [pictures, setPictures] = useState<Omit<Pictures, "cover"> | null>(null);
   useEffect(() => {
     if (!canvas.current?.getContext("2d")) return;
@@ -76,7 +79,7 @@ export function Theater({
     }));
     Promise.all([Promise.all(seats), decor ? venue.art() : null]).then(
       ([seats, art]) => gone || setPictures({ seats, art }),
-      // One that can't be read gives way to one of ymd, and that is another cast.
+      // One that can't be read gives way to one of ymd, and that is another cast or another stage.
       () => {},
     );
     return () => {
