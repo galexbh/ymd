@@ -42,70 +42,41 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
-      rust: ${{ steps.mode.outputs.full == 'true' || steps.filter.outputs.rust == 'true' }}
-      frontend: ${{ steps.mode.outputs.full == 'true' || steps.filter.outputs.frontend == 'true' }}
-      extension: ${{ steps.mode.outputs.full == 'true' || steps.filter.outputs.extension == 'true' }}
-      deps: ${{ steps.mode.outputs.full == 'true' || steps.filter.outputs.deps == 'true' }}
+      rust: ${{ steps.areas.outputs.rust }}
+      frontend: ${{ steps.areas.outputs.frontend }}
+      extension: ${{ steps.areas.outputs.extension }}
+      deps: ${{ steps.areas.outputs.deps }}
     steps:
-      - uses: actions/checkout@v7
-
-      - id: mode
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || \
-             { [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; }; then
-            echo "full=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "full=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: dorny/paths-filter@v4
-        id: filter
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          filters: |
-            ci: &ci
-              - .github/workflows/ci.yml
-            rust:
-              - *ci
-              - src-tauri/**
-              # The app carries it inside.
-              - rooms/server.js
-            frontend:
-              - *ci
-              - src/**
-              - e2e/**
-              - public/**
-              - scripts/**
-              - rooms/**
-              - index.html
-              - package.json
-              - pnpm-lock.yaml
-              - pnpm-workspace.yaml
-              - vite.config.ts
-              - tsconfig*.json
-              - .oxlintrc.json
-              - playwright.config.ts
-              - src-tauri/tauri*.conf.json
-              - src-tauri/capabilities/**
-            extension:
-              - *ci
-              - extension/**
-              - .oxlintrc.json
-              # The provider list the popup shares with the app.
-              - src/shared/**
-              - src/styles/**
-              - src/assets/brand/**
-              - package.json
-              - pnpm-lock.yaml
-              - pnpm-workspace.yaml
-            deps:
-              - *ci
-              - package.json
-              - pnpm-lock.yaml
-              - pnpm-workspace.yaml
-              - extension/package.json
-              - src-tauri/Cargo.toml
-              - src-tauri/core/Cargo.toml
-              - src-tauri/Cargo.lock
+          persist-credentials: false
+          fetch-depth: 2
+
+      # What a pull request would leave in `main` is checked out as a merge: its first parent is
+      # `main`. Anything but a pull request runs every job, and so does one that can't be compared.
+      - id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          area() {
+            local name=$1 run=true
+            shift
+            if [[ $EVENT == pull_request ]] &&
+              git diff --quiet HEAD^1 HEAD -- .github/workflows/ci.yml "$@"; then
+              run=false
+            fi
+            echo "$name=$run" | tee -a "$GITHUB_OUTPUT"
+          }
+          # The app carries the server of the rooms inside.
+          area rust src-tauri rooms/server.js
+          area frontend src e2e public scripts rooms index.html package.json pnpm-lock.yaml \
+            pnpm-workspace.yaml vite.config.ts ':(glob)tsconfig*.json' .oxlintrc.json \
+            playwright.config.ts ':(glob)src-tauri/tauri*.conf.json' src-tauri/capabilities
+          # The popup shares the list of sites and the looks with the app.
+          area extension extension .oxlintrc.json src/shared src/styles src/assets/brand \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml
+          area deps package.json pnpm-lock.yaml pnpm-workspace.yaml extension/package.json \
+            src-tauri/Cargo.toml src-tauri/core/Cargo.toml src-tauri/Cargo.lock
 
   # Cheap and always on: formatting covers docs too (README, CHANGELOG…).
   format:
@@ -113,9 +84,11 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6 # version comes from package.json "packageManager"
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -129,11 +102,13 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           # setup-node v5 caches the pnpm store automatically; this job installs nothing.
@@ -143,7 +118,7 @@ jobs:
         run: pnpm audit --audit-level high
 
       # Prebuilt binary: seconds instead of compiling cargo-audit on every run.
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@3e258e9f8bebcb4a8b78db183a4c155b8469827b # v2.91.15
         with:
           tool: cargo-audit
 
@@ -158,11 +133,13 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -200,7 +177,7 @@ jobs:
 
       - name: Cache Playwright browsers
         id: pw-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
@@ -216,7 +193,7 @@ jobs:
 
       - name: Upload reports
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frontend-reports
           path: |
@@ -234,11 +211,13 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -257,7 +236,7 @@ jobs:
       - name: Zip
         run: pnpm ext:zip
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ymd-cookies-extension
           path: extension/ymd-cookies-extension.zip
@@ -270,7 +249,7 @@ jobs:
 
       - name: Cache Playwright browsers
         id: pw-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
@@ -287,7 +266,7 @@ jobs:
 
       - name: Upload e2e report
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extension-e2e-report
           path: |
@@ -307,15 +286,20 @@ jobs:
       matrix:
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest", "ubuntu-24.04"]' || '["windows-latest", "ubuntu-24.04", "macos-latest"]') }}
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          components: ${{ runner.os == 'Linux' && 'rustfmt, clippy, llvm-tools-preview' || 'rustfmt, clippy' }}
+          persist-credentials: false
+
+      - name: Rust
+        env:
+          COMPONENTS: clippy,rustfmt${{ runner.os == 'Linux' && ',llvm-tools-preview' || '' }}
+        run: |
+          rustup toolchain install stable --profile minimal --component "$COMPONENTS" --no-self-update
+          rustup default stable
 
       # PRs read main's cache but never overwrite it. On Linux it also holds cargo-llvm-cov's
       # instrumented build (target/llvm-cov-target, a nested target dir rust-cache keeps).
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
           shared-key: debug-${{ matrix.os }}
@@ -331,7 +315,7 @@ jobs:
 
       - name: Install cargo-llvm-cov
         if: runner.os == 'Linux'
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@3e258e9f8bebcb4a8b78db183a4c155b8469827b # v2.91.15
         with:
           tool: cargo-llvm-cov
 
@@ -372,7 +356,7 @@ jobs:
 
       - name: Upload coverage
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-coverage
           path: src-tauri/lcov.info
@@ -390,18 +374,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
           shared-key: build-ubuntu-24.04
