@@ -1,39 +1,38 @@
 // Telegram: whether there is a bot, and the files on their way to it, by catalog entry. A file
 // that arrived, or was canceled, leaves the list.
 import { create } from "zustand";
-import { api, toCommandError } from "../ipc/commands";
+import { api } from "../ipc/commands";
 import { events } from "../ipc/events";
 import type { TelegramSend, TelegramStatus } from "../ipc/types";
 import { settleListeners } from "./listen";
-
-type SendListener = (send: TelegramSend, prev: TelegramSend | undefined) => void;
-const listeners = new Set<SendListener>();
-
-/** Called on every update of a file, after the store has it. Returns the cleanup. */
-export function onTelegramSend(fn: SendListener): () => void {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
+import { makeRuns, type Runs } from "./runs";
 
 /** How the person wants to use it. Telegram's API is only for files a bot can't send by itself. */
 export type TelegramWay = "bot" | "api";
 
-interface TelegramState {
+interface TelegramState extends Runs<TelegramSend> {
   /** null until it is known. The commands that change it announce it: nobody else sets it. */
   status: TelegramStatus | null;
-  byItem: Record<number, TelegramSend>;
   /** What was chosen when turning it on, for whoever leaves it half way and comes back. */
   way: TelegramWay;
   send: (itemId: number) => Promise<void>;
   /** stops a file, or dismisses one that failed */
   cancel: (runId: string) => Promise<void>;
-  apply: (send: TelegramSend) => void;
-  load: () => Promise<void>;
 }
 
+const runs = makeRuns<TelegramSend>({
+  what: "the state of Telegram",
+  list: async () => {
+    const [status, sends] = await Promise.all([api.telegramStatus(), api.telegramSends()]);
+    useTelegram.setState({ status });
+    return sends;
+  },
+});
+export const onTelegramSend = runs.onChange;
+
 export const useTelegram = create<TelegramState>((set, get) => ({
+  ...runs.slice(set, get),
   status: null,
-  byItem: {},
   way: "bot",
 
   send: async (itemId) => {
@@ -41,28 +40,6 @@ export const useTelegram = create<TelegramState>((set, get) => ({
   },
 
   cancel: (runId) => api.telegramCancelSend(runId),
-
-  apply: (send) => {
-    const { byItem } = get();
-    const prev = byItem[send.itemId];
-    const same = prev?.runId === send.runId ? prev : undefined;
-    if (send.stage !== "done" && send.stage !== "canceled") {
-      set({ byItem: { ...byItem, [send.itemId]: send } });
-    } else if (same) {
-      const { [send.itemId]: _gone, ...rest } = byItem;
-      set({ byItem: rest });
-    }
-    listeners.forEach((fn) => fn(send, same));
-  },
-
-  load: async () => {
-    try {
-      const [status, sends] = await Promise.all([api.telegramStatus(), api.telegramSends()]);
-      set({ status, byItem: Object.fromEntries(sends.map((send) => [send.itemId, send])) });
-    } catch (e) {
-      console.error("ymd: could not read the state of Telegram", toCommandError(e).detail);
-    }
-  },
 }));
 
 export async function connectTelegram(): Promise<() => void> {
@@ -75,7 +52,7 @@ export async function connectTelegram(): Promise<() => void> {
 }
 
 export function resetTelegramStore() {
-  listeners.clear();
+  runs.reset();
   useTelegram.setState({ status: null, byItem: {}, way: "bot" });
 }
 

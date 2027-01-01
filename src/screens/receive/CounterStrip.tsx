@@ -5,7 +5,7 @@ import { Button, SegmentedControl, Select, UrlField } from "../../ui";
 import { clipCheck, looksLikeUrl, useReceive } from "../../store/receive";
 import { presetsOfKind, useSettings } from "../../store/settings";
 import { presetName } from "../shared/labels";
-import { parseLinks } from "../../app/clipboardLink";
+import { parseLinks } from "../../store/clipboardLink";
 import { ClipboardOffer } from "./ClipboardOffer";
 import { activePreset, ingest, URL_INPUT_ID } from "./ingest";
 import s from "./receive.module.css";

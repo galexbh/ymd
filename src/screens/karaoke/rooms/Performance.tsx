@@ -26,6 +26,7 @@ import type { Scene } from "../stage/show";
 import { Theater } from "../stage/Theater";
 import { useStage } from "../stage/useStage";
 import { useStreak } from "../stage/useStreak";
+import { useSingKeys } from "../useSingKeys";
 import { useWholeScreen } from "../useWholeScreen";
 import { Answers } from "./Answers";
 import { leaveRoom, useAsk } from "./ask";
@@ -218,25 +219,7 @@ export function Performance({
   const asks = over || leaving || !plays;
   // Whoever calls at the door is answered in the bar.
   const { whole, rests, toggle, takes } = useWholeScreen(screen, asks || !!knock, doubt);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (takes(e)) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        out();
-      }
-      // A button that has the focus is pressed with it.
-      const pressed = (e.target as Element).closest?.("button, input, [role=dialog], dialog");
-      if (e.key !== " " || pressed || !singing) return;
-      e.preventDefault();
-      if (e.repeat) return;
-      if (phase === "paused") player.countIn();
-      else if (phase === "playing" || phase === "counting") player.pause();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  useSingKeys({ player, phase, sings: singing, isOfScreen: takes, onEscape: out });
   // What was pressed goes away with its sheet, and the keys still have to work.
   useEffect(() => {
     // With somebody else's turn there may be nothing to press.

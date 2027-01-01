@@ -1,6 +1,6 @@
 import { useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { MAX_BATCH_LINKS } from "../../app/clipboardLink";
+import { MAX_BATCH_LINKS } from "../../store/clipboardLink";
 import { Button, Kbd, Switch, Tag } from "../../ui";
 import { useReceive, type Batch } from "../../store/receive";
 import { useSettings } from "../../store/settings";

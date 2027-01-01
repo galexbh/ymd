@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { copyText } from "../../../app/native";
+import { copyText } from "../../../ipc/native";
 import type { RoomKnock } from "../../../ipc/types";
 import { Button, cx } from "../../../ui";
 import { Answers } from "./Answers";

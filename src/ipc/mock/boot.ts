@@ -1,6 +1,6 @@
 // Browser-only dev mode (`pnpm dev:mock` = `vite --mode mock`). Imported first thing from
-// `src/main.tsx`; in any other mode the condition is statically false and the whole mock is
-// tree-shaken out of the bundle.
+// `src/main.tsx`; in any other mode `vite.config.ts` says that nothing of this folder does anything
+// by being loaded, and all of it stays out of the window. `scripts/check-dist.mjs` checks it.
 //
 // Pick a scenario with `?scenario=first-run|ready|outdated|complete` (remembered in
 // localStorage), speed with `?speed=4`, Brave state with `?brave=closed`, and the cookie bridge

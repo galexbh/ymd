@@ -3,11 +3,11 @@
 // because there the row itself says it. In the background, a system notification under the same
 // rules as the downloads (`jobNotice.ts`).
 import i18n from "../i18n";
+import { notifySystem } from "../ipc/native";
 import { useNav } from "../store/nav";
 import { useSettings } from "../store/settings";
 import { useToasts, type NoticeAction, type NoticeTone } from "../ui";
 import { windowFocused } from "./jobNotice";
-import { notifySystem } from "./updateNotice";
 
 export interface RunNotice {
   tone: NoticeTone;

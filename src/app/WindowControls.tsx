@@ -1,11 +1,11 @@
 // Minimize, maximize and close for the window ymd draws itself on Windows. macOS keeps its native
 // buttons over the rail and Linux its system title bar (src-tauri/tauri.<platform>.conf.json).
 import { useEffect, useState } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Minus, Square, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../ui";
-import { hasTauriBridge, osPlatform } from "./native";
+import { hasTauriBridge, osPlatform } from "../ipc/native";
+import { appWindow } from "../ipc/window";
 import s from "./shell.module.css";
 
 /** A resize fires on every frame of a drag; ask once it settles. */
@@ -17,10 +17,10 @@ function useMaximized(): boolean {
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = () =>
-      getCurrentWindow()
+      appWindow
         .isMaximized()
         .then((v) => {
-          if (alive) setMaximized(Boolean(v));
+          if (alive) setMaximized(v);
         })
         .catch(() => {});
     const onResize = () => {
@@ -53,7 +53,7 @@ function Controls() {
         type="button"
         tabIndex={-1}
         aria-label={t("window.minimize")}
-        onClick={() => void getCurrentWindow().minimize()}
+        onClick={() => void appWindow.minimize()}
       >
         <Icon icon={Minus} size={16} />
       </button>
@@ -61,7 +61,7 @@ function Controls() {
         type="button"
         tabIndex={-1}
         aria-label={maximized ? t("window.restore") : t("window.maximize")}
-        onClick={() => void getCurrentWindow().toggleMaximize()}
+        onClick={() => void appWindow.toggleMaximize()}
       >
         {maximized ? (
           <Icon icon={Copy} size={14} className={s.restoreIcon} />
@@ -74,7 +74,7 @@ function Controls() {
         tabIndex={-1}
         className={s.windowClose}
         aria-label={t("window.close")}
-        onClick={() => void getCurrentWindow().close()}
+        onClick={() => void appWindow.close()}
       >
         <Icon icon={X} size={17} />
       </button>

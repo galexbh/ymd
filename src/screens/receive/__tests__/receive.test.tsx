@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import * as native from "../../../app/native";
+import * as native from "../../../ipc/native";
 import type { EnqueueRequest } from "../../../ipc/types";
 import { calls, pasteLink, renderApp } from "../../../app/__tests__/harness";
 

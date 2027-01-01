@@ -2,7 +2,7 @@
 import i18n from "../i18n";
 import type { SeparationJob } from "../ipc/types";
 import { onSeparationChange, useSeparations } from "../store/separations";
-import { openItem } from "./native";
+import { openItem } from "../ipc/native";
 import { tellRun, type RunNotice } from "./runNotice";
 
 /** What a run tells, or null while there is nothing to tell. */
