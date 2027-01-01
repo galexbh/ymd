@@ -34,6 +34,9 @@ interface KaraokeState {
   /** newest first; null until they are read */
   songs: KaraokeSong[] | null;
   songsError: CommandError | null;
+  /** The album whose songs are shown, for as long as ymd is open; null for all of them. It always has
+   * some song. */
+  album: number | null;
   byItem: Record<number, KaraokePrep>;
   /** runs that go on by themselves once what they need is installed, by catalog entry */
   waiting: Record<number, string>;
@@ -47,6 +50,7 @@ interface KaraokeState {
   /** from 0 to 1, for as long as ymd is open */
   volume: { music: number; voice: number };
   loadSongs: () => Promise<void>;
+  setAlbum: (album: number | null) => void;
   /** The updates arrive as events. With `download`, what is missing is installed without asking
    * again: the dialog said how large it is. */
   prepare: (request: KaraokePrepRequest, download?: boolean) => Promise<void>;
@@ -75,6 +79,26 @@ export const keyOf =
   ({ itemId, key }: Keyed) =>
   ({ keys }: Pick<KaraokeState, "keys">) =>
     keys[itemId] ?? key;
+
+/** The songs of an album, or all of them, in the order of the list. */
+export const songsIn = (songs: KaraokeSong[], album: number | null) =>
+  album === null ? songs : songs.filter((song) => song.albums.includes(album));
+
+/** An album that has no song any more is not chosen: with another one, it would come back by itself. */
+const chosen = (songs: KaraokeSong[], album: number | null) =>
+  songsIn(songs, album).length > 0 ? album : null;
+
+/** The song after `itemId` in the album that is chosen, without those that are being prepared again.
+ * One whose original file is gone is sung all the same. Without an album there is no next one. */
+export const nextAfter =
+  (itemId: number) =>
+  ({ songs, album, byItem }: Pick<KaraokeState, "songs" | "album" | "byItem">) => {
+    if (!songs || album === null) return undefined;
+    const list = songsIn(songs, album);
+    const at = list.findIndex((song) => song.itemId === itemId);
+    if (at < 0) return undefined;
+    return list.slice(at + 1).find((song) => !isAtWork(byItem[song.itemId]));
+  };
 
 /** Catalog entries whose add-ons are installed without asking again. */
 const agreed = new Set<number>();
@@ -111,6 +135,7 @@ let reads = 0;
 export const useKaraoke = create<KaraokeState>((set, get) => ({
   songs: null,
   songsError: null,
+  album: null,
   byItem: {},
   waiting: {},
   asked: {},
@@ -122,11 +147,13 @@ export const useKaraoke = create<KaraokeState>((set, get) => ({
     const read = ++reads;
     try {
       const songs = await api.karaokeSongs();
-      if (read === reads) set({ songs, songsError: null });
+      if (read === reads) set({ songs, songsError: null, album: chosen(songs, get().album) });
     } catch (e) {
       if (read === reads) set({ songsError: toCommandError(e) });
     }
   },
+
+  setAlbum: (album) => set({ album }),
 
   prepare: async (request, download = false) => {
     const { itemId } = request;
@@ -178,8 +205,10 @@ export const useKaraoke = create<KaraokeState>((set, get) => ({
 
   remove: async (itemId) => {
     await api.karaokeRemove(itemId);
+    const songs = get().songs?.filter((song) => song.itemId !== itemId) ?? null;
     set({
-      songs: get().songs?.filter((song) => song.itemId !== itemId) ?? null,
+      songs,
+      album: songs && chosen(songs, get().album),
       edits: without(get().edits, itemId),
       keys: without(get().keys, itemId),
     });
@@ -259,6 +288,7 @@ export function resetKaraokeStore() {
   useKaraoke.setState({
     songs: null,
     songsError: null,
+    album: null,
     byItem: {},
     waiting: {},
     asked: {},
@@ -272,6 +302,8 @@ export function resetKaraokeStore() {
 export const toReview = (song: Pick<KaraokeSong, "source" | "reviewed">) =>
   (song.source === "pasted" || song.source === "draft") && !song.reviewed;
 
+const isAtWork = (run: KaraokePrep | undefined) => !!run && run.stage !== "error";
+
 /** Whether a song is being prepared, or waits its turn: the files of its add-ons can't change. */
 export const isPreparing = (byItem: Record<number, KaraokePrep>) =>
-  Object.values(byItem).some((run) => run.stage !== "error");
+  Object.values(byItem).some(isAtWork);

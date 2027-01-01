@@ -10,7 +10,7 @@ import type {
   LyricLine,
   LyricsMarks,
 } from "../../ipc/types";
-import { useKaraoke } from "../../store/karaoke";
+import { nextAfter, useKaraoke } from "../../store/karaoke";
 import { useNav } from "../../store/nav";
 import { delayOf, lagOf, turnOf, useSinging } from "../../store/singing";
 import { Button, ErrorNotice, Icon, type NoticeAction } from "../../ui";
@@ -20,7 +20,7 @@ import { NotesBoard } from "./NotesBoard";
 import { Head, Level, Lyrics, Sync, Volume, WholeScreen } from "./parts";
 import { Sheet } from "./Sheet";
 import { mixOf, phaseOf, type Singer } from "./singer";
-import { NextTurn, Results } from "./Turns";
+import { AfterSong, NextTurn, Results } from "./Turns";
 import { firstOf, ranking, type Take } from "./ranking";
 import { listed } from "./rooms/words";
 import type { Scene } from "./stage/show";
@@ -79,6 +79,7 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
   const score = view.state?.score ?? null;
   // It can go on without the microphone that failed.
   const scored = view.state && !score ? null : turn;
+  const nextSong = useKaraoke(nextAfter(itemId));
   const next: string | undefined = turn ? cast[takes.length + skipped + 1] : undefined;
   const done: Take[] = [...takes, score, ...Array<null>(skipped).fill(null)];
 
@@ -276,17 +277,13 @@ export function SingScreen({ song }: { song: KaraokeSong }) {
               lines={sheets?.lines ?? []}
               difficulty={turn.difficulty}
               mark={song.best.find((one) => one.difficulty === turn.difficulty)}
+              next={nextSong}
               onAgain={() => pass([])}
               onLeave={leave}
             />
           ) : (
             <Sheet title={t("karaoke.screen.over")}>
-              <div className={s.answers}>
-                <Button data-autofocus variant="primary" onClick={leave}>
-                  {t("karaoke.screen.other")}
-                </Button>
-                <Button onClick={() => pass([])}>{t("karaoke.screen.once")}</Button>
-              </div>
+              <AfterSong next={nextSong} first="leave" onAgain={() => pass([])} onLeave={leave} />
             </Sheet>
           ))}
         {error && <Failed error={error} onRetry={retry} />}

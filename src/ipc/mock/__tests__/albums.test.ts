@@ -1,7 +1,7 @@
 // The albums of the simulated catalog behave like those of `history/albums.rs`.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { api, toCommandError } from "../../commands";
-import type { HistoryItem } from "../../types";
+import { EVT_KARAOKE_SONGS, type HistoryItem } from "../../types";
 import { installMockBackend } from "../index";
 
 const all = { search: null, kind: null, album: null, limit: 100, offset: 0 };
@@ -77,13 +77,18 @@ describe("mock backend — albums", () => {
   });
 
   it("puts the files of the person in an album, if it is there", async () => {
-    installMockBackend({ albums: "some" });
+    const be = installMockBackend({ albums: "some" });
+    const heard = vi.fn();
+    be.setEmitter((event) => event === EVT_KARAOKE_SONGS && heard());
     const [album] = await api.albumsList();
     const added = await api.filesAdd(album.id);
     expect(added?.album).toBe(album.id);
     expect(added?.items.map((h) => h.albums)).toEqual([[album.id], [album.id]]);
     const other = await api.albumCreate("Otro");
+    // What is new can't be a song yet.
+    expect(heard).not.toHaveBeenCalled();
     const again = await api.filesAdd(other.id);
+    expect(heard).toHaveBeenCalledTimes(1);
     expect(again?.already.map((h) => h.albums)).toEqual([
       [album.id, other.id],
       [album.id, other.id],
@@ -109,6 +114,25 @@ describe("mock backend — albums", () => {
     expect(items.some((h) => h.albums.includes(albums[0].id))).toBe(false);
     await api.historyClear();
     expect((await api.albumsList()).map((a) => a.count)).toEqual([0, 0, 0]);
+  });
+
+  it("a song says which ones it is in, and Karaoke hears that they change", async () => {
+    const be = installMockBackend({ karaoke: "songs", albums: "some" });
+    const heard = vi.fn();
+    be.setEmitter((event) => event === EVT_KARAOKE_SONGS && heard());
+    const albums = await api.albumsList();
+    const idOf = (name: string) => albums.find((album) => album.name === name)!.id;
+    const [sing, family] = [idOf("Para cantar"), idOf("Familia")];
+    const song = async () =>
+      (await api.karaokeSongs()).find((one) => one.title === "Los de Abril - Cometa roja")!;
+    const { itemId, albums: before } = await song();
+    expect(before).toEqual([sing]);
+    await change([itemId], [family]);
+    expect((await song()).albums).toEqual([sing, family].sort((a, b) => a - b));
+    expect(heard).toHaveBeenCalledTimes(1);
+    await api.albumDelete(sing);
+    expect((await song()).albums).toEqual([family]);
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 
   it("downloading again keeps the albums", async () => {

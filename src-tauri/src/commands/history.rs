@@ -65,14 +65,14 @@ pub async fn album_rename(state: State<'_>, id: i64, name: String) -> CmdResult<
 /// Its entries stay in the catalog, and no file is touched.
 #[tauri::command]
 pub async fn album_delete(state: State<'_>, id: i64) -> CmdResult<()> {
-    let h = state.core.history.clone();
-    blocking(move || h.delete_album(id)).await
+    state.change_albums(move |h| h.delete_album(id)).await
 }
 
 #[tauri::command]
 pub async fn album_items_change(state: State<'_>, change: AlbumItemsChange) -> CmdResult<()> {
-    let h = state.core.history.clone();
-    blocking(move || h.change_album_items(&change)).await
+    state
+        .change_albums(move |h| h.change_album_items(&change))
+        .await
 }
 
 /// The albums of the entries that are selected in the window. One that is gone is not in the answer.

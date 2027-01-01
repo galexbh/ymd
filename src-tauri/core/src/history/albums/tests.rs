@@ -1,5 +1,7 @@
 use super::super::{HistoryPage, HistoryQuery, Newer, Own, MIGRATIONS, SCHEMA_VERSION};
-use super::{Album, AlbumItemsChange, AlbumName, ErrorCode, History, ItemAlbums, MOST, NAME_CHARS};
+use super::{
+    of_songs, Album, AlbumItemsChange, AlbumName, ErrorCode, History, ItemAlbums, MOST, NAME_CHARS,
+};
 use crate::model::{JobId, MediaKind};
 use pretty_assertions::assert_eq;
 use rusqlite::{params, Connection};
@@ -429,6 +431,7 @@ fn albums_answer_in_time() {
     let places = "SELECT COUNT(*) FROM album_items";
     let places: i64 = h.conn().query_row(places, [], |r| r.get(0)).unwrap();
     assert!((44_000..46_000).contains(&places), "{places}");
+    let all = usize::try_from(places).unwrap();
     let few = h.create_album(&name("Dos")).unwrap().id;
     put(&h, few, &[1, 2]);
 
@@ -481,6 +484,15 @@ fn albums_answer_in_time() {
     });
     time("the albums of 500 that are selected", 10, &|| {
         assert_eq!(h.albums_of(&items).unwrap().len(), 500);
+    });
+    // Every file is a song. The query of each one is not here: ymd also looks for its file.
+    batch(
+        "INSERT INTO songs (item_id, folder, ms, source, marks, reviewed, lines, prepared_at)
+         SELECT id, 'x' || id, 1000, 'written', 'lines', 1, '[]', completed_at FROM downloads",
+    );
+    time("the albums of 20 000 songs", 50, &|| {
+        let songs = of_songs(&h.conn()).unwrap();
+        assert_eq!(songs.values().map(Vec::len).sum::<usize>(), all);
     });
     // Nobody has a cover: they are all looked at. It is the catalog of who only adds files.
     batch("UPDATE downloads SET thumbnail = NULL");

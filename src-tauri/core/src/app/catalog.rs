@@ -1,6 +1,6 @@
 //! The catalog and the files ymd knows.
 
-use super::{blocking, App};
+use super::{blocking, App, Event};
 use crate::history::History;
 use crate::model::{CmdResult, CommandError, OpenTarget};
 use crate::{separate, transcribe};
@@ -30,6 +30,18 @@ impl App {
             changed
         })
         .await
+    }
+
+    /// Runs a change of what is in the albums. The songs say which ones they are in, so their list is
+    /// another one too.
+    pub async fn change_albums(
+        &self,
+        change: impl FnOnce(&History) -> anyhow::Result<()> + Send + 'static,
+    ) -> CmdResult<()> {
+        let core = Arc::clone(&self.core);
+        blocking(move || change(&core.history)).await?;
+        self.core.shell.emit(Event::KaraokeSongs);
+        Ok(())
     }
 
     /// What to show for `target`, from ymd's own records. An error for an item ymd does not know.

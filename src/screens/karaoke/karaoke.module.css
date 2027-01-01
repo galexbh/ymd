@@ -1,3 +1,19 @@
+/* ───────── the album ───────── */
+.album {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+}
+.album label {
+  flex: none;
+  color: var(--text-muted);
+}
+/* It is as wide with any name, that has up to 60 characters. */
+.album > div {
+  flex: 0 1 18rem;
+  min-width: 0;
+}
+
 /* ───────── songs ───────── */
 .songs {
   display: grid;

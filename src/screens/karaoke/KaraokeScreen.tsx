@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Blocks,
   Clock,
@@ -15,9 +15,10 @@ import type { TFunction } from "i18next";
 import { currentLocale } from "../../i18n";
 import { toCommandError } from "../../ipc/commands";
 import type { CommandError, KaraokePrep, KaraokePrepStage, KaraokeSong } from "../../ipc/types";
+import { useAlbums } from "../../store/albums";
 import { depById, hasKaraoke, useDeps } from "../../store/deps";
 import { useHistory } from "../../store/history";
-import { toReview, useKaraoke } from "../../store/karaoke";
+import { songsIn, toReview, useKaraoke } from "../../store/karaoke";
 import { useNav } from "../../store/nav";
 import { placeOf, useRooms } from "../../store/rooms";
 import {
@@ -29,6 +30,7 @@ import {
   IconButton,
   Menu,
   ProgressBar,
+  Select,
   Skeleton,
   Thumb,
   Tooltip,
@@ -51,6 +53,9 @@ import { OnlineMenu, StillThere } from "./rooms/entry/Online";
 import { RoomScreen } from "./rooms/RoomScreen";
 import { SingScreen } from "./SingScreen";
 import s from "./karaoke.module.css";
+
+/** What the list of albums says for all the songs; no album has such an id. */
+const EVERY_SONG = "";
 
 /** Karaoke: the songs, and over them the lyrics of one, what is chosen before singing it, the song
  * itself, or the online room. */
@@ -134,14 +139,18 @@ function Songs({ songs }: { songs: KaraokeSong[] | null }) {
   const { t } = useTranslation();
   const error = useKaraoke((st) => st.songsError);
   const byItem = useKaraoke((st) => st.byItem);
+  const album = useKaraoke((st) => st.album);
   const [asking, setAsking] = useState<{ id: number; title: string } | null>(null);
   const [leaving, setLeaving] = useState<KaraokeSong | null>(null);
   const top = useRef<HTMLButtonElement>(null);
   const runs = Object.values(byItem);
   const failed = runs.filter((run) => run.stage === "error");
-  // One that is being prepared again shows as such, and not twice.
+  // One that is being prepared again shows as such, and not twice. They are there with any album:
+  // here is where they are followed and canceled.
   const preparing = runs.filter((run) => run.stage !== "error");
-  const ready = songs?.filter((song) => !preparing.some((run) => run.itemId === song.itemId));
+  const ready =
+    songs &&
+    songsIn(songs, album).filter((song) => !preparing.some((run) => run.itemId === song.itemId));
   const backToTop = () => top.current?.focus();
   const add = (
     <Button ref={top} variant="primary" leadingIcon={Plus} onClick={() => addSong(t)}>
@@ -187,6 +196,7 @@ function Songs({ songs }: { songs: KaraokeSong[] | null }) {
           ]}
         />
       )}
+      {songs && <AlbumPick songs={songs} />}
       {!ready ? (
         !error && <Skeleton count={4} columns={[12, 60]} />
       ) : ready.length + preparing.length > 0 ? (
@@ -222,6 +232,30 @@ function Songs({ songs }: { songs: KaraokeSong[] | null }) {
         />
       )}
     </div>
+  );
+}
+
+/** Which songs to see, when some of them are in an album. */
+function AlbumPick({ songs }: { songs: KaraokeSong[] }) {
+  const { t } = useTranslation();
+  const album = useKaraoke((st) => st.album);
+  const albums = useAlbums((st) => st.albums);
+  useEffect(() => void useAlbums.getState().load(), []);
+  const some = albums?.filter(({ id }) => songsIn(songs, id).length > 0) ?? [];
+  if (some.length === 0) return null;
+  return (
+    <Select
+      label={t("karaoke.album")}
+      fieldClassName={s.album}
+      value={album ?? EVERY_SONG}
+      onChange={({ target }) =>
+        useKaraoke.getState().setAlbum(target.value === EVERY_SONG ? null : Number(target.value))
+      }
+      options={[
+        { value: EVERY_SONG, label: t("karaoke.everySong") },
+        ...some.map(({ id, name }) => ({ value: String(id), label: name })),
+      ]}
+    />
   );
 }
 

@@ -943,6 +943,8 @@
     "cancelNamed": "Cancelar la preparación de {{title}}",
     "progressNamed": "Avance de la preparación de {{title}}",
     "left": "Faltan {{time}}",
+    "album": "Álbum",
+    "everySong": "Todas las canciones",
     "stage": {
       "queued": "En cola para prepararse",
       "lyrics": "Buscando la letra",
@@ -1072,6 +1074,7 @@
       "over": "Se acabó la canción",
       "once": "Otra vez",
       "other": "Otra canción",
+      "next": "Siguiente: {{title}}",
       "points": "{{points}} puntos",
       "after": "después, {{name}}",
       "deaf": "No te oigo. Revisa el micrófono.",

@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import type { LyricLine, SingDifficulty, SongMark } from "../../ipc/types";
+import type { KaraokeSong, LyricLine, SingDifficulty, SongMark } from "../../ipc/types";
+import { useNav } from "../../store/nav";
 import { Button } from "../../ui";
 import { formatPoints } from "./points";
 import { Sheet } from "./Sheet";
@@ -45,6 +46,51 @@ export function NextTurn({
   );
 }
 
+/** What comes after a song, once everybody has sung it. The next one of the album is only offered: it
+ * opens what is chosen before singing. */
+export function AfterSong({
+  next,
+  first,
+  onAgain,
+  onLeave,
+}: {
+  next: KaraokeSong | undefined;
+  /** the one of the other two that goes first */
+  first: "again" | "leave";
+  onAgain: () => void;
+  onLeave: () => void;
+}) {
+  const { t } = useTranslation();
+  // With a next song, that is the one to press.
+  const main = next ? {} : ({ "data-autofocus": true, variant: "primary" } as const);
+  const again = (
+    <Button key="again" {...(first === "again" && main)} onClick={onAgain}>
+      {t("karaoke.screen.once")}
+    </Button>
+  );
+  const leave = (
+    <Button key="leave" {...(first === "leave" && main)} onClick={onLeave}>
+      {t("karaoke.screen.other")}
+    </Button>
+  );
+  return (
+    <div className={s.afterSong}>
+      {next && (
+        <Button
+          data-autofocus
+          variant="primary"
+          className={s.nextSong}
+          title={next.title}
+          onClick={() => useNav.getState().openSong("before", next.itemId)}
+        >
+          <span>{t("karaoke.screen.next", { title: next.title })}</span>
+        </Button>
+      )}
+      <div className={s.answers}>{first === "again" ? [again, leave] : [leave, again]}</div>
+    </div>
+  );
+}
+
 /** What each one did, once nobody is left. */
 export function Results({
   cast,
@@ -52,6 +98,7 @@ export function Results({
   lines,
   difficulty,
   mark,
+  next,
   onAgain,
   onLeave,
 }: {
@@ -61,6 +108,8 @@ export function Results({
   difficulty: SingDifficulty;
   /** the best one of the song in this difficulty */
   mark: SongMark | undefined;
+  /** the one that is offered after this one */
+  next: KaraokeSong | undefined;
   onAgain: () => void;
   onLeave: () => void;
 }) {
@@ -110,12 +159,7 @@ export function Results({
           })}
         </p>
       )}
-      <div className={s.answers}>
-        <Button data-autofocus variant="primary" onClick={onAgain}>
-          {t("karaoke.screen.once")}
-        </Button>
-        <Button onClick={onLeave}>{t("karaoke.screen.other")}</Button>
-      </div>
+      <AfterSong next={next} first="again" onAgain={onAgain} onLeave={onLeave} />
     </Sheet>
   );
 }

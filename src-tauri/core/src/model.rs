@@ -1197,6 +1197,8 @@ pub struct KaraokeSong {
     pub has_voice: bool,
     /// The one it sounds in when it is sung here. In an online room it always is the original.
     pub key: SongKey,
+    /// The albums it is in, by their `Album::id`.
+    pub albums: Vec<i64>,
 }
 
 /// How far from the melody a note can be.
@@ -2307,7 +2309,7 @@ pub const EVT_TRANSCRIPT_UPDATE: &str = "transcript://update";
 pub const EVT_SEPARATION_UPDATE: &str = "separation://update";
 /// Payload: `KaraokePrep`.
 pub const EVT_KARAOKE_PREP: &str = "karaoke://prep";
-/// The songs of Karaoke are others, or have other lyrics; no payload.
+/// The songs of Karaoke are others, have other lyrics or are in other albums; no payload.
 pub const EVT_KARAOKE_SONGS: &str = "karaoke://songs";
 /// Payload: `SingState`.
 pub const EVT_KARAOKE_SING: &str = "karaoke://sing";
