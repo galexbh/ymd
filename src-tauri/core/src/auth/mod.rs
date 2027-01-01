@@ -15,6 +15,7 @@ pub mod keychain;
 pub mod native_host;
 pub mod native_registry;
 pub mod netrc;
+pub mod vault;
 
 use crate::model::{Browser, CookieSource, EnqueueRequest};
 use crate::paths::AppPaths;

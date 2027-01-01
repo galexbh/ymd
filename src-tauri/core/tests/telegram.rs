@@ -19,11 +19,11 @@ mod straight;
 use pretty_assertions::assert_eq;
 use serde_json::json;
 use server::{Asked, Reply};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use ymd_core::auth::vault::{MemoryVault, Vault};
 use ymd_core::deps::Tools;
 use ymd_core::history::History;
 use ymd_core::model::{
@@ -33,7 +33,7 @@ use ymd_core::model::{
 };
 use ymd_core::paths::exe_name;
 use ymd_core::separate::Separations;
-use ymd_core::telegram::key::{KeyStore, Secret};
+use ymd_core::telegram::key::Secret;
 use ymd_core::telegram::{Later, Pace, Places, Telegram, TelegramEnv};
 use ymd_core::transcribe::Transcripts;
 use ymd_core::ytdlp::progress::SavedFile;
@@ -66,52 +66,12 @@ fn logged() -> &'static Logged {
     })
 }
 
-#[derive(Default)]
-struct FakeKeys {
-    kept: Mutex<HashMap<&'static str, String>>,
-    looks: AtomicUsize,
-    locked: AtomicBool,
-}
-
-impl FakeKeys {
-    fn open(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            !self.locked.load(Ordering::SeqCst),
-            "the keychain is locked"
-        );
-        Ok(())
-    }
-
-    fn has(&self, which: Secret) -> Option<String> {
-        self.kept.lock().unwrap().get(which.entry()).cloned()
-    }
-}
-
-impl KeyStore for FakeKeys {
-    fn get(&self, which: Secret) -> anyhow::Result<Option<String>> {
-        self.looks.fetch_add(1, Ordering::SeqCst);
-        self.open()?;
-        Ok(self.has(which))
-    }
-    fn set(&self, which: Secret, secret: &str) -> anyhow::Result<()> {
-        self.open()?;
-        let mut kept = self.kept.lock().unwrap();
-        kept.insert(which.entry(), secret.into());
-        Ok(())
-    }
-    fn delete(&self, which: Secret) -> anyhow::Result<()> {
-        self.open()?;
-        self.kept.lock().unwrap().remove(which.entry());
-        Ok(())
-    }
-}
-
 struct FakeEnv {
     root: PathBuf,
     /// Folder of the real FFmpeg, for the test that uses it.
     ffmpeg: OnceLock<PathBuf>,
     history: History,
-    keys: FakeKeys,
+    vault: MemoryVault,
     clipboard: Mutex<Option<String>>,
     /// Copied right after somebody reads the clipboard.
     copied_next: Mutex<Option<String>>,
@@ -144,8 +104,8 @@ impl TelegramEnv for FakeEnv {
     fn history(&self) -> &History {
         &self.history
     }
-    fn keys(&self) -> &dyn KeyStore {
-        &self.keys
+    fn vault(&self) -> &dyn Vault {
+        &self.vault
     }
     fn notes(&self) -> PathBuf {
         self.root.join("auth").join("telegram.json")
@@ -231,7 +191,7 @@ fn harness_with(pace: Pace) -> Harness {
         history: History::open(&root.join("history.sqlite3")).unwrap(),
         root: root.clone(),
         ffmpeg: OnceLock::new(),
-        keys: FakeKeys::default(),
+        vault: MemoryVault::default(),
         clipboard: Mutex::default(),
         copied_next: Mutex::default(),
         leaving: AtomicBool::default(),
@@ -487,7 +447,7 @@ async fn off_it_does_not_connect() {
     assert_eq!(code_of(h.telegram.link().await), ErrorCode::TelegramKey);
     assert_eq!(code_of(h.telegram.send(item).await), ErrorCode::TelegramKey);
     assert_eq!(h.server.asked().len(), 0);
-    assert_eq!(h.env.keys.looks.load(Ordering::SeqCst), 0);
+    assert_eq!(h.env.vault.looks(), 0);
     assert!(h.telegram.sends().is_empty());
 }
 
@@ -511,7 +471,7 @@ async fn turning_it_off_leaves_nothing() {
     );
     assert_eq!(h.last(&first).stage, Stage::Canceled);
     assert_eq!(h.last(&second).stage, Stage::Canceled);
-    assert_eq!(h.env.keys.has(Secret::Bot), None);
+    assert_eq!(h.env.vault.has(Secret::Bot.entry()), None);
     assert!(!h.env.notes().exists());
     h.is_idle().await;
 
@@ -536,13 +496,13 @@ async fn no_connection_is_left_open() {
 async fn a_keychain_that_does_not_forget_is_told() {
     let h = harness();
     h.link().await;
-    h.env.keys.locked.store(true, Ordering::SeqCst);
+    h.env.vault.lock(true);
     assert!(h.telegram.off().await.is_err());
     // It can be tried again.
     assert_eq!(h.stage(), TelegramStage::On);
-    h.env.keys.locked.store(false, Ordering::SeqCst);
+    h.env.vault.lock(false);
     h.telegram.off().await.unwrap();
-    assert_eq!(h.env.keys.has(Secret::Bot), None);
+    assert_eq!(h.env.vault.has(Secret::Bot.entry()), None);
 }
 
 // ───────────────────────────── The key ─────────────────────────────
@@ -566,14 +526,14 @@ async fn it_takes_the_key_from_the_clipboard() {
     assert_eq!(status.bot.as_deref(), Some("ymd_test_bot"));
     assert!(status.kept);
     assert_eq!(h.clipboard(), None);
-    assert_eq!(h.env.keys.has(Secret::Bot).as_deref(), Some(KEY));
+    assert_eq!(h.env.vault.has(Secret::Bot.entry()).as_deref(), Some(KEY));
     assert_eq!(h.server.asked()[0].key, KEY);
 
     // There is one already.
     h.copy("987654321:BBExampleExampleExampleExampleExamp");
     h.telegram.look_for_key().await.unwrap();
     assert!(h.clipboard().is_some());
-    assert_eq!(h.env.keys.has(Secret::Bot).as_deref(), Some(KEY));
+    assert_eq!(h.env.vault.has(Secret::Bot.entry()).as_deref(), Some(KEY));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -604,7 +564,7 @@ async fn a_key_that_is_wrong_is_tried_once() {
     assert_eq!(h.server.asked().len(), 1);
     // It is not ymd's to delete.
     assert_eq!(h.clipboard().as_deref(), Some(KEY));
-    assert_eq!(h.env.keys.has(Secret::Bot), None);
+    assert_eq!(h.env.vault.has(Secret::Bot.entry()), None);
     // By hand it is asked again, and now it leaves the clipboard.
     assert!(h.telegram.set_key(KEY).await.is_ok());
     assert_eq!(h.clipboard(), None);
@@ -624,7 +584,7 @@ async fn a_bot_that_works_for_another_program_is_not_used() {
         ErrorCode::TelegramBusy
     );
     assert_eq!(h.stage(), TelegramStage::Off);
-    assert_eq!(h.env.keys.has(Secret::Bot), None);
+    assert_eq!(h.env.vault.has(Secret::Bot.entry()), None);
     assert!(!h.env.notes().exists());
 }
 
@@ -650,7 +610,7 @@ async fn a_busy_bot_is_asked_again() {
 #[tokio::test(flavor = "multi_thread")]
 async fn without_a_keychain_it_lasts_until_ymd_closes() {
     let h = harness();
-    h.env.keys.locked.store(true, Ordering::SeqCst);
+    h.env.vault.lock(true);
     let status = h.telegram.set_key(KEY).await.unwrap();
     assert!(!status.kept);
     h.telegram.link().await.unwrap();
@@ -671,7 +631,7 @@ async fn without_a_keychain_it_lasts_until_ymd_closes() {
 async fn a_bot_without_its_key_can_be_turned_off() {
     let h = harness();
     h.telegram.set_key(KEY).await.unwrap();
-    h.env.keys.delete(Secret::Bot).unwrap();
+    h.env.vault.delete(Secret::Bot.entry()).unwrap();
     let next = h.again();
     assert_eq!(next.status().stage, TelegramStage::Unlinked);
     assert_eq!(code_of(next.link().await), ErrorCode::TelegramKey);
@@ -689,15 +649,15 @@ async fn it_remembers_without_connecting_nor_asking_the_keychain() {
     assert_eq!(status.stage, TelegramStage::On);
     assert_eq!(status.account.unwrap().name, "Ana Demo");
     assert_eq!(h.server.asked().len(), before);
-    assert_eq!(h.env.keys.looks.load(Ordering::SeqCst), 0);
+    assert_eq!(h.env.vault.looks(), 0);
 
     let item = h.save("a.mp3", "");
     let send = next.send(item).await.unwrap();
     assert_eq!(h.end(&send).await.stage, Stage::Done);
-    assert_eq!(h.env.keys.looks.load(Ordering::SeqCst), 1);
+    assert_eq!(h.env.vault.looks(), 1);
 
     // Somebody deleted it from the keychain.
-    h.env.keys.delete(Secret::Bot).unwrap();
+    h.env.vault.delete(Secret::Bot.entry()).unwrap();
     let next = h.again();
     let send = next.send(item).await.unwrap();
     assert_eq!(h.failure(&send).await.0, ErrorCode::TelegramKey);
@@ -866,7 +826,7 @@ async fn another_program_with_the_same_bot_ends_it() {
         status.trouble == Some(ErrorCode::TelegramBusy) && status.stage == TelegramStage::Off
     })
     .await;
-    assert_eq!(h.env.keys.has(Secret::Bot), None);
+    assert_eq!(h.env.vault.has(Secret::Bot.entry()), None);
     assert!(!h.env.notes().exists());
     // The window closes that step, and has yet to say why.
     h.telegram.stop_linking();

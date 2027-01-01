@@ -21,6 +21,7 @@ use std::sync::Arc;
 use tauri::Manager;
 use ymd_core::app::{App, Event, Folders};
 use ymd_core::auth::keychain::OsKeychain;
+use ymd_core::auth::vault::SystemVault;
 use ymd_core::{auth, diagnostics, open_url, paths};
 
 /// What ymd was launched with. An argument that isn't Unicode must not end the process.
@@ -42,12 +43,14 @@ pub fn maybe_run_netrc_helper() -> Option<i32> {
         eprintln!("{NO_DATA_DIR}");
         return Some(1);
     };
-    Some(auth::netrc::helper_main(&args[1..], &accounts(&data_dir)))
+    let accounts = accounts(&data_dir, Arc::default());
+    Some(auth::netrc::helper_main(&args[1..], &accounts))
 }
 
 /// The accounts of the keychain. The helper has to find the ones the window saved.
-fn accounts(data_dir: &Path) -> OsKeychain {
+fn accounts(data_dir: &Path, vault: Arc<SystemVault>) -> OsKeychain {
     OsKeychain {
+        vault,
         index_file: data_dir.join("auth").join("accounts.json"),
     }
 }
@@ -170,8 +173,10 @@ fn start(tauri: &mut tauri::App) -> anyhow::Result<()> {
         "ymd started"
     );
 
-    let keychain = Arc::new(accounts(&folders.data));
-    let state = App::open(folders, Arc::new(TauriShell(handle.clone())), keychain)?;
+    let vault = Arc::new(SystemVault::default());
+    let keychain = Arc::new(accounts(&folders.data, Arc::clone(&vault)));
+    let shell = Arc::new(TauriShell(handle.clone()));
+    let state = App::open(folders, shell, keychain, vault)?;
     tauri.manage(Arc::clone(&state));
     tray::create(&handle, state.core.settings().language);
 

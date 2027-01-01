@@ -225,7 +225,7 @@ async fn data_that_are_wrong_are_not_kept() {
     let refused = h.telegram.set_api(ID, HASH).await;
     assert_eq!(code_of(refused), ErrorCode::TelegramApi);
     assert_eq!(
-        (h.api(), h.env.keys.has(Secret::App)),
+        (h.api(), h.env.vault.has(Secret::App.entry())),
         (TelegramApi::Off, None)
     );
     // The bot is as it was.
@@ -282,14 +282,14 @@ async fn it_goes_where_the_bot_is() {
 async fn it_remembers_that_there_are_data_without_asking_for_them() {
     let h = harness();
     h.with_api().await;
-    let kept = h.env.keys.has(Secret::App);
+    let kept = h.env.vault.has(Secret::App.entry());
     assert_eq!(kept, Some(format!("{ID}:{HASH}")));
     h.telegram.shutdown().await;
-    let (asked, looks) = (h.straight.asked(), h.env.keys.looks.load(Ordering::SeqCst));
+    let (asked, looks) = (h.straight.asked(), h.env.vault.looks());
     let next = h.again();
     assert_eq!(next.status().api, TelegramApi::On);
     assert_eq!(h.straight.asked(), asked);
-    assert_eq!(h.env.keys.looks.load(Ordering::SeqCst), looks);
+    assert_eq!(h.env.vault.looks(), looks);
     // It enters once there is something to send, and only then.
     let item = h.save_large("a.mp4");
     let send = next.send(item).await.unwrap();
@@ -304,7 +304,7 @@ async fn it_remembers_that_there_are_data_without_asking_for_them() {
 #[tokio::test(flavor = "multi_thread")]
 async fn without_a_keychain_they_last_until_ymd_closes() {
     let h = harness();
-    h.env.keys.locked.store(true, Ordering::SeqCst);
+    h.env.vault.lock(true);
     h.with_api().await;
     assert_eq!(
         (h.api(), h.telegram.status().kept),
@@ -319,16 +319,16 @@ async fn without_a_keychain_they_last_until_ymd_closes() {
 async fn a_keychain_that_does_not_take_them_is_told() {
     let h = harness();
     h.link().await;
-    h.env.keys.locked.store(true, Ordering::SeqCst);
+    h.env.vault.lock(true);
     assert_eq!(
         code_of(h.telegram.set_api(ID, HASH).await),
         ErrorCode::Unknown
     );
     assert_eq!(h.api(), TelegramApi::Off);
 
-    h.env.keys.locked.store(false, Ordering::SeqCst);
+    h.env.vault.lock(false);
     h.telegram.set_api(ID, HASH).await.unwrap();
-    h.env.keys.locked.store(true, Ordering::SeqCst);
+    h.env.vault.lock(true);
     assert_eq!(code_of(h.telegram.forget_api().await), ErrorCode::Unknown);
     assert_eq!(h.api(), TelegramApi::On);
 }
@@ -343,8 +343,8 @@ async fn taking_them_away_leaves_the_bot() {
         (TelegramApi::Off, 50_000_000)
     );
     assert_eq!(status.stage, TelegramStage::On);
-    assert_eq!(h.env.keys.has(Secret::App), None);
-    assert_eq!(h.env.keys.has(Secret::Bot).as_deref(), Some(KEY));
+    assert_eq!(h.env.vault.has(Secret::App.entry()), None);
+    assert_eq!(h.env.vault.has(Secret::Bot.entry()).as_deref(), Some(KEY));
     eventually("it leaves", || h.straight.asked_for(LOGOUT) == 1).await;
     let item = h.save_large("a.mp4");
     let send = h.send(item).await;
@@ -407,7 +407,7 @@ async fn nothing_waits_for_the_data_to_be_tried() {
     assert!(started.elapsed() < Duration::from_secs(1));
     h.telegram.off().await.unwrap();
     assert_eq!(code_of(trying.await.unwrap()), ErrorCode::TelegramKey);
-    assert_eq!(h.env.keys.has(Secret::App), None);
+    assert_eq!(h.env.vault.has(Secret::App.entry()), None);
     h.until_cut().await;
 }
 
@@ -442,7 +442,7 @@ async fn data_that_stop_working_leave_the_bot_alone() {
         (TelegramApi::Refused, 50_000_000)
     );
     eventually("they are of no use", || {
-        h.env.keys.has(Secret::App).is_none()
+        h.env.vault.has(Secret::App.entry()).is_none()
     })
     .await;
     let remembered = || h.again().status().api == TelegramApi::Refused;
@@ -470,7 +470,7 @@ async fn data_that_are_nowhere_are_asked_for_again() {
     let h = harness();
     h.with_api().await;
     h.telegram.shutdown().await;
-    h.env.keys.delete(Secret::App).unwrap();
+    h.env.vault.delete(Secret::App.entry()).unwrap();
     let next = h.again();
     let item = h.save_large("a.mp4");
     let send = next.send(item).await.unwrap();
@@ -681,7 +681,7 @@ async fn turning_it_off_ends_the_login_and_deletes_both() {
         (TelegramStage::Off, TelegramApi::Off)
     );
     assert_eq!(h.end(&send).await.stage, Stage::Canceled);
-    assert!(h.env.keys.kept.lock().unwrap().is_empty());
+    assert!(h.env.vault.list().unwrap().is_empty());
     assert!(!h.env.notes().exists());
     eventually("it leaves", || h.straight.asked_for(LOGOUT) == 1).await;
     h.until_cut().await;
