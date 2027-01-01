@@ -1,7 +1,4 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import drape from "../../../assets/stage/drape.webp";
-import props from "../../../assets/stage/props.webp";
-import sky from "../../../assets/stage/sky.webp";
 import type { KaraokeNote, KaraokePulse } from "../../../ipc/types";
 import type { Heard } from "../singer";
 import { useCast } from "./characters";
@@ -11,12 +8,8 @@ import { drawingOf, picture } from "./pictures";
 import { Show, type Scene } from "./show";
 import type { Streak } from "./streak";
 import { Painter, type Pictures } from "./painter";
+import { useVenue } from "../venues/chosen";
 import s from "./stage.module.css";
-
-const loadArt = async () => {
-  const [one, two, three] = await Promise.all([props, sky, drape].map(picture));
-  return { props: one, sky: two, drape: three };
-};
 
 const place = ({ x, y, w, h }: Box): CSSProperties => ({ left: x, top: y, width: w, height: h });
 
@@ -72,6 +65,7 @@ export function Theater({
   }, [show, pulse]);
 
   const characters = useCast(cast);
+  const venue = useVenue();
   const [pictures, setPictures] = useState<Omit<Pictures, "cover"> | null>(null);
   useEffect(() => {
     if (!canvas.current?.getContext("2d")) return;
@@ -80,7 +74,7 @@ export function Theater({
       data: one.data,
       image: await drawingOf(one),
     }));
-    Promise.all([Promise.all(seats), decor ? loadArt() : null]).then(
+    Promise.all([Promise.all(seats), decor ? venue.art() : null]).then(
       ([seats, art]) => gone || setPictures({ seats, art }),
       // One that can't be read gives way to one of ymd, and that is another cast.
       () => {},
@@ -88,7 +82,7 @@ export function Theater({
     return () => {
       gone = true;
     };
-  }, [characters, decor]);
+  }, [characters, decor, venue]);
   const [poster, setPoster] = useState<HTMLImageElement | null>(null);
   useEffect(() => {
     if (!cover || !decor) return;
@@ -125,7 +119,13 @@ export function Theater({
   }, [pictures, poster, singer, show, notes, pace, alone]);
 
   return (
-    <div className={s.theater} data-testid="stage" data-scene={scene.at} data-decor={decor}>
+    <div
+      className={s.theater}
+      data-testid="stage"
+      data-scene={scene.at}
+      data-decor={decor}
+      data-venue={venue.id}
+    >
       <canvas ref={canvas} className={s.canvas} aria-hidden="true" />
       {!alone && scene.at !== "turn" && scene.at !== "results" && (
         <div className={s.notes} style={box ? place(box) : undefined}>

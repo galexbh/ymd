@@ -4,6 +4,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Karaoke**: canta en otros dos escenarios de papel, **Patio nocturno** y **Terraza de piedra**. Elige uno en **Escenario**, en **Antes de cantar**: cada uno florece cuando lo miras. **Sin escenario** es ahora una opción más de esa ventana. Solo cambia lo que se ve, no los puntos.
+
 ## [0.25.0] - 2027-01-01
 
 ### Cambios

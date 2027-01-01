@@ -1422,10 +1422,22 @@
       "streak_other": "Racha de {{count}} líneas",
       "character": "Personaje de {{name}}: {{character}}",
       "change": "Cambiar de personaje",
-      "without": "Sin escenario",
-      "withoutHint": "Solo la letra, las notas y los puntos.",
       "noDecor": "Se apagó el decorado para que la canción no se trabe.",
       "noShow": "Se apagó el escenario para que la canción no se trabe."
+    },
+    "venues": {
+      "one": "Escenario",
+      "title": "Escenarios",
+      "about": "Elige dónde cantan. Solo cambia lo que se ve, no los puntos.",
+      "none": "Sin escenario",
+      "noneHint": "Solo la letra, las notas y los puntos",
+      "change": "Escenario: {{name}}. Cambiarlo",
+      "other": "Cambiar",
+      "included": {
+        "theater": "Teatro de papel",
+        "patio": "Patio nocturno",
+        "terrace": "Terraza de piedra"
+      }
     },
     "characters": {
       "title": "Personajes",

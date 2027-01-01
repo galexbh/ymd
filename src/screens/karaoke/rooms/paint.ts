@@ -3,10 +3,11 @@
 // the room changes, and gets from one picture to the other in a quarter of a second.
 import parts from "../../../assets/stage/props.json";
 import type { Performer } from "../../../store/characters";
+import type { Art, VenuePiece } from "../../../store/venues";
 import { drawCharacter, shrink, sizeOf, type Sheet } from "../stage/drawing";
 import { REST, type Pose } from "../stage/gestures";
 import { ease, mix } from "../stage/motion";
-import type { Art, PropName, StageInks } from "../stage/scenery";
+import type { StageInks } from "../stage/scenery";
 import { LAMPS, doorOf, lookOf, middleOf, type Plan, type Scene } from "./plan";
 
 type Canvas = CanvasRenderingContext2D;
@@ -29,7 +30,7 @@ const STANDS: Pose = { ...REST, rest: 1 };
 /** Whoever is not ready is a little sleepy. */
 const WAITS: Pose = { ...STANDS, eyes: 0.9 };
 
-const ratio = (name: PropName) => parts[name].w / parts[name].h;
+const ratio = (name: keyof typeof parts) => parts[name].w / parts[name].h;
 
 /** What is between one picture and the next. */
 interface Seen {
@@ -184,15 +185,15 @@ export class WingsPainter {
 
   /** The curtain, from behind: it is dark there. */
   private cloth(x: Canvas, w: number, h: number): void {
-    const { drape } = this.art;
+    const { image, w: across } = this.art.curtain;
     const high = h * 1.12;
-    const wide = (drape.width / CLOTH) * high;
+    const wide = (across / CLOTH) * high;
     for (let at = 0, i = 0; at < w; at += Math.max(1, wide - 1), i++) {
       const mirror = i % 2 === 1;
       x.save();
       x.translate(mirror ? at + wide : at, 0);
       if (mirror) x.scale(-1, 1);
-      x.drawImage(drape, 0, 0, drape.width, CLOTH, 0, 0, wide, high);
+      x.drawImage(image, 0, 0, across, CLOTH, 0, 0, wide, high);
       x.restore();
     }
     this.night(x, 0.56, w, h);
@@ -209,15 +210,15 @@ export class WingsPainter {
     x.clip();
     // The moon is seen in the middle.
     const high = h * 1.18;
-    const wide = (art.sky.width / art.sky.height) * high;
-    x.drawImage(art.sky, opening * 0.5 - wide * 0.157, -high * 0.05, wide, high);
+    const wide = (art.sky.w / art.sky.h) * high;
+    x.drawImage(art.sky.image, opening * 0.5 - wide * 0.157, -high * 0.05, wide, high);
     const town = opening * 1.7;
-    const roofs = town / ratio("terrace");
-    this.put(x, "terrace", { x: -opening * 0.1, y: foot - roofs * 0.72, w: town, h: roofs });
+    const roofs = town / ratio("bloom");
+    this.put(x, "bloom", { x: -opening * 0.1, y: foot - roofs * 0.72, w: town, h: roofs });
     if (this.curtain > 0) {
-      const cloth = Math.max((art.drape.width * h) / art.drape.height, opening);
+      const cloth = Math.max((art.curtain.w * h) / art.curtain.h, opening);
       const left = -cloth * (1 - this.curtain);
-      x.drawImage(art.drape, 0, 0, art.drape.width, CLOTH, left, 0, cloth, h);
+      x.drawImage(art.curtain.image, 0, 0, art.curtain.w, CLOTH, left, 0, cloth, h);
     }
     x.restore();
 
@@ -254,17 +255,17 @@ export class WingsPainter {
 
   private outside(x: Canvas, { outside: { lamp, who } }: Scene, { w, h }: Plan): void {
     const { art, ink } = this;
-    const cover = Math.max(w / art.sky.width, (h * 1.25) / art.sky.height);
-    x.drawImage(art.sky, 0, -h * 0.06, art.sky.width * cover, art.sky.height * cover);
+    const cover = Math.max(w / art.sky.w, (h * 1.25) / art.sky.h);
+    x.drawImage(art.sky.image, 0, -h * 0.06, art.sky.w * cover, art.sky.h * cover);
     const floor = Math.min(70, h * 0.24);
     const ground = h - floor * 0.42;
     // The town, behind.
-    const town = Math.min(w * 0.46, h * 0.86 * ratio("terrace"));
-    const roofs = town / ratio("terrace");
+    const town = Math.min(w * 0.46, h * 0.86 * ratio("bloom"));
+    const roofs = town / ratio("bloom");
     x.save();
     x.translate(w, 0);
     x.scale(-1, 1);
-    this.put(x, "terrace", { x: 0, y: h - floor * 0.7 - roofs * 0.86, w: town, h: roofs });
+    this.put(x, "bloom", { x: 0, y: h - floor * 0.7 - roofs * 0.86, w: town, h: roofs });
     x.restore();
     if (!lamp) this.night(x, 0.34, w, h);
     this.boards(x, w, h, floor);
@@ -321,9 +322,9 @@ export class WingsPainter {
 
   // ───────────── pieces ─────────────
 
-  private put(x: Canvas, name: PropName, to: Region): void {
-    const { x: left, y: top, w, h } = parts[name];
-    x.drawImage(this.art.props, left, top, w, h, to.x, to.y, to.w, to.h);
+  private put(x: Canvas, name: VenuePiece, to: Region): void {
+    const { image, x: left, y: top, w, h } = this.art[name];
+    x.drawImage(image, left, top, w, h, to.x, to.y, to.w, to.h);
   }
 
   private boards(x: Canvas, w: number, h: number, floor: number): void {
@@ -349,8 +350,8 @@ export class WingsPainter {
     x.roundRect(left, top, w, h, [7, 7, 0, 0]);
     x.clip();
     const high = h * 1.5;
-    const wide = (art.sky.width / art.sky.height) * high;
-    x.drawImage(art.sky, left + w * 0.42 - wide * 0.157, top - high * 0.02, wide, high);
+    const wide = (art.sky.w / art.sky.h) * high;
+    x.drawImage(art.sky.image, left + w * 0.42 - wide * 0.157, top - high * 0.02, wide, high);
     const leaf = w * (1 - 0.8 * open);
     x.fillStyle = ink.coral;
     x.beginPath();
@@ -392,7 +393,7 @@ export class WingsPainter {
 
   /** `i` says which of the two it is: they alternate. */
   private lamp(x: Canvas, i: number, at: number, top: number, h: number, lit: number): void {
-    const name = i % 2 ? "lampCream" : "lampPink";
+    const name = i % 2 ? "lampB" : "lampA";
     const w = h * ratio(name);
     const place = { x: at - w / 2, y: top, w, h };
     this.shaded(x, 0.62 * (1 - lit), place, (to) => this.put(to, name, place));

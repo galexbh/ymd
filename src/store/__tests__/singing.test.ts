@@ -127,6 +127,30 @@ it("there is a stage unless somebody says no", () => {
   expect(st().stage).toBe(false);
 });
 
+describe("which stage", () => {
+  const stored = (kept: object) => {
+    localStorage.setItem(KEY, JSON.stringify(kept));
+    resetSingingStore();
+    return [st().stage, st().venue];
+  };
+
+  it("is remembered", () => {
+    expect(st().venue).toBeNull();
+    st().choose({ venue: "patio" });
+    resetSingingStore();
+    expect(st().venue).toBe("patio");
+  });
+
+  it("who sang without one before there were several still does", () => {
+    expect(stored({ stage: false })).toEqual([false, null]);
+  });
+
+  it("is a name, or nothing", () => {
+    expect(stored({ venue: { id: "patio" } })).toEqual([true, null]);
+    expect(stored({ venue: "x".repeat(500) })).toEqual([true, null]);
+  });
+});
+
 describe("the delay", () => {
   it("belongs to the devices", async () => {
     const be = installMockBackend({ karaoke: "songs" });

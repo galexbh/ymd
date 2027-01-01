@@ -1,8 +1,6 @@
-// What is chosen of the stage before singing: who acts for each one, and whether there is one.
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useSinging } from "../../../store/singing";
-import { Checkbox } from "../../../ui";
 import { useCast } from "./characters";
 import { Portrait } from "./Portrait";
 import s from "./stage.module.css";
@@ -38,18 +36,5 @@ export function CharacterPick({
         {chosen.data.name}
       </span>
     </>
-  );
-}
-
-export function StageChoice() {
-  const { t } = useTranslation();
-  const { stage, choose } = useSinging();
-  return (
-    <Checkbox
-      checked={!stage}
-      onCheckedChange={(without) => choose({ stage: !without })}
-      label={t("karaoke.show.without")}
-      description={t("karaoke.show.withoutHint")}
-    />
   );
 }

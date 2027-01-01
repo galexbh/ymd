@@ -210,6 +210,36 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page).toHaveScreenshot(`karaoke-siguiente-${colorScheme}.png`);
   });
 
+  test(`escenarios — ${colorScheme}`, async ({ page, app }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.clock.install({ time: T0 });
+    await app.open({ scenario: "ready", speed: 1, karaoke: "songs" });
+    await page.clock.runFor(500);
+    await page.getByTestId("nav-karaoke").click();
+    await page.getByRole("button", { name: /^Taller Kirie/ }).click();
+    await page.getByRole("textbox", { name: /turno 1$/ }).fill("Ana");
+    await page.getByRole("button", { name: /^Escenario: / }).click();
+    const window = page.getByRole("dialog", { name: "Escenarios" });
+    await expect(window.locator("canvas")).toHaveCount(3);
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot(`escenarios-${colorScheme}.png`);
+
+    // The stage is the same in both themes: one of the other two in each is enough.
+    const [name, id] = {
+      dark: ["Patio nocturno", "patio"],
+      light: ["Terraza de piedra", "terrace"],
+    }[colorScheme];
+    await window.getByRole("radio", { name }).check({ force: true });
+    await window.getByRole("button", { name: "Listo" }).click();
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+    await page.getByRole("button", { name: "Empezar" }).click();
+    await expect(page.getByText("Abriendo la canción")).toBeVisible();
+    for (const ms of [300, 1800, 7000]) await page.clock.runFor(ms);
+    await expect(page.getByTestId("stage")).toHaveAttribute("data-venue", id);
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot(`escenarios-${id}.png`);
+  });
+
   test(`personajes — ${colorScheme}`, async ({ page, app }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.clock.install({ time: T0 });

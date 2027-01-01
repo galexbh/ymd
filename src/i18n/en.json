@@ -1422,10 +1422,22 @@
       "streak_other": "Streak of {{count}} lines",
       "character": "{{name}}’s character: {{character}}",
       "change": "Change character",
-      "without": "No stage",
-      "withoutHint": "Only the lyrics, the notes and the points.",
       "noDecor": "The scenery was turned off so that the song runs smoothly.",
       "noShow": "The stage was turned off so that the song runs smoothly."
+    },
+    "venues": {
+      "one": "Stage",
+      "title": "Stages",
+      "about": "Choose where you sing. Only what you see changes, not the points.",
+      "none": "No stage",
+      "noneHint": "Only the lyrics, the notes and the points",
+      "change": "Stage: {{name}}. Change it",
+      "other": "Change",
+      "included": {
+        "theater": "Paper theater",
+        "patio": "Night courtyard",
+        "terrace": "Stone terrace"
+      }
     },
     "characters": {
       "title": "Characters",

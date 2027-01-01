@@ -24,7 +24,9 @@ import { DelayDialog } from "./DelayDialog";
 import { KeyStep } from "./KeyStep";
 import { MicLevel } from "./MicLevel";
 import { formatPoints } from "./points";
-import { CharacterPick, StageChoice } from "./stage/Choices";
+import { CharacterPick } from "./stage/CharacterPick";
+import { VenuePick } from "./venues/VenuePick";
+import { VenuesDialog } from "./venues/VenuesDialog";
 import s from "./before.module.css";
 
 const LEVELS: SingDifficulty[] = ["easy", "normal", "hard"];
@@ -98,6 +100,7 @@ function Choosing({ song }: { song: KaraokeSong }) {
   const [measuring, setMeasuring] = useState(false);
   /** the place of who is choosing a character */
   const [picking, setPicking] = useState<number | null>(null);
+  const [staging, setStaging] = useState(false);
   const microphone = useRef<HTMLSelectElement>(null);
   const deaf = isDeaf(singing);
   const scored = singing.scored && !deaf;
@@ -148,7 +151,7 @@ function Choosing({ song }: { song: KaraokeSong }) {
                 />
                 <p className={s.hint}>{t(`karaoke.before.${difficulty}Hint`)}</p>
               </div>
-              <StageChoice />
+              <VenuePick onPick={() => setStaging(true)} />
             </>
           )}
           {error && (
@@ -217,6 +220,7 @@ function Choosing({ song }: { song: KaraokeSong }) {
           onClose={() => setPicking(null)}
         />
       )}
+      {staging && <VenuesDialog onClose={() => setStaging(false)} />}
       {measuring && (
         <DelayDialog microphone={microphoneOf(singing)} onClose={() => setMeasuring(false)} />
       )}

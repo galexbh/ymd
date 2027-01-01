@@ -1,19 +1,11 @@
 // The paper theater on a canvas. What does not move is put together once, at the size it is seen,
 // and after that it is only copied: a frame is some thirty pictures.
-import parts from "../../../assets/stage/props.json";
+import type { Art, VenuePiece } from "../../../store/venues";
 import type { Box, Layout } from "./layout";
 import { clamp, ease, spring } from "./motion";
 import type { Petal, Show } from "./show";
 
 type Canvas = CanvasRenderingContext2D;
-export type PropName = keyof typeof parts;
-
-/** The pictures of the theater. */
-export interface Art {
-  props: HTMLImageElement;
-  sky: HTMLImageElement;
-  drape: HTMLImageElement;
-}
 
 /** The colours of ymd on the stage, as the theme has them. */
 export interface StageInks {
@@ -27,16 +19,16 @@ export interface StageInks {
 }
 
 /** Where the lamps hang, in parts of the width. */
-const LAMPS: [PropName, number][] = [
-  ["lampPink", 0.095],
-  ["lampCream", 0.292],
+const LAMPS: [VenuePiece, number][] = [
+  ["lampA", 0.095],
+  ["lampB", 0.292],
 ];
 /** How much of the night there is with the lights off. */
 const DARK = 0.4;
 
-function put(x: Canvas, { props }: Art, name: PropName, to: Box) {
-  const { x: left, y: top, w, h } = parts[name];
-  x.drawImage(props, left, top, w, h, to.x, to.y, to.w, to.h);
+function put(x: Canvas, art: Art, name: VenuePiece, to: Box) {
+  const { image, x: left, y: top, w, h } = art[name];
+  x.drawImage(image, left, top, w, h, to.x, to.y, to.w, to.h);
 }
 
 /** Half of the stage, and the same in a mirror. */
@@ -68,13 +60,13 @@ export class Scenery {
   ) {
     const { w, h, floor, valance } = to;
     this.floor = this.made(w, floor, (x) => {
-      const tile = (parts.floor.w * floor) / parts.floor.h;
+      const tile = (art.floor.w * floor) / art.floor.h;
       for (let at = 0; at < w; at += Math.max(1, tile - 0.5)) {
         put(x, art, "floor", { x: at, y: 0, w: tile, h: floor });
       }
     });
     this.valance = this.made(w, valance + 8, (x) => {
-      const tiles = Math.max(1, Math.round(w / ((parts.valance.w * valance) / parts.valance.h)));
+      const tiles = Math.max(1, Math.round(w / ((art.valance.w * valance) / art.valance.h)));
       const tile = w / tiles;
       this.shade(x, 8, 3);
       for (let i = 0; i < tiles; i++) {
@@ -135,7 +127,7 @@ export class Scenery {
     if (bloom > 0) this.branches(x, show);
     LAMPS.forEach(([name, across], i) => {
       const h = Math.min(118, to.h * 0.25);
-      const w = (h * parts[name].w) / parts[name].h;
+      const w = (h * art[name].w) / art[name].h;
       const swings = show.still ? 0 : Math.sin(seconds * 1.1 + i * 2) * 0.025;
       x.save();
       x.translate(to.w * across, to.valance - 8);
@@ -176,14 +168,14 @@ export class Scenery {
     twice(x, to.w, () => put(x, art, "side", side));
     if (curtain > 0) {
       const half = to.w / 2;
-      const w = Math.max((art.drape.width * to.h) / art.drape.height, half);
+      const w = Math.max((art.curtain.w * to.h) / art.curtain.h, half);
       const open = 1 - curtain ** 2 * (3 - 2 * curtain);
       twice(x, to.w, () => {
         x.save();
         x.beginPath();
         x.rect(0, 0, half, to.h);
         x.clip();
-        x.drawImage(art.drape, half * (1 - open) - w, 0, w, to.h);
+        put(x, art, "curtain", { x: half * (1 - open) - w, y: 0, w, h: to.h });
         x.restore();
       });
     }
@@ -191,8 +183,8 @@ export class Scenery {
   }
 
   private petal(x: Canvas, petal: Petal): void {
-    const name = petal.coral ? "petalCoral" : "petalPink";
-    const h = (petal.size * parts[name].h) / parts[name].w;
+    const name = petal.coral ? "petalB" : "petalA";
+    const h = (petal.size * this.art[name].h) / this.art[name].w;
     x.save();
     x.translate(petal.x * this.to.w + Math.sin(petal.sway) * 22, petal.y);
     x.rotate(petal.turn);
@@ -207,7 +199,7 @@ export class Scenery {
     const grown = 1 - spring(bloom);
     const branch = (size: number, down: number) => {
       const wide = long * size;
-      const high = (wide * parts.branch.h) / parts.branch.w;
+      const high = (wide * this.art.branch.h) / this.art.branch.w;
       x.save();
       x.globalAlpha = clamp(ease(bloom) * 1.6);
       x.translate(side * 0.45, h * down);
@@ -236,16 +228,16 @@ export class Scenery {
   private build(x: Canvas, lights: number, bloom: number): void {
     const { to, art, ink } = this;
     const { sky } = art;
-    const cover = Math.max(to.w / sky.width, to.h / sky.height);
-    const high = sky.height * cover;
-    x.drawImage(sky, 0, Math.min(0, (to.h - high) * 0.16), sky.width * cover, high);
+    const cover = Math.max(to.w / sky.w, to.h / sky.h);
+    const h = sky.h * cover;
+    put(x, art, "sky", { x: 0, y: Math.min(0, (to.h - h) * 0.16), w: sky.w * cover, h });
     if (bloom > 0) {
       const half = to.w / 2 + 0.5;
-      const h = (half * parts.terrace.h) / parts.terrace.w;
+      const h = (half * art.bloom.h) / art.bloom.w;
       const y = to.h - to.floor * 0.62 - h * ease(bloom) * 0.86;
       x.save();
       x.globalAlpha = clamp(bloom * 2);
-      twice(x, to.w, () => put(x, art, "terrace", { x: 0, y, w: half, h }));
+      twice(x, to.w, () => put(x, art, "bloom", { x: 0, y, w: half, h }));
       x.restore();
     }
     if (lights < 1) {

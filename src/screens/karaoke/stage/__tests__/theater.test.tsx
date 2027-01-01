@@ -5,6 +5,7 @@ import { calls, renderApp, type Harness } from "../../../../app/__tests__/harnes
 import { api } from "../../../../ipc/commands";
 import type { SingOrder } from "../../../../ipc/types";
 import { useSinging } from "../../../../store/singing";
+import { VENUES } from "../../../../store/venues";
 import { Singer } from "../../singer";
 import { Show } from "../show";
 
@@ -53,9 +54,9 @@ const theater = () => screen.queryByTestId("stage");
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const points = () => screen.getByTestId("sing-points").firstElementChild!.textContent;
 
-async function sing(cast: string[], choices: { stage?: boolean } = {}) {
+async function sing(cast: string[], choices: { stage?: boolean; venue?: string | null } = {}) {
   const { be } = await renderApp({ clock: "real", karaoke: "songs", route: "karaoke" });
-  act(() => useSinging.setState({ cast, stage: true, ...choices }));
+  act(() => useSinging.setState({ cast, stage: true, venue: null, ...choices }));
   const song = await screen.findByRole("button", { name: /^Taller Kirie/ });
   vi.useFakeTimers();
   const next = window.requestAnimationFrame;
@@ -244,9 +245,9 @@ it("how a line went is not said again when the stage goes away", async () => {
 });
 
 describe("the show never changes the score", () => {
-  it("the same song has the same points and the same orders without it", async () => {
-    const play = async (stage: boolean) => {
-      const be = await sing(["Ana"], { stage });
+  it("the same song has the same points and the same orders in any stage, and without it", async () => {
+    const play = async (stage: boolean, venue: string | null = null) => {
+      const be = await sing(["Ana"], { stage, venue });
       await wait(9000);
       const seen = points();
       const orders = calls(be, "karaoke_order").map((c) => (c.args!.order as SingOrder).do);
@@ -258,6 +259,7 @@ describe("the show never changes the score", () => {
     };
     const withIt = await play(true);
     expect(withIt.seen).not.toBe("0");
+    for (const { id } of VENUES) expect(await play(true, id), id).toEqual(withIt);
     expect(await play(false)).toEqual(withIt);
   });
 
