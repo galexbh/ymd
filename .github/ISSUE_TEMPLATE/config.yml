@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A security problem · Un fallo de seguridad
+    url: https://github.com/Sakuori/ymd/security/advisories/new
+    about: In private, please. En privado, por favor.
+  - name: Guide · Guía
+    url: https://ymd.galexbh.dev
+    about: How each part of ymd works. Cómo funciona cada parte de ymd.

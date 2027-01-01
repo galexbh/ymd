@@ -1,0 +1,37 @@
+name: Something fails · Algo falla
+description: In English or in Spanish. En inglés o en español.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never paste cookies, keys or passwords.** Look at the technical detail before you paste it.
+
+        **Nunca pegues cookies, claves ni contraseñas.** Revisa el detalle técnico antes de pegarlo.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened · Qué pasó
+      description: What you did, what you expected and what you saw. Qué hiciste, qué esperabas y qué viste.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of ymd · Versión de ymd
+      placeholder: 0.25.0
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System · Sistema
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: textarea
+    id: detail
+    attributes:
+      label: Technical detail · Detalle técnico
+      description: The error has a button that copies it. El error tiene un botón que lo copia.
+      render: text

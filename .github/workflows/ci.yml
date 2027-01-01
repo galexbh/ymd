@@ -1,9 +1,9 @@
-# Gate for every change: nothing merges unless all jobs are green.
+# Gate for every change: `main` only takes a pull request whose job `ci` is green, and that one
+# looks at all the others but the audit. docs/specs/ci.md says what each part may take.
 #
 # Pull requests run the suites the change can affect (a docs-only PR runs only the format
 # check); pushes to `main` always run everything. Rust coverage comes from the Linux cell of
-# the rust job (cargo llvm-cov replaces cargo test there). Skipped jobs count as passing for
-# branch protection. macOS only runs on `main` and by hand: its runners take minutes to arrive, and
+# the rust job (cargo llvm-cov runs the same tests there). Skipped jobs count as passing. macOS only runs on `main` and by hand: its runners take minutes to arrive, and
 # a pull request would wait more for one than for everything else together.
 #
 # What only checks runs on the newest Ubuntu; what compiles the app, on the one that release.yml uses.
@@ -62,7 +62,7 @@ jobs:
             local name=$1 run=true
             shift
             if [[ $EVENT == pull_request ]] &&
-              git diff --quiet HEAD^1 HEAD -- .github/workflows/ci.yml "$@"; then
+              git diff --quiet HEAD^1 HEAD -- .github/workflows/ci.yml .github/actions "$@"; then
               run=false
             fi
             echo "$name=$run" | tee -a "$GITHUB_OUTPUT"
@@ -87,12 +87,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node
       - run: pnpm format:check
 
   audit:
@@ -127,30 +122,40 @@ jobs:
         run: cargo audit
 
   frontend:
-    name: frontend (lint, types, unit, e2e)
+    name: frontend (lint, types, build)
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 25
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node
 
       - name: Lint
         run: pnpm lint
 
       - name: Typecheck
         run: pnpm typecheck
+
+      # `pnpm build` would run tsc again; Typecheck above already did.
+      - name: Production build
+        run: pnpm exec vite build
+
+  unit:
+    name: frontend (unit)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/node
 
       - name: Unit tests + coverage
         run: pnpm test:coverage
@@ -167,40 +172,72 @@ jobs:
             ' >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # `pnpm build` would run tsc again; Typecheck above already did.
-      - name: Production build
-        run: pnpm exec vite build
-
-      - name: Playwright version
-        id: pw
-        run: echo "version=$(node -p 'require("@playwright/test/package.json").version')" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browsers
-        id: pw-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+  # Every end-to-end test, with the mock backend. The snapshots are not compared here: the letters
+  # of each system are different, and the ones kept are of Windows. `snapshots` compares them.
+  e2e:
+    name: frontend (e2e ${{ matrix.part }}/3)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+          persist-credentials: false
 
-      # Without its system packages: the runner has every library Chromium needs, and apt added
-      # from 12 s to 4 min only to bring fonts.
-      - name: Install Playwright (chromium)
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install chromium
+      - uses: ./.github/actions/node
+        with:
+          browser: shell
 
-      - name: E2E (mock backend)
-        run: pnpm e2e
+      - name: E2E
+        env:
+          PART: ${{ matrix.part }}
+        run: pnpm e2e --shard="$PART/3"
 
-      - name: Upload reports
-        if: always()
+      - name: Upload report
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: frontend-reports
+          name: e2e-report-${{ matrix.part }}
           path: |
-            coverage/
             playwright-report/
             test-results/
-            e2e/__screenshots__/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Only the files that compare a snapshot: the other tests of the window already ran above.
+  snapshots:
+    name: frontend (snapshots)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/node
+        with:
+          browser: shell
+
+      - name: Compare the snapshots
+        run: |
+          mapfile -t files < <(grep -l toHaveScreenshot e2e/*.spec.ts)
+          pnpm e2e "${files[@]}"
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapshots-report
+          path: |
+            playwright-report/
+            test-results/
           if-no-files-found: ignore
           retention-days: 14
 
@@ -215,14 +252,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/node
         with:
-          node-version: 26
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
+          browser: chromium
 
       - name: Lint + types
         run: pnpm ext:lint
@@ -242,23 +274,6 @@ jobs:
           path: extension/ymd-cookies-extension.zip
           if-no-files-found: error
           retention-days: 30
-
-      - name: Playwright version
-        id: pw
-        run: echo "version=$(node -p 'require("@playwright/test/package.json").version')" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browsers
-        id: pw-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-
-      # Without its system packages: the runner has every library Chromium needs, and apt added
-      # from 12 s to 4 min only to bring fonts.
-      - name: Install Playwright (chromium)
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install chromium
 
       # Real Chromium with the built extension and a fake native host.
       - name: E2E (extension + native messaging)
@@ -292,7 +307,7 @@ jobs:
 
       - name: Rust
         env:
-          COMPONENTS: clippy,rustfmt${{ runner.os == 'Linux' && ',llvm-tools-preview' || '' }}
+          COMPONENTS: clippy${{ runner.os == 'Linux' && ',rustfmt,llvm-tools-preview' || '' }}
         run: |
           rustup toolchain install stable --profile minimal --component "$COMPONENTS" --no-self-update
           rustup default stable
@@ -313,11 +328,11 @@ jobs:
             libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
             libxdo-dev libdbus-1-dev pkg-config libssl-dev build-essential file
 
-      - name: Install cargo-llvm-cov
-        if: runner.os == 'Linux'
-        uses: taiki-e/install-action@3e258e9f8bebcb4a8b78db183a4c155b8469827b # v2.91.15
+      # nextest runs the tests of every file at once; `cargo test` goes file by file, and each one
+      # waits for its slowest test.
+      - uses: taiki-e/install-action@3e258e9f8bebcb4a8b78db183a4c155b8469827b # v2.91.15
         with:
-          tool: cargo-llvm-cov
+          tool: cargo-nextest${{ runner.os == 'Linux' && ',cargo-llvm-cov' || '' }}
 
       # `tauri::generate_context!` needs `frontendDist` (../dist) to exist at compile time.
       - name: Frontend dist stub
@@ -325,7 +340,9 @@ jobs:
           mkdir -p dist
           [ -f dist/index.html ] || echo '<!doctype html><title>ymd</title>' > dist/index.html
 
+      # The same answer on every system.
       - name: cargo fmt
+        if: runner.os == 'Linux'
         working-directory: src-tauri
         run: cargo fmt --all --check
 
@@ -333,20 +350,19 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --locked --workspace --all-targets --features test-support -- -D warnings
 
-      - name: cargo test
+      - name: Tests
         if: runner.os != 'Linux'
         working-directory: src-tauri
-        run: cargo test --locked --workspace --features test-support
+        run: cargo nextest run --locked --workspace --features test-support --no-fail-fast
 
-      # The same suite, instrumented: a gate exactly like cargo test, plus the coverage report
-      # (no threshold). Replaces the separate coverage job that rebuilt everything on main.
+      # The same suite, instrumented: the same gate, plus the coverage report (no threshold).
       # The fake yt-dlp writes its coverage as it exits, and the tests that cancel can kill it
       # halfway: a cut file only lowers the numbers, so it must not fail the job.
-      - name: cargo test + coverage (llvm-cov)
+      - name: Tests + coverage
         if: runner.os == 'Linux'
         working-directory: src-tauri
         run: |
-          cargo llvm-cov --locked --workspace --features test-support --failure-mode all --lcov --output-path lcov.info
+          cargo llvm-cov nextest --locked --workspace --features test-support --no-fail-fast --failure-mode all --lcov --output-path lcov.info
           {
             echo '### Rust coverage'
             echo '```'
@@ -378,12 +394,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: pnpm
+      - uses: ./.github/actions/node
 
       - name: Rust
         run: |
@@ -403,8 +414,6 @@ jobs:
             libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
             libxdo-dev libdbus-1-dev pkg-config libssl-dev build-essential file
 
-      - run: pnpm install --frozen-lockfile
-
       # Compiles the app without installers. beforeBuildCommand is overridden to skip `tsc`
       # (the frontend job typechecks); vite and the extension build still run because the app
       # embeds dist/ and bundles extension/dist as a resource. `pnpm exec` hands the JSON to
@@ -414,3 +423,19 @@ jobs:
           pnpm exec tauri build --debug --no-bundle
           --config '{"build":{"beforeBuildCommand":"pnpm exec vite build && pnpm ext:build"}}'
           -- --locked
+
+  # The only one that `main` asks for, so the others can change their names. A Mac only runs on
+  # `main`, and the audit stays out: a new advisory without a fix must not stop everything.
+  ci:
+    name: ci
+    if: always()
+    needs: [changes, format, frontend, unit, e2e, snapshots, extension, rust, build-check]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or had nothing to check
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<<"$RESULTS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$RESULTS" >/dev/null

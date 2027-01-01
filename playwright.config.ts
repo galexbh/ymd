@@ -15,19 +15,20 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: CI,
   retries: CI ? 2 : 0,
-  workers: CI ? 2 : undefined,
+  workers: CI ? 4 : undefined,
   reporter: CI
     ? [["github"], ["html", { open: "never" }]]
     : [["list"], ["html", { open: "never" }]],
   expect: {
     toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: "disabled" },
   },
-  // Fonts render differently per OS, so baselines are per platform. A platform without
-  // baselines (e.g. the first Linux CI run) records them instead of failing; CI uploads them
-  // as an artifact so they can be committed.
+  // Fonts render differently per OS, so the baselines are of one: Windows, where the job
+  // `snapshots` of CI compares them. The other systems run the same tests without comparing.
   snapshotPathTemplate:
     "{testDir}/__screenshots__/{platform}/{testFilePath}/{arg}-{projectName}{ext}",
-  updateSnapshots: "missing",
+  ignoreSnapshots: process.platform !== "win32",
+  // In CI a snapshot without its baseline fails: recording it there would check nothing.
+  updateSnapshots: CI ? "none" : "missing",
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: "on-first-retry",

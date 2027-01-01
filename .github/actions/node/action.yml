@@ -1,0 +1,45 @@
+# pnpm, Node and the packages of the project, and a browser for the jobs that open one.
+name: Node
+description: Installs pnpm, Node, the packages and, when asked, the browser of Playwright
+
+inputs:
+  browser:
+    description: "'chromium' for everything, 'shell' for what never opens a window, or nothing"
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26
+        cache: pnpm
+
+    - shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - if: inputs.browser != ''
+      id: playwright
+      shell: bash
+      env:
+        HOME_OF_CACHES: ${{ runner.os == 'Windows' && '~/AppData/Local' || '~/.cache' }}
+      run: |
+        echo "version=$(node -p 'require("@playwright/test/package.json").version')" >>"$GITHUB_OUTPUT"
+        echo "path=$HOME_OF_CACHES/ms-playwright" >>"$GITHUB_OUTPUT"
+
+    - if: inputs.browser != ''
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.playwright.outputs.path }}
+        key: playwright-${{ inputs.browser }}-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+    # Without its system packages: the runner has every library Chromium needs, and apt added
+    # from 12 s to 4 min only to bring fonts.
+    - if: inputs.browser != '' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        ONLY: ${{ inputs.browser == 'shell' && '--only-shell' || '' }}
+      run: pnpm exec playwright install $ONLY chromium
