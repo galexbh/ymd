@@ -658,7 +658,11 @@ fn put(bin_dir: &Path, spec: &DepSpec, fetched: Fetched) -> anyhow::Result<()> {
     })?;
     // Such as the model a former version used.
     for old in before.iter().filter(|old| !files.contains(old)) {
-        let _ = remove_managed(&bin_dir.join(old));
+        // The new one is in its place, so this stops nothing. But it can take hundreds of MB, and
+        // the manifest does not list it any more.
+        if let Err(e) = remove_managed(&bin_dir.join(old)) {
+            tracing::warn!(file = %old, error = %e, "a file that is no longer used stays");
+        }
     }
     Ok(())
 }

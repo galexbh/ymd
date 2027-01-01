@@ -153,6 +153,17 @@ pub fn init_file_only(dir: &Path) -> bool {
     }
 }
 
+/// What is written down while `act` runs, for the tests.
+#[cfg(test)]
+pub(crate) fn written_by(act: impl FnOnce()) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("log");
+    let file = std::sync::Arc::new(std::fs::File::create(&log).unwrap());
+    let subscriber = tracing_subscriber::registry().with(json_layer(file));
+    tracing::subscriber::with_default(subscriber, act);
+    std::fs::read_to_string(log).unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

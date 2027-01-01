@@ -247,7 +247,14 @@ impl App {
                 }
             }
         }
-        let _ = self.tools_changed().await;
+        note_untold(&self.tools_changed().await);
+    }
+}
+
+/// The window shows what it was last told, and nobody is waiting for the answer.
+fn note_untold(told: &CmdResult<DepsReport>) {
+    if let Err(e) = told {
+        tracing::warn!(detail = %e.detail, "the window was not told how the tools are now");
     }
 }
 
@@ -269,6 +276,7 @@ fn wanted_by_install_recommended(d: &DepStatus, report: &DepsReport) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diagnostics::logging::written_by;
     use crate::model::{JsRuntimeInfo, JsRuntimeName};
 
     fn dep(id: DepId, level: DepLevel, state: DepState) -> DepStatus {
@@ -310,6 +318,18 @@ mod tests {
             .filter(|d| wanted_by_install_recommended(d, &r))
             .map(|d| d.id)
             .collect()
+    }
+
+    #[test]
+    fn the_window_not_told_is_written_down() {
+        let told = Ok(report(vec![], false));
+        assert_eq!(written_by(|| note_untold(&told)), "");
+        let untold = Err(busy("the folder is gone"));
+        let log = written_by(|| note_untold(&untold));
+        assert!(
+            log.contains("was not told") && log.contains("the folder is gone"),
+            "{log}"
+        );
     }
 
     #[test]
