@@ -433,7 +433,9 @@ fn a_stuck_handler_gets_a_timeout_reply() {
         &input[..],
         &mut out,
         |_, _, _| panic!("handler crashed"),
-        std::time::Duration::from_secs(5),
+        // It ends as soon as it crashes, but first it prints where: on a busy computer, reading the
+        // symbols for that can take seconds.
+        std::time::Duration::from_secs(60),
     );
     assert_eq!(code, 0);
     let v: Value = serde_json::from_slice(&read_message(&mut out.as_slice()).unwrap()).unwrap();
