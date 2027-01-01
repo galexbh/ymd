@@ -5,8 +5,9 @@
 //! What somebody painted is never opened here: that program, apart from ymd and for as long as its
 //! limit, says what is wrong with it or leaves a sheet with nothing else of the original file.
 
-use super::{data, shelf, text};
+use super::data;
 use crate::addon::program::{self, Failure, Lines, Silence, PROTOCOL};
+use crate::karaoke::skins::{self, text};
 use crate::model::{
     CharacterData, CharacterFault, CharacterPiece, CharacterTrial, CommandError, ErrorCode,
 };
@@ -189,11 +190,11 @@ pub fn made(out: &Path) -> Result<Result<Drawn, Wrong>, Failure> {
             piece: None,
         }));
     }
-    let sheet = shelf::read(&sheet, data::SHEET_MAX).map_err(|_| odd("no sheet"))?;
+    let sheet = skins::read(&sheet, data::SHEET_MAX).map_err(|_| odd("no sheet"))?;
     if !data::is_sheet(&sheet) {
         return Err(odd("what is not a sheet"));
     }
-    let made = shelf::read(&out.join(DATA), MADE_MAX).map_err(|_| odd("no data"))?;
+    let made = skins::read(&out.join(DATA), MADE_MAX).map_err(|_| odd("no data"))?;
     // What serde says of a wrong value can quote it.
     let made = serde_json::from_slice(&made);
     let Made {

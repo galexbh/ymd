@@ -15,7 +15,7 @@ export function VenuePick({ onPick }: { onPick: () => void }) {
   const name = on ? called(venue) : t("karaoke.venues.none");
   return (
     <div className={s.field}>
-      <h2 className={s.label}>{t("karaoke.venues.one")}</h2>
+      <h2 className={s.label}>{t("karaoke.venues.label")}</h2>
       <button
         type="button"
         className={s.pick}
@@ -24,7 +24,7 @@ export function VenuePick({ onPick }: { onPick: () => void }) {
         onClick={onPick}
       >
         <span className={s.small}>
-          {on ? <VenuePicture key={venue.id} venue={venue} /> : <Icon icon={ImageOff} size={20} />}
+          {on ? <VenuePicture art={venue.art} /> : <Icon icon={ImageOff} size={20} />}
         </span>
         <span className={s.name}>{name}</span>
         <span className={s.other}>{t("karaoke.venues.other")}</span>

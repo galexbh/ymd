@@ -71,7 +71,8 @@ impl App {
         let (transcripts, karaoke) = (&self.transcripts, &self.karaoke);
         let transcriber = || transcripts.needs_transcriber() || karaoke.needs_transcriber();
         let separator = || self.separations.needs_separator() || karaoke.needs_separator();
-        let sung = || karaoke.needs_karaoke() || self.characters.needs_karaoke();
+        let drawn = || self.characters.needs_karaoke() || self.venues.needs_karaoke();
+        let sung = || karaoke.needs_karaoke() || drawn();
         let why = match id {
             DepId::Ytdlp if !self.ytdlp_is_free() => YTDLP_BUSY,
             DepId::Transcriber if transcriber() => TRANSCRIBER_BUSY,

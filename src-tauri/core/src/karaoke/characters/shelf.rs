@@ -8,9 +8,10 @@
 //!
 //! Everything here may block (disk).
 
+use super::data;
 use super::list::Entry;
-use super::{data, text};
 use crate::karaoke::library;
+use crate::karaoke::skins::{read, text};
 use crate::model::{CharacterData, CmdResult, CommandError, ErrorCode, KaraokeCharacter};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -18,7 +19,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 const SEEN: &str = "gallery.json";
@@ -112,16 +113,6 @@ fn half(file: &Path) -> PathBuf {
 /// Where a sheet is downloaded, for [`put`].
 pub fn coming(shelf: &Path, id: &str) -> PathBuf {
     half(&sheet_of(shelf, id))
-}
-
-/// What `file` has, unless it has more than `most` bytes.
-pub fn read(file: &Path, most: u64) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    File::open(file)?.take(most + 1).read_to_end(&mut bytes)?;
-    match bytes.len() as u64 > most {
-        true => Err(ErrorKind::FileTooLarge.into()),
-        false => Ok(bytes),
-    }
 }
 
 fn read_text<T: DeserializeOwned>(file: &Path) -> io::Result<T> {

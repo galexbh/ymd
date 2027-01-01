@@ -271,12 +271,14 @@ Where the place is chosen, from the card **Escenario** of **Antes de cantar**:
 - Each card is the stage itself, put together in small by the code that draws the large one, with its lamps on. It is never a picture apart, so it can't be different from what comes later.
 - It blooms while somebody looks at it, for less than five seconds, and never with reduced motion. The others are still.
 - To sing without a stage is one more card, and the last one. The stage that there was is kept for when they come back.
+- It is the same window as the one of characters, with its gallery and its **Crear el mío**: what is learned in one works in the other. Only the pictures change, that are wide here, and what is said of each piece.
+- In the gallery each picture is asked for when it is in sight. Until it comes, and when it can't come, its place measures the same.
 
 #### The window of characters
 Where each one chooses who acts for them. The characters are what one looks at, and the rest is as quiet as any dialog of ymd:
 
 - Each one is whole on a bit of stage: a night, a moon and a floor, flat and from `--sing-*`, the same in both themes. Around it there is only a name and one muted line. The moon is lit for the one that is chosen, that also has the accent border and a check.
-- They are still. One waves and sways while somebody looks at it, for less than five seconds, and never with reduced motion. The only stage here is the one of **Crear el mío**, for the character that is being tried.
+- They are still. One waves and sways while somebody looks at it, for less than five seconds, and never with reduced motion. The only stage here is the one of **Crear el mío**, for what is being tried.
 - Choosing is one click and it is done: nothing closes, and there is nothing to accept.
 - The window measures the same in all its views, so **Volver** and **Listo** stay where they were.
 - What others wrote, a name or an author, is text on one line, cut with an ellipsis; the card of the character has all of it.

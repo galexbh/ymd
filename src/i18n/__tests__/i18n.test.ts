@@ -74,6 +74,7 @@ const ERROR_CODES = {
   gallery_unreachable: true,
   gallery_untrusted: true,
   character_failed: true,
+  venue_failed: true,
   room_invitation: true,
   room_not_found: true,
   room_unreachable: true,

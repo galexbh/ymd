@@ -2,7 +2,8 @@
 //! anything nor opens a microphone.
 //!
 //! What it does is in a file next to the program with the name of what was asked (`prepare`, `sing`,
-//! `listen`, `delay`, `devices`, `template` or `character`), or in the script it has here without one.
+//! `listen`, `delay`, `devices`, `template`, `character`, `stage-template` or `stage`), or in the
+//! script it has here without one.
 //! Its lines are those of the transcriber, and:
 //! - `song <ms>` leaves in `--out` a song that lasts that: the two tracks and `song.json`, with a voice
 //!   that sings the notes of [`NOTES`]. That of the voice is a copy of the file `voice` next to the
@@ -14,7 +15,8 @@
 //! - `paper` leaves in `--out` what there is to paint, and `drawn` a character with the name and the
 //!   author of the folder `--in`, whose sheet is always the same one. It only looks at whether the
 //!   two files of the folder are there and make some sense;
-//! - `copy <path>` leaves in `--out` the two files of a character that are in that folder;
+//! - `stage-paper` and `stage-drawn` do the same for a stage;
+//! - `copy <path>` leaves in `--out` all the files of that folder;
 //! - `performs <ms>` is somebody who sings the song well, for others too, and `performs <ms> <alone>`
 //!   closes after a pause of those milliseconds. `follows` plays what comes of them: see [`live`]. They note what they are told in `orders` and in `heard`.
 //!
@@ -62,6 +64,14 @@ const CHARACTER: &str = r#"{"type":"ready","protocol":1}
 drawn
 {"type":"done"}"#;
 
+const STAGE_TEMPLATE: &str = r#"{"type":"ready","protocol":1}
+stage-paper
+{"type":"done"}"#;
+
+const STAGE: &str = r#"{"type":"ready","protocol":1}
+stage-drawn
+{"type":"done"}"#;
+
 /// The notes of the voice of every song: from, to, and which one.
 const NOTES: [(u64, u64, f64); 2] = [(10_000, 11_900, 57.1), (13_000, 15_000, 60.0)];
 
@@ -77,6 +87,8 @@ pub fn karaoke(me: Option<&Path>, argv: &[String]) -> i32 {
         "devices" => FINDS,
         "template" => TEMPLATE,
         "character" => CHARACTER,
+        "stage-template" => STAGE_TEMPLATE,
+        "stage" => STAGE,
         other => panic!("{other} is not for ymd to ask yet"),
     };
     let script = std::fs::read_to_string(me.with_file_name(does)).unwrap_or(usual.into());
@@ -101,19 +113,23 @@ pub fn karaoke(me: Option<&Path>, argv: &[String]) -> i32 {
                 return 0;
             }
             ("voice", what) => sing(what),
-            ("paper", _) => leave_paper(argv),
+            ("paper", _) => leave_paper(argv, "character.json", WRITTEN),
+            ("stage-paper", _) => leave_paper(argv, "stage.json", STAGE_WRITTEN),
             ("copy", from) => {
                 let out = Path::new(arg_value(argv, "--out").expect("--out"));
-                for name in ["sheet.png", "character.json"] {
-                    std::fs::copy(Path::new(from).join(name), out.join(name)).expect("a copy");
+                for file in std::fs::read_dir(from).expect("a folder") {
+                    let file = file.expect("a file");
+                    std::fs::copy(file.path(), out.join(file.file_name())).expect("a copy");
                 }
             }
             ("drawn", _) => {
                 if let Err(why) = leave_character(argv) {
-                    let detail = "what the program says";
-                    let error = json!({ "type": "error", "kind": "character", "why": why, "detail": detail });
-                    say(&error.to_string());
-                    return 1;
+                    return wrong("character", why);
+                }
+            }
+            ("stage-drawn", _) => {
+                if let Err(why) = leave_stage(argv) {
+                    return wrong("stage", why);
                 }
             }
             ("performs", how) => {
@@ -172,12 +188,27 @@ const WRITTEN: &str = r##"{
   "face": { "ink": "#2a1840", "eye": [19, 27] }
 }"##;
 
-fn leave_paper(argv: &[String]) {
+/// That of a stage. It has no colors and no points.
+const STAGE_WRITTEN: &str = r#"{
+  "version": 1,
+  "name": "Azotea",
+  "author": "Ana",
+  "license": "CC-BY-4.0"
+}"#;
+
+/// Says what is wrong with what somebody drew, and how the program ends.
+fn wrong(kind: &str, why: &str) -> i32 {
+    let detail = "what the program says";
+    say(&json!({ "type": "error", "kind": kind, "why": why, "detail": detail }).to_string());
+    1
+}
+
+fn leave_paper(argv: &[String], data: &str, written: &str) {
     let out = Path::new(arg_value(argv, "--out").expect("--out"));
     for (name, what) in [
         ("sheet.png", "blank"),
         ("guide.png", "cells"),
-        ("character.json", WRITTEN),
+        (data, written),
     ] {
         let mut file = std::fs::File::create_new(out.join(name)).expect("a new file");
         file.write_all(what.as_bytes())
@@ -201,6 +232,31 @@ fn leave_character(argv: &[String]) -> Result<(), &'static str> {
     std::fs::write(out.join("sheet.png"), SHEET).expect("the sheet");
     std::fs::write(out.join("small.png"), SHEET).expect("the small one");
     std::fs::write(out.join("character.json"), data.to_string()).expect("the data");
+    Ok(())
+}
+
+/// Or what is wrong with it. As the real one, it only takes the fields that it knows.
+fn leave_stage(argv: &[String]) -> Result<(), &'static str> {
+    const SHEET: &[u8] = include_bytes!("../fixtures/stages/patio-1.1.png");
+    const SMALL: &[u8] = include_bytes!("../fixtures/stages/patio-1.1-small.png");
+    const DATA: &str = include_str!("../fixtures/stages/stage.json");
+    const FIELDS: [&str; 4] = ["version", "name", "author", "license"];
+    let folder = Path::new(arg_value(argv, "--in").expect("--in"));
+    let written = std::fs::read(folder.join("stage.json")).map_err(|_| "missing")?;
+    std::fs::metadata(folder.join("sheet.png")).map_err(|_| "missing")?;
+    let written: Value = serde_json::from_slice(&written).map_err(|_| "data")?;
+    let fields = written.as_object().ok_or("data")?;
+    if !fields.keys().all(|name| FIELDS.contains(&name.as_str())) {
+        return Err("data");
+    }
+    let mut data: Value = serde_json::from_str(DATA).expect("a stage");
+    for text in ["name", "author", "license"] {
+        data[text] = written.get(text).ok_or("text")?.clone();
+    }
+    let out = Path::new(arg_value(argv, "--out").expect("--out"));
+    std::fs::write(out.join("sheet.png"), SHEET).expect("the sheet");
+    std::fs::write(out.join("small.png"), SMALL).expect("the small one");
+    std::fs::write(out.join("stage.json"), data.to_string()).expect("the data");
     Ok(())
 }
 

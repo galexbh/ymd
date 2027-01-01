@@ -7,6 +7,12 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 ### Novedades
 
 - **Karaoke**: canta en otros dos escenarios de papel, **Patio nocturno** y **Terraza de piedra**. Elige uno en **Escenario**, en **Antes de cantar**: cada uno florece cuando lo miras. **Sin escenario** es ahora una opción más de esa ventana. Solo cambia lo que se ve, no los puntos.
+- **Karaoke**: descarga más escenarios de la galería con **Ver más**, igual que los personajes. Una persona revisa cada dibujo antes de que entre, y ymd solo se conecta cuando abres la galería o descargas uno.
+- **Karaoke**: dibuja tu propio escenario con **Crear el mío**. ymd guarda una carpeta con la hoja y su guía, te dice qué pieza falla al probarla y te ayuda a enviarla a la galería.
+
+### Cambios
+
+- **Karaoke** necesita su versión 0.4.0: al abrirlo, pulsa **Actualizar**. Tus canciones se quedan como están.
 
 ## [0.25.0] - 2027-01-01
 

@@ -220,9 +220,17 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.getByRole("textbox", { name: /turno 1$/ }).fill("Ana");
     await page.getByRole("button", { name: /^Escenario: / }).click();
     const window = page.getByRole("dialog", { name: "Escenarios" });
-    await expect(window.locator("canvas")).toHaveCount(3);
+    const drawn = (name: string) =>
+      page.getByRole("dialog", { name }).locator("canvas[data-drawn]");
+    await expect(drawn("Escenarios")).toHaveCount(6);
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot(`escenarios-${colorScheme}.png`);
+
+    await window.getByRole("button", { name: "Ver más" }).click();
+    await page.clock.runFor(700);
+    await expect(drawn("Más escenarios")).toHaveCount(4);
+    await expect(page).toHaveScreenshot(`escenarios-galeria-${colorScheme}.png`);
+    await page.getByRole("button", { name: "Volver", exact: true }).click();
 
     // The stage is the same in both themes: one of the other two in each is enough.
     const [name, id] = {

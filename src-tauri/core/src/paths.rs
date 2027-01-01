@@ -3,7 +3,8 @@
 //! - bin dir: Windows `%LOCALAPPDATA%\ymd\bin` (falls back to `<data dir>/bin`),
 //!   macOS `~/Library/Application Support/<id>/bin`, Linux `$XDG_DATA_HOME/<id>/bin`;
 //!   overridable from settings.
-//! - data dir: history db, download archive, auth/cookies.txt, karaoke, characters, tmp, logs.
+//! - data dir: history db, download archive, auth/cookies.txt, karaoke, characters, venues,
+//!   tmp, logs.
 //! - config dir: settings.json.
 
 mod home;
@@ -68,6 +69,10 @@ impl AppPaths {
     /// The characters of Karaoke that were downloaded.
     pub fn characters_dir(&self) -> PathBuf {
         self.data_dir.join("characters")
+    }
+    /// The stages of Karaoke that were downloaded.
+    pub fn venues_dir(&self) -> PathBuf {
+        self.data_dir.join("venues")
     }
     /// Local JSON-lines logs (`ymd.YYYY-MM-DD.jsonl`), never sent anywhere.
     pub fn logs_dir(&self) -> PathBuf {
@@ -227,6 +232,7 @@ mod tests {
         assert_eq!(p.logs_dir(), Path::new("d").join("logs"));
         // Apart from the songs: what is left over there is deleted.
         assert_eq!(p.characters_dir(), Path::new("d").join("characters"));
+        assert_eq!(p.venues_dir(), Path::new("d").join("venues"));
         assert_eq!(exe_name("x").ends_with(".exe"), cfg!(windows));
     }
 

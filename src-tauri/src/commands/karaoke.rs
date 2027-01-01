@@ -5,10 +5,10 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, WebviewWindow, Window};
 use tauri_plugin_dialog::DialogExt;
 use ymd_core::model::{
-    CharacterTrial, CmdResult, CommandError, DepsReport, GalleryCharacter, JobId, KaraokeCharacter,
-    KaraokeFound, KaraokeLyrics, KaraokeNote, KaraokeOptions, KaraokePrep, KaraokePrepRequest,
-    KaraokePulse, KaraokeSong, LyricLineEdit, SingOrder, SingRequest, SingState, SongKey,
-    SoundCheck, SoundCheckRequest, SoundDevices,
+    CharacterTrial, CmdResult, CommandError, DepsReport, GalleryCharacter, GalleryVenue, JobId,
+    KaraokeCharacter, KaraokeFound, KaraokeLyrics, KaraokeNote, KaraokeOptions, KaraokePrep,
+    KaraokePrepRequest, KaraokePulse, KaraokeSong, KaraokeVenue, LyricLineEdit, SingOrder,
+    SingRequest, SingState, SongKey, SoundCheck, SoundCheckRequest, SoundDevices, VenueTrial,
 };
 
 /// The songs that can be sung, from the last one that was prepared.
@@ -238,6 +238,85 @@ pub async fn karaoke_character_send(state: State<'_>) -> CmdResult<()> {
 #[tauri::command]
 pub async fn karaoke_character_report(state: State<'_>, id: String) -> CmdResult<()> {
     state.characters.report(&id).await
+}
+
+/// Those where a song can be sung besides the ones of ymd.
+#[tauri::command]
+pub async fn karaoke_venues(state: State<'_>) -> CmdResult<Vec<KaraokeVenue>> {
+    state.venues.all().await
+}
+
+/// The PNG of one of them, as it is.
+#[tauri::command]
+pub async fn karaoke_venue_sheet(state: State<'_>, id: String) -> CmdResult<Response> {
+    state.venues.sheet(&id).await.map(Response::new)
+}
+
+/// Those that others drew. It asks the gallery for its list.
+#[tauri::command]
+pub async fn karaoke_venue_gallery(state: State<'_>) -> CmdResult<Vec<GalleryVenue>> {
+    state.venues.gallery().await
+}
+
+/// The PNG of one of the gallery, at half its size. It is downloaded the first time.
+#[tauri::command]
+pub async fn karaoke_venue_small(state: State<'_>, id: String) -> CmdResult<Response> {
+    state.venues.small(&id).await.map(Response::new)
+}
+
+/// Downloads one of the gallery, or its new version.
+#[tauri::command]
+pub async fn karaoke_venue_get(state: State<'_>, id: String) -> CmdResult<KaraokeVenue> {
+    state.venues.get(&id).await
+}
+
+/// Deletes one that was downloaded, or stops trying the one that somebody draws.
+#[tauri::command]
+pub async fn karaoke_venue_remove(state: State<'_>, id: String) -> CmdResult<()> {
+    state.venues.remove(&id).await
+}
+
+/// «Crear el mío»: asks where to leave the folder with what there is to paint, and opens it. `None`
+/// when the dialog is cancelled.
+#[tauri::command]
+pub async fn karaoke_venue_template(app: AppHandle, state: State<'_>) -> CmdResult<Option<String>> {
+    let Some(place) = ask_folder(&app, None).await? else {
+        return Ok(None);
+    };
+    let folder = state.venues.template(place).await?;
+    Ok(Some(folder.to_string_lossy().into_owned()))
+}
+
+/// «Probar»: asks for the folder of who draws, or reads `again` the one there is. `None` when the
+/// dialog is cancelled.
+#[tauri::command]
+pub async fn karaoke_venue_try(
+    app: AppHandle,
+    state: State<'_>,
+    again: bool,
+) -> CmdResult<Option<VenueTrial>> {
+    let last = state.venues.folder();
+    let folder = match last {
+        Some(folder) if again => Some(folder),
+        last => ask_folder(&app, last).await?,
+    };
+    let Some(folder) = folder else {
+        return Ok(None);
+    };
+    state.venues.try_out(folder).await.map(Some)
+}
+
+/// «Enviar a la galería»: opens the form with the name and the author of what was drawn, and shows
+/// its sheet. Nothing is sent from here.
+#[tauri::command]
+pub async fn karaoke_venue_send(state: State<'_>) -> CmdResult<()> {
+    state.venues.send().await
+}
+
+/// Opens the form to report one of the gallery.
+#[tauri::command]
+pub async fn karaoke_venue_report(state: State<'_>, id: String) -> CmdResult<()> {
+    state.venues.report(&id).await
 }
 
 /// Asks for a folder, beginning in `last` or among the pictures. The window never says where one is.

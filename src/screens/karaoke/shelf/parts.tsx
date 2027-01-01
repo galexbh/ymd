@@ -1,27 +1,25 @@
-// What the views of the window of characters have in common.
+// What the views of the window have in common.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ImageOff, Info } from "lucide-react";
+import { Check, Info } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toCommandError } from "../../../ipc/commands";
 import type { CommandError } from "../../../ipc/types";
 import { Button, Icon, IconButton, type ButtonProps } from "../../../ui";
-import type { Drawing } from "./looks";
-import { Model } from "./Model";
-import s from "./characters.module.css";
+import s from "./shelf.module.css";
 
-/** A character on its bit of stage, that moves while somebody looks at it. */
-export function Stage({
-  of,
-  chosen = false,
-  looked,
+/** The place of a picture, with a mark if it is the one that is chosen. */
+export function Frame({
+  className,
+  chosen,
+  children,
 }: {
-  of: Drawing | null;
-  chosen?: boolean;
-  looked: boolean;
+  className: string;
+  chosen: boolean;
+  children: ReactNode;
 }) {
   return (
-    <span className={s.stage} data-chosen={chosen || undefined}>
-      {of ? <Model {...of} looked={looked} /> : <Icon icon={ImageOff} size={28} />}
+    <span className={className} data-chosen={chosen || undefined}>
+      {children}
       {chosen && (
         <span className={s.check}>
           <Icon icon={Check} size={14} />
@@ -31,7 +29,7 @@ export function Stage({
   );
 }
 
-/** Opens what there is to know of a character. */
+/** Opens what there is to know of one. */
 export function CardButton({ id, name, onOpen }: { id: string; name: string; onOpen: () => void }) {
   const { t } = useTranslation();
   return (
@@ -95,9 +93,9 @@ export function InSight({ of, children }: { of: unknown; children: ReactNode }) 
 }
 
 /** Cards that are on their way. */
-export function Blanks({ label }: { label: string }) {
+export function Blanks({ label, grid }: { label: string; grid: string }) {
   return (
-    <div className={s.grid} role="status">
+    <div className={grid} role="status">
       <span className="visually-hidden">{label}</span>
       {[0, 1, 2, 3].map((i) => (
         <span key={i} className={s.blank} aria-hidden="true" />

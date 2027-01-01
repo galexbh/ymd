@@ -18,6 +18,7 @@ use ymd_core::history::albums::AlbumName;
 use ymd_core::history::songs::{Lyrics, Song};
 use ymd_core::history::{History, PENDING_MAX_AGE_DAYS};
 use ymd_core::karaoke::characters::LIMIT;
+use ymd_core::karaoke::venues;
 use ymd_core::model::{
     AlbumChoice, AlbumItemsChange, CmdResult, CookieSource, DepId, DepState, EnqueueRequest,
     ErrorCode, FilesAdded, HistoryItem, Job, JobId, JobStage, KaraokeLyricsFrom,
@@ -824,6 +825,79 @@ async fn who_reads_a_character_has_ten_seconds() {
     assert!(failed.detail.contains("took too long"), "{}", failed.detail);
     assert_eq!(LIMIT, Duration::from_secs(10));
     assert!(started.elapsed() >= LIMIT);
+}
+
+/// The same with a stage.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stage_is_read_and_sent() {
+    if karaoke::program(Platform::current()).is_none() {
+        return;
+    }
+    let home = Home::new();
+    let bin = home.root.join("bin");
+    let program = bin.join(exe_name("ymd-karaoke"));
+    fake::put(&program);
+    home.note_karaoke();
+    let half = home.root.join("data/venues/patio-1.png.new");
+    std::fs::create_dir_all(half.parent().unwrap()).unwrap();
+    std::fs::write(&half, "half a sheet").unwrap();
+    let (app, shell) = home.open();
+    // What a crash left.
+    assert!(!half.exists());
+    app.venues.never_hurry();
+
+    let place = home.root.join("Videos");
+    let folder = app.venues.template(place.clone()).await.unwrap();
+    // The language of the system.
+    assert_eq!(folder, place.join("Mi escenario"));
+    app.venues.try_out(folder.clone()).await.unwrap();
+    app.venues.send().await.unwrap();
+    let opened = std::mem::take(&mut *shell.opened.lock().unwrap());
+    assert_eq!(opened.len(), 3, "{opened:?}");
+    assert_eq!(opened[0], folder.to_string_lossy());
+    assert!(opened[1].starts_with("https://github.com/Sakuori/ymd-skins/issues/new?"));
+    assert_eq!(opened[2], folder.join("sheet.png").to_string_lossy());
+
+    let script = "{\"type\":\"ready\",\"protocol\":1}\nhang";
+    std::fs::write(bin.join("stage"), script).unwrap();
+    let venues = Arc::clone(&app.venues);
+    let trial = tokio::spawn(async move { venues.try_out(folder).await });
+    let works = || app.venues.ids().into_iter().next();
+    wait_for("the program", || {
+        works().is_some_and(|id| home.tmp(&id.to_string()).exists())
+    })
+    .await;
+    let work = home.tmp(&works().unwrap().to_string());
+    std::fs::write(&half, "half a sheet").unwrap();
+    app.sweep_temporaries();
+    assert!(work.exists() && !half.exists());
+    let refused = app.remove_tool(DepId::Karaoke).await;
+    let why = refused.expect_err("it is in use").detail;
+    assert!(why.contains("while it is in use"), "{why}");
+    app.shutdown().await;
+    assert!(trial.await.unwrap().is_err() && !work.exists());
+}
+
+/// Its tests say themselves when its time is up, so here it is waited for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_reads_a_stage_has_ten_seconds() {
+    if karaoke::program(Platform::current()).is_none() {
+        return;
+    }
+    let home = Home::new();
+    let bin = home.root.join("bin");
+    fake::put(&bin.join(exe_name("ymd-karaoke")));
+    home.note_karaoke();
+    let script = "{\"type\":\"ready\",\"protocol\":1}\nhang";
+    std::fs::write(bin.join("stage-template"), script).unwrap();
+    let (app, _) = home.open();
+    let started = Instant::now();
+    let failed = app.venues.template(home.root.join("Videos")).await;
+    let failed = failed.unwrap_err();
+    assert_eq!(failed.code, ErrorCode::VenueFailed);
+    assert!(failed.detail.contains("took too long"), "{}", failed.detail);
+    assert_eq!(venues::LIMIT, Duration::from_secs(10));
+    assert!(started.elapsed() >= venues::LIMIT);
 }
 
 /// It says what is to be downloaded, all together, or that there is none for this system.

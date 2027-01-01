@@ -104,9 +104,9 @@ describe("Entrar a una sala: the invitation", () => {
     const { be, user, tick, write } = await start("Noa");
     expect(useSinging.getState().known).not.toContain("Noa");
     await act(async () => void (await useCharacters.getState().load()));
-    const [kiri] = useCharacters.getState().performers;
+    const [kiri] = useCharacters.getState().usable;
     const mine = { ...kiri, id: "mine" };
-    act(() => useCharacters.setState({ performers: [kiri, mine] }));
+    act(() => useCharacters.setState({ usable: [kiri, mine] }));
     act(() => useSinging.setState({ characters: ["mine", null, null, null] as never }));
     await write(INVITATION);
     await user.click(button("Entrar"));

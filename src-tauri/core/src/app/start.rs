@@ -7,8 +7,8 @@ use crate::auth::cookies;
 use crate::auth::keychain::SecretStore;
 use crate::diagnostics::retention;
 use crate::history::{History, PENDING_MAX_AGE_DAYS};
-use crate::karaoke::characters::shelf;
 use crate::karaoke::library;
+use crate::karaoke::{characters, venues};
 use crate::model::JobId;
 use crate::paths::AppPaths;
 use crate::tmp::{discard_tmp, sweep_orphan_tmp};
@@ -72,9 +72,13 @@ impl App {
         if swept > 0 {
             log::info!("removed {swept} left-over songs of karaoke");
         }
-        let swept = shelf::sweep(&paths.characters_dir());
+        let swept = characters::shelf::sweep(&paths.characters_dir());
         if swept > 0 {
             log::info!("removed {swept} left-over files of characters");
+        }
+        let swept = venues::shelf::sweep(&paths.venues_dir());
+        if swept > 0 {
+            log::info!("removed {swept} left-over files of stages");
         }
         Ok(Self::new(Core::new(
             shell, paths, settings, history, keychain,
@@ -125,12 +129,14 @@ impl App {
     }
 
     /// One periodic clean-up of `tmp/`: dirs of no active or resumable job and no transcript,
-    /// separation, song, character or file for Telegram under way, and cookie copies no probe, cookie
-    /// test or running job can still be using. Returns how many of each went. The songs of Karaoke
-    /// that are no longer in the catalog go too, and half a character. May block.
+    /// separation, song, character, stage or file for Telegram under way, and cookie copies no
+    /// probe, cookie test or running job can still be using. Returns how many of each went. The songs
+    /// of Karaoke that are no longer in the catalog go too, and half a character or a stage. May
+    /// block.
     pub fn sweep_temporaries(&self) -> (usize, usize) {
         self.karaoke.sweep();
         self.characters.sweep();
+        self.venues.sweep();
         let tmp = self.core.paths().tmp_dir();
         let dirs = self
             .jobs
@@ -142,6 +148,7 @@ impl App {
                     .chain(self.separations.ids())
                     .chain(self.karaoke.ids())
                     .chain(self.characters.ids())
+                    .chain(self.venues.ids())
                     .chain(self.telegram.ids())
                     .collect(),
                 // Unknown rows: keep every job dir this time.

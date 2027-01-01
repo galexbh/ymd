@@ -6,6 +6,7 @@
 
 use crate::paths::without_home;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 // ───────────────────────────── Dependencies ─────────────────────────────
 
@@ -683,12 +684,14 @@ pub enum ErrorCode {
     SpeakersFailed,
     /// The microphone did not hear those tones, as happens with headphones.
     DelayUnheard,
-    /// There is no way to the gallery of characters, or it did not answer.
+    /// There is no way to the gallery of characters and stages, or it did not answer.
     GalleryUnreachable,
     /// What the gallery sent is not signed by it, is older than what was seen or makes no sense.
     GalleryUntrusted,
     /// Something of a character failed for a reason without a code of its own.
     CharacterFailed,
+    /// Something of a stage failed for a reason without a code of its own.
+    VenueFailed,
     /// It is not the invitation to a room, or it goes to a place where there cannot be one.
     RoomInvitation,
     /// The room is over, or its invitation is no longer good.
@@ -1581,6 +1584,111 @@ pub struct CharacterTrial {
     pub fault: Option<CharacterFault>,
     /// When it is of only one.
     pub piece: Option<CharacterPiece>,
+}
+
+/// A drawing of the place where a song is sung. Whoever draws calls it a stage, and the window names
+/// it `venue`: its `stage` and its `scene` are already something else. What is on the left is seen on
+/// the right too, in a mirror.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum VenuePiece {
+    Sky,
+    /// Half of it, up to the middle.
+    Curtain,
+    Side,
+    /// What hangs at the top. It repeats, as the floor does.
+    Valance,
+    Floor,
+    /// What goes up when the stage blooms.
+    Bloom,
+    Branch,
+    LampA,
+    LampB,
+    /// What falls when it blooms.
+    PetalA,
+    PetalB,
+}
+
+/// Where a piece is in the sheet, in its pixels. All of them are even, so in the small sheet
+/// everything is at exactly half.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VenueBox {
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    pub h: u16,
+}
+
+/// What a stage is like. What each number can be is in `karaoke::venues::data`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VenueData {
+    pub name: String,
+    /// All of them, always.
+    pub pieces: BTreeMap<VenuePiece, VenueBox>,
+}
+
+/// Where a song can be sung that does not come with ymd.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KaraokeVenue {
+    /// As in the gallery, such as `arrecife-31`. The one that is being tried is `mine`.
+    pub id: String,
+    /// That of the gallery. Of the one that is being tried, how many times it was read: its sheet is
+    /// another one each time.
+    pub version: u32,
+    pub author: String,
+    pub license: String,
+    /// The gallery no longer offers it. Whoever has it keeps it.
+    pub withdrawn: bool,
+    pub data: VenueData,
+}
+
+/// One of those that the gallery offers. Its small sheet is asked for apart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryVenue {
+    pub venue: KaraokeVenue,
+    /// What there is to download.
+    pub bytes: u64,
+    pub state: GalleryState,
+}
+
+/// What is wrong in the folder of who draws a stage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VenueFault {
+    /// `sheet.png` or `stage.json` is not there, or cannot be read.
+    Missing,
+    /// It is not a PNG of those that can be used.
+    Format,
+    /// The sheet does not measure what it should, or weighs too much.
+    Size,
+    /// There is nothing painted in a piece.
+    Empty,
+    /// What is painted touches an edge of its cell where it would be cut.
+    Edge,
+    /// Something is painted outside the cells.
+    Outside,
+    /// `stage.json` is not understood, or has something that is not known.
+    Data,
+    /// There is no name or author, it is too long or it has something that nobody sees.
+    Text,
+    /// What is painted does not get to an edge where it has to, or the sky or the curtain let
+    /// something be seen through them.
+    Gap,
+}
+
+/// How trying the folder of who draws went: a stage, or what is wrong with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VenueTrial {
+    pub folder: String,
+    pub venue: Option<KaraokeVenue>,
+    pub fault: Option<VenueFault>,
+    /// When it is of only one.
+    pub piece: Option<VenuePiece>,
 }
 
 /// A microphone, or somewhere to sound. Its name can have that of a person: no log gets it.

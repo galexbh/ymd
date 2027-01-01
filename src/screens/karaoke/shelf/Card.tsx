@@ -2,26 +2,27 @@ import { useState } from "react";
 import { Flag, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "../../../i18n";
-import { api } from "../../../ipc/commands";
 import type { CommandError } from "../../../ipc/types";
-import { useCharacters } from "../../../store/characters";
 import { Button, ErrorNotice, Notice, formatBytes } from "../../../ui";
 import { Get } from "./Gallery";
-import { useDrawing, useLooked } from "./looks";
-import { Doing, Fact, Stage } from "./parts";
-import s from "./characters.module.css";
+import type { Kind } from "./kind";
+import { useLooked } from "./looked";
+import { Doing, Fact } from "./parts";
+import s from "./shelf.module.css";
 
 /** As people write it. */
 const LICENSES: Record<string, string> = { "CC-BY-4.0": "CC BY 4.0" };
 
-/** What there is to know of a character that somebody drew, and what can be done with it. */
+/** What there is to know of one that somebody drew, and what can be done with it. */
 export function Card({
+  kind,
   id,
   chosen,
   onChoose,
   onSay,
   onGone,
 }: {
+  kind: Kind;
   id: string;
   chosen: string;
   onChoose: (id: string) => void;
@@ -30,27 +31,26 @@ export function Card({
   onGone: () => void;
 }) {
   const { t } = useTranslation();
-  const here = useCharacters((st) => st.mine?.find((one) => one.id === id));
-  const there = useCharacters((st) => st.gallery?.find((one) => one.character.id === id));
-  const damaged = useCharacters((st) => st.damaged.includes(id));
-  const of = useDrawing(id);
+  const here = kind.use((st) => st.mine?.find((one) => one.id === id));
+  const there = kind.use((st) => st.gallery?.find(({ one }) => one.id === id));
+  const damaged = kind.use((st) => st.damaged.includes(id));
   const [looked, watch] = useLooked();
   const [error, setError] = useState<CommandError | null>(null);
   const [told, setTold] = useState(false);
   /** it could not come back, so it is asked twice */
   const [sure, setSure] = useState<boolean | null>(null);
-  const character = here ?? there?.character;
-  if (!character) return null;
-  const { author, license, withdrawn, data } = character;
+  const one = here ?? there?.one;
+  if (!one) return null;
+  const { author, license, withdrawn, data } = one;
   const { name } = data;
   const remove = async () => {
-    await useCharacters.getState().remove(id);
+    await kind.use.getState().remove(id);
     onSay(t("karaoke.characters.one.removed", { name }));
     onGone();
   };
   return (
-    <div className={s.one} {...watch}>
-      <Stage of={of} chosen={id === chosen} looked={looked} />
+    <div className={kind.look.one} {...watch}>
+      <kind.Picture id={id} chosen={id === chosen} looked={looked} large />
       <div className={s.told}>
         <dl className={s.facts}>
           <Fact name={t("karaoke.characters.one.author")}>{author}</Fact>
@@ -80,9 +80,9 @@ export function Card({
           <div
             className={s.sure}
             role="group"
-            aria-label={t("karaoke.characters.one.sure", { name })}
+            aria-label={t(`karaoke.${kind.name}.one.sure`, { name })}
           >
-            <p>{t("karaoke.characters.one.sure", { name })}</p>
+            <p>{t(`karaoke.${kind.name}.one.sure`, { name })}</p>
             <div className={s.actions}>
               <Doing autoFocus variant="danger" leadingIcon={Trash2} run={remove} onFail={setError}>
                 {t("common.remove")}
@@ -97,7 +97,8 @@ export function Card({
             {!(damaged && withdrawn) && (
               <Get
                 main
-                character={character}
+                kind={kind}
+                one={one}
                 chosen={chosen}
                 onChoose={onChoose}
                 onSay={onSay}
@@ -108,7 +109,7 @@ export function Card({
               <Doing
                 variant="ghost"
                 leadingIcon={Trash2}
-                aria-label={t("karaoke.characters.one.removeNamed", { name })}
+                aria-label={t(`karaoke.${kind.name}.one.removeNamed`, { name })}
                 autoFocus={sure === false}
                 run={withdrawn ? () => setSure(true) : remove}
                 onFail={setError}
@@ -119,7 +120,7 @@ export function Card({
             <Doing
               variant="ghost"
               leadingIcon={Flag}
-              run={() => api.karaokeCharacterReport(id).then(() => setTold(true))}
+              run={() => kind.report(id).then(() => setTold(true))}
               onFail={setError}
             >
               {t("karaoke.characters.one.report")}

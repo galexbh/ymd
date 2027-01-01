@@ -14,6 +14,7 @@ use crate::history::albums::Placed;
 use crate::history::History;
 use crate::jobs::{JobEnv, JobManager};
 use crate::karaoke::characters::CharacterEnv;
+use crate::karaoke::venues::VenueEnv;
 use crate::karaoke::{Karaoke, KaraokeEnv};
 use crate::model::{
     AlbumChoice, CmdResult, CommandError, EnqueueRequest, Job, JobId, KaraokePrep, PendingJob,
@@ -32,8 +33,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 
 /// Everything but the job queue, the add-ons and Telegram, which run on top of it (see the `JobEnv`,
-/// `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `CharacterEnv`, `TelegramEnv`, `CloudEnv` and
-/// `RoomsEnv` impls).
+/// `TranscriptEnv`, `SeparateEnv`, `KaraokeEnv`, `CharacterEnv`, `VenueEnv`, `TelegramEnv`,
+/// `CloudEnv` and `RoomsEnv` impls).
 pub struct Core {
     pub shell: Arc<dyn Shell>,
     pub deps: tokio::sync::RwLock<Arc<DepsManager>>,
@@ -435,6 +436,31 @@ impl CharacterEnv for Core {
     }
     fn characters_dir(&self) -> PathBuf {
         self.paths().characters_dir()
+    }
+    fn open_page(&self, page: &str) -> CmdResult<()> {
+        self.shell.open_page(page)
+    }
+    fn open_folder(&self, folder: &Path) -> CmdResult<()> {
+        self.shell.open_folder(folder)
+    }
+    fn show_file(&self, file: &Path) -> CmdResult<()> {
+        self.shell.show_file(file)
+    }
+}
+
+/// What the stages of Karaoke see of the live app.
+impl VenueEnv for Core {
+    fn karaoke(&self) -> addon::Later<'_, KaraokeProgram> {
+        Box::pin(Core::karaoke(self))
+    }
+    fn english(&self) -> bool {
+        Core::english(self)
+    }
+    fn tmp_dir(&self) -> PathBuf {
+        self.paths().tmp_dir()
+    }
+    fn venues_dir(&self) -> PathBuf {
+        self.paths().venues_dir()
     }
     fn open_page(&self, page: &str) -> CmdResult<()> {
         self.shell.open_page(page)

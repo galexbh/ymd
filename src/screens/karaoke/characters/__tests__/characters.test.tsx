@@ -170,7 +170,7 @@ describe("the characters that there are", () => {
     const app = await open();
     act(() => {
       app.be.karaoke.characters.damage("luna-3");
-      const luna = useCharacters.getState().performers.find((one) => one.id === "luna-3")!;
+      const luna = useCharacters.getState().usable.find((one) => one.id === "luna-3")!;
       luna.drawing().catch(() => {});
     });
     await app.tick();
@@ -239,7 +239,7 @@ describe("the gallery", () => {
   ] as const)("%s is said, and it can be tried again", async (code, title) => {
     const app = await gallery((a) => a.be.karaoke.characters.setGalleryFails(code));
     expect(win("Galería")).toHaveTextContent(title);
-    expect(win("Galería")).toHaveTextContent("Los personajes que ya tienes siguen aquí.");
+    expect(win("Galería")).toHaveTextContent("Lo que ya tienes sigue aquí.");
     app.be.karaoke.characters.setGalleryFails(null);
     await press(app, "Reintentar");
     await app.tick(700);
@@ -407,7 +407,7 @@ describe("drawing one", () => {
 });
 
 describe("the drawings", () => {
-  const luna = () => useCharacters.getState().performers.find((one) => one.id === "luna-3")!;
+  const luna = () => useCharacters.getState().usable.find((one) => one.id === "luna-3")!;
 
   it("each one is read once, and let go when it is another one", async () => {
     const app = await open();
@@ -427,7 +427,7 @@ describe("the drawings", () => {
 
   it("the one of the folder is read again each time", async () => {
     const app = await own();
-    const mine = () => useCharacters.getState().performers.find((one) => one.id === "mine")!;
+    const mine = () => useCharacters.getState().usable.find((one) => one.id === "mine")!;
     await press(app, "Probar mi carpeta");
     await app.tick(500);
     const first = await mine().drawing();

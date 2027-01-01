@@ -17,9 +17,9 @@ pub mod gallery;
 pub mod list;
 mod send;
 pub mod shelf;
-mod text;
 pub mod trial;
 
+use super::skins::{self, fetch, signed};
 use super::{closing, ready};
 use crate::addon::program::Failure;
 use crate::addon::{blocking, Later, Stop, SHUTDOWN_LIMIT};
@@ -52,11 +52,11 @@ pub trait CharacterEnv: Send + Sync + 'static {
     fn characters_dir(&self) -> PathBuf;
     /// Where the gallery is.
     fn gallery(&self) -> &str {
-        gallery::GALLERY
+        fetch::GALLERY
     }
     /// Who signs its list. Without a key there is no gallery.
     fn gallery_key(&self) -> Option<&str> {
-        gallery::GALLERY_KEY
+        fetch::GALLERY_KEY
     }
     /// Opens a page in the browser. May block, as the next two.
     fn open_page(&self, page: &str) -> CmdResult<()>;
@@ -246,7 +246,7 @@ impl Characters {
     async fn ask(&self) -> CmdResult<Arc<List>> {
         let key = self.env.gallery_key();
         let key = key
-            .ok_or_else(|| list::untrusted("has no key yet"))?
+            .ok_or_else(|| signed::untrusted("has no key yet"))?
             .to_owned();
         let file = self
             .unless_closed(gallery::list(self.env.gallery()))
@@ -258,7 +258,7 @@ impl Characters {
             if list.number < seen.number {
                 let (number, last) = (list.number, seen.number);
                 let why = format!("sent the list {number}, and the {last} was seen already");
-                return Err(list::untrusted(&why));
+                return Err(signed::untrusted(&why));
             }
             let now = shelf::Seen {
                 number: list.number,
@@ -432,7 +432,7 @@ impl Characters {
         })?;
         let env = Arc::clone(&self.env);
         blocking(move || {
-            let written = shelf::read(&folder.join(trial::DATA), trial::DATA_MAX);
+            let written = skins::read(&folder.join(trial::DATA), trial::DATA_MAX);
             let written = written.map_err(|e| failed(format!("{}: {e}", trial::DATA)))?;
             env.open_page(&send::proposal(&character, &written)?)?;
             env.show_file(&folder.join(trial::SHEET))

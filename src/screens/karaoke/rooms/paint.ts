@@ -3,7 +3,8 @@
 // the room changes, and gets from one picture to the other in a quarter of a second.
 import parts from "../../../assets/stage/props.json";
 import type { Performer } from "../../../store/characters";
-import type { Art, VenuePiece } from "../../../store/venues";
+import type { VenuePiece } from "../../../ipc/types";
+import type { Art } from "../../../store/venues";
 import { drawCharacter, shrink, sizeOf, type Sheet } from "../stage/drawing";
 import { REST, type Pose } from "../stage/gestures";
 import { ease, mix } from "../stage/motion";

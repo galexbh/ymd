@@ -35,6 +35,7 @@ import {
   type SoundDevices,
 } from "../types";
 import { MockCharacters } from "./characters";
+import { MockVenues } from "./venues";
 import type { MockClock, TimerId } from "./clock";
 import {
   DEP_CATALOG,
@@ -174,22 +175,23 @@ export class MockKaraoke {
   private readonly tooLong = new Set<number>();
   private nextRun = 1;
   characters: MockCharacters;
+  venues: MockVenues;
 
   constructor(private readonly host: KaraokeHost) {
-    this.characters = this.withCharacters(false);
+    [this.characters, this.venues] = this.drawn(false);
   }
 
-  private withCharacters = (downloaded: boolean) =>
-    new MockCharacters(
-      { clock: this.host.clock, installed: () => this.host.installed("karaoke") },
-      downloaded,
-    );
+  /** The characters and the stages, with some of each on this computer. */
+  private drawn(downloaded: boolean): [MockCharacters, MockVenues] {
+    const host = { clock: this.host.clock, installed: () => this.host.installed("karaoke") };
+    return [new MockCharacters(host, downloaded), new MockVenues(host, downloaded)];
+  }
 
   // ───────────── what a test can do ─────────────
 
-  /** The songs of `SONG_SEED`, with their catalog entries, and some characters. */
+  /** The songs of `SONG_SEED`, with their catalog entries, and some characters and stages. */
   seed(items: HistoryItem[]): void {
-    this.characters = this.withCharacters(true);
+    [this.characters, this.venues] = this.drawn(true);
     this.songs = SONG_SEED.flatMap((seed, i) =>
       seed.source ? [this.prepared(items[i], seed.source, seed)] : [],
     );
@@ -418,7 +420,7 @@ export class MockKaraoke {
       case "karaoke_order":
         return this.order(String(a.runId), a.order as SingOrder);
       default:
-        return this.characters.handle(cmd, a);
+        return (this.venues.knows(cmd) ? this.venues : this.characters).handle(cmd, a);
     }
   }
 

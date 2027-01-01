@@ -339,14 +339,18 @@
     },
     "gallery_unreachable": {
       "title": "The gallery could not be opened",
-      "action": "Check your internet connection and try again. The characters you already have are still here."
+      "action": "Check your internet connection and try again. What you already have is still here."
     },
     "gallery_untrusted": {
       "title": "The gallery could not be verified",
-      "action": "What came is old or can't be verified, so ymd does not use it. Try again in a few minutes. The characters you already have are still here."
+      "action": "What came is old or can't be verified, so ymd does not use it. Try again in a few minutes. What you already have is still here."
     },
     "character_failed": {
       "title": "Something failed with the character",
+      "action": "Try again. If it keeps failing, remove Karaoke in Add-ons, install it again and copy the technical detail if you need to report it."
+    },
+    "venue_failed": {
+      "title": "Something failed with the stage",
       "action": "Try again. If it keeps failing, remove Karaoke in Add-ons, install it again and copy the technical detail if you need to report it."
     }
   },
@@ -1426,7 +1430,11 @@
       "noShow": "The stage was turned off so that the song runs smoothly."
     },
     "venues": {
-      "one": "Stage",
+      "label": "Stage",
+      "one": {
+        "removeNamed": "Remove {{name}}",
+        "sure": "Remove {{name}}? You won't be able to download it again."
+      },
       "title": "Stages",
       "about": "Choose where you sing. Only what you see changes, not the points.",
       "none": "No stage",
@@ -1437,6 +1445,91 @@
         "theater": "Paper theater",
         "patio": "Night courtyard",
         "terrace": "Stone terrace"
+      },
+      "gallery": {
+        "title": "More stages",
+        "about": "Other people drew them. Each one is looked at before it gets in.",
+        "looking": "Looking for stages",
+        "getNamed": "Download {{name}}",
+        "updateNamed": "Update {{name}}",
+        "chooseNamed": "Choose {{name}}",
+        "chosenNamed": "{{name}}: chosen",
+        "empty": {
+          "title": "There are no stages yet"
+        }
+      },
+      "own": {
+        "waits": "Your stage will be here as soon as you try the folder.",
+        "fix": "Fix the drawing and press Read it again.",
+        "works": "All is well: they already sing in {{name}}.",
+        "save": {
+          "title": "Save the template",
+          "body": "A folder with the sheet, a guide and the data."
+        },
+        "paint": {
+          "title": "Paint the sheet",
+          "body": "Eleven pieces, each one in its box, with any image editor."
+        },
+        "try": {
+          "title": "Try it",
+          "body": "Somebody sings in it: the lights go on and it blooms."
+        },
+        "send": {
+          "title": "Send it to the gallery",
+          "body": "It takes a GitHub account, and it will be public with the name of its author."
+        }
+      },
+      "piece": {
+        "sky": "the sky",
+        "curtain": "the curtain",
+        "side": "the side",
+        "valance": "the valance",
+        "floor": "the floor",
+        "bloom": "what blooms",
+        "branch": "the branch",
+        "lampA": "the first lamp",
+        "lampB": "the second lamp",
+        "petalA": "the first petal",
+        "petalB": "the second petal",
+        "some": "a piece"
+      },
+      "fault": {
+        "missing": {
+          "title": "A file is missing in the folder",
+          "body": "There has to be a sheet.png and a stage.json that can be opened."
+        },
+        "format": {
+          "title": "sheet.png is not a PNG that can be used",
+          "body": "Save it as an 8-bit PNG, with transparency and without animation."
+        },
+        "size": {
+          "title": "The sheet has the wrong size",
+          "body": "sheet.png has to measure 2560×1600 and weigh 8 MB at most."
+        },
+        "empty": {
+          "title": "Missing: {{piece}}",
+          "body": "Its box is empty. Paint it there, as the guide shows."
+        },
+        "edge": {
+          "title": "{{Piece}} touches an edge of its box",
+          "body": "Leave some air around it, so that it is not cut."
+        },
+        "gap": {
+          "title": "{{Piece}} does not get to its edge",
+          "body": "The guide shows how far. The sky and the curtain fill all of their box."
+        },
+        "outside": {
+          "title": "Something is painted outside the boxes",
+          "body": "Erase it. The guide shows where each piece goes."
+        },
+        "data": {
+          "title": "stage.json has something that ymd does not understand",
+          "body": "Check the commas and the quotes, and leave only the data that the template had."
+        },
+        "text": {
+          "title": "The name or the author is missing, or can't be used",
+          "body": "Write them in stage.json, with 40 letters at most each and nothing that can't be seen."
+        }
       }
     },
     "characters": {

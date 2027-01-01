@@ -1,6 +1,6 @@
 # Escenarios del karaoke
 
-Ya están los tres que vienen con ymd. La galería y **Crear el mío** son lo siguiente.
+Cada uno canta donde quiere: en uno de los tres que vienen con ymd, en uno de la galería `ymd-skins` o en el suyo.
 
 Un escenario es un dibujo con sus piezas. No trae código, se mueve como todos, no cambia los puntos y no da ventaja.
 
@@ -51,18 +51,18 @@ No hay colores ni posiciones que escribir. Las luces usan los de ymd en todos lo
 
 ## Comportamiento
 
-| #   | Requisito                                                                                                                                                                                 | Prueba                                           |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| F1  | Vienen tres, y funcionan sin internet                                                                                                                                                     | `venues.test.tsx`                                |
-| F2  | ymd recuerda el elegido en `ymd.karaokeSinging`. Quien tenía **Sin escenario** lo conserva. Si el elegido ya no está, se usa el teatro de papel                                           | `singing.test.ts`                                |
-| F3  | La lista solo se pide al pulsar **Ver más**. Si hay versión nueva de uno tuyo, el botón dice **Actualizar**. Si la descarga falla, se queda la anterior                                   | `the_stages_wait_for_a_click`, `venues.test.tsx` |
-| F4  | Uno retirado deja de ofrecerse. El que ya tenías no se borra                                                                                                                              | `a_withdrawn_stage_is_not_offered`               |
-| F5  | Al probar, cada uno de los nueve fallos tiene su texto, con el nombre de la pieza si es de una sola                                                                                       | `venues.test.tsx`, con los nueve                 |
-| F6  | La ficha enseña autor y licencia, y trae **Reportar**                                                                                                                                     | `venues.test.tsx`                                |
-| F7  | Ningún escenario cambia los puntos, el ritmo ni lo que se ve de las notas y la letra: tienen su propio tablero opaco                                                                      | `theater.test.tsx`, capturas                     |
-| F8  | En la ventana solo se mueve el que se mira, menos de 5 s. Con movimiento reducido, ninguno                                                                                                | `venues.test.tsx`, `singing.spec.ts`             |
-| F9  | Se sigue apagando solo si la PC va lenta, como hasta ahora (E10 de `karaoke.md`)                                                                                                          | `theater.test.tsx`                               |
-| F10 | Si la hoja elegida no se puede leer, se canta en el teatro de papel. La ficha ofrece **Descargar** otra vez, o **Quitar** si fue retirada. Si es la tuya, pide volver a probar la carpeta | `theater.test.tsx`, `venues.test.tsx`            |
+| #   | Requisito                                                                                                                                                                                                                                                                             | Prueba                                           |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| F1  | Vienen tres, y funcionan sin internet                                                                                                                                                                                                                                                 | `venues.test.tsx`                                |
+| F2  | ymd recuerda el elegido en `ymd.karaokeSinging`. Quien tenía **Sin escenario** lo conserva. Si el elegido ya no está, se usa el teatro de papel                                                                                                                                       | `singing.test.ts`                                |
+| F3  | La lista solo se pide al pulsar **Ver más**. Si hay versión nueva de uno tuyo, el botón dice **Actualizar**. Si la descarga falla, se queda la anterior                                                                                                                               | `the_stages_wait_for_a_click`, `venues.test.tsx` |
+| F4  | Uno retirado deja de ofrecerse. El que ya tenías no se borra                                                                                                                                                                                                                          | `a_withdrawn_stage_is_not_offered`               |
+| F5  | Al probar, cada uno de los nueve fallos tiene su texto, con el nombre de la pieza si es de una sola                                                                                                                                                                                   | `venues.test.tsx`, con los nueve                 |
+| F6  | La ficha enseña autor y licencia, y trae **Reportar**                                                                                                                                                                                                                                 | `venues.test.tsx`                                |
+| F7  | Ningún escenario cambia los puntos, el ritmo ni lo que se ve de las notas y la letra: tienen su propio tablero opaco                                                                                                                                                                  | `theater.test.tsx`, capturas                     |
+| F8  | En la ventana solo se mueve el que se mira, menos de 5 s. Con movimiento reducido, ninguno                                                                                                                                                                                            | `venues.test.tsx`, `singing.spec.ts`             |
+| F9  | Se sigue apagando solo si la PC va lenta, como hasta ahora (E10 de `karaoke.md`)                                                                                                                                                                                                      | `theater.test.tsx`                               |
+| F10 | Si la hoja elegida no se puede leer, se canta en el teatro de papel. La ficha ofrece **Descargar** otra vez, o **Quitar** si fue retirada. Si ya estaba dañada al abrir ymd, es como si no estuviera, y la galería la ofrece otra vez. Si es la tuya, pide volver a probar la carpeta | `theater.test.tsx`, `venues.test.tsx`            |
 
 ## Seguridad
 
@@ -85,17 +85,17 @@ Una máquina no puede saber si el dibujo es de otra persona o es ofensivo. Eso l
 
 ## Rendimiento y peso
 
-Medido en el prototipo, en un Chromium sin ventana, a 1920×760, con 200 cuadros por escenario y sin personajes. Falta medirlo en la app real con una canción entera, con su memoria, y se hace antes de integrar.
+Medido en el prototipo, en un Chromium sin ventana, a 1920×760, con 200 cuadros por escenario y sin personajes. En ese mismo Chromium, a 1920×1080 y cantando 30 s, la ventana usa de 239 a 265 MB en cualquiera de los cuatro: los dos nuevos y uno de la galería no usan más que el teatro. Falta la app real con una canción entera.
 
-| #   | Requisito                        | Límite                                                                                           | Medido                                                    |
-| --- | -------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
-| P1  | Dibujar un cuadro                | 2 ms, igual en todos                                                                             | 0,5 a 0,6 ms                                              |
-| P2  | Preparar el escenario al abrirlo | 150 ms                                                                                           | 35 ms los incluidos, 82 ms los de la galería              |
-| P3  | Peso de cada escenario incluido  | 70 KB                                                                                            | Patio, 64 KB. Terraza, 63 KB                              |
-| P4  | Hoja descargada                  | 1 MB                                                                                             | 245 a 266 KB                                              |
-| P5  | Abrir la galería                 | La lista. Cada miniatura se pide cuando se ve, cuatro a la vez como mucho, y se suelta al cerrar | 34 a 40 KB por miniatura. El prototipo aún las pide todas |
-| P6  | Sin pulsar **Ver más**           | Ninguna conexión                                                                                 | Ninguna                                                   |
-| P7  | Revisar y limpiar una hoja       | 4 s                                                                                              | Falta medirlo, no existe todavía                          |
+| #   | Requisito                        | Límite                                                                                           | Medido                                       |
+| --- | -------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| P1  | Dibujar un cuadro                | 2 ms, igual en todos                                                                             | 0,5 a 0,6 ms                                 |
+| P2  | Preparar el escenario al abrirlo | 150 ms                                                                                           | 35 ms los incluidos, 82 ms los de la galería |
+| P3  | Peso de cada escenario incluido  | 70 KB                                                                                            | Patio, 64 KB. Terraza, 63 KB                 |
+| P4  | Hoja descargada                  | 1 MB                                                                                             | 405 a 497 KB, las diez primeras              |
+| P5  | Abrir la galería                 | La lista. Cada miniatura se pide cuando se ve, cuatro a la vez como mucho, y se suelta al cerrar | 77 a 98 KB por miniatura                     |
+| P6  | Sin pulsar **Ver más**           | Ninguna conexión                                                                                 | Ninguna                                      |
+| P7  | Revisar y limpiar una hoja       | 4 s                                                                                              | 1 s. Con puro ruido, 1,8 s                   |
 
 Con los dos nuevos, el límite de peso de todo el karaoke (P8 de `karaoke.md`) pasa de 200 a 300 KB.
 

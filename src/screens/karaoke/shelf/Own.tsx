@@ -1,22 +1,18 @@
-import { useState, useSyncExternalStore, useMemo, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { FolderDown, FolderSearch, RefreshCw, RotateCcw, Send } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { TFunction } from "i18next";
-import { api } from "../../../ipc/commands";
-import { TRIED, type CharacterTrial, type CommandError } from "../../../ipc/types";
-import { useCharacters } from "../../../store/characters";
+import type { CommandError } from "../../../ipc/types";
 import { Button, ErrorNotice, Notice } from "../../../ui";
-import { Theater } from "../stage/Theater";
+import type { Kind } from "./kind";
 import { Doing, InSight } from "./parts";
-import { PRETEND_NOTES, PRETEND_PULSE, Pretender, linesAt, streakOf } from "./pretend";
-import s from "./characters.module.css";
+import s from "./shelf.module.css";
 
 type Part = "save" | "try" | "send";
 
-/** To draw a character: the steps, and a small stage where it sings as soon as it is read. */
-export function Own() {
+/** To draw one: the steps, and a small stage where it is seen as soon as it is read. */
+export function Own({ kind }: { kind: Kind }) {
   const { t } = useTranslation();
-  const trial = useCharacters((st) => st.trial);
+  const trial = kind.use((st) => st.trial);
   const [folder, setFolder] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [failed, setFailed] = useState<{ part: Part; error: CommandError } | null>(null);
@@ -33,37 +29,37 @@ export function Own() {
 
   const tryOut = async (again: boolean) => {
     setSent(false);
-    if (await useCharacters.getState().tryOut(again)) setRound((n) => n + 1);
+    if (await kind.use.getState().tryOut(again)) setRound((n) => n + 1);
   };
   const send = async () => {
     try {
-      await api.karaokeCharacterSend();
+      await kind.send();
       setSent(true);
     } catch (e) {
       // Somebody went on painting: what is wrong now says more than the failure.
       await tryOut(true);
-      if (!useCharacters.getState().trial?.fault) throw e;
+      if (!kind.use.getState().trial?.fault) throw e;
     }
   };
-  const character = trial?.character ?? null;
+  const one = trial?.one ?? null;
   // For who asked for less motion it does not sing: it is only seen.
   const [still] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
   return (
     <div className={s.own}>
       <div className={s.trial}>
-        {character ? (
-          <Trying key={round} still={still} />
+        {one ? (
+          <kind.Trying key={round} still={still} />
         ) : (
-          <div className={s.stage}>
-            <p className={s.waits}>{t(`karaoke.characters.own.${trial ? "fix" : "waits"}`)}</p>
+          <div className={kind.look.empty}>
+            <p className={s.waits}>{t(`karaoke.${kind.name}.own.${trial ? "fix" : "waits"}`)}</p>
           </div>
         )}
-        {character && (
+        {one && (
           <div className={s.credit}>
             <p className={s.name}>
               {t("karaoke.characters.own.sings", {
-                name: character.data.name,
-                author: character.author,
+                name: one.data.name,
+                author: one.author,
               })}
             </p>
             {!still && (
@@ -80,10 +76,10 @@ export function Own() {
         )}
       </div>
       <ol className={s.steps}>
-        <Step part="save">
+        <Step kind={kind} part="save">
           <Doing
             leadingIcon={FolderDown}
-            run={async () => setFolder((await api.karaokeCharacterTemplate()) ?? folder)}
+            run={async () => setFolder((await kind.template()) ?? folder)}
             onFail={failing("save")}
           >
             {t("karaoke.characters.own.save.action")}
@@ -95,8 +91,8 @@ export function Own() {
           )}
           {errorOf("save")}
         </Step>
-        <Step part="paint" />
-        <Step part="try">
+        <Step kind={kind} part="paint" />
+        <Step kind={kind} part="try">
           <div className={s.actions}>
             {trial && (
               <Doing
@@ -126,19 +122,21 @@ export function Own() {
           <div role="status">
             {trial?.fault && (
               <InSight of={trial}>
-                <Fault {...trial} />
+                <Notice tone="warning" live={false} title={kind.fault(t, trial).title}>
+                  {kind.fault(t, trial).body}
+                </Notice>
               </InSight>
             )}
-            {character && (
+            {one && (
               <span className="visually-hidden">
-                {t("karaoke.characters.own.works", { name: character.data.name })}
+                {t(`karaoke.${kind.name}.own.works`, { name: one.data.name })}
               </span>
             )}
           </div>
           {errorOf("try")}
         </Step>
-        <Step part="send">
-          <Doing leadingIcon={Send} disabled={!character} run={send} onFail={failing("send")}>
+        <Step kind={kind} part="send">
+          <Doing leadingIcon={Send} disabled={!one} run={send} onFail={failing("send")}>
             {t("karaoke.characters.own.send.action")}
           </Doing>
           {sent && (
@@ -153,65 +151,21 @@ export function Own() {
   );
 }
 
-function Step({ part, children }: { part: Part | "paint"; children?: ReactNode }) {
+function Step({
+  kind,
+  part,
+  children,
+}: {
+  kind: Kind;
+  part: Part | "paint";
+  children?: ReactNode;
+}) {
   const { t } = useTranslation();
   return (
     <li>
-      <h3 className={s.step}>{t(`karaoke.characters.own.${part}.title`)}</h3>
-      <p className={s.note}>{t(`karaoke.characters.own.${part}.body`)}</p>
+      <h3 className={s.step}>{t(`karaoke.${kind.name}.own.${part}.title`)}</h3>
+      <p className={s.note}>{t(`karaoke.${kind.name}.own.${part}.body`)}</p>
       {children}
     </li>
-  );
-}
-
-/** What has to be fixed, and in which piece. */
-function Fault({ fault, piece }: Pick<CharacterTrial, "fault" | "piece">) {
-  const { t } = useTranslation();
-  if (!fault) return null;
-  const { title, body } = faultText(t, fault, piece);
-  return (
-    <Notice tone="warning" live={false} title={title}>
-      {body}
-    </Notice>
-  );
-}
-
-function faultText(
-  t: TFunction,
-  fault: NonNullable<CharacterTrial["fault"]>,
-  piece: CharacterTrial["piece"],
-) {
-  const called = t(`karaoke.characters.piece.${piece ?? "some"}`);
-  const first = called.charAt(0).toLocaleUpperCase() + called.slice(1);
-  return {
-    title: t(`karaoke.characters.fault.${fault}.title`, { piece: called, Piece: first }),
-    body: t(`karaoke.characters.fault.${fault}.body`),
-  };
-}
-
-const CAST = [TRIED];
-
-/** The one of the folder sings some lines on a small stage, and says goodbye. */
-function Trying({ still }: { still: boolean }) {
-  const [singer] = useState(() => new Pretender(still));
-  const over = useSyncExternalStore(singer.onFrame, () => singer.view.state?.phase === "ended");
-  const lines = useSyncExternalStore(singer.onFrame, () => linesAt(singer.heard()));
-  const streak = useMemo(() => streakOf(lines), [lines]);
-  const [decor, setDecor] = useState(true);
-  return (
-    <div className={s.theater}>
-      <Theater
-        alone
-        singer={singer}
-        notes={PRETEND_NOTES}
-        pulse={PRETEND_PULSE}
-        cast={CAST}
-        scene={over ? { at: "results", first: [0], record: false } : { at: "song", who: 0 }}
-        streak={streak}
-        cover={null}
-        decor={decor}
-        onSlow={() => setDecor(false)}
-      />
-    </div>
   );
 }

@@ -16,7 +16,7 @@ export type { Performer } from "../../../store/characters";
  * they have the one of ymd that fewer of them have. */
 export function castOf(
   ids: (string | null | undefined)[],
-  performers: Performer[] = useCharacters.getState().performers,
+  performers: Performer[] = useCharacters.getState().usable,
 ): Performer[] {
   const cast = ids.map((id) => performers.find((one) => one.id === id));
   const seen = (who: Performer) => cast.filter((one) => one === who).length;
@@ -28,7 +28,7 @@ export function castOf(
 
 /** The same, for as long as somebody looks: one that is removed gives way to one of ymd. */
 export function useCast(ids: (string | null | undefined)[]): Performer[] {
-  const performers = useCharacters((st) => st.performers);
+  const performers = useCharacters((st) => st.usable);
   useEffect(() => void useCharacters.getState().load(), []);
   return useMemo(() => castOf(ids, performers), [ids, performers]);
 }

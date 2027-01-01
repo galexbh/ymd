@@ -42,7 +42,7 @@ export function Backstage({ room, picks }: { room: Room; picks: boolean }) {
   const hosts = host && inside;
   const [picking, setPicking] = useState(picks);
   const [closing, setClosing] = useState(false);
-  const performers = useCharacters((st) => st.performers);
+  const performers = useCharacters((st) => st.usable);
 
   // The order that was asked for, until the room has it; while somebody is dragged, nobody is told.
   const [order, setOrder] = useState<{ ids: number[]; dropped: boolean } | null>(null);
