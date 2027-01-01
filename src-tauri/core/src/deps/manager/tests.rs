@@ -1,6 +1,7 @@
 //! Unit tests of [`super`].
 
 use super::*;
+use crate::diagnostics::logging::written_by;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[test]
@@ -309,6 +310,44 @@ fn a_half_done_update_is_not_whole() {
     update("v3", Some(0)).unwrap_err();
     assert_eq!(there(), ["v2", "v2"]);
     assert!(whole());
+}
+
+/// A folder in its place, with so long a name that it cannot be moved aside either.
+#[test]
+fn what_could_not_be_removed_is_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    let (gone, stays) = ("old.gguf", "x".repeat(255));
+    std::fs::create_dir_all(bin.join(&stays)).unwrap();
+    std::fs::write(bin.join(gone), b"a model").unwrap();
+    let mut spec = catalog::spec(DepId::Separator, Platform::current(), "");
+    (spec.model, spec.extra) = (None, None);
+    let list = |files: Vec<String>| {
+        manifest::update(&bin, |m| {
+            let entry = m.deps.entry(manifest::key(spec.id).into()).or_default();
+            entry.files = files;
+        })
+        .unwrap();
+    };
+    let update = || {
+        let new = tempfile::tempdir().unwrap();
+        let staged = new.path().join("model");
+        std::fs::write(&staged, b"new").unwrap();
+        let fetched = Fetched {
+            program: None,
+            languages: Vec::new(),
+            extra: Some((staged, bin.join("new.gguf"))),
+        };
+        written_by(|| put(&bin, &spec, fetched).unwrap())
+    };
+
+    list(vec![gone.into()]);
+    assert_eq!(update(), "");
+    assert!(!bin.join(gone).exists());
+    list(vec![stays.clone()]);
+    let log = update();
+    assert!(log.contains(&stays), "{log}");
+    assert!(bin.join(&stays).exists() && bin.join("new.gguf").is_file());
 }
 
 /// It is on a thread of its own, with files open in the folder that is about to be removed.

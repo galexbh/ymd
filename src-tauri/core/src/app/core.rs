@@ -4,6 +4,7 @@ use super::blocking;
 use super::shell::{Event, Shell};
 use crate::addon;
 use crate::auth::keychain::SecretStore;
+use crate::auth::vault::Vault;
 use crate::deps::karaoke::Karaoke as KaraokeProgram;
 use crate::deps::manager::DepsManager;
 use crate::deps::separator::Separator;
@@ -21,10 +22,9 @@ use crate::model::{
     SoundCheck, TelegramSend, TelegramStatus, TranscriptJob,
 };
 use crate::paths::AppPaths;
-use crate::rooms::cloud::{Cloud, CloudEnv, ServerStore, SystemStore};
+use crate::rooms::cloud::{Cloud, CloudEnv};
 use crate::rooms::Rooms;
 use crate::separate::{SeparateEnv, Separations};
-use crate::telegram::key::{KeyStore, SystemKeys};
 use crate::telegram::{Later, Telegram, TelegramEnv};
 use crate::transcribe::{TranscriptEnv, Transcripts};
 use crate::ytdlp::progress::SavedFile;
@@ -40,6 +40,8 @@ pub struct Core {
     pub history: Arc<History>,
     /// It also gives the passwords, so only `app` reaches it.
     pub(super) keychain: Arc<dyn SecretStore>,
+    /// What is secret and is no account: of Telegram and of the rooms.
+    vault: Arc<dyn Vault>,
     /// Held while a settings change is saved and applied.
     pub saving_settings: tokio::sync::Mutex<()>,
     paths: RwLock<Arc<AppPaths>>,
@@ -96,6 +98,7 @@ impl Core {
         settings: Settings,
         history: Arc<History>,
         keychain: Arc<dyn SecretStore>,
+        vault: Arc<dyn Vault>,
     ) -> Self {
         let deps = DepsManager::new(paths.clone(), settings.ytdlp_channel);
         Self {
@@ -103,6 +106,7 @@ impl Core {
             deps: tokio::sync::RwLock::new(Arc::new(deps)),
             history,
             keychain,
+            vault,
             saving_settings: tokio::sync::Mutex::new(()),
             paths: RwLock::new(Arc::new(paths)),
             settings: RwLock::new(Arc::new(settings)),
@@ -467,8 +471,8 @@ impl TelegramEnv for Core {
     fn history(&self) -> &History {
         &self.history
     }
-    fn keys(&self) -> &dyn KeyStore {
-        &SystemKeys
+    fn vault(&self) -> &dyn Vault {
+        &*self.vault
     }
     fn notes(&self) -> PathBuf {
         self.paths().auth_dir().join("telegram.json")
@@ -519,8 +523,8 @@ impl CloudEnv for Core {
     fn english(&self) -> bool {
         Core::english(self)
     }
-    fn store(&self) -> &dyn ServerStore {
-        &SystemStore
+    fn vault(&self) -> &dyn Vault {
+        &*self.vault
     }
     fn clipboard(&self) -> Option<String> {
         self.shell.clipboard()

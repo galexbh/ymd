@@ -16,11 +16,12 @@ use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use ymd_core::auth::vault::Vault;
 use ymd_core::model::{
     CmdResult, CommandError, ErrorCode, JobError, RoomAccount, RoomServer,
     RoomServerState as Shown, RoomServerStep as Step,
 };
-use ymd_core::rooms::cloud::{Client, Cloud, CloudEnv, Pace, Places, ServerStore};
+use ymd_core::rooms::cloud::{Client, Cloud, CloudEnv, Pace, Places, ENTRY};
 
 /// A permission made by hand. In two pieces, so that nobody takes it for a real one that got out.
 const MADE: &str = concat!("cfut_", "ExampleExampleExampleExampleExampleExamp1a2b3c4d");
@@ -100,17 +101,23 @@ impl FakeStore {
     }
 }
 
-impl ServerStore for FakeStore {
-    fn get(&self) -> anyhow::Result<Option<String>> {
+impl Vault for FakeStore {
+    fn get(&self, entry: &str) -> anyhow::Result<Option<String>> {
+        assert_eq!(entry, ENTRY);
         self.looks.fetch_add(1, Ordering::SeqCst);
         self.open()?;
         Ok(self.kept.lock().unwrap().clone())
     }
-    fn set(&self, server: &str) -> anyhow::Result<()> {
+    fn set(&self, entry: &str, server: &str) -> anyhow::Result<()> {
+        assert_eq!(entry, ENTRY);
         self.change(Some(server))
     }
-    fn delete(&self) -> anyhow::Result<()> {
+    fn delete(&self, entry: &str) -> anyhow::Result<()> {
+        assert_eq!(entry, ENTRY);
         self.change(None)
+    }
+    fn list(&self) -> anyhow::Result<Vec<String>> {
+        panic!("it only needs its own")
     }
 }
 
@@ -130,7 +137,7 @@ impl CloudEnv for FakeEnv {
     fn english(&self) -> bool {
         self.english.load(Ordering::SeqCst)
     }
-    fn store(&self) -> &dyn ServerStore {
+    fn vault(&self) -> &dyn Vault {
         &self.store
     }
     fn clipboard(&self) -> Option<String> {

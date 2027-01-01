@@ -20,10 +20,11 @@ pub mod limit;
 mod permission;
 mod sign_in;
 
-pub use kept::{HostKey, HostServer, ServerStore, SystemStore};
+pub use kept::{HostKey, HostServer, ENTRY};
 pub use sign_in::Client;
 
 use crate::addon::{blocking, Gone, SHUTDOWN_LIMIT};
+use crate::auth::vault::Vault;
 use crate::model::{
     CmdResult, CommandError, ErrorCode, JobError, RoomAccount, RoomServer, RoomServerState,
     RoomServerStep,
@@ -52,7 +53,7 @@ const UPLOADS_MAX: u32 = 3;
 pub trait CloudEnv: Send + Sync + 'static {
     /// Whether ymd speaks English: the page the browser ends in does too.
     fn english(&self) -> bool;
-    fn store(&self) -> &dyn ServerStore;
+    fn vault(&self) -> &dyn Vault;
     /// The text of the clipboard. May block.
     fn clipboard(&self) -> Option<String>;
     fn clear_clipboard(&self);
@@ -320,7 +321,7 @@ impl Cloud {
             return Ok(());
         }
         let env = Arc::clone(&self.env);
-        let found = blocking(move || Ok(env.store().get())).await?;
+        let found = blocking(move || Ok(env.vault().get(ENTRY))).await?;
         let found = match found {
             Ok(text) => text.as_deref().and_then(HostServer::from_keychain),
             Err(_) => {
@@ -721,7 +722,7 @@ impl Cloud {
         let (env, saved) = (Arc::clone(&self.env), Arc::clone(&server));
         let kept = blocking(move || {
             let text = saved.for_keychain().map_err(CommandError::unknown)?;
-            Ok(env.store().set(&text)?)
+            Ok(env.vault().set(ENTRY, &text)?)
         });
         if kept.await.is_err() {
             log::warn!("rooms: the key of the server lasts until ymd closes");
@@ -733,7 +734,7 @@ impl Cloud {
 
     async fn forget(&self) -> Result<(), Failure> {
         let env = Arc::clone(&self.env);
-        let forgotten = blocking(move || Ok(env.store().delete()?)).await;
+        let forgotten = blocking(move || Ok(env.vault().delete(ENTRY)?)).await;
         forgotten.map_err(|e| Failure::refused(e.detail))?;
         self.state().server = None;
         Ok(())

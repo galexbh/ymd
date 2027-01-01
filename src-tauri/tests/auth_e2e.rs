@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use ymd_core::auth::keychain::{OsKeychain, SecretStore};
+use ymd_core::auth::vault::SystemVault;
 use ymd_core::auth::{cookies, netrc};
 use ymd_core::deps::Tools;
 use ymd_core::paths::AppPaths;
@@ -39,6 +40,7 @@ fn ytdlp_reads_netrc_helper_output() {
     std::fs::copy(env!("CARGO_BIN_EXE_ymd"), &helper).unwrap();
 
     let store = OsKeychain {
+        vault: std::sync::Arc::new(SystemVault::default()),
         index_file: dir.path().join("accounts.json"),
     };
     if store.get("vimeo").unwrap().is_some() {

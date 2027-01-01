@@ -51,7 +51,7 @@ impl fmt::Debug for Key {
     }
 }
 
-/// What is kept in the keychain.
+/// What is kept in the keychain ([`crate::auth::vault`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Secret {
     /// The key of the bot.
@@ -68,69 +68,6 @@ impl Secret {
             Self::Bot => "telegram bot",
             Self::App => "telegram app",
         }
-    }
-}
-
-/// Where the secrets outlive ymd. Faked in tests, which never touch the real keychain. May block:
-/// the person can be asked to unlock it.
-pub trait KeyStore: Send + Sync {
-    fn get(&self, which: Secret) -> anyhow::Result<Option<String>>;
-    fn set(&self, which: Secret, secret: &str) -> anyhow::Result<()>;
-    fn delete(&self, which: Secret) -> anyhow::Result<()>;
-}
-
-/// The keychain of the system.
-#[cfg(not(any(test, feature = "test-support")))]
-pub struct SystemKeys;
-
-#[cfg(not(any(test, feature = "test-support")))]
-impl SystemKeys {
-    fn entry(which: Secret) -> anyhow::Result<keyring::Entry> {
-        use anyhow::Context;
-        keyring::Entry::new(crate::auth::keychain::SERVICE, which.entry())
-            .context("opening the keychain entry")
-    }
-}
-
-#[cfg(not(any(test, feature = "test-support")))]
-impl KeyStore for SystemKeys {
-    fn get(&self, which: Secret) -> anyhow::Result<Option<String>> {
-        match Self::entry(which)?.get_password() {
-            Ok(secret) => Ok(Some(secret)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(anyhow::Error::new(e).context("reading the keychain")),
-        }
-    }
-
-    fn set(&self, which: Secret, secret: &str) -> anyhow::Result<()> {
-        use anyhow::Context;
-        Self::entry(which)?
-            .set_password(secret)
-            .context("writing to the keychain")
-    }
-
-    fn delete(&self, which: Secret) -> anyhow::Result<()> {
-        match Self::entry(which)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(anyhow::Error::new(e).context("deleting from the keychain")),
-        }
-    }
-}
-
-/// A build for tests has no keychain at all: the secrets last until it closes.
-#[cfg(any(test, feature = "test-support"))]
-pub struct SystemKeys;
-
-#[cfg(any(test, feature = "test-support"))]
-impl KeyStore for SystemKeys {
-    fn get(&self, _: Secret) -> anyhow::Result<Option<String>> {
-        Ok(None)
-    }
-    fn set(&self, _: Secret, _: &str) -> anyhow::Result<()> {
-        anyhow::bail!("a build for tests has no keychain")
-    }
-    fn delete(&self, _: Secret) -> anyhow::Result<()> {
-        Ok(())
     }
 }
 

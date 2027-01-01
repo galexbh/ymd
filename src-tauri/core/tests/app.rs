@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 use ymd_core::app::catalog::Shown;
 use ymd_core::app::own::MOST;
 use ymd_core::app::{App, Event, Folders, Shell};
-use ymd_core::auth::keychain::SecretStore;
+use ymd_core::auth::jar;
+use ymd_core::auth::keychain::{OsKeychain, SecretStore};
+use ymd_core::auth::vault::{MemoryVault, Vault, SERVICE};
 use ymd_core::deps::catalog::Platform;
 use ymd_core::deps::manifest::{Entry, Manifest};
 use ymd_core::deps::{karaoke, separator};
@@ -26,7 +28,8 @@ use ymd_core::model::{
     Settings, SiteCredential, TranscribeRequest, TranscriptStage,
 };
 use ymd_core::paths::exe_name;
-use ymd_core::rooms::RoomsEnv;
+use ymd_core::rooms::{cloud, RoomsEnv};
+use ymd_core::telegram::key::Secret;
 use ymd_core::ytdlp::progress::SavedFile;
 
 #[path = "support/child.rs"]
@@ -181,7 +184,8 @@ impl Home {
             music: self.root.join("Music"),
         };
         let shell = Arc::new(FakeShell::default());
-        let app = App::open(folders, shell.clone(), accounts).unwrap();
+        let vault = Arc::new(MemoryVault::default());
+        let app = App::open(folders, shell.clone(), accounts, vault).unwrap();
         (app, shell)
     }
 }
@@ -303,6 +307,35 @@ async fn wait_for(what: &str, there: impl Fn() -> bool) {
 }
 
 // ───────────────────────────── Opening ─────────────────────────────
+
+/// What people have in their keychain since the version that first wrote it. With another name, or
+/// read in another way, they would lose their accounts, their cookies, their bot or their server.
+#[test]
+fn the_entries_keep_their_names() {
+    assert_eq!(SERVICE, "ymd");
+    assert_eq!(Secret::Bot.entry(), "telegram bot");
+    assert_eq!(Secret::App.entry(), "telegram app");
+    assert_eq!(cloud::ENTRY, "room server");
+
+    let vault = Arc::new(MemoryVault::default());
+    let account = r#"{"username":"me","password":"p\"w"}"#;
+    vault.set("vimeo", account).unwrap();
+    vault.set("cookie-jar-key", &"07".repeat(32)).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = OsKeychain {
+        vault: vault.clone(),
+        index_file: dir.path().join("accounts.json"),
+    };
+    let found = accounts.get("Vimeo").unwrap();
+    assert_eq!(found, Some(("me".into(), "p\"w".into())));
+    assert_eq!(jar::key_in(&*vault), Some([7; 32]));
+
+    // And they are written the same.
+    accounts.set("Dropout", "me", "p\"w").unwrap();
+    assert_eq!(vault.has("dropout").as_deref(), Some(account));
+    accounts.delete("vimeo").unwrap();
+    assert_eq!(vault.list().unwrap(), ["cookie-jar-key", "dropout"]);
+}
 
 #[tokio::test]
 async fn opening_cleans_up_what_a_crash_left() {

@@ -35,6 +35,8 @@ tar = "0.4"
 xz2 = { version = "0.1", features = ["static"] }
 flate2 = "1"
 keyring = "4"
+# What `keyring` itself is made of: only this one can say which entries there are.
+keyring-core = "1"
 rusqlite = { version = "0.44", features = ["bundled"] }
 which = "8"
 url = "=2.5.9"

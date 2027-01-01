@@ -21,111 +21,27 @@ mod straight;
 use pretty_assertions::assert_eq;
 use serde_json::{json, Value};
 use server::{Asked, Reply};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use ymd_core::app::{App, Core, Event, Shell};
 use ymd_core::auth::keychain::SecretStore;
-use ymd_core::deps::{manifest, separator, translator, Tools};
+use ymd_core::auth::vault::MemoryVault;
+use ymd_core::deps::{manifest, separator, translator};
 use ymd_core::history::History;
 use ymd_core::model::{
-    CmdResult, DepId, EnqueueRequest, ErrorCode, HistoryItem, HistoryQuery, Job, JobId, JobStage,
-    Language, ProbeResult, SeparateRequest, SeparationOutput, SeparationQuality, Settings,
-    SiteCredential, TelegramSend, TelegramStage, TelegramStatus, VideoContainer,
+    CmdResult, DepId, ErrorCode, HistoryItem, HistoryQuery, Job, JobId, JobStage, Language,
+    SeparateRequest, SeparationOutput, SeparationQuality, Settings, SiteCredential, TelegramStage,
+    VideoContainer,
 };
 use ymd_core::paths::{exe_name, AppPaths};
-use ymd_core::separate::Separations;
-use ymd_core::telegram::key::{KeyStore, Secret};
-use ymd_core::telegram::{Later, Pace, Places, Telegram, TelegramEnv};
-use ymd_core::transcribe::Transcripts;
+use ymd_core::telegram::{Pace, Places, Telegram, TelegramEnv};
 use ymd_core::ytdlp::progress::SavedFile;
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-ytdlp");
 const KEY: &str = "123456789:AAExampleExampleExample-Example_Exa";
 const API_HASH: &str = "0123456789abcdef0123456789abcdef";
 const ANA: i64 = 77;
-
-/// Whether it is locked, too.
-#[derive(Default)]
-struct FakeKeys(Mutex<HashMap<&'static str, String>>, AtomicBool);
-
-impl KeyStore for FakeKeys {
-    fn get(&self, which: Secret) -> anyhow::Result<Option<String>> {
-        Ok(self.0.lock().unwrap().get(which.entry()).cloned())
-    }
-    fn set(&self, which: Secret, secret: &str) -> anyhow::Result<()> {
-        self.0.lock().unwrap().insert(which.entry(), secret.into());
-        Ok(())
-    }
-    fn delete(&self, which: Secret) -> anyhow::Result<()> {
-        anyhow::ensure!(!self.1.load(Ordering::SeqCst), "it is locked");
-        self.0.lock().unwrap().remove(which.entry());
-        Ok(())
-    }
-}
-
-/// The real one, but for the keychain.
-struct Env {
-    core: Arc<Core>,
-    keys: Arc<FakeKeys>,
-}
-
-impl TelegramEnv for Env {
-    fn settings(&self) -> Arc<Settings> {
-        self.core.settings()
-    }
-    fn tools(&self) -> Later<'_, Tools> {
-        TelegramEnv::tools(&*self.core)
-    }
-    fn english(&self) -> bool {
-        TelegramEnv::english(&*self.core)
-    }
-    fn tmp_dir(&self) -> PathBuf {
-        TelegramEnv::tmp_dir(&*self.core)
-    }
-    fn history(&self) -> &History {
-        TelegramEnv::history(&*self.core)
-    }
-    fn keys(&self) -> &dyn KeyStore {
-        &*self.keys
-    }
-    fn notes(&self) -> PathBuf {
-        self.core.notes()
-    }
-    fn clipboard(&self) -> Option<String> {
-        None
-    }
-    fn clear_clipboard(&self) {}
-    fn status(&self, status: &TelegramStatus) {
-        self.core.status(status);
-    }
-    fn send(&self, send: &TelegramSend) {
-        self.core.send(send);
-    }
-    fn download(&self, request: EnqueueRequest) -> Later<'_, CmdResult<Job>> {
-        self.core.download(request)
-    }
-    fn job(&self, id: &JobId) -> Option<Job> {
-        self.core.job(id)
-    }
-    fn resume(&self, id: JobId) -> Later<'_, CmdResult<()>> {
-        self.core.resume(id)
-    }
-    fn cancel(&self, id: JobId) -> Later<'_, CmdResult<()>> {
-        self.core.cancel(id)
-    }
-    fn probe<'a>(&'a self, url: &'a str) -> Later<'a, CmdResult<ProbeResult>> {
-        self.core.probe(url)
-    }
-    fn separations(&self) -> CmdResult<Arc<Separations>> {
-        self.core.separations()
-    }
-    fn transcripts(&self) -> CmdResult<Arc<Transcripts>> {
-        self.core.transcripts()
-    }
-}
 
 struct Window;
 
@@ -171,7 +87,7 @@ struct Pc {
     root: PathBuf,
     server: server::Telegram,
     straight: straight::Servers,
-    keys: Arc<FakeKeys>,
+    vault: Arc<MemoryVault>,
     pace: Pace,
 }
 
@@ -215,7 +131,7 @@ impl Pc {
             root,
             server: server::Telegram::start(),
             straight: straight::Servers::start(),
-            keys: Arc::default(),
+            vault: Arc::default(),
             pace: pace(),
         }
     }
@@ -240,15 +156,14 @@ impl Pc {
             settings,
             history,
             Arc::new(NoAccounts),
+            self.vault.clone(),
         );
         let app = App::with_telegram(core, |core| {
-            let keys = Arc::clone(&self.keys);
-            let env = Arc::new(Env { core, keys });
             let places = Places {
                 api: self.server.url.clone(),
                 direct: Some(self.straight.address),
             };
-            Telegram::at(env, places, self.pace)
+            Telegram::at(core, places, self.pace)
         });
         app.telegram.wake().await;
         app
@@ -1782,7 +1697,7 @@ async fn turning_it_off_forgets_everything() {
 async fn when_it_cannot_be_turned_off_it_goes_on() {
     let pc = Pc::new();
     let app = pc.linked().await;
-    pc.keys.1.store(true, Ordering::SeqCst);
+    pc.vault.hold();
     assert!(app.telegram.off().await.is_err());
     pc.ana_says(&page("success"));
     pc.gets(1).await;

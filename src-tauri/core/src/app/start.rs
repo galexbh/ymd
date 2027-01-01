@@ -5,6 +5,7 @@ use super::shell::Shell;
 use super::{App, Core};
 use crate::auth::cookies;
 use crate::auth::keychain::SecretStore;
+use crate::auth::vault::Vault;
 use crate::diagnostics::retention;
 use crate::history::{History, PENDING_MAX_AGE_DAYS};
 use crate::karaoke::library;
@@ -34,6 +35,7 @@ impl App {
         folders: Folders,
         shell: Arc<dyn Shell>,
         keychain: Arc<dyn SecretStore>,
+        vault: Arc<dyn Vault>,
     ) -> anyhow::Result<Arc<Self>> {
         let defaults = settings::defaults(&folders.videos, &folders.music);
         let settings = settings::load(&folders.config.join("settings.json"), defaults);
@@ -81,7 +83,7 @@ impl App {
             log::info!("removed {swept} left-over files of stages");
         }
         Ok(Self::new(Core::new(
-            shell, paths, settings, history, keychain,
+            shell, paths, settings, history, keychain, vault,
         )))
     }
 

@@ -1,5 +1,10 @@
 //! The tools and the add-ons: installing, updating and removing them, and never under the feet of
 //! what is using them.
+//!
+//! Every question about one of them names them all: a new add-on does not compile until somebody
+//! says what happens when it is in use.
+
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use super::{App, Event};
 use crate::deps::karaoke::Karaoke;
@@ -76,15 +81,19 @@ impl App {
             others || self.included.needs_karaoke()
         };
         let sung = || karaoke.needs_karaoke() || drawn();
-        let why = match id {
-            DepId::Ytdlp if !self.ytdlp_is_free() => YTDLP_BUSY,
-            DepId::Transcriber if transcriber() => TRANSCRIBER_BUSY,
-            DepId::Translator if transcripts.needs_translator() => TRANSLATOR_BUSY,
-            DepId::Separator if separator() => SEPARATOR_BUSY,
-            DepId::Karaoke if sung() => KARAOKE_BUSY,
-            _ => return Ok(()),
+        let (needed, why) = match id {
+            DepId::Ytdlp => (!self.ytdlp_is_free(), YTDLP_BUSY),
+            DepId::Transcriber => (transcriber(), TRANSCRIBER_BUSY),
+            DepId::Translator => (transcripts.needs_translator(), TRANSLATOR_BUSY),
+            DepId::Separator => (separator(), SEPARATOR_BUSY),
+            DepId::Karaoke => (sung(), KARAOKE_BUSY),
+            // What is running keeps the file it began with (`deps::files`).
+            DepId::Ffmpeg | DepId::Node | DepId::Aria2c | DepId::Atomicparsley => return Ok(()),
         };
-        Err(busy(why))
+        if needed {
+            return Err(busy(why));
+        }
+        Ok(())
     }
 
     /// Whether nothing is using the files of `id`. What needs one that is not there waits for it
@@ -98,7 +107,9 @@ impl App {
             DepId::Translator => matches!(self.core.translator().await, Translator::Ready(_)),
             DepId::Separator => self.has_separator().await,
             DepId::Karaoke => self.has_karaoke().await,
-            _ => true,
+            DepId::Ytdlp | DepId::Ffmpeg | DepId::Node | DepId::Aria2c | DepId::Atomicparsley => {
+                true
+            }
         };
         if there {
             return Err(busy);
@@ -115,7 +126,12 @@ impl App {
             DepId::Ytdlp => true,
             DepId::Separator => self.has_separator().await,
             DepId::Karaoke => self.has_karaoke().await,
-            _ => false,
+            DepId::Ffmpeg
+            | DepId::Node
+            | DepId::Aria2c
+            | DepId::Atomicparsley
+            | DepId::Transcriber
+            | DepId::Translator => false,
         };
         let free = || {
             if updates {
@@ -231,7 +247,14 @@ impl App {
                 }
             }
         }
-        let _ = self.tools_changed().await;
+        note_untold(&self.tools_changed().await);
+    }
+}
+
+/// The window shows what it was last told, and nobody is waiting for the answer.
+fn note_untold(told: &CmdResult<DepsReport>) {
+    if let Err(e) = told {
+        tracing::warn!(detail = %e.detail, "the window was not told how the tools are now");
     }
 }
 
@@ -253,6 +276,7 @@ fn wanted_by_install_recommended(d: &DepStatus, report: &DepsReport) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diagnostics::logging::written_by;
     use crate::model::{JsRuntimeInfo, JsRuntimeName};
 
     fn dep(id: DepId, level: DepLevel, state: DepState) -> DepStatus {
@@ -294,6 +318,18 @@ mod tests {
             .filter(|d| wanted_by_install_recommended(d, &r))
             .map(|d| d.id)
             .collect()
+    }
+
+    #[test]
+    fn the_window_not_told_is_written_down() {
+        let told = Ok(report(vec![], false));
+        assert_eq!(written_by(|| note_untold(&told)), "");
+        let untold = Err(busy("the folder is gone"));
+        let log = written_by(|| note_untold(&untold));
+        assert!(
+            log.contains("was not told") && log.contains("the folder is gone"),
+            "{log}"
+        );
     }
 
     #[test]
