@@ -8,7 +8,7 @@ authors = ["galexbh"]
 license = "MIT"
 repository = "https://github.com/Sakuori/ymd"
 edition = "2021"
-# Tauri 2 already needs 1.90; ymd itself uses `std::fs::File::lock` (1.89).
+# ymd itself uses `std::fs::File::lock` (1.89).
 rust-version = "1.90"
 
 [package]
@@ -19,7 +19,8 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# The plugins of Tauri for dialogs and files need it. The core does not.
+rust-version = "1.94"
 
 [lib]
 # The `_lib` suffix keeps the lib name distinct from the bin on Windows (cargo#8519).
