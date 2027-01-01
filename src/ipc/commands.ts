@@ -191,6 +191,8 @@ export const api = {
     invoke<KaraokeLyrics>("karaoke_paste_lyrics", { itemId, text }),
   /** deletes what was prepared, never the song */
   karaokeRemove: (itemId: number) => invoke<void>("karaoke_remove", { itemId }),
+  /** leaves it that many semitones lower or higher than the original, also while it is sung here */
+  karaokeSetKey: (itemId: number, key: number) => invoke<void>("karaoke_set_key", { itemId, key }),
   /** the notes of a song, to be drawn */
   karaokeNotes: (itemId: number) => invoke<KaraokeNote[]>("karaoke_notes", { itemId }),
   /** what its music does, for the stage to move with it */

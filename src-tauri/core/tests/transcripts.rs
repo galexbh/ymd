@@ -1075,19 +1075,29 @@ async fn a_transcriber_that_misbehaves_is_closed() {
         format!("{hello}\nhang"),
     ]
     .map(|script| async move {
-        let h = with_transcriber(harness_with(limits_of(&script)));
-        let pid = h.root.join("pid");
-        let script = format!("pid {}\n{script}", pid.to_string_lossy());
-        let item = h.save_speech("a.mp4", &script);
-        let ended = h.until(&h.start_here(&item).await, Stage::Error).await;
-        assert_eq!(
-            ended.error.unwrap().code,
-            ErrorCode::TranscribeFailed,
-            "{script}"
-        );
-        assert!(!is_running(&pid), "{script}");
-        assert_eq!(h.files(), ["a.mp4"], "{script}");
-        h.tmp_is_empty().await;
+        let mut limits = limits_of(&script);
+        loop {
+            let h = with_transcriber(harness_with(limits));
+            let pid = h.root.join("pid");
+            let script = format!("pid {}\n{script}", pid.to_string_lossy());
+            let item = h.save_speech("a.mp4", &script);
+            let ended = h.until(&h.start_here(&item).await, Stage::Error).await;
+            assert_eq!(
+                ended.error.unwrap().code,
+                ErrorCode::TranscribeFailed,
+                "{script}"
+            );
+            assert_eq!(h.files(), ["a.mp4"], "{script}");
+            h.tmp_is_empty().await;
+            // A busy computer can take so long to start it that it is closed before it notes its
+            // pid, and that says nothing of one that runs: again, with more time.
+            if !pid.exists() && limits.ready < TOO_LONG {
+                limits.ready *= 2;
+                continue;
+            }
+            assert!(!is_running(&pid), "{script}");
+            break;
+        }
     });
     futures_util::future::join_all(runs).await;
 }

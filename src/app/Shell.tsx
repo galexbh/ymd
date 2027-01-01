@@ -208,7 +208,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <ShortcutHelp />
       <ClosingWithRoom />
       <DropFiles singing={singing} />
-      <ToastRegion high={inRoom} />
+      <ToastRegion high={inRoom || singing} />
     </div>
   );
 }

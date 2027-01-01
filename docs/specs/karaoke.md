@@ -54,7 +54,7 @@ Conserva los números de la spec completa. Lo del escenario tiene los suyos, má
 
 - **Turno:** el mismo de las separaciones y las transcripciones, de una en una.
 - **Todo se hace en una carpeta de `tmp/`**, que pasa entera a su sitio al final, si el archivo y su entrada siguen como estaban.
-- **Qué se guarda:** en `karaoke/<id>/` de la carpeta de datos, las dos pistas, `song.json` y lo que se oyó (`heard.json`), que es lo que permite corregir la letra sin repetir el trabajo. La letra y sus tiempos van en la base del Catálogo (migración 7), y si alguien canta en la original, también (migración 9).
+- **Qué se guarda:** en `karaoke/<id>/` de la carpeta de datos, las dos pistas, `song.json` y lo que se oyó (`heard.json`), que es lo que permite corregir la letra sin repetir el trabajo. La letra y sus tiempos van en la base del Catálogo (migración 7), y si alguien canta en la original, también (migración 9). El tono que se le puso está en `songs.key`: lo cuenta [tono.md](tono.md).
 
 ## Una canción sin la voz original
 
@@ -125,7 +125,7 @@ Tarda medio segundo en una canción de 4 minutos. La más larga que se acepta, d
 ## Contrato IPC
 
 ```
-KaraokeSong           itemId, title, thumbnail, ms, source, marks, reviewed, missing, best: SongMark[], hasVoice
+KaraokeSong           itemId, title, thumbnail, ms, source, marks, reviewed, missing, best: SongMark[], hasVoice, key: de -6 a 6
 SongMark              difficulty, points, name
 KaraokeOptions        written, draft, prepared
 KaraokePrepRequest    itemId, lyrics: { kind: "written" } | { kind: "found", id } | { kind: "pasted", text } | { kind: "draft" }
@@ -160,6 +160,7 @@ karaoke_lyrics(itemId)                → KaraokeLyrics
 karaoke_save_lyrics(itemId, lines)    → KaraokeLyrics
 karaoke_paste_lyrics(itemId, text)    → KaraokeLyrics
 karaoke_remove(itemId)
+karaoke_set_key(itemId, key)
 karaoke_notes(itemId)                 → KaraokeNote[]
 karaoke_pulse(itemId)                 → KaraokePulse
 karaoke_devices()                     → SoundDevices

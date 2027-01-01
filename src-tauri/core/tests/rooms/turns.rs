@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use ymd_core::karaoke::share::Beat;
 use ymd_core::model::{
     ErrorCode, Room, RoomCopy, RoomPhase, RoomTurnState as Turn, SingDifficulty, SingOrder,
-    SingPause, SingPhase, SingState, SoundCheckKind, SoundCheckRequest,
+    SingPause, SingPhase, SingState, SongKey, SoundCheckKind, SoundCheckRequest,
 };
 use ymd_core::rooms::beat;
 use ymd_core::rooms::invite::Invitation;
@@ -629,6 +629,42 @@ async fn whoever_hears_only_orders_what_they_hear() {
     let after = |name: &str| &argv[argv.iter().position(|arg| arg == name).unwrap() + 1];
     assert_eq!((&**after("--music"), &**after("--voice")), ("0.5", "0.25"));
     assert_eq!((&*argv[0], &**after("--shift")), ("hear", "0"));
+}
+
+/// F8 of the key: in a room a song is as it was recorded for everybody, whatever each one has.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_song_of_a_room_is_in_its_own_key() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    let (hers, his) = (ana.has(1, 0), beto.has(1, 0));
+    let key = |semitones: i64| SongKey::try_from(semitones).unwrap();
+    ana.karaoke.set_key(hers, key(4)).await.unwrap();
+    beto.karaoke.set_key(his, key(-2)).await.unwrap();
+    let all = [&ana, &beto];
+    together(&all).await;
+    chooses(&all, hers).await;
+    let noting = |who: &Ymd, does: &str| format!("argv {}\n{does}", who.path("argv"));
+    beto.does("sing", &noting(&beto, "performs 500"));
+    ana.does("hear", &noting(&ana, "follows"));
+    plays(&all, &[1]).await;
+    beto.sings().await;
+    ana.hears().await;
+    // It is saved for when they sing alone. Here the program would complain, as nobody can order it.
+    beto.karaoke.set_key(his, key(3)).await.unwrap();
+    ana.karaoke.set_key(hers, key(5)).await.unwrap();
+    let points = done(&all, 0, Turn::Done).await;
+    assert!(points > 9000, "{points}");
+    for (who, saved) in [(&ana, 5), (&beto, 3)] {
+        let argv = std::fs::read_to_string(who.path("argv")).unwrap();
+        assert!(!argv.contains("--key"), "{argv}");
+        let songs = who.karaoke.songs().await.unwrap();
+        assert_eq!(songs[0].key, key(saved));
+    }
+    let orders = beto.noted("orders");
+    assert!(
+        orders.iter().all(|order| order["do"] != "key"),
+        "{orders:?}"
+    );
 }
 
 /// Only one thing sounds, and what somebody does here goes first. The room goes on.

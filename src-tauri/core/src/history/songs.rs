@@ -6,8 +6,9 @@
 use super::{Drives, History};
 use crate::diagnostics::wire_name;
 use crate::model::{
-    JobId, KaraokeSong, LyricLine, LyricsMarks, LyricsSource, SingDifficulty, SongMark,
+    JobId, KaraokeSong, LyricLine, LyricsMarks, LyricsSource, SingDifficulty, SongKey, SongMark,
 };
+use rusqlite::types::{FromSql, FromSqlResult, ValueRef};
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -68,6 +69,18 @@ fn marks(best: &str) -> Best {
     })
 }
 
+/// A key is not worth losing a song either: one that makes no sense is the original.
+impl FromSql for SongKey {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let key = i64::column_result(value).ok();
+        let key = key.and_then(|semitones| Self::try_from(semitones).ok());
+        Ok(key.unwrap_or_else(|| {
+            log::warn!("history: the key of a song makes no sense");
+            Self::ORIGINAL
+        }))
+    }
+}
+
 /// Whether they are the same words at the same times. Looking at a line makes it sure, and it is
 /// still what was sung.
 pub fn same_lines(a: &[LyricLine], b: &[LyricLine]) -> bool {
@@ -88,7 +101,7 @@ impl History {
             let conn = self.conn();
             let mut stmt = conn.prepare(
                 "SELECT item_id, title, thumbnail, filepath, ms, source, marks, reviewed, best,
-                    has_voice
+                    has_voice, key
                  FROM songs JOIN downloads ON id = item_id
                  ORDER BY prepared_at DESC, item_id DESC",
             )?;
@@ -96,13 +109,13 @@ impl History {
                 let song = (r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(4)?);
                 let lyrics: (String, String, bool) = (r.get(5)?, r.get(6)?, r.get(7)?);
                 let texts: (String, String) = (r.get(3)?, r.get(8)?);
-                Ok((song, texts, lyrics, r.get(9)?))
+                Ok((song, texts, lyrics, (r.get(9)?, r.get(10)?)))
             })?;
             rows.collect::<Result<Vec<_>, _>>()?
         };
         let mut drives = Drives::default();
         rows.into_iter()
-            .map(|(song, (file, best), lyrics, has_voice)| {
+            .map(|(song, (file, best), lyrics, (has_voice, key))| {
                 let (item_id, title, thumbnail, ms) = song;
                 let (source, marked, reviewed) = lyrics;
                 let file = Path::new(&file);
@@ -123,6 +136,7 @@ impl History {
                     missing: !drives.connected(file) || !file.is_file(),
                     best: best.collect(),
                     has_voice,
+                    key,
                 })
             })
             .collect()
@@ -195,14 +209,35 @@ impl History {
         )?)
     }
 
-    /// Records the song of an entry, in the place of the one it had. `false` when the entry is no
-    /// longer there.
+    /// The key that the song of an entry sounds in. `None` when it has no song.
+    pub fn song_key(&self, item_id: i64) -> anyhow::Result<Option<SongKey>> {
+        let key =
+            self.conn()
+                .query_row("SELECT key FROM songs WHERE item_id = ?1", [item_id], |r| {
+                    r.get(0)
+                });
+        Ok(key.optional()?)
+    }
+
+    /// Changes the key of a song. `false` when it is not there.
+    pub fn set_song_key(&self, item_id: i64, key: SongKey) -> anyhow::Result<bool> {
+        let saved = self.conn().execute(
+            "UPDATE songs SET key = ?2 WHERE item_id = ?1",
+            params![item_id, i64::from(key)],
+        )?;
+        Ok(saved > 0)
+    }
+
+    /// Records the song of an entry, in the place of the one it had, whose key it keeps. `false` when
+    /// the entry is no longer there.
     pub fn save_song(&self, item_id: i64, song: &Song) -> anyhow::Result<bool> {
         let lyrics = &song.lyrics;
         let saved = self.conn().execute(
             "INSERT OR REPLACE INTO songs
-                (item_id, folder, ms, source, marks, reviewed, lines, prepared_at, has_voice)
-             SELECT id, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 FROM downloads WHERE id = ?1",
+                (item_id, folder, ms, source, marks, reviewed, lines, prepared_at, has_voice, key)
+             SELECT id, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+                COALESCE((SELECT key FROM songs WHERE item_id = ?1), 0)
+             FROM downloads WHERE id = ?1",
             params![
                 item_id,
                 song.folder.to_string(),

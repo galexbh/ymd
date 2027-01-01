@@ -80,6 +80,43 @@
 .levels {
   justify-self: start;
 }
+.key {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--space-1);
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--well);
+}
+.keyStep {
+  display: grid;
+  place-items: center;
+  width: calc(var(--control-h) - 6px);
+  height: calc(var(--control-h) - 6px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--well-on);
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+.keyStep:hover:not([aria-disabled="true"]) {
+  background: linear-gradient(var(--control-hover), var(--control-hover)), var(--well-on);
+}
+.keyStep[aria-disabled="true"] {
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: default;
+}
+.keyValue {
+  min-width: 4.5rem;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
 .percent {
   color: var(--text-muted);
   font-weight: var(--weight-regular);

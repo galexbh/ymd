@@ -706,6 +706,9 @@ export type LyricsSource = "written" | "found" | "pasted" | "draft" | "room";
 /** Whether each word has its time, or only the whole line. */
 export type LyricsMarks = "words" | "lines";
 
+/** Semitones that a song can go lower or higher than the original. */
+export const KEY_MAX = 6;
+
 /** A song that is ready to be sung. */
 export interface KaraokeSong {
   itemId: number;
@@ -722,6 +725,9 @@ export interface KaraokeSong {
   best: SongMark[];
   /** Somebody sings in the original. If not, as when it is already a karaoke, it has no points. */
   hasVoice: boolean;
+  /** How many semitones lower (negative) or higher than the original it sounds, up to `KEY_MAX`. In an
+   * online room it always is the original. */
+  key: number;
 }
 
 /** How far from the melody a note can be. */

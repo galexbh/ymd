@@ -64,6 +64,7 @@ interface Mock {
   karaoke: {
     handle: (command: string, args: object) => unknown;
     setPerson: (person: { sings: string[] }) => void;
+    setKeyFails: (code: string | null) => void;
     characters: {
       setGalleryFails: (code: string | null) => void;
       setFault: (fault: string | null, piece?: string) => void;

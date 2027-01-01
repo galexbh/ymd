@@ -11,7 +11,7 @@ use super::share::Packet;
 use super::talk::{self, failed, DELAYS};
 use crate::addon::program::{Failure, Limits, PROTOCOL};
 use crate::addon::{Gone, Stop};
-use crate::model::{SingOrder, SingPause};
+use crate::model::{SingOrder, SingPause, SongKey};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -47,6 +47,9 @@ pub struct Request {
     pub microphone: Option<String>,
     /// How late a voice comes, in milliseconds.
     pub delay: i32,
+    /// The one it sounds in, which can change while it plays. Nothing for a song that is sung for
+    /// others: it sounds in its own one, as everybody has it.
+    pub key: Option<watch::Receiver<SongKey>>,
     /// It is sung for others, and whether they hear the voice. Without this it never leaves the
     /// program.
     pub share: Option<watch::Receiver<bool>>,
@@ -140,6 +143,7 @@ enum Order {
     Seek { ms: u64 },
     Volume { music: f64, voice: f64 },
     Delay { ms: i32 },
+    Key { semitones: i8 },
     Share { on: bool },
     Alive,
 }
@@ -187,6 +191,13 @@ pub async fn run(
     }
     let delay = req.delay.clamp(*DELAYS.start(), *DELAYS.end());
     command.args(["--delay", &delay.to_string()]);
+    let mut key = req.key.clone();
+    if let Some(key) = &mut key {
+        let key = *key.borrow_and_update();
+        if key != SongKey::ORIGINAL {
+            command.args(["--key", &key.semitones().to_string()]);
+        }
+    }
     let mut share = req.share.clone();
     if let Some(share) = &mut share {
         let heard = *share.borrow_and_update();
@@ -194,8 +205,16 @@ pub async fn run(
     }
     #[cfg(feature = "test-support")]
     command.args(&req.pretend);
-    let talk = |input, out| listen(req, input, out, (orders, share), tell);
+    let asks = Asks { orders, key, share };
+    let talk = |input, out| listen(req, input, out, asks, tell);
     talk::with(command, talk, gone).await
+}
+
+/// What it is asked for while it is open.
+struct Asks {
+    orders: mpsc::Receiver<SingOrder>,
+    key: Option<watch::Receiver<SongKey>>,
+    share: Option<watch::Receiver<bool>>,
 }
 
 /// How long the program has been without saying what it should.
@@ -229,6 +248,9 @@ impl Waiting {
             Order::Play { .. } => self.wanted = Some(true),
             Order::Pause => self.wanted = Some(false),
             Order::Seek { ms } => (self.sent, self.back) = (Some(ms), false),
+            // While it plays, another key makes it say again that it does, in the same place. In pause
+            // it says nothing, nor when it had that one: nobody can wait for it.
+            Order::Key { .. } => return,
             Order::Volume { .. } | Order::Delay { .. } | Order::Share { .. } | Order::Alive => {
                 return
             }
@@ -283,11 +305,12 @@ impl Waiting {
     }
 }
 
-/// Whether the voice is for others, once that changes. Never if nobody can change it.
-async fn shares(share: &mut Option<watch::Receiver<bool>>) -> bool {
-    if let Some(on) = share {
-        if on.changed().await.is_ok() {
-            return *on.borrow_and_update();
+/// What something is now, once it changes: of several changes in a row, only the last one. Never if
+/// nobody can change it.
+async fn changed<T: Copy>(what: &mut Option<watch::Receiver<T>>) -> T {
+    if let Some(what) = what {
+        if what.changed().await.is_ok() {
+            return *what.borrow_and_update();
         }
     }
     std::future::pending().await
@@ -298,9 +321,14 @@ async fn listen(
     req: &Request,
     input: ChildStdin,
     out: ChildStdout,
-    (mut orders, mut share): (mpsc::Receiver<SingOrder>, Option<watch::Receiver<bool>>),
+    asks: Asks,
     mut tell: impl FnMut(News),
 ) -> Result<End, Failure> {
+    let Asks {
+        mut orders,
+        mut key,
+        mut share,
+    } = asks;
     let mut said = std::pin::pin!(talk::said::<Said>(out));
     let mut input = Some(input);
     let step = req.limits.quiet / 20;
@@ -314,7 +342,12 @@ async fn listen(
         .saturating_add(1000);
     loop {
         let line = tokio::select! {
-            on = shares(&mut share), if waiting.ready && input.is_some() => {
+            key = changed(&mut key), if waiting.ready && input.is_some() => {
+                let semitones = key.semitones();
+                send(&mut input, &Order::Key { semitones }, &mut waiting, req.limits).await?;
+                continue;
+            }
+            on = changed(&mut share), if waiting.ready && input.is_some() => {
                 send(&mut input, &Order::Share { on }, &mut waiting, req.limits).await?;
                 continue;
             }
@@ -456,6 +489,7 @@ mod tests {
 
     const PLAY: Order = Order::Play { microphone: true };
     const SEEK: Order = Order::Seek { ms: 5000 };
+    const KEY: Order = Order::Key { semitones: -2 };
 
     enum Step {
         Asks(Order),
@@ -532,6 +566,31 @@ mod tests {
                     (Fails(0), false),
                     (Asks(SEEK), true),
                     (Pauses(5000), false),
+                ],
+            ),
+            (
+                "another key, which it can say nothing of",
+                vec![
+                    (Asks(KEY), false),
+                    (Asks(PLAY), true),
+                    (Plays(0), false),
+                    (Asks(KEY), false),
+                    (Plays(4000), false),
+                    (Asks(Pause), true),
+                    (Plays(4100), true),
+                    (Pauses(4100), false),
+                    (Asks(KEY), false),
+                ],
+            ),
+            (
+                "another key before it gets to where it was sent",
+                vec![
+                    (Asks(PLAY), true),
+                    (Plays(0), false),
+                    (Asks(KEY), false),
+                    (Asks(SEEK), true),
+                    (Plays(1200), true),
+                    (Plays(5000), false),
                 ],
             ),
             (

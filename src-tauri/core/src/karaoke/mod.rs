@@ -51,8 +51,8 @@ use crate::history::{History, Recording};
 use crate::model::{
     CmdResult, CommandError, ErrorCode, JobId, KaraokeFound, KaraokeLyrics, KaraokeNote,
     KaraokeOptions, KaraokePrep, KaraokePulse, KaraokeSong, LyricLineEdit, LyricsMarks,
-    LyricsSource, Settings, SingOrder, SingRequest, SingState, SingTurn, SingVoice, SoundCheck,
-    SoundCheckRequest, SoundDevices,
+    LyricsSource, Settings, SingOrder, SingRequest, SingState, SingTurn, SingVoice, SongKey,
+    SoundCheck, SoundCheckRequest, SoundDevices,
 };
 use score::Score;
 use stage::{Feat, Opened, Out, Singer, Stage, Told};
@@ -144,6 +144,8 @@ struct Playing {
     voice: f64,
     microphone: Option<String>,
     delay: i32,
+    /// Nothing for one that is sung for others.
+    key: Option<SongKey>,
     /// Where what others hear goes.
     out: Option<Out>,
 }
@@ -159,6 +161,9 @@ pub struct Karaoke {
     playing: Semaphore,
     /// Held while the program looks for devices.
     looking: Semaphore,
+    /// Held while a song is opened and while the key of one changes, so that none is opened with a key
+    /// that it no longer has.
+    opening: Semaphore,
     /// The folder and the entry of each song, the last time that somebody looked.
     known: Mutex<Option<HashMap<JobId, i64>>>,
     /// That ymd is closing, for what has no run to be stopped with.
@@ -213,6 +218,7 @@ impl Karaoke {
             }),
             playing: Semaphore::new(1),
             looking: Semaphore::new(1),
+            opening: Semaphore::new(1),
             known: Mutex::default(),
             closing: watch::Sender::new(false),
             patience,
@@ -379,6 +385,19 @@ impl Karaoke {
         .await
     }
 
+    /// Leaves a song that much lower or higher. If it is being sung here it changes at once, unless it
+    /// is for others: for them it is always as it was recorded.
+    pub async fn set_key(self: &Arc<Self>, item_id: i64, key: SongKey) -> CmdResult<()> {
+        let _opening = self.opening.acquire().await;
+        let me = Arc::clone(self);
+        let saved = blocking(move || Ok(me.env.history().set_song_key(item_id, key)?));
+        if !saved.await? {
+            return Err(not_prepared());
+        }
+        self.stage.set_key(item_id, key);
+        Ok(())
+    }
+
     /// The program that plays and listens.
     async fn program(&self) -> CmdResult<PathBuf> {
         ready(self.env.karaoke().await)
@@ -477,9 +496,12 @@ impl Karaoke {
         } = request;
         is_device(turn.as_ref().and_then(|turn| turn.microphone.as_deref()))?;
         let exe = self.program().await?;
+        let _opening = self.opening.acquire().await;
         let me = Arc::clone(self);
-        let (folder, total, singer, (microphone, delay)) = blocking(move || {
-            let song = me.env.history().song(item_id)?.ok_or_else(not_prepared)?;
+        let (folder, key, total, singer, (microphone, delay)) = blocking(move || {
+            let history = me.env.history();
+            let song = history.song(item_id)?.ok_or_else(not_prepared)?;
+            let key = history.song_key(item_id)?.unwrap_or_default();
             let place = library::folder(&me.env.songs_dir(), &song.folder);
             let total = library::length(&place)?;
             let turn = turn.filter(|_| song.has_voice);
@@ -488,7 +510,7 @@ impl Karaoke {
                 .map(|turn| (turn.microphone.clone(), turn.delay));
             let singer = turn.map(|turn| me.singer(turn, song.lyrics, &place));
             let singer = singer.transpose()?;
-            Ok((song.folder, total, singer, ear.unwrap_or_default()))
+            Ok((song.folder, key, total, singer, ear.unwrap_or_default()))
         })
         .await?;
         self.play(Playing {
@@ -502,6 +524,7 @@ impl Karaoke {
             voice,
             microphone,
             delay,
+            key: Some(key),
             out: None,
         })
     }
@@ -519,10 +542,14 @@ impl Karaoke {
             voice,
             microphone,
             delay,
+            key,
             out,
         } = playing;
         let share = out.as_ref().map(|out| out.voice.clone());
-        let opened = self.stage.open(item_id, folder, singer, after, out);
+        let (changes, key) = key.map(watch::channel).unzip();
+        let opened = self
+            .stage
+            .open((item_id, folder), changes, singer, after, out);
         let Opened {
             state,
             gone,
@@ -537,6 +564,7 @@ impl Karaoke {
             voice,
             microphone,
             delay,
+            key,
             share,
             limits: self.patience.sing,
             #[cfg(feature = "test-support")]

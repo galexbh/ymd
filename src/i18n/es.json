@@ -1085,6 +1085,18 @@
       "retry": "Intentar otra vez",
       "without": "Seguir sin micrófono"
     },
+    "key": {
+      "label": "Tono",
+      "lower": "Bajar el tono",
+      "higher": "Subir el tono",
+      "none": "Original",
+      "down_one": "{{count}} semitono más bajo",
+      "down_other": "{{count}} semitonos más bajo",
+      "up_one": "{{count}} semitono más alto",
+      "up_other": "{{count}} semitonos más alto",
+      "hint": "Más grave o más agudo, a la misma velocidad.",
+      "unsaved": "No se guardó el tono"
+    },
     "bestMark": "mejor marca {{points}}",
     "before": {
       "title": "Antes de cantar",

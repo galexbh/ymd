@@ -500,9 +500,43 @@
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-6);
 }
+/* With the key there is more than in a room, and it has to be in one line at the usual size. With wider
+   or larger letters the volumes get shorter first; if that is not enough, all of this goes below. */
+.foot:has(> .mix) .level {
+  width: 3.5rem;
+}
 .mix {
+  --between: clamp(var(--space-4), 1.75vw, var(--space-6));
+  flex: 1 1 min-content;
+  flex-wrap: nowrap;
   align-items: center;
-  margin-inline-start: auto;
+  justify-content: flex-end;
+  column-gap: var(--between);
+  white-space: nowrap;
+}
+.mix .volumes {
+  display: contents;
+}
+.mix .volume {
+  flex: 1 1 min-content;
+  max-width: max-content;
+}
+.mix .volume input {
+  width: 100%;
+  min-width: 3rem;
+  max-width: clamp(5rem, 6.8vw, 7.5rem);
+}
+.mix .whole {
+  margin-inline-start: calc(var(--space-3) - var(--between));
+}
+.mix .sync {
+  gap: var(--space-1);
+}
+.mix .sync > span {
+  margin-inline-end: var(--space-1);
+}
+.mix .lag {
+  min-width: 5.75rem;
 }
 .sync {
   display: flex;
@@ -513,6 +547,12 @@
 }
 .lag {
   min-width: 6.5rem;
+  color: var(--sing-ink);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.keyValue {
+  min-width: 3.25rem;
   color: var(--sing-ink);
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -530,10 +570,10 @@
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease-standard);
 }
-.move:hover:not(:disabled) {
+.move:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--sing-control-hover);
 }
-.move:disabled {
+.move:is(:disabled, [aria-disabled="true"]) {
   color: var(--sing-muted);
   cursor: default;
 }

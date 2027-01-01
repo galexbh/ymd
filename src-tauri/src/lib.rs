@@ -288,6 +288,7 @@ pub fn run() {
             commands::karaoke::karaoke_save_lyrics,
             commands::karaoke::karaoke_paste_lyrics,
             commands::karaoke::karaoke_remove,
+            commands::karaoke::karaoke_set_key,
             commands::karaoke::karaoke_notes,
             commands::karaoke::karaoke_pulse,
             commands::karaoke::karaoke_devices,

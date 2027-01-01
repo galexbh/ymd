@@ -322,6 +322,81 @@ describe("Cantar", () => {
     });
   });
 
+  describe("the key", () => {
+    const tone = () => screen.getByTestId("song-key");
+    const press = (name: string, times = 1) => {
+      for (let i = 0; i < times; i++) fireEvent.click(screen.getByRole("button", { name }));
+    };
+
+    it("changes while it goes on where it was", async () => {
+      const { be, did } = await start();
+      await wait(6000);
+      const at = be.snapshot().karaoke.sing!.ms;
+      press("Bajar el tono", 2);
+      expect(tone()).toHaveTextContent("2 semitonos más bajo");
+      await wait(100);
+      const { sounds, sing } = be.snapshot().karaoke;
+      expect(sounds).toBe(-2);
+      expect(sing!.ms - at).toBeLessThan(300);
+      expect(phase()).toBe("playing");
+      expect(did().filter((what) => what !== "alive")).toEqual(["play"]);
+      expect(calls(be, "karaoke_sing")).toHaveLength(1);
+    });
+
+    it("changes in pause without going on, and the song goes on in it", async () => {
+      const { be } = await start();
+      await wait(6000);
+      key(" ");
+      await wait(50);
+      press("Subir el tono");
+      await wait(200);
+      expect(phase()).toBe("paused");
+      expect(be.snapshot().karaoke.sounds).toBe(1);
+      press("Seguir");
+      await wait(1900);
+      expect(phase()).toBe("playing");
+      expect(tone()).toHaveTextContent("+1");
+    });
+
+    it("is the last one when it opens again after a long pause", async () => {
+      const { be } = await start();
+      await wait(6000);
+      key(" ");
+      await wait(31_000);
+      press("Bajar el tono", 3);
+      await wait(100);
+      expect(be.snapshot().karaoke.sounds).toBe(0);
+      press("Seguir");
+      await wait(2300);
+      expect(phase()).toBe("playing");
+      expect(be.snapshot().karaoke.sounds).toBe(-3);
+    });
+
+    it("what can't be saved goes back, and is said over the song", async () => {
+      const { be } = await start();
+      be.karaoke.setKeyFails("unknown");
+      press("Bajar el tono");
+      await wait(100);
+      expect(tone()).toHaveTextContent(/^Original$/);
+      expect(phase()).toBe("playing");
+      const told = screen.getByText("No se guardó el tono").closest("[aria-live]");
+      // Above: the bar is below.
+      expect(told).toHaveAttribute("data-high");
+    });
+
+    it("with the mouse, Space is still the pause", async () => {
+      await start();
+      const button = screen.getByRole("button", { name: "Bajar el tono" });
+      // The browser gives the focus to what is pressed, unless it is told not to.
+      expect(fireEvent.mouseDown(button)).toBe(false);
+      fireEvent.click(button);
+      expect(stage()).toHaveFocus();
+      key(" ");
+      await wait(50);
+      expect(phase()).toBe("paused");
+    });
+  });
+
   it("without the original voice there is one volume, and no points for anybody", async () => {
     const { be, orders } = await open("Gato en Casa - Ventana al sur");
     act(() => useSinging.getState().choose({ scored: true }));
