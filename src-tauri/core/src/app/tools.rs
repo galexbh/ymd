@@ -1,5 +1,10 @@
 //! The tools and the add-ons: installing, updating and removing them, and never under the feet of
 //! what is using them.
+//!
+//! Every question about one of them names them all: a new add-on does not compile until somebody
+//! says what happens when it is in use.
+
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use super::{App, Event};
 use crate::deps::karaoke::Karaoke;
@@ -76,15 +81,19 @@ impl App {
             others || self.included.needs_karaoke()
         };
         let sung = || karaoke.needs_karaoke() || drawn();
-        let why = match id {
-            DepId::Ytdlp if !self.ytdlp_is_free() => YTDLP_BUSY,
-            DepId::Transcriber if transcriber() => TRANSCRIBER_BUSY,
-            DepId::Translator if transcripts.needs_translator() => TRANSLATOR_BUSY,
-            DepId::Separator if separator() => SEPARATOR_BUSY,
-            DepId::Karaoke if sung() => KARAOKE_BUSY,
-            _ => return Ok(()),
+        let (needed, why) = match id {
+            DepId::Ytdlp => (!self.ytdlp_is_free(), YTDLP_BUSY),
+            DepId::Transcriber => (transcriber(), TRANSCRIBER_BUSY),
+            DepId::Translator => (transcripts.needs_translator(), TRANSLATOR_BUSY),
+            DepId::Separator => (separator(), SEPARATOR_BUSY),
+            DepId::Karaoke => (sung(), KARAOKE_BUSY),
+            // What is running keeps the file it began with (`deps::manager`).
+            DepId::Ffmpeg | DepId::Node | DepId::Aria2c | DepId::Atomicparsley => return Ok(()),
         };
-        Err(busy(why))
+        if needed {
+            return Err(busy(why));
+        }
+        Ok(())
     }
 
     /// Whether nothing is using the files of `id`. What needs one that is not there waits for it
@@ -98,7 +107,9 @@ impl App {
             DepId::Translator => matches!(self.core.translator().await, Translator::Ready(_)),
             DepId::Separator => self.has_separator().await,
             DepId::Karaoke => self.has_karaoke().await,
-            _ => true,
+            DepId::Ytdlp | DepId::Ffmpeg | DepId::Node | DepId::Aria2c | DepId::Atomicparsley => {
+                true
+            }
         };
         if there {
             return Err(busy);
@@ -115,7 +126,12 @@ impl App {
             DepId::Ytdlp => true,
             DepId::Separator => self.has_separator().await,
             DepId::Karaoke => self.has_karaoke().await,
-            _ => false,
+            DepId::Ffmpeg
+            | DepId::Node
+            | DepId::Aria2c
+            | DepId::Atomicparsley
+            | DepId::Transcriber
+            | DepId::Translator => false,
         };
         let free = || {
             if updates {
