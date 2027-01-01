@@ -1,5 +1,10 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { installMockBackend } from "../../ipc/mock";
 import { VENUES } from "../venues";
+
+beforeEach(() => {
+  installMockBackend({ scenario: "complete", clock: "manual" });
+});
 
 afterEach(() => {
   delete (HTMLImageElement.prototype as Partial<HTMLImageElement>).decode;

@@ -20,7 +20,7 @@ export interface Kind {
   /** the part of the texts that is of its own */
   name: "characters" | "venues";
   use: { <A>(select: (st: Shelf) => A): A; getState: () => Shelf };
-  /** the ones that come with ymd */
+  /** the ones that come with Karaoke */
   included: { id: string; name: (t: TFunction) => string }[];
   template: () => Promise<string | null>;
   send: () => Promise<void>;

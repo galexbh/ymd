@@ -21,8 +21,8 @@ use ymd_core::deps::karaoke::Karaoke as Program;
 use ymd_core::karaoke::characters::{CharacterEnv, Characters};
 use ymd_core::karaoke::venues::{VenueEnv, Venues, LIMIT};
 use ymd_core::model::{
-    CmdResult, ErrorCode, GalleryState as State, GalleryVenue, KaraokeVenue, VenueFault as Fault,
-    VenuePiece as Piece, VenueTrial,
+    CmdResult, ErrorCode, GalleryState as State, GalleryVenue, IncludedArt as Art, KaraokeVenue,
+    VenueFault as Fault, VenuePiece as Piece, VenueTrial,
 };
 use ymd_core::paths::{exe_name, without_home};
 
@@ -944,6 +944,46 @@ async fn a_wrong_piece_is_named() {
     assert!(h.files("tmp").is_empty());
 }
 
+/// They come inside the program, and it is asked for them only once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_comes_with_karaoke_is_in_its_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = painter(&dir);
+    let argv = h.root.join("argv");
+    let noted = format!("argv {}", argv.to_string_lossy());
+
+    // One that leaves nothing, or that fails, is not remembered.
+    let wrong = r#"{"type":"error","kind":"internal","detail":"x"}"#;
+    for lines in [&[READY, DONE][..], &[READY, wrong, "exit 1"]] {
+        h.does("art", lines);
+        let failed = h.venues.included(Art::Kiri).await;
+        assert_eq!(code(failed), ErrorCode::VenueFailed, "{lines:?}");
+    }
+
+    h.does("art", &[noted.as_str(), READY, "included", DONE]);
+    let (kiri, sky, again) = tokio::join!(
+        h.venues.included(Art::Kiri),
+        h.venues.included(Art::TheaterSky),
+        h.venues.included(Art::Kiri),
+    );
+    let kiri = kiri.unwrap();
+    assert!(kiri.starts_with(b"RIFF") && kiri.ends_with(b"kiri"));
+    assert!(sky.unwrap().ends_with(b"theater-sky"));
+    assert_eq!(again.unwrap(), kiri);
+    let asked = std::fs::read_to_string(&argv).unwrap();
+    assert_eq!(asked.lines().count(), 1, "{asked}");
+    assert!(
+        asked.starts_with(r#"["art","--protocol","1","--out","#),
+        "{asked}"
+    );
+    assert!(h.files("tmp").is_empty() && !h.venues.needs_karaoke());
+
+    // Without the add-on there is nobody to sing.
+    *h.env.program.lock().unwrap() = Program::Missing;
+    let missing = h.venues.included(Art::Kiri).await;
+    assert_eq!(code(missing), ErrorCode::KaraokeMissing);
+}
+
 /// S2: whatever is in the folder, the program has a while and no more.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cleaning_that_hangs_ends() {
@@ -1232,6 +1272,21 @@ async fn the_real_program_and_ymd_agree() {
     // It has no name yet.
     let trial = h.venues.try_out(folder.clone()).await.unwrap();
     assert_eq!((trial.fault, trial.piece), (Some(Fault::Text), None));
+
+    // The ones of the browser, without the add-on, are copies of what it carries.
+    let copies = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/ipc/mock/art");
+    assert_eq!(names(&copies).len(), 11);
+    for name in names(&copies) {
+        let art = json!(name.trim_end_matches(".webp"));
+        let art = h
+            .venues
+            .included(serde_json::from_value(art).unwrap())
+            .await;
+        assert!(
+            art.unwrap() == std::fs::read(copies.join(&name)).unwrap(),
+            "{name}"
+        );
+    }
 
     let long = "ñ".repeat(40);
     write(&folder, &written(&long));

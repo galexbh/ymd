@@ -1,11 +1,10 @@
-// Who can act on the stage of karaoke: the two that come with ymd, those that were downloaded, and
+// Who can act on the stage of karaoke: the two that come with it, those that were downloaded, and
 // the one of a folder that is being tried. How they are kept is in `shelf.ts`.
 import amate from "../assets/stage/amate.json";
-import amatePicture from "../assets/stage/amate.webp";
 import kiri from "../assets/stage/kiri.json";
-import kiriPicture from "../assets/stage/kiri.webp";
 import { api } from "../ipc/commands";
 import type { CharacterData, KaraokeCharacter } from "../ipc/types";
+import { includedArt } from "./included";
 import { makeShelf, type Offered, type Tried } from "./shelf";
 
 /** Somebody who can act, wherever they come from. */
@@ -17,18 +16,15 @@ export interface Performer {
   drawing: () => Promise<string>;
 }
 
-const included = (id: string, data: CharacterData, picture: string): Performer => ({
+const included = (id: "kiri" | "amate", data: CharacterData): Performer => ({
   id,
   version: 0,
   data,
-  drawing: () => Promise.resolve(picture),
+  drawing: () => includedArt(id),
 });
 
-/** They come with ymd: they are always there, and need no internet. */
-export const INCLUDED: Performer[] = [
-  included("kiri", kiri, kiriPicture),
-  included("amate", amate, amatePicture),
-];
+/** They come with Karaoke: they are always there, and need no internet. */
+export const INCLUDED: Performer[] = [included("kiri", kiri), included("amate", amate)];
 
 /** One of the gallery, with a small picture of it. */
 type Small = Offered<KaraokeCharacter> & { small: string };

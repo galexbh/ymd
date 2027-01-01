@@ -17,6 +17,7 @@ import type {
   FilesAdded,
   GalleryCharacter,
   GalleryVenue,
+  IncludedArt,
   HistoryPage,
   HistoryQuery,
   ItemAlbums,
@@ -234,6 +235,8 @@ export const api = {
   karaokeCharacterReport: (id: string) => invoke<void>("karaoke_character_report", { id }),
 
   // the stages: the same as with the characters
+  /** a WebP */
+  karaokeIncluded: (art: IncludedArt) => invoke<ArrayBuffer>("karaoke_included", { art }),
   karaokeVenues: () => invoke<KaraokeVenue[]>("karaoke_venues"),
   karaokeVenueSheet: (id: string) => invoke<ArrayBuffer>("karaoke_venue_sheet", { id }),
   /** a small one, for the gallery */

@@ -1586,6 +1586,24 @@ pub struct CharacterTrial {
     pub piece: Option<CharacterPiece>,
 }
 
+/// A drawing that comes with Karaoke, inside its program. A stage has three: what is behind, the
+/// curtain, and its other pieces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IncludedArt {
+    TheaterSky,
+    TheaterDrape,
+    TheaterProps,
+    PatioSky,
+    PatioDrape,
+    PatioProps,
+    TerraceSky,
+    TerraceDrape,
+    TerraceProps,
+    Kiri,
+    Amate,
+}
+
 /// A drawing of the place where a song is sung. Whoever draws calls it a stage, and the window names
 /// it `venue`: its `stage` and its `scene` are already something else. What is on the left is seen on
 /// the right too, in a mirror.

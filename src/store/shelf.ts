@@ -1,5 +1,5 @@
 // What the characters and the stages of karaoke have in common. Of both there are some that come with
-// ymd, those that were downloaded, and the one of a folder that is being tried. They are asked for when
+// it, those that were downloaded, and the one of a folder that is being tried. They are asked for when
 // somebody is going to sing, and the gallery only when somebody wants to see it. The drawing of each
 // one is read once, the first time that it is seen.
 import { create } from "zustand";
@@ -79,7 +79,7 @@ export function makeShelf<
   free,
   make,
 }: {
-  /** they come with ymd: they are always there, and need no internet */
+  /** they come with Karaoke: they are always there, and need no internet */
   included: U[];
   ask: {
     mine: () => Promise<T[]>;
@@ -106,7 +106,7 @@ export function makeShelf<
     const drawing = readDrawing(one);
     drawings.set(id, drawing);
     drawing.catch(() => {
-      // It was changed on the disk, for example: one of ymd takes its place.
+      // It was changed on the disk, for example: one of Karaoke takes its place.
       if (drawings.get(id) !== drawing) return;
       drawings.delete(id);
       const { mine, damaged } = store.getState();

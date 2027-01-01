@@ -1,9 +1,7 @@
 // The characters of the fake backend: those that were downloaded, the gallery, and the folder that
-// somebody is painting. They are the two of ymd with other colours and names that do not exist.
+// somebody is painting. They are the two of Karaoke with other colours and names that do not exist.
 import amate from "../../assets/stage/amate.json";
-import amatePicture from "../../assets/stage/amate.webp";
 import kiri from "../../assets/stage/kiri.json";
-import kiriPicture from "../../assets/stage/kiri.webp";
 import { TRIED, type CharacterData, type KaraokeCharacter } from "../types";
 import {
   MockShelf,
@@ -14,19 +12,20 @@ import {
   type Paint,
   type ShelfHost,
 } from "./shelf";
+import { artOf } from "./art";
 
 /** The list has each drawing with half of its width and of its height. */
 const SMALL = 1 / 2;
 
 interface Model {
   data: CharacterData;
-  picture: string;
+  picture: "kiri" | "amate";
   /** the row where what is painted begins */
   from: number;
 }
-const KIRI: Model = { data: kiri, picture: kiriPicture, from: 0 };
+const KIRI: Model = { data: kiri, picture: "kiri", from: 0 };
 /** The cheeks are as red as the clothes, so the head stays as it is. */
-const AMATE: Model = { data: amate, picture: amatePicture, from: amate.pieces.head.h };
+const AMATE: Model = { data: amate, picture: "amate", from: amate.pieces.head.h };
 
 interface Seed extends MockSeed {
   of: Model;
@@ -132,7 +131,7 @@ async function painted(of: Model, paint: Paint[], size: number): Promise<string>
   const x = canvas.getContext("2d", { willReadFrequently: true });
   if (!x) return DOT;
   const image = new Image();
-  image.src = of.picture;
+  image.src = await artOf(of.picture);
   await image.decode();
   canvas.width = Math.round(image.naturalWidth * size);
   canvas.height = Math.round(image.naturalHeight * size);

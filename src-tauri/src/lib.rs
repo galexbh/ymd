@@ -305,6 +305,7 @@ pub fn run() {
             commands::karaoke::karaoke_character_try,
             commands::karaoke::karaoke_character_send,
             commands::karaoke::karaoke_character_report,
+            commands::karaoke::karaoke_included,
             commands::karaoke::karaoke_venues,
             commands::karaoke::karaoke_venue_sheet,
             commands::karaoke::karaoke_venue_gallery,

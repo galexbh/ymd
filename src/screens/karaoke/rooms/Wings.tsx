@@ -78,7 +78,7 @@ export function Wings({
     // The wings are those of the theater of paper, whatever the stage is.
     THEATER.art().then(
       (all) => gone || setArt(all),
-      // It comes with ymd. Without it, what matters is in text.
+      // It comes with Karaoke. Without it, what matters is in text.
       () => {},
     );
     return () => {

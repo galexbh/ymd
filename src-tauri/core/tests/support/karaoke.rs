@@ -2,8 +2,8 @@
 //! anything nor opens a microphone.
 //!
 //! What it does is in a file next to the program with the name of what was asked (`prepare`, `sing`,
-//! `listen`, `delay`, `devices`, `template`, `character`, `stage-template` or `stage`), or in the
-//! script it has here without one.
+//! `listen`, `delay`, `devices`, `template`, `character`, `stage-template`, `stage` or `art`), or in
+//! the script it has here without one.
 //! Its lines are those of the transcriber, and:
 //! - `song <ms>` leaves in `--out` a song that lasts that: the two tracks and `song.json`, with a voice
 //!   that sings the notes of [`NOTES`]. That of the voice is a copy of the file `voice` next to the
@@ -16,6 +16,7 @@
 //!   author of the folder `--in`, whose sheet is always the same one. It only looks at whether the
 //!   two files of the folder are there and make some sense;
 //! - `stage-paper` and `stage-drawn` do the same for a stage;
+//! - `included` leaves the drawings that come with Karaoke: each one only has its own name;
 //! - `copy <path>` leaves in `--out` all the files of that folder;
 //! - `performs <ms>` is somebody who sings the song well, for others too, and `performs <ms> <alone>`
 //!   closes after a pause of those milliseconds. `follows` plays what comes of them: see [`live`]. They note what they are told in `orders` and in `heard`.
@@ -68,6 +69,24 @@ const STAGE_TEMPLATE: &str = r#"{"type":"ready","protocol":1}
 stage-paper
 {"type":"done"}"#;
 
+const ART: &str = r#"{"type":"ready","protocol":1}
+included
+{"type":"done"}"#;
+/// Those that come with Karaoke.
+const INCLUDED: [&str; 11] = [
+    "theater-sky",
+    "theater-drape",
+    "theater-props",
+    "patio-sky",
+    "patio-drape",
+    "patio-props",
+    "terrace-sky",
+    "terrace-drape",
+    "terrace-props",
+    "kiri",
+    "amate",
+];
+
 const STAGE: &str = r#"{"type":"ready","protocol":1}
 stage-drawn
 {"type":"done"}"#;
@@ -89,6 +108,7 @@ pub fn karaoke(me: Option<&Path>, argv: &[String]) -> i32 {
         "character" => CHARACTER,
         "stage-template" => STAGE_TEMPLATE,
         "stage" => STAGE,
+        "art" => ART,
         other => panic!("{other} is not for ymd to ask yet"),
     };
     let script = std::fs::read_to_string(me.with_file_name(does)).unwrap_or(usual.into());
@@ -115,6 +135,7 @@ pub fn karaoke(me: Option<&Path>, argv: &[String]) -> i32 {
             ("voice", what) => sing(what),
             ("paper", _) => leave_paper(argv, "character.json", WRITTEN),
             ("stage-paper", _) => leave_paper(argv, "stage.json", STAGE_WRITTEN),
+            ("included", _) => leave_included(argv),
             ("copy", from) => {
                 let out = Path::new(arg_value(argv, "--out").expect("--out"));
                 for file in std::fs::read_dir(from).expect("a folder") {
@@ -146,6 +167,16 @@ pub fn karaoke(me: Option<&Path>, argv: &[String]) -> i32 {
         }
     }
     0
+}
+
+/// Each one has the header of a WebP and, after it, its name.
+fn leave_included(argv: &[String]) {
+    let out = Path::new(arg_value(argv, "--out").expect("--out"));
+    for name in INCLUDED {
+        let size = u32::try_from(name.len() + 4).expect("a short name");
+        let file = [b"RIFF", &size.to_le_bytes()[..], b"WEBP", name.as_bytes()].concat();
+        std::fs::write(out.join(format!("{name}.webp")), file).expect("a drawing");
+    }
 }
 
 fn leave_song(me: &Path, argv: &[String], ms: u64) {

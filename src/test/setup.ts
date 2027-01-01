@@ -48,6 +48,10 @@ globalThis.IntersectionObserver ??= IntersectionObserverStub;
 
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 
+// Nothing is behind these addresses: those of Vitest can't read the files of jsdom.
+URL.createObjectURL = () => "blob:nothing";
+URL.revokeObjectURL = () => {};
+
 // There is no canvas to draw on, and jsdom complains each time that one is asked for.
 HTMLCanvasElement.prototype.getContext = () => null;
 

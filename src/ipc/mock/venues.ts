@@ -1,14 +1,9 @@
 // The stages of the fake backend: those that were downloaded, the gallery, and the folder that somebody
-// is painting. They are two of ymd with other colours and names that do not exist.
+// is painting. They are two of Karaoke with other colours and names that do not exist.
 import patio from "../../assets/stage/patio.json";
-import patioDrape from "../../assets/stage/patio-drape.webp";
-import patioProps from "../../assets/stage/patio-props.webp";
-import patioSky from "../../assets/stage/patio-sky.webp";
 import terrace from "../../assets/stage/terrace.json";
-import terraceDrape from "../../assets/stage/terrace-drape.webp";
-import terraceProps from "../../assets/stage/terrace-props.webp";
-import terraceSky from "../../assets/stage/terrace-sky.webp";
 import { TRIED, type KaraokeVenue, type VenueBox, type VenueData } from "../types";
+import { artOf } from "./art";
 import { DOT, MockShelf, bytesOf, turnHue, type MockSeed, type ShelfHost } from "./shelf";
 
 /** What `ymd-karaoke` leaves each one at. */
@@ -18,10 +13,10 @@ const CURTAIN = { w: 432, h: 540 };
 type Props = Omit<VenueData["pieces"], "sky" | "curtain">;
 interface Model {
   props: Props;
-  files: [props: string, sky: string, drape: string];
+  name: "patio" | "terrace";
 }
-const PATIO: Model = { props: patio, files: [patioProps, patioSky, patioDrape] };
-const TERRACE: Model = { props: terrace, files: [terraceProps, terraceSky, terraceDrape] };
+const PATIO: Model = { props: patio, name: "patio" };
+const TERRACE: Model = { props: terrace, name: "terrace" };
 
 interface Seed extends MockSeed {
   of: Model;
@@ -109,9 +104,9 @@ async function painted({ of, turn }: Seed, size: number): Promise<string> {
   const x = canvas.getContext("2d", { willReadFrequently: true });
   if (!x) return DOT;
   const [props, sky, drape] = await Promise.all(
-    of.files.map(async (file) => {
+    (["props", "sky", "drape"] as const).map(async (part) => {
       const image = new Image();
-      image.src = file;
+      image.src = await artOf(`${of.name}-${part}`);
       await image.decode();
       return image;
     }),

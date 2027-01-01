@@ -1,6 +1,7 @@
 // The Karaoke part of the fake backend: preparing songs, their lyrics, and the program that plays
 // them. `MockBackend` gives it the clock, the catalog and the turn, and passes the commands on.
 import {
+  type IncludedArt,
   EVT_KARAOKE_CHECK,
   EVT_KARAOKE_PREP,
   EVT_KARAOKE_SING,
@@ -34,7 +35,9 @@ import {
   type SoundCheckRequest,
   type SoundDevices,
 } from "../types";
+import { artOf } from "./art";
 import { MockCharacters } from "./characters";
+import { bytesOf } from "./shelf";
 import { MockVenues } from "./venues";
 import type { MockClock, TimerId } from "./clock";
 import {
@@ -411,6 +414,11 @@ export class MockKaraoke {
       }
       case "karaoke_pulse":
         return pulseFor(this.find(Number(a.itemId)).song.marks);
+      case "karaoke_included":
+        if (!this.host.installed("karaoke")) {
+          throw commandError("karaoke_missing", "it is not installed");
+        }
+        return artOf(a.art as IncludedArt).then(bytesOf);
       case "karaoke_devices":
         return copy(this.devices);
       case "karaoke_check":

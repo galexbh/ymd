@@ -5,10 +5,11 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, WebviewWindow, Window};
 use tauri_plugin_dialog::DialogExt;
 use ymd_core::model::{
-    CharacterTrial, CmdResult, CommandError, DepsReport, GalleryCharacter, GalleryVenue, JobId,
-    KaraokeCharacter, KaraokeFound, KaraokeLyrics, KaraokeNote, KaraokeOptions, KaraokePrep,
-    KaraokePrepRequest, KaraokePulse, KaraokeSong, KaraokeVenue, LyricLineEdit, SingOrder,
-    SingRequest, SingState, SongKey, SoundCheck, SoundCheckRequest, SoundDevices, VenueTrial,
+    CharacterTrial, CmdResult, CommandError, DepsReport, GalleryCharacter, GalleryVenue,
+    IncludedArt, JobId, KaraokeCharacter, KaraokeFound, KaraokeLyrics, KaraokeNote, KaraokeOptions,
+    KaraokePrep, KaraokePrepRequest, KaraokePulse, KaraokeSong, KaraokeVenue, LyricLineEdit,
+    SingOrder, SingRequest, SingState, SongKey, SoundCheck, SoundCheckRequest, SoundDevices,
+    VenueTrial,
 };
 
 /// The songs that can be sung, from the last one that was prepared.
@@ -238,6 +239,12 @@ pub async fn karaoke_character_send(state: State<'_>) -> CmdResult<()> {
 #[tauri::command]
 pub async fn karaoke_character_report(state: State<'_>, id: String) -> CmdResult<()> {
     state.characters.report(&id).await
+}
+
+/// A drawing that comes with Karaoke: a WebP, as it is.
+#[tauri::command]
+pub async fn karaoke_included(state: State<'_>, art: IncludedArt) -> CmdResult<Response> {
+    state.venues.included(art).await.map(Response::new)
 }
 
 /// Those where a song can be sung besides the ones of ymd.

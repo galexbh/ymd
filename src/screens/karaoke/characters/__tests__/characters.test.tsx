@@ -1,18 +1,20 @@
 // The window of characters in the running app, with the gallery of the fake backend. There is no
 // canvas here: what each one looks like is seen in e2e/characters.spec.ts.
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { calls, renderApp, type Harness } from "../../../../app/__tests__/harness";
 import es from "../../../../i18n/es.json";
 import { CHARACTER_SEED } from "../../../../ipc/mock/characters";
 import type { MockBackendOptions } from "../../../../ipc/mock";
 import type { CharacterFault, CharacterPiece } from "../../../../ipc/types";
+import { loadArt } from "../../../../ipc/mock/art";
 import { useCharacters } from "../../../../store/characters";
 import { useNav } from "../../../../store/nav";
 import { useSinging } from "../../../../store/singing";
 
 /** The addresses of drawings that are in memory. */
 let made: string[] = [];
+beforeAll(loadArt);
 beforeEach(() => {
   let next = 0;
   made = [];
@@ -69,10 +71,10 @@ const offer = (name: string) =>
     .find((one) => within(one).queryByText(name))!;
 
 describe("the characters that there are", () => {
-  it("F1: two come with ymd, and nothing is asked of the internet for them", async () => {
+  it("F1: two come with Karaoke, and nothing is asked of the internet for them", async () => {
     const app = await open((a) => a.be.karaoke.characters.setGalleryFails("gallery_unreachable"));
     expect(names().slice(0, 2)).toEqual(["Kiri", "Amate"]);
-    expect(radios()[0]).toHaveAccessibleDescription("Viene con ymd");
+    expect(radios()[0]).toHaveAccessibleDescription("Viene con Karaoke");
     expect(screen.queryByRole("button", { name: "Ficha de Kiri" })).toBeNull();
     await app.user.click(radios()[1]);
     expect(pick()).toHaveAccessibleName("Personaje de Ana: Amate");

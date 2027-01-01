@@ -75,7 +75,7 @@ struct Made {
     pieces: BTreeMap<VenuePiece, VenueBox>,
 }
 
-fn failed(why: &str) -> Failure {
+pub(super) fn failed(why: &str) -> Failure {
     Failure::Failed(format!("{NAME} {why}"))
 }
 
@@ -126,7 +126,7 @@ async fn listen(out: ChildStdout, wrong: &mut Option<Wrong>) -> Result<Option<()
 
 /// Runs it, and closes it if when `limit` ends it has not said how it ended, whatever it does meanwhile.
 /// It is gone when this ends: nothing holds its files nor the folder where it worked.
-async fn run(
+pub(super) async fn run(
     mut command: Command,
     limit: impl Future<Output = ()>,
     wrong: &mut Option<Wrong>,

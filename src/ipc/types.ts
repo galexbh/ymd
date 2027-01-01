@@ -1001,6 +1001,13 @@ export type VenuePiece =
   | "petalA"
   | "petalB";
 
+/** A drawing that comes with Karaoke, inside its program. A stage has three: what is behind, the
+ * curtain, and its other pieces. */
+export type IncludedArt =
+  | `${"theater" | "patio" | "terrace"}-${"sky" | "drape" | "props"}`
+  | "kiri"
+  | "amate";
+
 export interface VenueBox {
   x: number;
   y: number;

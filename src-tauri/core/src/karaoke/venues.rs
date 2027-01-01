@@ -4,6 +4,8 @@
 //!
 //! - A stage is a sheet and where its pieces are in it ([`data`]), and never code. It changes nothing
 //!   of how a song is sung.
+//! - The ones that come with Karaoke ([`included`]) are inside `ymd-karaoke`, and so are the two
+//!   characters that act in them.
 //! - The gallery ([`gallery`]) is asked only when somebody opens it or wants a stage of it. Its list
 //!   ([`list`]) is signed and is not the one of the characters. What is downloaded stays in a folder
 //!   ([`shelf`]) where it is compared with the list each time it is opened.
@@ -15,6 +17,7 @@
 pub mod data;
 mod folder;
 pub mod gallery;
+mod included;
 pub mod list;
 mod send;
 pub mod shelf;
@@ -26,8 +29,10 @@ use crate::addon::program::Failure;
 use crate::addon::{blocking, Later, Stop, SHUTDOWN_LIMIT};
 use crate::deps::karaoke::Karaoke as Program;
 use crate::model::{
-    CmdResult, CommandError, ErrorCode, GalleryState, GalleryVenue, JobId, KaraokeVenue, VenueTrial,
+    CmdResult, CommandError, ErrorCode, GalleryState, GalleryVenue, IncludedArt, JobId,
+    KaraokeVenue, VenueTrial,
 };
+use included::Included;
 use list::{Entry, List};
 use reqwest::Client;
 use std::collections::HashSet;
@@ -112,6 +117,8 @@ pub struct Venues {
     /// Held by each small sheet that is coming.
     small_ones: Semaphore,
     trial: Mutex<Trial>,
+    /// Those that come with Karaoke, once they were asked for.
+    included: Mutex<Option<Arc<Included>>>,
     /// Held while the program works.
     working: Semaphore,
     /// The folder in `tmp/` where the program leaves its work.
@@ -148,6 +155,11 @@ fn not_made(e: &std::io::Error) -> CommandError {
     CommandError::new(code, format!("the folder cannot be made: {e}"))
 }
 
+async fn make(folder: &Path) -> CmdResult<()> {
+    let made = tokio::fs::create_dir_all(folder).await;
+    made.map_err(|e| not_made(&e))
+}
+
 fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -160,6 +172,7 @@ impl Venues {
             known: Mutex::default(),
             small_ones: Semaphore::new(SMALL_ONES.into()),
             trial: Mutex::default(),
+            included: Mutex::default(),
             working: Semaphore::new(1),
             work: Mutex::default(),
             closing: watch::Sender::new(false),
@@ -217,6 +230,41 @@ impl Venues {
         }
         let (shelf, id) = self.place_of(id)?;
         blocking(move || shelf::sheet(&shelf, &id).ok_or_else(not_there)).await
+    }
+
+    /// One of the drawings that come with Karaoke. The program leaves all of them the first time.
+    pub async fn included(&self, art: IncludedArt) -> CmdResult<Vec<u8>> {
+        let exe = ready(self.env.karaoke().await)?;
+        let kept = || locked(&self.included).clone();
+        let all = match kept() {
+            Some(all) => all,
+            None => {
+                let _working = self.working.acquire().await;
+                // Whoever was waited for could be asking for the same.
+                match kept() {
+                    Some(all) => all,
+                    None => self.take_out(&exe).await?,
+                }
+            }
+        };
+        all.get(art).ok_or_else(not_there)
+    }
+
+    /// Asks the program for what comes with it. `working` has to be held.
+    async fn take_out(&self, exe: &Path) -> CmdResult<Arc<Included>> {
+        let work = self.place_to_work();
+        let left = async {
+            make(&work).await?;
+            let left = included::leave(exe, &work, self.time_is_up(), self.closed());
+            left.await.map_err(reason)?;
+            let work = work.clone();
+            blocking(move || included::read(&work).map_err(reason)).await
+        };
+        let left = left.await;
+        self.leave_work(&work).await;
+        let all = Arc::new(left?);
+        *locked(&self.included) = Some(Arc::clone(&all));
+        Ok(all)
     }
 
     /// Where a downloaded one is. What cannot be an id is never part of a path.
@@ -447,13 +495,9 @@ impl Venues {
 
     /// What the program makes of a folder. `working` has to be held.
     async fn read(&self, exe: &Path, folder: &Path) -> CmdResult<Result<Drawn, Wrong>> {
-        let id = JobId::new_v4();
-        let work = crate::tmp::job_dir(&self.env.tmp_dir(), &id);
-        *locked(&self.work) = Some(id);
+        let work = self.place_to_work();
         let read = async {
-            tokio::fs::create_dir_all(&work)
-                .await
-                .map_err(|e| not_made(&e))?;
+            make(&work).await?;
             let cleaned = trial::clean(exe, folder, &work, self.time_is_up(), self.closed()).await;
             if let Err(wrong) = cleaned.map_err(reason)? {
                 return Ok(Err(wrong));
@@ -462,10 +506,22 @@ impl Venues {
             blocking(move || trial::made(&work).map_err(reason)).await
         };
         let read = read.await;
-        // If it stays, the next sweep takes it.
-        crate::tmp::remove_dir_retrying(&work).await;
-        *locked(&self.work) = None;
+        self.leave_work(&work).await;
         read
+    }
+
+    /// A folder of its own for the program, that is not made yet. `working` has to be held until
+    /// [`Self::leave_work`].
+    fn place_to_work(&self) -> PathBuf {
+        let id = JobId::new_v4();
+        *locked(&self.work) = Some(id);
+        crate::tmp::job_dir(&self.env.tmp_dir(), &id)
+    }
+
+    async fn leave_work(&self, work: &Path) {
+        // If it stays, the next sweep takes it.
+        crate::tmp::remove_dir_retrying(work).await;
+        *locked(&self.work) = None;
     }
 
     /// Reads the folder that is being tried once more, opens the form with its name and its author

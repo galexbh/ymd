@@ -1,9 +1,10 @@
 // The window of stages in the running app, with the gallery of the fake backend. There is no canvas
 // here, so there is one that only counts: what each stage looks like is seen in e2e/venues.spec.ts.
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { calls, renderApp, type Harness } from "../../../../app/__tests__/harness";
 import es from "../../../../i18n/es.json";
+import { loadArt } from "../../../../ipc/mock/art";
 import { VENUE_SEED } from "../../../../ipc/mock/venues";
 import type { VenueFault, VenuePiece } from "../../../../ipc/types";
 import { useNav } from "../../../../store/nav";
@@ -17,6 +18,7 @@ class InSight {
   observe = () => this.tell([{ isIntersecting: true }]);
   disconnect = () => {};
 }
+beforeAll(loadArt);
 beforeEach(() => {
   drawn = 0;
   const gradient = { addColorStop: () => {} };
@@ -90,12 +92,12 @@ async function own(ready?: (app: Harness) => void) {
 }
 
 describe("the stages that there are", () => {
-  it("F1: three come with ymd, and nothing is asked of the internet for them", async () => {
+  it("F1: three come with Karaoke, and nothing is asked of the internet for them", async () => {
     const { be } = await open();
     expect(names().slice(0, 3)).toEqual(["Teatro de papel", "Patio nocturno", "Terraza de piedra"]);
     expect(names().slice(3)).toEqual(["Muelle", "Invernadero", "Duna", "Sin escenario"]);
     expect(radio("Teatro de papel")).toBeChecked();
-    expect(radio("Patio nocturno")).toHaveAccessibleDescription("Viene con ymd");
+    expect(radio("Patio nocturno")).toHaveAccessibleDescription("Viene con Karaoke");
     expect(radio("Muelle")).toHaveAccessibleDescription("De Ana");
     expect(radio("Duna")).toHaveAccessibleDescription("Ya no está en la galería");
     expect(calls(be, "karaoke_venue_gallery")).toHaveLength(0);

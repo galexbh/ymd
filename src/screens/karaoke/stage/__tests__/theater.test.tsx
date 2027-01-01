@@ -1,7 +1,8 @@
 // The stage in the running app. There is no canvas here, so there is one that only counts.
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { calls, renderApp, type Harness } from "../../../../app/__tests__/harness";
+import { loadArt } from "../../../../ipc/mock/art";
 import { api } from "../../../../ipc/commands";
 import type { SingOrder } from "../../../../ipc/types";
 import { useSinging } from "../../../../store/singing";
@@ -15,6 +16,7 @@ let lost = 0;
 /** The screen shows 120 frames a second. */
 let fast = false;
 
+beforeAll(loadArt);
 beforeEach(() => {
   drawn.pictures = 0;
   lost = 0;
@@ -151,7 +153,7 @@ describe("the stage", () => {
 
   it("does not wait for the cover of the song", async () => {
     HTMLImageElement.prototype.decode = function () {
-      return /\.(webp)/.test(this.src) ? Promise.resolve() : new Promise(() => {});
+      return this.src.startsWith("blob:") ? Promise.resolve() : new Promise(() => {});
     };
     await sing(["Ana"]);
     expect(drawn.pictures).toBeGreaterThan(100);
@@ -177,6 +179,14 @@ describe("the stage", () => {
     await sing(["Ana"]);
     expect(screen.getByTestId("sing").dataset.phase).toBe("playing");
     expect(theater()).toBeInTheDocument();
+  });
+
+  it("does not stop the song if Karaoke can't leave its drawings", async () => {
+    HTMLImageElement.prototype.decode = () => Promise.reject(new Error("damaged"));
+    await sing(["Ana"]);
+    expect(screen.getByTestId("sing").dataset.phase).toBe("playing");
+    expect(screen.getByTestId("notes")).toBeInTheDocument();
+    expect(drawn.pictures).toBe(0);
   });
 });
 

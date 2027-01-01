@@ -1,22 +1,14 @@
-// The stages of karaoke: the three that come with ymd, those that were downloaded, and the one of a
+// The stages of karaoke: the three that come with it, those that were downloaded, and the one of a
 // folder that is being tried. How they are kept is in `shelf.ts`. A stage is only a drawing with its
 // pieces: it has no code, moves like all of them and changes no points. In the code they are venues:
 // `stage` is where they act, whichever it is.
 import patio from "../assets/stage/patio.json";
-import patioDrape from "../assets/stage/patio-drape.webp";
-import patioProps from "../assets/stage/patio-props.webp";
-import patioSky from "../assets/stage/patio-sky.webp";
 import theater from "../assets/stage/props.json";
-import theaterDrape from "../assets/stage/drape.webp";
-import theaterProps from "../assets/stage/props.webp";
-import theaterSky from "../assets/stage/sky.webp";
 import terrace from "../assets/stage/terrace.json";
-import terraceDrape from "../assets/stage/terrace-drape.webp";
-import terraceProps from "../assets/stage/terrace-props.webp";
-import terraceSky from "../assets/stage/terrace-sky.webp";
 
 import { api } from "../ipc/commands";
 import type { KaraokeVenue, VenueBox, VenueData, VenuePiece } from "../ipc/types";
+import { includedArt } from "./included";
 import { makeShelf, type Offered, type Tried } from "./shelf";
 
 /** A piece: a picture, and the part of it that is the piece. */
@@ -30,7 +22,7 @@ export type Art = Record<VenuePiece, Cut>;
 export interface Venue {
   id: string;
   version: number;
-  /** null for those of ymd, that are called in the language of each one */
+  /** null for those that come with Karaoke, that are called in the language of each one */
   name: string | null;
   /** its pieces, ready to be drawn: they are read the first time */
   art: () => Promise<Art>;
@@ -48,12 +40,15 @@ const whole = (image: HTMLImageElement): Cut => ({
 });
 
 function included(
-  id: string,
+  id: "theater" | "patio" | "terrace",
   boxes: Record<Exclude<VenuePiece, "sky" | "curtain">, VenueBox>,
-  files: [props: string, sky: string, drape: string],
 ): Venue {
   const read = async (): Promise<Art> => {
-    const [props, sky, drape] = await Promise.all(files.map(picture));
+    const [props, sky, drape] = await Promise.all(
+      (["props", "sky", "drape"] as const).map(async (part) =>
+        picture(await includedArt(`${id}-${part}`)),
+      ),
+    );
     const cut = (box: VenueBox): Cut => ({ ...box, image: props });
     return {
       sky: whole(sky),
@@ -82,14 +77,10 @@ function included(
 }
 
 /** The one of always, and where they sing if what was chosen is not there. */
-export const THEATER = included("theater", theater, [theaterProps, theaterSky, theaterDrape]);
+export const THEATER = included("theater", theater);
 
-/** They come with ymd: they are always there, and need no internet. */
-export const VENUES: Venue[] = [
-  THEATER,
-  included("patio", patio, [patioProps, patioSky, patioDrape]),
-  included("terrace", terrace, [terraceProps, terraceSky, terraceDrape]),
-];
+/** They come with Karaoke: they are always there, and need no internet. */
+export const VENUES: Venue[] = [THEATER, included("patio", patio), included("terrace", terrace)];
 
 /** A piece that fills its cell. Alone, and with nothing behind it that could be seen, it is drawn much
  * faster while the lights change. */
