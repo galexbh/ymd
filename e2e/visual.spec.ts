@@ -5,6 +5,11 @@ import { expect, mock, test, troubleChat } from "./fixtures";
 
 const T0 = new Date("2026-10-08T15:00:00Z");
 
+/** From here on only `runFor` moves it: what a download has done does not depend on the computer. */
+async function stopTheClock(page: Page) {
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+}
+
 async function fileLink(page: Page, url: string) {
   const input = page.getByTestId("home-url-input");
   await input.fill(url);
@@ -17,6 +22,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.clock.install({ time: T0 });
     await app.open({ scenario: "ready", speed: 1 });
+    await stopTheClock(page);
     await page.clock.runFor(500);
 
     await page.getByRole("radio", { name: "Audio" }).click();
@@ -110,10 +116,11 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.clock.install({ time: T0 });
     await app.open({ scenario: "ready", speed: 1, karaoke: "songs" });
+    await stopTheClock(page);
     await page.clock.runFor(500);
-    const shot = async (name: string) => {
+    const shot = async (name: string, options = {}) => {
       await page.mouse.move(0, 0);
-      await expect(page).toHaveScreenshot(`karaoke-${name}-${colorScheme}.png`);
+      await expect(page).toHaveScreenshot(`karaoke-${name}-${colorScheme}.png`, options);
     };
 
     /** Its last lines and its end. All of the song is a minute of frames, and a computer without a
@@ -127,10 +134,12 @@ for (const colorScheme of ["light", "dark"] as const) {
     };
 
     await page.getByTestId("nav-karaoke").click();
+    await page.clock.runFor(500);
     await expect(page.getByTestId("karaoke-songs")).toBeVisible();
     await shot("canciones");
 
     await page.getByRole("button", { name: /^Dos Manos/ }).click();
+    await page.clock.runFor(500);
     await expect(page.getByRole("textbox", { name: "Línea 1", exact: true })).toBeVisible();
     await shot("revisar");
 
@@ -143,8 +152,6 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page.getByText("Te oye bien.")).toBeVisible();
     await shot("antes");
 
-    // From here on time only goes when it is told to: a song never stands still.
-    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
     await page.getByRole("button", { name: "Empezar" }).click();
     await expect(page.getByText("Abriendo la canción")).toBeVisible();
     // It opens, «3, 2, 1», and seven seconds of the song.
@@ -168,14 +175,16 @@ for (const colorScheme of ["light", "dark"] as const) {
     await end();
     await shot("resultados");
     await page.keyboard.press("Escape");
-    await page.clock.resume();
+    await page.clock.runFor(500);
 
     await page.getByTestId("nav-catalog").click();
+    await page.clock.runFor(500);
     await page.getByRole("button", { name: /^Más acciones de Martes de Lluvia/ }).click();
     await page.getByRole("menuitem", { name: "Cantar" }).click();
     await page.clock.runFor(1000);
     await expect(page.getByRole("radio", { name: /^Buscar la letra/ })).toBeChecked();
-    await shot("preparar");
+    // It is centered on half a pixel, and its first lines fall on one or on the next.
+    await shot("preparar", { maxDiffPixelRatio: 0.0025 });
     await page.getByRole("button", { name: "Buscar otra" }).click();
     await page.getByRole("button", { name: "Buscar", exact: true }).click();
     await page.clock.runFor(600);
@@ -196,7 +205,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     await page.getByRole("button", { name: /^Taller Kirie/ }).click();
     await page.getByRole("textbox", { name: /turno 1$/ }).fill("Ana");
-    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+    await stopTheClock(page);
     await page.getByRole("button", { name: "Empezar" }).click();
     await expect(page.getByText("Abriendo la canción")).toBeVisible();
     await page.clock.runFor(300);
@@ -239,7 +248,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     }[colorScheme];
     await window.getByRole("radio", { name }).check({ force: true });
     await window.getByRole("button", { name: "Listo" }).click();
-    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+    await stopTheClock(page);
     await page.getByRole("button", { name: "Empezar" }).click();
     await expect(page.getByText("Abriendo la canción")).toBeVisible();
     for (const ms of [300, 1800, 7000]) await page.clock.runFor(ms);

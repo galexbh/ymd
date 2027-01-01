@@ -21,7 +21,9 @@ export default defineConfig({
     ? [["github"], ["html", { open: "never" }]]
     : [["list"], ["html", { open: "never" }]],
   expect: {
-    toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: "disabled" },
+    // The same screen comes out the same, so what is allowed is little: with 1 % of the pixels, a text
+    // that changed went through. `threshold` is how far a color may be; 0.2 does not see a soft one.
+    toHaveScreenshot: { maxDiffPixelRatio: 0.0005, threshold: 0.05, animations: "disabled" },
   },
   // Fonts render differently per OS, so the baselines are of one: Windows, where the job
   // `snapshots` of CI compares them. The other systems run the same tests without comparing.
