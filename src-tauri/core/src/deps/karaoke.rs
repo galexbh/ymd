@@ -10,7 +10,7 @@ use std::path::PathBuf;
 pub const EXE: &str = "ymd-karaoke";
 pub const REPO: &str = "Sakuori/ymd-karaoke";
 /// The release this version of ymd goes with.
-pub const VERSION: &str = "v0.3.0";
+pub const VERSION: &str = "v0.4.0";
 
 /// What there is to sing with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,14 +30,14 @@ fn package(platform: Platform) -> Option<(&'static str, ArchiveKind, u64, &'stat
         (Os::Windows, Arch::X86_64) => Some((
             "x86_64-pc-windows-msvc.zip",
             ArchiveKind::Zip,
-            1_376_113,
-            "2c394f9c63b94ad0dd38b961fd7ff66011509d79b933b5bed74b3596308bc3fb",
+            1_806_886,
+            "58687eb1f03f555b73b165368cd434ce181bdcbae1bf67d63b03ee8dda8fc6dc",
         )),
         (Os::Linux, Arch::X86_64) => Some((
             "x86_64-unknown-linux-gnu.tar.gz",
             ArchiveKind::TarGz,
-            1_359_860,
-            "3726565b193ae4795e746ad71de39e7f3a4bfa0225afe44a23eb66eddac04ec5",
+            1_782_320,
+            "466845765f080fb9786ce6d44d793f72587106a9a6f4e004ab396036da12a0eb",
         )),
         (Os::Macos, _) | (Os::Windows | Os::Linux, Arch::Aarch64) => None,
     }
