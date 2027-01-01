@@ -4,14 +4,19 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-31
+
 ### Novedades
 
 - **Catálogo**: agrega audios y videos que ya tienes, con **Agregar archivos** o soltándolos en la ventana, y úsalos como los que descargas: transcribir, traducir, separar la voz, cantar y enviar a Telegram. ymd solo anota dónde están: no los mueve, copia ni borra. Los resultados quedan junto al original.
-- **Catálogo**: agrupa tus archivos en álbumes, como «Familia» o «Para cantar». Crea uno con **Nuevo álbum** y agrega archivos desde el menú **⋯** de su fila, o varios a la vez con **Seleccionar**; el mismo archivo puede estar en varios. Al descargar, elige el álbum en **Recibir**, con **Álbum**: una lista de reproducción puede crear uno con su nombre. Con un álbum abierto, lo que agregas o sueltas en la ventana entra también en él. Los álbumes salen encima de la lista: al elegir uno ves solo lo suyo, y el buscador y el tipo siguen funcionando dentro. Ningún archivo se mueve de su carpeta, y borrar un álbum no borra lo que tiene. **Karaoke** también se puede ver por **Álbum**, y al terminar una canción ofrece la siguiente: tú decides cuándo empieza.
+- **Catálogo**: agrupa tus archivos en álbumes, como «Familia» o «Para cantar». Crea uno con **Nuevo álbum** y llénalo desde el menú **⋯** de una fila o, con varios a la vez, desde **Seleccionar**. Ningún archivo se mueve de su carpeta, y borrar un álbum no borra lo que tiene.
+- **Recibir**: elige en **Álbum** dónde poner lo que descargas. Una lista de reproducción puede crear uno con su nombre.
+- **Karaoke**: elige un **Álbum** para ver solo sus canciones. Al terminar una, ymd ofrece la siguiente, y tú decides cuándo empieza.
 - **Karaoke**: si una canción te queda muy alta o muy baja, cambia su **Tono** en **Antes de cantar** o en la barra mientras cantas: hasta 6 semitonos hacia arriba o hacia abajo, a la misma velocidad. Los puntos siguen el tono que suena, y ymd recuerda el de cada canción. En las salas en línea suena en el original.
 
 ### Cambios
 
+- **Karaoke** necesita su versión 0.3.0: al abrirlo, pulsa **Actualizar**. Tus canciones se quedan como están.
 - **Transcriptor y Separador**: si la carpeta del archivo no acepta archivos nuevos, ymd lo dice al empezar. Antes lo sabías al guardar, tras minutos de trabajo.
 - **Karaoke**: si una canción dura más de 20 minutos, **Cantar** lo dice al abrirse, antes de que busques la letra o descargues algo.
 
@@ -561,7 +566,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/Sakuori/ymd/releases/tag/v0.24.0
 [0.23.0]: https://github.com/Sakuori/ymd/releases/tag/v0.23.0
 [0.22.1]: https://github.com/Sakuori/ymd/releases/tag/v0.22.1
 [0.22.0]: https://github.com/Sakuori/ymd/releases/tag/v0.22.0
