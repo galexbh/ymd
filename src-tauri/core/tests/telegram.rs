@@ -1086,8 +1086,9 @@ async fn it_does_not_try_for_ever() {
         h.server.next("sendAudio", Reply::HangUp(1000));
     }
     let send = h.send(item).await;
-    assert_eq!(h.failure(&send).await.0, ErrorCode::TelegramUnreachable);
-    assert_eq!(h.server.asked_for("sendAudio").len(), 4);
+    let (code, detail) = h.failure(&send).await;
+    assert_eq!(code, ErrorCode::TelegramUnreachable);
+    assert_eq!(h.server.asked_for("sendAudio").len(), 4, "{detail}");
 }
 
 /// Nobody knows whether it did its work: it could arrive twice.

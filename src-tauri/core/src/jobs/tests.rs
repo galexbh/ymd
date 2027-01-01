@@ -117,6 +117,9 @@ fn a_line_of_ymd_that_is_lost_is_told_without_what_it_says() {
         let log = dir.path().join("log");
         let file = Arc::new(std::fs::File::create(&log).unwrap());
         let layer = crate::diagnostics::logging::json_layer(file);
+        // The first thread that comes by a line decides whether somebody hears it, and another test
+        // has nobody. Once it is known, whoever comes to hear is asked.
+        act();
         let subscriber = tracing_subscriber::registry().with(layer);
         tracing::subscriber::with_default(subscriber, act);
         let log = std::fs::read_to_string(log).unwrap();
