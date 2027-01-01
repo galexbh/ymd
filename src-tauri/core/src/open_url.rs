@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 /// Flag ymd is launched with when a link comes from the browser.
 pub const OPEN_URL_FLAG: &str = "--open-url";
-/// Same cap as the UI's link detection (`src/app/clipboardLink.ts`).
+/// Same cap as the UI's link detection (`src/store/clipboardLink.ts`).
 pub const MAX_URL_LEN: usize = 2048;
 
 /// Normalized link when `raw` is one ymd may open: http(s), at most [`MAX_URL_LEN`] bytes, no
