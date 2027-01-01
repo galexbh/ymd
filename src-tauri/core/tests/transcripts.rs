@@ -24,6 +24,8 @@ use ymd_core::ytdlp::progress::SavedFile;
 
 #[path = "support/fake.rs"]
 mod fake;
+#[path = "support/folder.rs"]
+mod folder;
 
 #[path = "support/limits.rs"]
 mod limits;
@@ -122,8 +124,6 @@ struct Harness {
     root: PathBuf,
     env: Arc<FakeEnv>,
     transcripts: Arc<Transcripts>,
-    /// The last one: while the database is open, Windows does not delete it.
-    _dir: tempfile::TempDir,
 }
 
 const SPEECH: &str = r#"{"events": [
@@ -137,8 +137,7 @@ fn harness() -> Harness {
 }
 
 fn harness_with(limits: Limits) -> Harness {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().to_path_buf();
+    let root = folder::new();
     for name in ["tmp", "Vídeos", "site"] {
         std::fs::create_dir(root.join(name)).unwrap();
     }
@@ -162,7 +161,6 @@ fn harness_with(limits: Limits) -> Harness {
         english: AtomicBool::default(),
     });
     Harness {
-        _dir: dir,
         root,
         transcripts: Transcripts::with_limits(env.clone(), limits),
         env,

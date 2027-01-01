@@ -2,6 +2,8 @@
 //! a fake Telegram and `fake-ytdlp`. Only the keychain and the window are of the test.
 #![cfg(feature = "test-support")]
 
+#[path = "support/folder.rs"]
+mod folder;
 #[path = "support/own.rs"]
 mod own;
 use own::own;
@@ -171,7 +173,6 @@ struct Pc {
     straight: straight::Servers,
     keys: Arc<FakeKeys>,
     pace: Pace,
-    _dir: tempfile::TempDir,
 }
 
 fn pace() -> Pace {
@@ -201,8 +202,7 @@ async fn eventually(what: &str, mut is_so: impl FnMut() -> bool) {
 
 impl Pc {
     fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().to_path_buf();
+        let root = folder::new();
         for name in ["data/tmp", "data/auth", "config", "bin", "Videos", "Music"] {
             std::fs::create_dir_all(root.join(name)).unwrap();
         }
@@ -217,7 +217,6 @@ impl Pc {
             straight: straight::Servers::start(),
             keys: Arc::default(),
             pace: pace(),
-            _dir: dir,
         }
     }
 

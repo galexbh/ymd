@@ -1,6 +1,6 @@
 // Turning Telegram on: how to use it, its steps, how ymd finds the key, and what can go wrong, also
 // with the chat once it is on.
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { calls, renderApp, type Harness } from "../../../app/__tests__/harness";
 import { MOCK_API, MOCK_BOT_KEY, type MockBackendOptions } from "../../../ipc/mock";
@@ -311,6 +311,18 @@ describe("Telegram", () => {
     expect(dialog()).toHaveAccessibleDescription(/@ymd_k7p3x_bot. Falta que pulses Iniciar/);
     await press(app, "Vincular");
     await waitFor(() => expect(app.be.snapshot().telegram.link).not.toBeNull());
+  });
+
+  it("asks for one address, also when React mounts the step twice (StrictMode)", async () => {
+    configure({ reactStrictMode: true });
+    try {
+      const app = await open({ telegram: "unlinked" });
+      await press(app, "Vincular");
+      await waitFor(() => expect(button("Abrir mi bot")).toBeEnabled());
+      expect(calls(app.be, "telegram_link")).toHaveLength(1);
+    } finally {
+      configure({ reactStrictMode: false });
+    }
   });
 
   it("an address that expired can be asked for again", async () => {
