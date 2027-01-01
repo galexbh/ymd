@@ -29,7 +29,7 @@ jobs:
   cleanup:
     name: delete PR caches
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Delete caches of refs/pull/${{ github.event.pull_request.number }}/merge
@@ -44,7 +44,7 @@ jobs:
   prune-main:
     name: prune superseded main caches
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Delete all but the newest cache per key group on main

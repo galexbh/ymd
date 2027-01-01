@@ -106,7 +106,7 @@ Some videos need you to be signed in. ymd can use the session of your browser: t
 
 ## Development
 
-You need Node 24+, stable Rust and, on Linux, the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/).
+You need Node 26+, stable Rust and, on Linux, the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```sh
 corepack enable

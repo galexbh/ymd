@@ -6,8 +6,9 @@
 # "which one do I download?" decision. The cost is ~2x macOS build time and a larger download,
 # acceptable for a release-only workflow.
 #
-# Linux builds on ubuntu-22.04 so the AppImage/.deb link against an older glibc and run on
-# more distributions.
+# Linux builds on ubuntu-24.04 and not on the newest one: the AppImage carries the WebKit of the
+# computer that builds it, and the one of ubuntu-26.04 asks for glibc 2.43, which most distributions
+# don't have yet. What is built here opens from Ubuntu 24.04 and Debian 13 on (glibc 2.39).
 name: Release
 
 on:
@@ -49,7 +50,7 @@ jobs:
             args: --target universal-apple-darwin --bundles app,dmg
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
           - name: linux
-            os: ubuntu-22.04
+            os: ubuntu-24.04
             args: --bundles appimage,deb
             rust-targets: ""
     steps:
@@ -59,7 +60,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -73,7 +74,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
-          shared-key: release-${{ matrix.name }}
+          shared-key: release-${{ matrix.os }}
           save-if: false
 
       - name: Linux system dependencies

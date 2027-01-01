@@ -5,6 +5,8 @@
 # the rust job (cargo llvm-cov replaces cargo test there). Skipped jobs count as passing for
 # branch protection. macOS only runs on `main` and by hand: its runners take minutes to arrive, and
 # a pull request would wait more for one than for everything else together.
+#
+# What only checks runs on the newest Ubuntu; what compiles the app, on the one that release.yml uses.
 name: CI
 
 on:
@@ -37,7 +39,7 @@ jobs:
   # Which areas a change touches. Everything is "true" on main, manual runs and CI edits.
   changes:
     name: changes
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       rust: ${{ steps.mode.outputs.full == 'true' || steps.filter.outputs.rust == 'true' }}
@@ -106,14 +108,14 @@ jobs:
   # Cheap and always on: formatting covers docs too (README, CHANGELOG…).
   format:
     name: format
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6 # version comes from package.json "packageManager"
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
@@ -122,7 +124,7 @@ jobs:
     name: dependency audit (npm + RustSec)
     needs: changes
     if: needs.changes.outputs.deps == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -131,7 +133,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           # setup-node v5 caches the pnpm store automatically; this job installs nothing.
           package-manager-cache: false
 
@@ -151,7 +153,7 @@ jobs:
     name: frontend (lint, types, unit, e2e)
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -160,7 +162,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -227,7 +229,7 @@ jobs:
     name: extension (lint, unit, build, e2e)
     needs: changes
     if: needs.changes.outputs.extension == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -236,7 +238,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -301,7 +303,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest", "ubuntu-22.04"]' || '["windows-latest", "ubuntu-22.04", "macos-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest", "ubuntu-24.04"]' || '["windows-latest", "ubuntu-24.04", "macos-latest"]') }}
     steps:
       - uses: actions/checkout@v7
 
@@ -314,7 +316,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          shared-key: debug
+          shared-key: debug-${{ matrix.os }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Linux system dependencies (Tauri v2 prerequisites)
@@ -380,10 +382,10 @@ jobs:
   # the feature set differs from the rust job's, so restoring that cache still recompiled
   # 60-127 crates.
   build-check:
-    name: build-check (ubuntu-22.04)
+    name: build-check (ubuntu-24.04)
     needs: changes
     if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.extension == 'true'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -392,7 +394,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - uses: dtolnay/rust-toolchain@stable
@@ -400,7 +402,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          shared-key: build
+          shared-key: build-ubuntu-24.04
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Linux system dependencies

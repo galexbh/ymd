@@ -7,11 +7,11 @@ tocaste, se arregla o se reporta; no se desactiva.
 
 ## Empezar
 
-Requisitos: Node 24+, Rust estable (`rustup`) y, en Linux, los
+Requisitos: Node 26+, Rust estable (`rustup`) y, en Linux, los
 [prerrequisitos de Tauri 2](https://v2.tauri.app/start/prerequisites/).
 
 ```sh
-corepack enable      # una vez; desde Node 25 corepack no viene incluido: npm install -g corepack
+corepack enable      # una vez; Node ya no lo incluye: npm install -g corepack
 pnpm install
 pnpm tauri dev       # app completa
 pnpm dev:mock        # solo la interfaz, con un backend simulado
@@ -48,11 +48,11 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 **Every change ships with tests, and CI must be green.** If a test fails because of something you
 didn't touch, fix it or report it; don't disable it.
 
-Requirements: Node 24+, stable Rust (`rustup`) and, on Linux, the
+Requirements: Node 26+, stable Rust (`rustup`) and, on Linux, the
 [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```sh
-corepack enable      # once; Node 25+ doesn't bundle corepack: npm install -g corepack
+corepack enable      # once; Node no longer bundles it: npm install -g corepack
 pnpm install
 pnpm tauri dev       # full app
 pnpm dev:mock        # UI only, with a fake backend
