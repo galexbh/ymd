@@ -5,12 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../ipc/commands";
 import { useNav } from "../../store/nav";
 import { useTelegram } from "../../store/telegram";
-import type * as UpdateNotice from "../updateNotice";
+import type * as Native from "../../ipc/native";
 import { renderApp } from "./harness";
 
 const notifySystem = vi.hoisted(() => vi.fn(async (_title: string, _body: string) => {}));
-vi.mock("../updateNotice", async (orig) => ({
-  ...(await orig<typeof UpdateNotice>()),
+vi.mock("../../ipc/native", async (orig) => ({
+  ...(await orig<typeof Native>()),
   notifySystem,
 }));
 

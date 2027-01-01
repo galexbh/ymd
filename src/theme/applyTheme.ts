@@ -1,4 +1,6 @@
+import { inTauri } from "../ipc/native";
 import type { ThemeSettings } from "../ipc/types";
+import { appWindow } from "../ipc/window";
 import { accentCssVars, deriveAccent, type ResolvedTheme } from "./accent";
 
 /** localStorage key read by public/theme-boot.js before first paint. */
@@ -77,12 +79,10 @@ export function readThemeCache(): ThemeCache | null {
 }
 
 function setNativeTheme(mode: ThemeSettings["mode"]) {
-  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
-  import("@tauri-apps/api/window")
-    .then(({ getCurrentWindow }) => getCurrentWindow().setTheme(mode === "system" ? null : mode))
-    .catch(() => {
-      // older platforms without per-window theme support
-    });
+  if (!inTauri()) return;
+  appWindow.setTheme(mode === "system" ? null : mode).catch(() => {
+    // older platforms without per-window theme support
+  });
 }
 
 /**

@@ -6,12 +6,12 @@ import { api } from "../../ipc/commands";
 import { useNav } from "../../store/nav";
 import { useSettings } from "../../store/settings";
 import { useTranscripts } from "../../store/transcripts";
-import type * as UpdateNotice from "../updateNotice";
+import type * as Native from "../../ipc/native";
 import { calls, renderApp, type Harness } from "./harness";
 
 const notifySystem = vi.hoisted(() => vi.fn(async (_title: string, _body: string) => {}));
-vi.mock("../updateNotice", async (orig) => ({
-  ...(await orig<typeof UpdateNotice>()),
+vi.mock("../../ipc/native", async (orig) => ({
+  ...(await orig<typeof Native>()),
   notifySystem,
 }));
 

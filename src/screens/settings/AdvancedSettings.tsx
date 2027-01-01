@@ -13,8 +13,8 @@ import {
   Switch,
   useToasts,
 } from "../../ui";
-import { inTauri, useAppUpdate } from "../../store/appUpdate";
-import { openExternal, openItem, osPlatform, showInFolder } from "../../ipc/native";
+import { useAppUpdate } from "../../store/appUpdate";
+import { inTauri, openExternal, openItem, osPlatform, showInFolder } from "../../ipc/native";
 import { useDeps } from "../../store/deps";
 import { useSettings } from "../../store/settings";
 import screen from "../shared/screen.module.css";

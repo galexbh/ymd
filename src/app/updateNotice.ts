@@ -2,6 +2,7 @@
 // In the app it is a toast that stays until dismissed; when ymd is in the background it is also
 // a system notification, sent once per version.
 import i18n from "../i18n";
+import { notifySystem } from "../ipc/native";
 import { useNav } from "../store/nav";
 import { useAppUpdate } from "../store/appUpdate";
 import { useToasts } from "../ui";
@@ -59,15 +60,6 @@ function toastUpdate(version: string) {
       },
     ],
   });
-}
-
-/** System notification through the notification plugin (asks for permission once). */
-export async function notifySystem(title: string, body: string): Promise<void> {
-  const { isPermissionGranted, requestPermission, sendNotification } =
-    await import("@tauri-apps/plugin-notification");
-  let granted = await isPermissionGranted();
-  if (!granted) granted = (await requestPermission()) === "granted";
-  if (granted) sendNotification({ title, body });
 }
 
 const storedVersion = {

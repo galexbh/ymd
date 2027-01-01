@@ -1,7 +1,8 @@
 // ymd's own updates (tauri-plugin-updater): check GitHub Releases' latest.json, download the
 // signed installer, install it and relaunch. yt-dlp and friends are updated by the deps store.
-import type { check as checkFn } from "@tauri-apps/plugin-updater";
 import { create } from "zustand";
+import { inTauri } from "../ipc/native";
+import { check, getVersion, relaunch, type Update } from "../ipc/updates";
 
 export type AppUpdateStatus =
   | "idle"
@@ -53,17 +54,10 @@ interface AppUpdateState {
   install: () => Promise<void>;
 }
 
-type Update = Awaited<ReturnType<typeof checkFn>> | null;
-
-let pending: Update = null;
-
-export function inTauri(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-}
+let pending: Update | null = null;
 
 async function currentVersion(): Promise<string | null> {
   try {
-    const { getVersion } = await import("@tauri-apps/api/app");
     return await getVersion();
   } catch {
     return null;
@@ -85,7 +79,6 @@ export const useAppUpdate = create<AppUpdateState>((set, get) => ({
     set({ status: silent ? get().status : "checking", error: null, errorKind: null });
     const current = get().current ?? (await currentVersion());
     try {
-      const { check } = await import("@tauri-apps/plugin-updater");
       const update = await check();
       // the plugin's Update is a Rust-side resource: free the one a re-check replaces
       if (pending && pending !== update) {
@@ -128,7 +121,6 @@ export const useAppUpdate = create<AppUpdateState>((set, get) => ({
         else set({ status: "installing" });
       });
       set({ status: "installing" });
-      const { relaunch } = await import("@tauri-apps/plugin-process");
       await relaunch();
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);

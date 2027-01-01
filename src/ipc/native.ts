@@ -1,7 +1,12 @@
-// Thin wrappers over the Tauri plugins the screens use (dialog, opener, os, drag-drop).
+// Thin wrappers over the Tauri plugins that ymd uses (dialog, opener, os, clipboard, notifications).
 // Every call is guarded so a missing plugin (tests, mock mode) degrades quietly.
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-dialog";
+import {
+  isPermissionGranted,
+  requestPermission,
+  sendNotification,
+} from "@tauri-apps/plugin-notification";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api } from "./commands";
 import type { OpenTarget } from "./types";
@@ -50,6 +55,18 @@ export async function copyText(text: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** A notification of the system (asks for permission once). */
+export async function notifySystem(title: string, body: string): Promise<void> {
+  let granted = await isPermissionGranted();
+  if (!granted) granted = (await requestPermission()) === "granted";
+  if (granted) sendNotification({ title, body });
+}
+
+/** Whether there is a window of Tauri around, with or without somebody that answers. */
+export function inTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 /** True inside the Tauri webview or under the mock backend (both install the IPC bridge). */
