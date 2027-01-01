@@ -6,14 +6,11 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import drape from "../../../assets/stage/drape.webp";
-import props from "../../../assets/stage/props.webp";
-import sky from "../../../assets/stage/sky.webp";
 import { useCharacters, type Performer } from "../../../store/characters";
+import { THEATER, type Art } from "../../../store/venues";
 import { cx } from "../../../ui";
 import { inksOf } from "../stage/painter";
-import { drawingOf, picture } from "../stage/pictures";
-import type { Art } from "../stage/scenery";
+import { drawingOf } from "../stage/pictures";
 import { WingsPainter, type WingsInks } from "./paint";
 import { planOf, type Plan, type Scene } from "./plan";
 import s from "./wings.module.css";
@@ -25,11 +22,6 @@ export type { Plan, Scene } from "./plan";
 const LEAST = 40;
 /** The usual size of the letters of the page. */
 const LETTERS = 16;
-
-const loadArt = async (): Promise<Art> => {
-  const [one, two, three] = await Promise.all([props, sky, drape].map(picture));
-  return { props: one, sky: two, drape: three };
-};
 
 const wingsInks = (canvas: HTMLElement): WingsInks => {
   const style = getComputedStyle(canvas);
@@ -83,7 +75,8 @@ export function Wings({
     void useCharacters.getState().load();
     if (!canvas.current?.getContext("2d")) return;
     let gone = false;
-    loadArt().then(
+    // The wings are those of the theater of paper, whatever the stage is.
+    THEATER.art().then(
       (all) => gone || setArt(all),
       // It comes with ymd. Without it, what matters is in text.
       () => {},

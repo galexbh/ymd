@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { NAME_MAX, useSinging } from "../../../../store/singing";
 import { TextField } from "../../../../ui";
 import { CharactersDialog } from "../../characters/CharactersDialog";
-import { CharacterPick } from "../../stage/Choices";
+import { CharacterPick } from "../../stage/CharacterPick";
 import type { Me } from "./useMe";
 import s from "./entry.module.css";
 

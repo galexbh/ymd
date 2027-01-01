@@ -35,6 +35,8 @@ interface Choices {
   looks: Record<string, string>;
   /** false: only the lyrics, the notes and the points */
   stage: boolean;
+  /** the stage where they sing; null if nobody chose it. Which ones there are is not known here. */
+  venue: string | null;
   difficulty: SingDifficulty;
   /** false: without a microphone, and without points */
   scored: boolean;
@@ -61,7 +63,9 @@ interface SingingState extends Choices {
   /** they are going to sing: their names are remembered */
   remember: () => void;
   choose: (
-    choice: Partial<Pick<Choices, "difficulty" | "scored" | "microphone" | "stage" | "warned">>,
+    choice: Partial<
+      Pick<Choices, "difficulty" | "scored" | "microphone" | "stage" | "venue" | "warned">
+    >,
   ) => void;
   setLag: (lag: number) => void;
   setDelay: (delay: number) => void;
@@ -73,6 +77,7 @@ const DEFAULTS: Choices = {
   characters: [],
   looks: {},
   stage: true,
+  venue: null,
   difficulty: "normal",
   scored: true,
   microphone: null,
@@ -123,6 +128,7 @@ function stored(): Choices {
         : [],
       looks: texts(kept.looks),
       stage: kept.stage !== false,
+      venue: isText(kept.venue) ? kept.venue : null,
       difficulty:
         DIFFICULTIES.find((difficulty) => difficulty === kept.difficulty) ?? DEFAULTS.difficulty,
       scored: kept.scored !== false,

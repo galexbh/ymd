@@ -1,13 +1,14 @@
 // The canvas of the stage: when it is drawn, at what size, and in which order. While the song plays
 // it goes with the frames of the player, and by itself only while something is still moving.
 import type { KaraokeNote } from "../../../ipc/types";
+import type { Art } from "../../../store/venues";
 import { fold, heightOf, noteAt, scaleOf, type Scale } from "../notes";
 import { FRAME_MS, phaseOf, type Heard } from "../singer";
 import type { Character } from "./characters";
 import { drawCharacter, shrink, sizeOf, type Sheet } from "./drawing";
 import { aloneIn, isSeen, layoutOf, type Layout } from "./layout";
 import type { Pace } from "./pace";
-import { Scenery, type Art, type StageInks } from "./scenery";
+import { Scenery, type StageInks } from "./scenery";
 import type { Actor, Moment, Show } from "./show";
 
 /** A frame that comes late is not made up for. */

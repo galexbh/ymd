@@ -1,0 +1,110 @@
+/* The stages, before singing and in their window. What they share with the characters is in its
+   stylesheet. */
+.field {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.pick {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-lg);
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-standard);
+}
+.pick:hover {
+  border-color: var(--accent);
+}
+.small {
+  display: grid;
+  place-items: center;
+  width: 8rem;
+  aspect-ratio: 2 / 1;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--sing-board);
+  color: var(--sing-muted);
+}
+.name {
+  overflow: hidden;
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.other {
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ───────── the window ───────── */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 46cqi), 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.view {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 2 / 1;
+  margin-bottom: var(--space-2);
+  overflow: hidden;
+  background: var(--sing-board);
+  color: var(--sing-muted);
+}
+.view > canvas {
+  position: absolute;
+  inset: 0;
+}
+/* nothing but a line of lyrics and some notes */
+.bare {
+  display: grid;
+  gap: var(--space-2);
+  width: 56%;
+}
+.bare i {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--sing-ink);
+}
+.bare i:nth-child(1) {
+  width: 46%;
+  margin-inline-start: 8%;
+}
+.bare i:nth-child(2) {
+  width: 30%;
+  margin-inline-start: 62%;
+  background: var(--sing-right);
+}
+.bare i:nth-child(3) {
+  height: 10px;
+  margin-top: var(--space-3);
+  background: var(--sing-muted);
+}
+@media (forced-colors: active) {
+  .view,
+  .small {
+    forced-color-adjust: none;
+  }
+}

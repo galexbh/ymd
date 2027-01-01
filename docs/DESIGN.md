@@ -245,12 +245,12 @@ The one screen that is not the app's world: the side panel goes away and the son
 With a microphone, a theater of cut paper takes the upper part, and a character acts with who sings. It is the only thing in ymd that moves for the sake of it, so it has limits:
 
 - It is only on this screen, and only while somebody sings or has just sung. Nothing moves in a pause, and after the results it rests in some seconds.
-- It is an extra for the eyes. What it says is also in text, it changes no points, and **Sin escenario** takes it away.
+- It is an extra for the eyes. What it says is also in text, it changes no points, and **Sin escenario** takes it away. There are several, and they only change what is drawn.
 - The notes hang in front of it as a sheet of paper, and the lyrics have a band of their own. When there is little room, the character shrinks; the text never does. One that takes more room than the two of ymd is drawn smaller.
 - The lamps change their light with the beat, by little and never more than three times a second. Nothing blinks, shakes or covers the screen, except the curtain between two turns.
 - With reduced motion it is a still picture, that changes only with a turn, the lights or the results.
 - If the computer can't keep 40 frames a second, the scenery goes first and then the characters, and a line says so.
-- Everything is paper: flat pieces with a cream edge and a soft shadow, in the violets, corals, pinks and golds of `--sing-*`. No gradients on the pieces, and no sacred symbols as ornament.
+- Everything is paper: flat pieces cut with scissors, with a soft shadow between sheets, and no gradients on them. No sacred or national symbols as ornament. The paper theater is in the violets, corals, pinks and golds of `--sing-*`; every other stage has a palette of its own. In all of them the light of the lamps, the sheet of the notes and the lyrics are the ones of ymd, and the right two thirds of the sky stay calm.
 - A character celebrates and cheers. It never makes fun of a line that went away.
 
 #### The wings
@@ -264,6 +264,13 @@ While nobody sings, an online room is a still picture of the same paper: those w
 - When somebody sings, it gives way to the stage, with the limits of above. Whoever calls at the door is then told in the footer, in the place of the turns: nothing covers the notes nor the lyrics, and the stage does not change its size.
 - What could not be done is told over the picture, once, and it goes away: the button to try again is below, and nothing covers it.
 - When the lyrics come is set next to them, in a margin that they never get to, also while somebody else sings.
+
+#### The window of stages
+Where the place is chosen, from the card **Escenario** of **Antes de cantar**:
+
+- Each card is the stage itself, put together in small by the code that draws the large one, with its lamps on. It is never a picture apart, so it can't be different from what comes later.
+- It blooms while somebody looks at it, for less than five seconds, and never with reduced motion. The others are still.
+- To sing without a stage is one more card, and the last one. The stage that there was is kept for when they come back.
 
 #### The window of characters
 Where each one chooses who acts for them. The characters are what one looks at, and the rest is as quiet as any dialog of ymd:
@@ -297,7 +304,7 @@ The popup and the welcome page import the app's `base.css` and tokens, so a toke
 - Don't add a second accent, a green "success", or red for anything but failure and irreversible actions.
 - Don't put glass on glass, or on anything that repeats.
 - Don't animate, smooth or estimate progress. A song being sung is the exception.
-- Don't take the motion of the karaoke stage anywhere else than the window of characters. The wings of a room only go from one picture to the next.
+- Don't take the motion of the karaoke stage anywhere else than the windows of characters and stages. The wings of a room only go from one picture to the next.
 - Don't tell states or selection apart by colour alone.
 - Don't use capitals, tracking or a type size above the headline.
 - Don't add webfonts, icons from another set, emoji, or third-party marks such as YouTube's logo.

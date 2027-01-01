@@ -130,10 +130,12 @@ describe("Antes de cantar", () => {
 
   it("the stage can be left out, and it is remembered", async () => {
     const { user, start } = await before();
-    const without = () => screen.getByRole("checkbox", { name: /^Sin escenario/ });
-    expect(without()).not.toBeChecked();
-    await user.click(without());
-    expect(without()).toBeChecked();
+    const stage = () => screen.getByRole("button", { name: /^Escenario: / });
+    expect(stage()).toHaveAccessibleName("Escenario: Teatro de papel. Cambiarlo");
+    await user.click(stage());
+    await user.click(screen.getByRole("radio", { name: "Sin escenario" }));
+    await user.click(screen.getByRole("button", { name: "Listo" }));
+    expect(stage()).toHaveAccessibleName("Escenario: Sin escenario. Cambiarlo");
     await start();
     expect(screen.queryByTestId("stage")).toBeNull();
     expect(useSinging.getState().stage).toBe(false);
