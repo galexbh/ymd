@@ -11,9 +11,7 @@ use std::path::PathBuf;
 pub const EXE: &str = "ymd-transcribe";
 pub const REPO: &str = "Sakuori/ymd-transcribe";
 /// The release this version of ymd goes with.
-const VERSION: &str = "v0.1.1";
-/// 0.1.1 only changes something in Windows, and has no package for macOS.
-const MACOS_VERSION: &str = "v0.1.0";
+pub const VERSION: &str = "v0.2.0";
 
 /// What there is to transcribe with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,45 +29,38 @@ pub struct Engine {
     pub model: PathBuf,
 }
 
-pub fn version(platform: Platform) -> &'static str {
-    match platform.os {
-        Os::Windows | Os::Linux => VERSION,
-        Os::Macos => MACOS_VERSION,
-    }
-}
-
 /// The package of the program for `platform`: the systems ymd itself is published for.
 pub fn program(platform: Platform) -> Option<(ArchiveKind, Pin)> {
     let (target, kind, bytes, sha256) = match (platform.os, platform.arch) {
         (Os::Windows, Arch::X86_64) => (
             "x86_64-pc-windows-msvc.zip",
             ArchiveKind::Zip,
-            2_754_931,
-            "da9c3a27dfdef0cd3bffa37d40eac7059100e94ad046836983174df6c1ef6dbe",
+            2_839_764,
+            "ee5a4a5838af97d3a4c97ad2cdb9072efc31d3cfb1a39131e3b9c7545d2dae0e",
         ),
         (Os::Linux, Arch::X86_64) => (
             "x86_64-unknown-linux-gnu.tar.gz",
             ArchiveKind::TarGz,
-            2_381_634,
-            "85a34df63409a627b04e1b32455aaf4f5a903e1437a352255ad88a56c05a10aa",
+            2_462_293,
+            "af0b44959a3701348ec134ef47f39cf3f48de1399a27d3976e220256189cfe3f",
         ),
         (Os::Macos, Arch::Aarch64) => (
             "aarch64-apple-darwin.tar.gz",
             ArchiveKind::TarGz,
-            2_087_321,
-            "ed2d44340580a0a3f32ef4b32d7a3877cf30ea825df60495583aad07c7a57140",
+            2_137_401,
+            "ea3c7fb2be22c47847bc6ad1d8f15e14dc138251a809d3048ea1eb502c4e149a",
         ),
         (Os::Macos, Arch::X86_64) => (
             "x86_64-apple-darwin.tar.gz",
             ArchiveKind::TarGz,
-            2_227_393,
-            "7c368046de563a4fbfdb68e0ae03512317f4a8531e5ffea67934fde66e82ddf7",
+            2_317_354,
+            "938948165b2f872d1afa2eb7dc0dbc4d09982d6c69a9fbf6ab9d671ff1b11877",
         ),
         (Os::Windows | Os::Linux, Arch::Aarch64) => return None,
     };
-    let (name, version) = (format!("{EXE}-{target}"), version(platform));
+    let name = format!("{EXE}-{target}");
     let pin = Pin {
-        url: format!("https://github.com/{REPO}/releases/download/{version}/{name}").into(),
+        url: format!("https://github.com/{REPO}/releases/download/{VERSION}/{name}").into(),
         name: name.into(),
         bytes,
         sha256: sha256.into(),
