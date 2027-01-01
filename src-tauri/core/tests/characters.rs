@@ -29,6 +29,9 @@ use ymd_core::paths::{exe_name, without_home};
 #[path = "support/fake.rs"]
 mod fake;
 
+#[path = "support/home.rs"]
+mod home;
+
 #[path = "support/running.rs"]
 mod running;
 use running::is_running;
@@ -420,13 +423,13 @@ async fn a_cut_download_keeps_the_old_one() {
     }
 }
 
-/// S9: it is what people copy to report it. Where the tests run is in a home folder on Windows.
+/// S9: it is what people copy to report it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_detail_of_a_download_does_not_say_whose_it_is() {
     let server = MockServer::start_async().await;
     let _list = serve(&server, "/gallery.json", FIRST);
     let _sheets = sheets(&server);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = home::folder();
     let h = visitor(&dir, &server.base_url());
     // It can not be written there.
     let coming = h.root.join("characters").join("xolo-1.png.new");

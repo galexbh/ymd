@@ -52,8 +52,9 @@ for (const colorScheme of ["light", "dark"] as const) {
 
 Snapshots live in `e2e/__screenshots__/` and are committed. Mock thumbnails are generated SVGs
 and data is deterministic, so screenshots are stable; mask anything time-dependent (relative
-dates, speeds) with `mask: [locator]`. Baselines are generated on Linux in CI — if you update
-them on Windows/macOS expect font differences; prefer regenerating from the CI artifact.
+dates, speeds) with `mask: [locator]`. The baselines are of Windows, and the job `snapshots` of CI
+compares them there; Linux and macOS run the same tests without comparing. Update them on Windows
+with `--update-snapshots`, and look at each one that changes.
 
 Letters are wider on Linux, where there is no Segoe UI, so what fits on Windows may not fit there. To
 see it on Windows, set `--font-sans` and `--font-display` to Verdana in `src/styles/tokens.css`, only
