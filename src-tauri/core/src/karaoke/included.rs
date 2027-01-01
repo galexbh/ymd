@@ -2,13 +2,16 @@
 //!
 //! They are inside `ymd-karaoke` and not in ymd, so only who sings downloads them. Where each piece is
 //! in them is in the window: it goes with the only version of the program that ymd takes.
+//!
+//! They are asked for on their own: who sings does not wait for what somebody else is drawing.
 
-use super::trial;
-use crate::addon::program::Failure;
-use crate::karaoke::skins;
-use crate::model::IncludedArt;
-use std::future::Future;
+use super::skins::program::{self, Desk};
+use super::skins::{self, locked, SkinEnv};
+use crate::addon::{blocking, SHUTDOWN_LIMIT};
+use crate::model::{CmdResult, ErrorCode, IncludedArt, JobId};
+use std::collections::HashSet;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 /// All of them, and the file that the program leaves for each one.
 const FILES: [(IncludedArt, &str); 11] = [
@@ -27,37 +30,95 @@ const FILES: [(IncludedArt, &str); 11] = [
 /// Bytes of the largest one.
 const ART_MAX: u64 = 200_000;
 
-/// All the drawings. They are kept in memory once they were asked for: they weigh 241 KB.
-pub struct Included(Vec<(IncludedArt, Vec<u8>)>);
+/// The bytes of each one.
+struct All(Vec<(IncludedArt, Vec<u8>)>);
 
-impl Included {
-    pub fn get(&self, art: IncludedArt) -> Option<Vec<u8>> {
+impl All {
+    fn get(&self, art: IncludedArt) -> Option<Vec<u8>> {
         let found = self.0.iter().find(|(one, _)| *one == art);
         found.map(|(_, file)| file.clone())
     }
 }
 
-/// Leaves all of them in `out`, a folder that is there and has nothing.
-pub async fn leave(
-    exe: &Path,
-    out: &Path,
-    limit: impl Future<Output = ()>,
-    cancel: impl Future<Output = ()>,
-) -> Result<(), Failure> {
-    let mut command = crate::process::command(exe);
-    command.args(["art", "--protocol", "1", "--out"]).arg(out);
-    trial::run(command, limit, &mut None, cancel).await
+pub struct Included {
+    desk: Desk,
+    /// All of them, once one was asked for: they weigh 241 KB.
+    all: Mutex<Option<Arc<All>>>,
+}
+
+impl Included {
+    pub fn new(env: Arc<dyn SkinEnv>) -> Arc<Self> {
+        Arc::new(Self {
+            desk: Desk::new(env, ErrorCode::KaraokeFailed),
+            all: Mutex::default(),
+        })
+    }
+
+    /// See [`Desk::never_hurry`].
+    #[cfg(feature = "test-support")]
+    pub fn never_hurry(&self) {
+        self.desk.never_hurry();
+    }
+
+    /// One of them. The program leaves all of them the first time.
+    pub async fn get(&self, art: IncludedArt) -> CmdResult<Vec<u8>> {
+        self.desk.program().await?;
+        let all = match self.kept() {
+            Some(all) => all,
+            None => self.take_out().await?,
+        };
+        all.get(art)
+            .ok_or_else(|| program::left(ErrorCode::KaraokeFailed, "other drawings"))
+    }
+
+    fn kept(&self) -> Option<Arc<All>> {
+        locked(&self.all).clone()
+    }
+
+    async fn take_out(&self) -> CmdResult<Arc<All>> {
+        let seat = self.desk.sit().await?;
+        // Whoever was waited for could be asking for the same.
+        if let Some(all) = self.kept() {
+            return Ok(all);
+        }
+        let all = seat.in_a_folder(|out| async {
+            seat.leave("art", &out).await?;
+            blocking(move || read(&out)).await
+        });
+        let all = Arc::new(all.await?);
+        *locked(&self.all) = Some(Arc::clone(&all));
+        Ok(all)
+    }
+
+    /// Folders in `tmp/` that are in use.
+    pub fn ids(&self) -> HashSet<JobId> {
+        self.desk.ids()
+    }
+
+    /// Whether the program of Karaoke is at work, so its files have to stay as they are.
+    pub fn needs_karaoke(&self) -> bool {
+        self.desk.is_busy()
+    }
+
+    /// Stops everything and waits, not for long, until nothing is running.
+    pub async fn shutdown(&self) {
+        self.desk.close();
+        let idle = self.desk.idle();
+        if tokio::time::timeout(SHUTDOWN_LIMIT, idle).await.is_err() {
+            log::warn!("included drawings: closing without waiting any longer");
+        }
+    }
 }
 
 /// What the program left in `out`. May block (disk).
-pub fn read(out: &Path) -> Result<Included, Failure> {
+fn read(out: &Path) -> CmdResult<All> {
     let files = FILES.iter().map(|(art, name)| {
         let file = skins::read(&out.join(name), ART_MAX).ok();
         let file = file.filter(|file| is_webp(file));
-        let file = file.ok_or_else(|| trial::failed(&format!("left no {name}")))?;
-        Ok((*art, file))
+        let odd = || program::left(ErrorCode::KaraokeFailed, &format!("no {name}"));
+        Ok((*art, file.ok_or_else(odd)?))
     });
-    files.collect::<Result<_, _>>().map(Included)
+    files.collect::<Result<_, _>>().map(All)
 }
 
 /// Whether it is a whole WebP, by what its header says.

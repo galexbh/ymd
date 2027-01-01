@@ -162,9 +162,9 @@ pub struct VenueTrial { pub folder: String, pub venue: Option<KaraokeVenue>, pub
 | `karaoke_venue_send`     | nada               | nada. Revisa otra vez, abre el formulario y enseña la hoja                          |
 | `karaoke_venue_report`   | `id`               | nada                                                                                |
 
-Los errores son `gallery_unreachable` y `gallery_untrusted`, que ya existen, y uno nuevo, `venue_failed`.
+Los errores son `gallery_unreachable` y `gallery_untrusted`, que ya existen, y uno nuevo, `venue_failed`. El de un dibujo incluido es `karaoke_failed`.
 
-**En el núcleo**, los escenarios van en `karaoke/venues/`. De `karaoke/characters/` solo se saca lo que usan los dos tal cual: el sobre firmado, la descarga con su suma y la regla de los textos. Lo demás se queda donde está. `architecture.rs` sigue en verde.
+**En el núcleo**, los escenarios van en `karaoke/venues/`. Lo que usan los personajes y los escenarios tal cual está en `karaoke/skins/`: el sobre firmado, la descarga con su suma, la regla de los textos, lo descargado, la carpeta de quien dibuja y la conversación con el programa. Lo demás va aparte. Los dibujos incluidos son de `karaoke/included.rs`. `architecture.rs` sigue en verde.
 
 ## La galería
 

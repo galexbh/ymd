@@ -4,8 +4,6 @@
 //!
 //! - A stage is a sheet and where its pieces are in it ([`data`]), and never code. It changes nothing
 //!   of how a song is sung.
-//! - The ones that come with Karaoke ([`included`]) are inside `ymd-karaoke`, and so are the two
-//!   characters that act in them.
 //! - The gallery ([`gallery`]) is asked only when somebody opens it or wants a stage of it. Its list
 //!   ([`list`]) is signed and is not the one of the characters. What is downloaded stays in a folder
 //!   ([`shelf`]) where it is compared with the list each time it is opened.
@@ -17,66 +15,31 @@
 pub mod data;
 mod folder;
 pub mod gallery;
-mod included;
 pub mod list;
 mod send;
 pub mod shelf;
 pub mod trial;
 
-use super::skins::{fetch, signed};
-use super::{closing, ready};
-use crate::addon::program::Failure;
-use crate::addon::{blocking, Later, Stop, SHUTDOWN_LIMIT};
-use crate::deps::karaoke::Karaoke as Program;
+use super::skins::folder::SHEET;
+use super::skins::program::{Desk, Seat};
+use super::skins::shelf::Seen;
+use super::skins::{fetch, locked, signed, SkinEnv};
+use crate::addon::{blocking, SHUTDOWN_LIMIT};
 use crate::model::{
-    CmdResult, CommandError, ErrorCode, GalleryState, GalleryVenue, IncludedArt, JobId,
-    KaraokeVenue, VenueTrial,
+    CmdResult, CommandError, ErrorCode, GalleryVenue, JobId, KaraokeVenue, VenueTrial,
 };
-use included::Included;
+use folder::KIT;
 use list::{Entry, List};
 use reqwest::Client;
+use shelf::Shelf;
 use std::collections::HashSet;
-use std::future::Future;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
-use tokio::sync::{watch, Semaphore};
+use std::sync::{Arc, Mutex};
+use tokio::sync::Semaphore;
 use trial::{Drawn, Wrong};
 
-/// How long the program may take with a stage.
-pub const LIMIT: Duration = Duration::from_secs(10);
 /// How many small sheets come at the same time.
 const SMALL_ONES: u16 = 4;
-
-/// Everything the stages need from the outside world; faked in tests.
-pub trait VenueEnv: Send + Sync + 'static {
-    /// The program that reads what somebody drew.
-    fn karaoke(&self) -> Later<'_, Program>;
-    /// Whether ymd speaks English now.
-    fn english(&self) -> bool;
-    fn tmp_dir(&self) -> PathBuf;
-    /// Where those that were downloaded are.
-    fn venues_dir(&self) -> PathBuf;
-    /// Where the gallery is.
-    fn gallery(&self) -> &str {
-        fetch::GALLERY
-    }
-    /// Who signs its list. Without a key there is no gallery.
-    fn gallery_key(&self) -> Option<&str> {
-        fetch::GALLERY_KEY
-    }
-    /// Opens a page in the browser. May block, as the next two.
-    fn open_page(&self, page: &str) -> CmdResult<()>;
-    fn open_folder(&self, folder: &Path) -> CmdResult<()>;
-    /// Shows a file in the folder it is in.
-    fn show_file(&self, file: &Path) -> CmdResult<()>;
-    /// Ends when the program has had its time ([`LIMIT`]), since this begins to be waited for.
-    fn time_is_up(&self) -> Later<'_, ()> {
-        // Made beforehand, it would also count what the system takes to start the program.
-        Box::pin(async { tokio::time::sleep(LIMIT).await })
-    }
-}
 
 /// The stage that somebody is drawing, while ymd is open.
 #[derive(Default)]
@@ -109,7 +72,7 @@ struct Known {
 }
 
 pub struct Venues {
-    env: Arc<dyn VenueEnv>,
+    env: Arc<dyn SkinEnv>,
     /// Held while what was downloaded changes, and while the gallery is asked for its list.
     changing: Semaphore,
     /// A stage of it is downloaded without asking for it again.
@@ -117,15 +80,7 @@ pub struct Venues {
     /// Held by each small sheet that is coming.
     small_ones: Semaphore,
     trial: Mutex<Trial>,
-    /// Those that come with Karaoke, once they were asked for.
-    included: Mutex<Option<Arc<Included>>>,
-    /// Held while the program works.
-    working: Semaphore,
-    /// The folder in `tmp/` where the program leaves its work.
-    work: Mutex<Option<JobId>>,
-    closing: watch::Sender<bool>,
-    #[cfg(feature = "test-support")]
-    patient: std::sync::atomic::AtomicBool,
+    desk: Desk,
 }
 
 fn failed(why: impl Into<String>) -> CommandError {
@@ -136,80 +91,53 @@ fn not_there() -> CommandError {
     failed("it is not there, or it is not the one that was downloaded")
 }
 
-/// What the window is told when the program did not do its work.
-fn reason(failure: Failure) -> CommandError {
-    match failure {
-        Failure::Stopped(Stop::Failed(e)) => e,
-        Failure::Stopped(Stop::Canceled) => closing(),
-        Failure::Broken(why) | Failure::Failed(why) => failed(why),
-    }
-}
-
-/// Why a folder could not be made in the place that somebody chose.
-fn not_made(e: &std::io::Error) -> CommandError {
-    let code = match e.kind() {
-        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => ErrorCode::FolderNotWritable,
-        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => ErrorCode::DiskFull,
-        _ => ErrorCode::VenueFailed,
-    };
-    CommandError::new(code, format!("the folder cannot be made: {e}"))
-}
-
-async fn make(folder: &Path) -> CmdResult<()> {
-    let made = tokio::fs::create_dir_all(folder).await;
-    made.map_err(|e| not_made(&e))
-}
-
-fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
-    what.lock().unwrap_or_else(PoisonError::into_inner)
+/// What the program makes of a folder.
+async fn read(seat: &Seat<'_>, folder: &Path) -> CmdResult<Result<Drawn, Wrong>> {
+    seat.in_a_folder(|work| async move {
+        if let Err(wrong) = seat.clean(trial::KIND, folder, &work).await? {
+            return Ok(Err(wrong));
+        }
+        blocking(move || trial::made(&work)).await
+    })
+    .await
 }
 
 impl Venues {
-    pub fn new(env: Arc<dyn VenueEnv>) -> Arc<Self> {
+    pub fn new(env: Arc<dyn SkinEnv>) -> Arc<Self> {
+        let desk = Desk::new(Arc::clone(&env), ErrorCode::VenueFailed);
         Arc::new(Self {
             env,
             changing: Semaphore::new(1),
             known: Mutex::default(),
             small_ones: Semaphore::new(SMALL_ONES.into()),
             trial: Mutex::default(),
-            included: Mutex::default(),
-            working: Semaphore::new(1),
-            work: Mutex::default(),
-            closing: watch::Sender::new(false),
-            #[cfg(feature = "test-support")]
-            patient: Default::default(),
+            desk,
         })
     }
 
-    /// From now on the time of the program is never up, for the tests of something else: a busy
-    /// computer can need longer.
+    /// See [`Desk::never_hurry`].
     #[cfg(feature = "test-support")]
     pub fn never_hurry(&self) {
-        self.patient
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.desk.never_hurry();
     }
 
-    fn time_is_up(&self) -> Later<'_, ()> {
-        #[cfg(feature = "test-support")]
-        if self.patient.load(std::sync::atomic::Ordering::SeqCst) {
-            return Box::pin(std::future::pending());
-        }
-        self.env.time_is_up()
+    fn shelf(&self) -> Shelf {
+        Shelf::new(self.env.venues_dir())
     }
 
     /// Those where a song can be sung besides the ones of ymd: the downloaded ones, by their name,
     /// and the one that is being tried.
     pub async fn all(&self) -> CmdResult<Vec<KaraokeVenue>> {
-        let shelf = self.env.venues_dir();
+        let shelf = self.shelf();
         let downloaded = blocking(move || {
-            let mut all = shelf::all(&shelf);
-            let seen = shelf::seen(&shelf).unwrap_or_else(|e| {
+            let mut all = shelf.all();
+            let seen = shelf.seen().unwrap_or_else(|e| {
                 // They can be used all the same.
                 log::warn!(
                     "karaoke: nobody knows which stages were withdrawn: {:?}",
                     e.code
                 );
-                shelf::Seen::default()
+                Seen::default()
             });
             for one in &mut all {
                 one.withdrawn = seen.withdrawn.contains(&one.id);
@@ -229,64 +157,25 @@ impl Venues {
             return Ok(drawn.sheet.clone());
         }
         let (shelf, id) = self.place_of(id)?;
-        blocking(move || shelf::sheet(&shelf, &id).ok_or_else(not_there)).await
-    }
-
-    /// One of the drawings that come with Karaoke. The program leaves all of them the first time.
-    pub async fn included(&self, art: IncludedArt) -> CmdResult<Vec<u8>> {
-        let exe = ready(self.env.karaoke().await)?;
-        let kept = || locked(&self.included).clone();
-        let all = match kept() {
-            Some(all) => all,
-            None => {
-                let _working = self.working.acquire().await;
-                // Whoever was waited for could be asking for the same.
-                match kept() {
-                    Some(all) => all,
-                    None => self.take_out(&exe).await?,
-                }
-            }
-        };
-        all.get(art).ok_or_else(not_there)
-    }
-
-    /// Asks the program for what comes with it. `working` has to be held.
-    async fn take_out(&self, exe: &Path) -> CmdResult<Arc<Included>> {
-        let work = self.place_to_work();
-        let left = async {
-            make(&work).await?;
-            let left = included::leave(exe, &work, self.time_is_up(), self.closed());
-            left.await.map_err(reason)?;
-            let work = work.clone();
-            blocking(move || included::read(&work).map_err(reason)).await
-        };
-        let left = left.await;
-        self.leave_work(&work).await;
-        let all = Arc::new(left?);
-        *locked(&self.included) = Some(Arc::clone(&all));
-        Ok(all)
+        blocking(move || shelf.sheet(&id).ok_or_else(not_there)).await
     }
 
     /// Where a downloaded one is. What cannot be an id is never part of a path.
-    fn place_of(&self, id: &str) -> CmdResult<(PathBuf, String)> {
+    fn place_of(&self, id: &str) -> CmdResult<(Shelf, String)> {
         if !data::is_id(id) {
             return Err(failed("it is not one of the gallery"));
         }
-        Ok((self.env.venues_dir(), id.to_owned()))
+        Ok((self.shelf(), id.to_owned()))
     }
 
     /// Those that the gallery offers. It asks for its list.
     pub async fn gallery(&self) -> CmdResult<Vec<GalleryVenue>> {
         let _changing = self.changing.acquire().await;
         let known = self.ask().await?;
-        let shelf = self.env.venues_dir();
+        let shelf = self.shelf();
         blocking(move || {
             let shown = known.list.entries.iter().map(|Entry { venue, sheet, .. }| {
-                let state = match shelf::find(&shelf, &venue.id) {
-                    None => GalleryState::New,
-                    Some(here) if here.version < venue.version => GalleryState::Newer,
-                    Some(_) => GalleryState::Here,
-                };
+                let state = shelf.state(&venue.id, venue.version);
                 GalleryVenue {
                     venue: venue.clone(),
                     bytes: sheet.bytes,
@@ -307,25 +196,18 @@ impl Venues {
             .to_owned();
         let gallery = self.env.gallery();
         let http = fetch::client(gallery)?;
-        let file = self.unless_closed(gallery::list(&http, gallery)).await?;
-        let shelf = self.env.venues_dir();
+        let file = self
+            .desk
+            .unless_closed(gallery::list(&http, gallery))
+            .await?;
+        let shelf = self.shelf();
         let list = blocking(move || {
             let list = list::read(&file, &key)?;
-            let seen = shelf::seen(&shelf)?;
-            if list.number < seen.number {
-                let (number, last) = (list.number, seen.number);
-                let why = format!("sent the list {number}, and the {last} was seen already");
-                return Err(signed::untrusted(&why));
-            }
-            let now = shelf::Seen {
+            shelf.saw(&Seen {
                 number: list.number,
                 withdrawn: list.withdrawn.iter().cloned().collect(),
-            };
-            if now != seen {
-                std::fs::create_dir_all(&shelf).map_err(|e| not_made(&e))?;
-                shelf::remember(&shelf, &now)?;
-            }
-            shelf::forget_small(&shelf, &list);
+            })?;
+            shelf.forget_small(&list);
             Ok(list)
         });
         let known = Arc::new(Known {
@@ -364,18 +246,18 @@ impl Venues {
                 self.offered(&id).await?
             }
         };
-        let (place, wanted) = (shelf.clone(), entry.clone());
-        let here = blocking(move || Ok(shelf::small(&place, &wanted)));
+        let (place, wanted) = (self.shelf(), entry.clone());
+        let here = blocking(move || Ok(place.small(&wanted)));
         if let Some(small) = here.await? {
             return Ok(small);
         }
         let small = {
             let _coming = self.small_ones.acquire().await;
             let small = gallery::small(&http, self.env.gallery(), &entry);
-            self.unless_closed(small).await?
+            self.desk.unless_closed(small).await?
         };
         blocking(move || {
-            if let Err(e) = shelf::keep_small(&shelf, &entry, &small) {
+            if let Err(e) = shelf.keep_small(&entry, &small) {
                 // It can be seen all the same, and the next time it comes again.
                 log::warn!("karaoke: a small sheet cannot be kept: {:?}", e.code);
             }
@@ -390,20 +272,20 @@ impl Venues {
         let (shelf, id) = self.place_of(id)?;
         let _changing = self.changing.acquire().await;
         let (http, entry) = self.offered(&id).await?;
-        let (place, wanted) = (shelf.clone(), entry.clone());
+        let (place, wanted) = (self.shelf(), entry.clone());
         let here = blocking(move || {
-            std::fs::create_dir_all(&place).map_err(|e| not_made(&e))?;
-            Ok(shelf::has(&place, &wanted))
+            place.make()?;
+            Ok(place.has(&wanted))
         });
         if here.await? {
             return Ok(entry.venue);
         }
-        let coming = shelf::coming(&shelf, &id);
+        let coming = shelf.coming(&id);
         let came = gallery::sheet(&http, self.env.gallery(), &entry, &coming);
-        let came = self.unless_closed(came).await;
+        let came = self.desk.unless_closed(came).await;
         blocking(move || {
-            let put = came.and_then(|()| shelf::put(&shelf, &entry));
-            put.inspect_err(|_| shelf::discard(&shelf, &id))?;
+            let put = came.and_then(|()| shelf.put(&entry));
+            put.inspect_err(|_| shelf.discard(&id))?;
             Ok(entry.venue)
         })
         .await
@@ -418,25 +300,13 @@ impl Venues {
         }
         let (shelf, id) = self.place_of(id)?;
         let _changing = self.changing.acquire().await;
-        blocking(move || shelf::remove(&shelf, &id)).await
+        blocking(move || shelf.remove(&id)).await
     }
 
     /// Makes a folder inside `place` with what there is to paint and how to do it, and opens it.
     pub async fn template(&self, place: PathBuf) -> CmdResult<PathBuf> {
-        let exe = ready(self.env.karaoke().await)?;
-        let _working = self.working.acquire().await;
-        let english = self.env.english();
-        let made = blocking(move || folder::create(&place, english).map_err(|e| not_made(&e)));
-        let made = made.await?;
-        let left = trial::template(&exe, &made, self.time_is_up(), self.closed()).await;
-        let folder = made.clone();
-        blocking(move || {
-            let explained = left
-                .map_err(reason)
-                .and_then(|()| folder::explain(&folder, english).map_err(|e| not_made(&e)));
-            explained.inspect_err(|_| folder::take_back(&folder))
-        })
-        .await?;
+        let seat = self.desk.sit().await?;
+        let made = KIT.make(&seat, place, self.env.english()).await?;
         {
             let mut trial = locked(&self.trial);
             // Unless somebody is trying another one, it is the next that will be read.
@@ -460,15 +330,14 @@ impl Venues {
     /// Reads a folder, and says what is wrong with it if it is no stage. From then on it is the one
     /// that is being tried.
     pub async fn try_out(&self, folder: PathBuf) -> CmdResult<VenueTrial> {
-        let exe = ready(self.env.karaoke().await)?;
-        let _working = self.working.acquire().await;
+        let seat = self.desk.sit().await?;
         {
             let mut trial = locked(&self.trial);
             if trial.folder.as_ref() != Some(&folder) {
                 (trial.folder, trial.drawn) = (Some(folder.clone()), None);
             }
         }
-        let read = self.read(&exe, &folder).await?;
+        let read = read(&seat, &folder).await?;
         let shown = folder.to_string_lossy().into_owned();
         let mut trial = locked(&self.trial);
         // Somebody took it out meanwhile.
@@ -493,37 +362,6 @@ impl Venues {
         }
     }
 
-    /// What the program makes of a folder. `working` has to be held.
-    async fn read(&self, exe: &Path, folder: &Path) -> CmdResult<Result<Drawn, Wrong>> {
-        let work = self.place_to_work();
-        let read = async {
-            make(&work).await?;
-            let cleaned = trial::clean(exe, folder, &work, self.time_is_up(), self.closed()).await;
-            if let Err(wrong) = cleaned.map_err(reason)? {
-                return Ok(Err(wrong));
-            }
-            let work = work.clone();
-            blocking(move || trial::made(&work).map_err(reason)).await
-        };
-        let read = read.await;
-        self.leave_work(&work).await;
-        read
-    }
-
-    /// A folder of its own for the program, that is not made yet. `working` has to be held until
-    /// [`Self::leave_work`].
-    fn place_to_work(&self) -> PathBuf {
-        let id = JobId::new_v4();
-        *locked(&self.work) = Some(id);
-        crate::tmp::job_dir(&self.env.tmp_dir(), &id)
-    }
-
-    async fn leave_work(&self, work: &Path) {
-        // If it stays, the next sweep takes it.
-        crate::tmp::remove_dir_retrying(work).await;
-        *locked(&self.work) = None;
-    }
-
     /// Reads the folder that is being tried once more, opens the form with its name and its author
     /// and shows its sheet, for whoever drew it to add it there.
     pub async fn send(&self) -> CmdResult<()> {
@@ -538,7 +376,7 @@ impl Venues {
         let env = Arc::clone(&self.env);
         blocking(move || {
             env.open_page(&send::proposal(&venue)?)?;
-            env.show_file(&folder.join(trial::SHEET))
+            env.show_file(&folder.join(SHEET))
         })
         .await
     }
@@ -550,30 +388,14 @@ impl Venues {
         blocking(move || env.open_page(&page)).await
     }
 
-    /// Until ymd closes.
-    fn closed(&self) -> impl Future<Output = ()> {
-        let mut closed = self.closing.subscribe();
-        async move {
-            // It only fails when the stages are gone, which is the same.
-            let _ = closed.wait_for(|closed| *closed).await;
-        }
-    }
-
-    async fn unless_closed<T>(&self, work: impl Future<Output = CmdResult<T>>) -> CmdResult<T> {
-        tokio::select! {
-            done = work => done,
-            () = self.closed() => Err(closing()),
-        }
-    }
-
     /// Folders in `tmp/` that are in use.
     pub fn ids(&self) -> HashSet<JobId> {
-        locked(&self.work).iter().copied().collect()
+        self.desk.ids()
     }
 
     /// Whether the program of Karaoke is at work, so its files have to stay as they are.
     pub fn needs_karaoke(&self) -> bool {
-        self.working.available_permits() == 0
+        self.desk.is_busy()
     }
 
     /// Deletes what was left half done, unless something is coming, and returns how many files went.
@@ -585,17 +407,17 @@ impl Venues {
         let Ok(_small_ones) = self.small_ones.try_acquire_many(SMALL_ONES.into()) else {
             return 0;
         };
-        shelf::sweep(&self.env.venues_dir())
+        self.shelf().sweep()
     }
 
     /// Stops everything and waits, not for long, until nothing is running.
     pub async fn shutdown(&self) {
-        self.closing.send_replace(true);
+        self.desk.close();
         let idle = async {
             tokio::join!(
                 self.changing.acquire(),
                 self.small_ones.acquire_many(SMALL_ONES.into()),
-                self.working.acquire()
+                self.desk.idle()
             )
         };
         if tokio::time::timeout(SHUTDOWN_LIMIT, idle).await.is_err() {

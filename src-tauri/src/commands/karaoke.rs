@@ -217,15 +217,8 @@ pub async fn karaoke_character_try(
     state: State<'_>,
     again: bool,
 ) -> CmdResult<Option<CharacterTrial>> {
-    let last = state.characters.folder();
-    let folder = match last {
-        Some(folder) if again => Some(folder),
-        last => ask_folder(&app, last).await?,
-    };
-    let Some(folder) = folder else {
-        return Ok(None);
-    };
-    state.characters.try_out(folder).await.map(Some)
+    let ask = |last| ask_folder(&app, last);
+    state.try_character(again, ask).await
 }
 
 /// «Enviar a la galería»: opens the form with what was drawn, and shows its sheet. Nothing is sent
@@ -244,7 +237,7 @@ pub async fn karaoke_character_report(state: State<'_>, id: String) -> CmdResult
 /// A drawing that comes with Karaoke: a WebP, as it is.
 #[tauri::command]
 pub async fn karaoke_included(state: State<'_>, art: IncludedArt) -> CmdResult<Response> {
-    state.venues.included(art).await.map(Response::new)
+    state.included.get(art).await.map(Response::new)
 }
 
 /// Those where a song can be sung besides the ones of ymd.
@@ -302,15 +295,8 @@ pub async fn karaoke_venue_try(
     state: State<'_>,
     again: bool,
 ) -> CmdResult<Option<VenueTrial>> {
-    let last = state.venues.folder();
-    let folder = match last {
-        Some(folder) if again => Some(folder),
-        last => ask_folder(&app, last).await?,
-    };
-    let Some(folder) = folder else {
-        return Ok(None);
-    };
-    state.venues.try_out(folder).await.map(Some)
+    let ask = |last| ask_folder(&app, last);
+    state.try_venue(again, ask).await
 }
 
 /// «Enviar a la galería»: opens the form with the name and the author of what was drawn, and shows

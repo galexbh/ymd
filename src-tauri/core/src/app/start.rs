@@ -72,11 +72,11 @@ impl App {
         if swept > 0 {
             log::info!("removed {swept} left-over songs of karaoke");
         }
-        let swept = characters::shelf::sweep(&paths.characters_dir());
+        let swept = characters::shelf::Shelf::new(paths.characters_dir()).sweep();
         if swept > 0 {
             log::info!("removed {swept} left-over files of characters");
         }
-        let swept = venues::shelf::sweep(&paths.venues_dir());
+        let swept = venues::shelf::Shelf::new(paths.venues_dir()).sweep();
         if swept > 0 {
             log::info!("removed {swept} left-over files of stages");
         }
@@ -149,6 +149,7 @@ impl App {
                     .chain(self.karaoke.ids())
                     .chain(self.characters.ids())
                     .chain(self.venues.ids())
+                    .chain(self.included.ids())
                     .chain(self.telegram.ids())
                     .collect(),
                 // Unknown rows: keep every job dir this time.

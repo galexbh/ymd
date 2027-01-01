@@ -18,8 +18,11 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use ymd_core::addon::Later;
 use ymd_core::deps::karaoke::Karaoke as Program;
-use ymd_core::karaoke::characters::{CharacterEnv, Characters};
-use ymd_core::karaoke::venues::{VenueEnv, Venues, LIMIT};
+use ymd_core::karaoke::characters::Characters;
+use ymd_core::karaoke::included::Included;
+use ymd_core::karaoke::skins::program::LIMIT;
+use ymd_core::karaoke::skins::SkinEnv;
+use ymd_core::karaoke::venues::Venues;
 use ymd_core::model::{
     CmdResult, ErrorCode, GalleryState as State, GalleryVenue, IncludedArt as Art, KaraokeVenue,
     VenueFault as Fault, VenuePiece as Piece, VenueTrial,
@@ -68,7 +71,7 @@ struct FakeEnv {
     time: Notify,
 }
 
-impl VenueEnv for FakeEnv {
+impl SkinEnv for FakeEnv {
     fn karaoke(&self) -> Later<'_, Program> {
         Box::pin(async { self.program.lock().unwrap().clone() })
     }
@@ -77,6 +80,10 @@ impl VenueEnv for FakeEnv {
     }
     fn tmp_dir(&self) -> PathBuf {
         self.root.join("tmp")
+    }
+    /// The characters are in the same ymd, and in another folder.
+    fn characters_dir(&self) -> PathBuf {
+        self.root.join("characters")
     }
     fn venues_dir(&self) -> PathBuf {
         self.root.join("venues")
@@ -92,44 +99,13 @@ impl VenueEnv for FakeEnv {
         Ok(())
     }
     fn open_folder(&self, folder: &Path) -> CmdResult<()> {
-        VenueEnv::open_page(self, &folder.to_string_lossy())
+        self.open_page(&folder.to_string_lossy())
     }
     fn show_file(&self, file: &Path) -> CmdResult<()> {
-        VenueEnv::open_page(self, &file.to_string_lossy())
+        self.open_page(&file.to_string_lossy())
     }
     fn time_is_up(&self) -> Later<'_, ()> {
         Box::pin(self.time.notified())
-    }
-}
-
-/// The characters are in the same ymd, and in another folder.
-impl CharacterEnv for FakeEnv {
-    fn karaoke(&self) -> Later<'_, Program> {
-        VenueEnv::karaoke(self)
-    }
-    fn english(&self) -> bool {
-        VenueEnv::english(self)
-    }
-    fn tmp_dir(&self) -> PathBuf {
-        VenueEnv::tmp_dir(self)
-    }
-    fn characters_dir(&self) -> PathBuf {
-        self.root.join("characters")
-    }
-    fn gallery(&self) -> &str {
-        VenueEnv::gallery(self)
-    }
-    fn gallery_key(&self) -> Option<&str> {
-        VenueEnv::gallery_key(self)
-    }
-    fn open_page(&self, page: &str) -> CmdResult<()> {
-        VenueEnv::open_page(self, page)
-    }
-    fn open_folder(&self, folder: &Path) -> CmdResult<()> {
-        VenueEnv::open_folder(self, folder)
-    }
-    fn show_file(&self, file: &Path) -> CmdResult<()> {
-        VenueEnv::show_file(self, file)
     }
 }
 
@@ -137,6 +113,7 @@ struct Harness {
     root: PathBuf,
     env: Arc<FakeEnv>,
     venues: Arc<Venues>,
+    included: Arc<Included>,
 }
 
 /// ymd on a folder, with the gallery at `gallery`.
@@ -160,6 +137,7 @@ fn ymd(root: &Path, gallery: &str, key: Option<&str>) -> Harness {
     Harness {
         root: root.to_owned(),
         venues: Venues::new(env.clone()),
+        included: Included::new(env.clone()),
         env,
     }
 }
@@ -956,15 +934,15 @@ async fn what_comes_with_karaoke_is_in_its_program() {
     let wrong = r#"{"type":"error","kind":"internal","detail":"x"}"#;
     for lines in [&[READY, DONE][..], &[READY, wrong, "exit 1"]] {
         h.does("art", lines);
-        let failed = h.venues.included(Art::Kiri).await;
-        assert_eq!(code(failed), ErrorCode::VenueFailed, "{lines:?}");
+        let failed = h.included.get(Art::Kiri).await;
+        assert_eq!(code(failed), ErrorCode::KaraokeFailed, "{lines:?}");
     }
 
     h.does("art", &[noted.as_str(), READY, "included", DONE]);
     let (kiri, sky, again) = tokio::join!(
-        h.venues.included(Art::Kiri),
-        h.venues.included(Art::TheaterSky),
-        h.venues.included(Art::Kiri),
+        h.included.get(Art::Kiri),
+        h.included.get(Art::TheaterSky),
+        h.included.get(Art::Kiri),
     );
     let kiri = kiri.unwrap();
     assert!(kiri.starts_with(b"RIFF") && kiri.ends_with(b"kiri"));
@@ -976,12 +954,37 @@ async fn what_comes_with_karaoke_is_in_its_program() {
         asked.starts_with(r#"["art","--protocol","1","--out","#),
         "{asked}"
     );
-    assert!(h.files("tmp").is_empty() && !h.venues.needs_karaoke());
+    assert!(h.files("tmp").is_empty() && !h.included.needs_karaoke());
 
     // Without the add-on there is nobody to sing.
     *h.env.program.lock().unwrap() = Program::Missing;
-    let missing = h.venues.included(Art::Kiri).await;
+    let missing = h.included.get(Art::Kiri).await;
     assert_eq!(code(missing), ErrorCode::KaraokeMissing);
+}
+
+/// Who sings has nothing to do with who draws, and the program can be in two places.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_included_drawing_does_not_wait_for_a_trial() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = painter(&dir);
+    let folder = h.drawing("azotea", "Azotea");
+    let pids = h.root.join("pids");
+    let pid = format!("pid {}", pids.to_string_lossy());
+    h.does("stage", &[pid.as_str(), READY, "hang"]);
+    h.does("art", &[READY, "included", DONE]);
+    let venues = Arc::clone(&h.venues);
+    let mut trial = tokio::spawn(async move { venues.try_out(folder).await });
+    begins(&mut trial, &pids).await;
+
+    let kiri = tokio::time::timeout(FOREVER, h.included.get(Art::Kiri)).await;
+    let kiri = kiri.expect("it waits for the trial").unwrap();
+    assert!(kiri.ends_with(b"kiri"));
+    assert!(h.venues.needs_karaoke() && !h.included.needs_karaoke());
+
+    h.env.time.notify_one();
+    let trial = tokio::time::timeout(FOREVER, trial).await;
+    let failed = trial.expect("it goes on").unwrap();
+    assert_eq!(code(failed), ErrorCode::VenueFailed);
 }
 
 /// S2: whatever is in the folder, the program has a while and no more.
@@ -1278,10 +1281,7 @@ async fn the_real_program_and_ymd_agree() {
     assert_eq!(names(&copies).len(), 11);
     for name in names(&copies) {
         let art = json!(name.trim_end_matches(".webp"));
-        let art = h
-            .venues
-            .included(serde_json::from_value(art).unwrap())
-            .await;
+        let art = h.included.get(serde_json::from_value(art).unwrap()).await;
         assert!(
             art.unwrap() == std::fs::read(copies.join(&name)).unwrap(),
             "{name}"

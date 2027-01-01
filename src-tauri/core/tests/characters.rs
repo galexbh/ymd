@@ -17,7 +17,9 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use ymd_core::addon::Later;
 use ymd_core::deps::karaoke::Karaoke as Program;
-use ymd_core::karaoke::characters::{CharacterEnv, Characters, LIMIT};
+use ymd_core::karaoke::characters::Characters;
+use ymd_core::karaoke::skins::program::LIMIT;
+use ymd_core::karaoke::skins::SkinEnv;
 use ymd_core::model::{
     CharacterFault as Fault, CharacterPiece as Piece, CharacterTrial, CmdResult, ErrorCode,
     GalleryCharacter, GalleryState as State, KaraokeCharacter,
@@ -61,7 +63,7 @@ struct FakeEnv {
     time: Notify,
 }
 
-impl CharacterEnv for FakeEnv {
+impl SkinEnv for FakeEnv {
     fn karaoke(&self) -> Later<'_, Program> {
         Box::pin(async { self.program.lock().unwrap().clone() })
     }
@@ -73,6 +75,9 @@ impl CharacterEnv for FakeEnv {
     }
     fn characters_dir(&self) -> PathBuf {
         self.root.join("characters")
+    }
+    fn venues_dir(&self) -> PathBuf {
+        self.root.join("venues")
     }
     fn gallery(&self) -> &str {
         &self.gallery

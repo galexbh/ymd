@@ -664,7 +664,8 @@ pub enum ErrorCode {
     NoAudio,
     /// The program that prepares and plays the songs of Karaoke is not installed.
     KaraokeMissing,
-    /// A song could not be prepared or played, for a reason without a code of its own.
+    /// A song could not be prepared or played, or the drawings that come with Karaoke could not be
+    /// taken out, for a reason without a code of its own.
     KaraokeFailed,
     /// There are no words to sing.
     NoLyrics,

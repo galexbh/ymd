@@ -1,22 +1,78 @@
-//! What others draw for Karaoke comes from one gallery, be it who sings ([`super::characters`]) or
-//! where ([`super::venues`]). Here is only what both do in the same way:
+//! What is drawn for Karaoke: who sings ([`super::characters`]) and where ([`super::venues`]), that come
+//! from one gallery, and what comes with its program ([`super::included`]). Here is only what they do
+//! in the same way:
 //!
+//! - they see the outside world through one port ([`SkinEnv`]);
+//! - `ymd-karaoke` works for each one, one thing at a time ([`program`]);
+//! - who draws gets a folder ([`folder`]), and what was downloaded is on a shelf ([`shelf`]);
 //! - its lists are signed ([`signed`]), with the same key;
 //! - what is downloaded is what the list says, or nothing ([`fetch`]);
 //! - a name can be of any script, and nothing in it is hidden ([`text`]).
 
 pub mod fetch;
+pub mod folder;
+pub mod program;
+pub mod shelf;
 pub mod signed;
 pub mod text;
 
+use crate::addon::Later;
+use crate::deps::karaoke::Karaoke as Program;
+use crate::model::{CmdResult, CommandError, ErrorCode};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// The id of the one that is being tried. None of the gallery can have it.
 pub const MINE: &str = "mine";
 /// The longest id.
 const ID_CHARS: usize = 40;
+
+/// Everything the drawings need from the outside world; faked in tests.
+pub trait SkinEnv: Send + Sync + 'static {
+    /// The program that has those of Karaoke inside, and that reads what somebody drew.
+    fn karaoke(&self) -> Later<'_, Program>;
+    /// Whether ymd speaks English now.
+    fn english(&self) -> bool;
+    fn tmp_dir(&self) -> PathBuf;
+    /// Where the characters that were downloaded are.
+    fn characters_dir(&self) -> PathBuf;
+    /// Where the stages that were downloaded are.
+    fn venues_dir(&self) -> PathBuf;
+    /// Where the gallery is.
+    fn gallery(&self) -> &str {
+        fetch::GALLERY
+    }
+    /// Who signs its lists. Without a key there is no gallery.
+    fn gallery_key(&self) -> Option<&str> {
+        fetch::GALLERY_KEY
+    }
+    /// Opens a page in the browser. May block, as the next two.
+    fn open_page(&self, page: &str) -> CmdResult<()>;
+    fn open_folder(&self, folder: &Path) -> CmdResult<()>;
+    /// Shows a file in the folder it is in.
+    fn show_file(&self, file: &Path) -> CmdResult<()>;
+    /// Ends when the program has had its time ([`program::LIMIT`]), since this begins to be waited for.
+    fn time_is_up(&self) -> Later<'_, ()> {
+        // Made beforehand, it would also count what the system takes to start the program.
+        Box::pin(async { tokio::time::sleep(program::LIMIT).await })
+    }
+}
+
+/// Why a folder could not be made in the place that somebody chose. `code` is for what has no name.
+fn not_made(code: ErrorCode, e: &io::Error) -> CommandError {
+    let code = match e.kind() {
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => ErrorCode::FolderNotWritable,
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => ErrorCode::DiskFull,
+        _ => code,
+    };
+    CommandError::new(code, format!("the folder cannot be made: {e}"))
+}
+
+pub fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Whether it can be the id of one of the gallery: lower case letters, numbers and hyphens, and at
 /// the end the number of its proposal. It is the name of its files.
