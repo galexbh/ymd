@@ -38,6 +38,8 @@
 //!     a job can be stopped and resumed; `/pp` hangs in the first postprocessor;
 //!   - `playlist-hang`: like `playlist`, hanging once in the second item;
 //!   - `sleep[/<ms>]`: never exits (or after `<ms>`);
+//!   - `breed`: starts another program every few milliseconds, which shares its output for 20 s,
+//!     and never exits;
 //!   - `orphan`: like `success`, but leaves a process behind that keeps its output open for up to
 //!     a minute; its pid goes to `<home>/orphan.pid` so the test can end it;
 //!   - `json/<path>`: prints that file (what the site says of a video) and appends its argv, one
@@ -911,6 +913,21 @@ fn hang(temp: &Path) -> ! {
     sleep_forever();
 }
 
+/// Starts one program after another, so that there is always one that is only starting.
+fn breed() -> ! {
+    for _ in 0..300 {
+        // Whoever ends this one has to end them too.
+        #[allow(clippy::zombie_processes)]
+        let _child = std::process::Command::new(std::env::current_exe().unwrap())
+            .env("FAKE_YTDLP_SCENARIO", "sleep/20000")
+            .stdin(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn grandchild");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    sleep_forever();
+}
+
 /// Prints a recorded stderr; returns the exit code.
 fn stderr_fixture(name: &str, fails: bool, quiet: bool) -> i32 {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -965,6 +982,7 @@ fn scenario(argv: &[String]) -> i32 {
             std::thread::sleep(Duration::from_millis(ms));
             return 0;
         }
+        "breed" => breed(),
         "probe-video" => {
             say(PROBE_VIDEO.trim());
             return 0;

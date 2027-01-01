@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use ymd_core::deps::version::{self, Probe, Tool};
 use ymd_core::deps::Tools;
 use ymd_core::model::{ErrorCode, NetworkSettings};
+use ymd_core::process::PIPE_GRACE;
 use ymd_core::ytdlp::probe;
 
 #[path = "support/child.rs"]
@@ -55,8 +56,19 @@ async fn the_answer_does_not_wait_for_who_is_left() {
     let waited = started.elapsed();
     let pid = std::fs::read_to_string(script.with_file_name("left")).unwrap();
     let pid: u32 = pid.parse().unwrap();
-    assert!(is_alive(pid), "nothing was left behind");
-    kill(pid);
+    assert!(waited >= PIPE_GRACE, "nothing was left behind");
+    // On Windows it ends with yt-dlp.
+    if cfg!(windows) {
+        let gone = || !is_alive(pid);
+        let limit = Instant::now() + Duration::from_secs(10);
+        while !gone() && Instant::now() < limit {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(gone());
+    } else {
+        assert!(is_alive(pid));
+        kill(pid);
+    }
     assert_eq!(found.unwrap().title, "Still here");
     assert!(waited < Duration::from_secs(20), "waited {waited:?} for it");
     println!("{}", child::DONE);

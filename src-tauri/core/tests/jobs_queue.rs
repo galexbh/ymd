@@ -14,6 +14,7 @@ use ymd_core::model::{
     AlbumChoice, Clip, CommandError, EnqueueRequest, ErrorCode, HistoryItem, HistoryQuery, Job,
     JobId, JobStage, PendingJob, Preset, Settings, VideoContainer,
 };
+use ymd_core::process::PIPE_GRACE;
 use ymd_core::tmp;
 use ymd_core::ytdlp::progress::SavedFile;
 
@@ -1670,8 +1671,14 @@ async fn a_process_left_behind_does_not_hold_the_job() {
     let waited = started.elapsed();
     let pid = std::fs::read_to_string(h.root.join("Videos").join("orphan.pid")).unwrap();
     let pid: u32 = pid.parse().unwrap();
-    assert!(is_alive(pid), "nothing was left behind");
-    kill(pid);
+    assert!(waited >= PIPE_GRACE, "nothing was left behind");
+    // On Windows it ends with the download: nobody would know that it goes on.
+    if cfg!(windows) {
+        wait_gone(&[pid]).await;
+    } else {
+        assert!(is_alive(pid));
+        kill(pid);
+    }
     assert!(waited < Duration::from_secs(20), "waited {waited:?} for it");
     assert_eq!(job.stage, JobStage::Done, "{:?}", job.error);
     assert!(Path::new(&job.filepath.unwrap()).is_file());

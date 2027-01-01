@@ -102,7 +102,7 @@ where
         },
         Err(why) => why,
     };
-    crate::process::kill_tree(&mut child).await;
+    child.kill().await;
     Err(why)
 }
 

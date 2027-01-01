@@ -3,9 +3,12 @@
 //! without what an AppImage sets for itself, and killed when dropped.
 
 pub mod appimage;
+#[cfg(windows)]
+mod job;
 pub mod run;
 
 use std::ffi::OsStr;
+use std::ops::{Deref, DerefMut};
 use tokio::process::{Child, Command};
 
 #[cfg(windows)]
@@ -29,13 +32,18 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     cmd
 }
 
-/// Starts a `cmd` made with [`command`] so that everything else goes before it.
-pub fn spawn_low(cmd: &mut Command) -> std::io::Result<Child> {
+/// Starts a `cmd` made with [`command`].
+pub fn spawn(cmd: &mut Command) -> std::io::Result<Tree> {
+    cmd.spawn().map(Tree::from)
+}
+
+/// The same so that everything else goes before it.
+pub fn spawn_low(cmd: &mut Command) -> std::io::Result<Tree> {
     #[cfg(windows)]
     {
         cmd.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
     }
-    let child = cmd.spawn()?;
+    let child = spawn(cmd)?;
     #[cfg(unix)]
     {
         let pid = child.id().and_then(|pid| i32::try_from(pid).ok());
@@ -117,39 +125,70 @@ pub fn stdout_within(
     status.success().then_some(stdout)
 }
 
-/// Kill a child and every process it spawned (yt-dlp → ffmpeg / aria2c).
-pub async fn kill_tree(child: &mut Child) {
-    let Some(pid) = child.id() else {
-        return; // already exited
-    };
+/// A program with everything it starts (yt-dlp → FFmpeg, aria2c), so that it can end whole.
+#[derive(Debug)]
+pub struct Tree {
+    child: Child,
+    /// `None` when Windows did not let it have one.
     #[cfg(windows)]
-    {
-        let mut taskkill = command("taskkill");
-        taskkill
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null());
-        // Stuck, it would hold back the cancel: the process itself is killed below anyway.
-        if tokio::time::timeout(QUERY_TIMEOUT, taskkill.status())
-            .await
-            .is_err()
+    job: Option<job::Job>,
+}
+
+impl Deref for Tree {
+    type Target = Child;
+    fn deref(&self) -> &Child {
+        &self.child
+    }
+}
+
+impl DerefMut for Tree {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.child
+    }
+}
+
+impl From<Child> for Tree {
+    /// `child` has just started: what it had started before is not in the tree.
+    fn from(child: Child) -> Self {
+        #[cfg(windows)]
         {
-            log::warn!("taskkill did not finish");
+            let mut child = child;
+            let job = job::Job::of(&child);
+            if let (Err(e), Ok(None)) = (&job, child.try_wait()) {
+                log::warn!("what this program starts may outlive it: {e}");
+            }
+            let job = job.ok();
+            Self { child, job }
         }
+        #[cfg(unix)]
+        Self { child }
     }
-    #[cfg(unix)]
-    {
-        use rustix::process::{kill_process_group, Pid, Signal};
-        // The group `command` created with `process_group(0)`: its id is the child's pid.
-        let group = i32::try_from(pid).ok().and_then(Pid::from_raw);
-        let signal = |s: Signal| group.map(|g| kill_process_group(g, s));
-        let _ = signal(Signal::TERM);
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(3), child.wait()).await;
-        // Even when it has ended: what it started may still be writing.
-        let _ = signal(Signal::KILL);
+}
+
+impl Tree {
+    /// Ends the program and everything it started.
+    pub async fn kill(&mut self) {
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            if let Err(e) = job.end() {
+                log::warn!("a program did not end with what it started: {e}");
+            }
+        }
+        #[cfg(unix)]
+        if let Some(pid) = self.child.id() {
+            use rustix::process::{kill_process_group, Pid, Signal};
+            // The group `command` created with `process_group(0)`: its id is the child's pid.
+            let group = i32::try_from(pid).ok().and_then(Pid::from_raw);
+            let signal = |s: Signal| group.map(|g| kill_process_group(g, s));
+            let _ = signal(Signal::TERM);
+            let _ =
+                tokio::time::timeout(std::time::Duration::from_secs(3), self.child.wait()).await;
+            // Even when it has ended: what it started may still be writing.
+            let _ = signal(Signal::KILL);
+        }
+        let _ = self.child.kill().await;
+        let _ = self.child.wait().await;
     }
-    let _ = child.kill().await;
-    let _ = child.wait().await;
 }
 
 #[cfg(all(test, unix))]
@@ -159,18 +198,17 @@ mod tests {
     #[tokio::test]
     async fn what_ignores_the_request_to_end_is_killed_with_its_parent() {
         use tokio::io::AsyncBufReadExt;
-        let mut child = command("sh")
-            .args(["-c", "(trap '' TERM; sleep 30) & echo $!; wait"])
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut sh = command("sh");
+        sh.args(["-c", "(trap '' TERM; sleep 30) & echo $!; wait"])
+            .stdout(std::process::Stdio::piped());
+        let mut child = spawn(&mut sh).unwrap();
         let mut out = tokio::io::BufReader::new(child.stdout.take().unwrap());
         let mut pid = String::new();
         out.read_line(&mut pid).await.unwrap();
         let pid = rustix::process::Pid::from_raw(pid.trim().parse().unwrap()).unwrap();
         // Until its trap is set.
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        kill_tree(&mut child).await;
+        child.kill().await;
         // Everything that could write is gone: the output closes.
         let mut rest = String::new();
         let end = tokio::io::AsyncReadExt::read_to_string(&mut out, &mut rest);
@@ -183,7 +221,7 @@ mod tests {
         let mut child = spawn_low(command("sleep").arg("30")).unwrap();
         let pid = rustix::process::Pid::from_raw(child.id().unwrap() as i32);
         let nice = rustix::process::getpriority_process(pid).unwrap();
-        kill_tree(&mut child).await;
+        child.kill().await;
         assert_eq!(nice, 10);
     }
 }

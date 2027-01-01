@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 
 /// The most ymd keeps of what a program prints, on each of its two outputs. A playlist with tens
 /// of thousands of videos takes some tens of megabytes; without a limit, one that never stops
@@ -63,7 +63,7 @@ pub async fn output(
     cancel: impl Future<Output = ()>,
 ) -> Result<Output, Failure> {
     let mut command = crate::process::command(exe);
-    let child = piped(command.args(args).envs(env)).spawn();
+    let child = crate::process::spawn(piped(command.args(args).envs(env)));
     end_of(exe, child, limit, cancel, |_| {}).await
 }
 
@@ -91,7 +91,7 @@ fn piped(command: &mut Command) -> &mut Command {
 
 async fn end_of(
     exe: &Path,
-    child: io::Result<Child>,
+    child: io::Result<crate::process::Tree>,
     limit: Duration,
     cancel: impl Future<Output = ()>,
     heard: impl FnMut(&[u8]),
@@ -149,7 +149,7 @@ async fn end_of(
         }),
         Err(e) => {
             // A dropped handle alone would leave its children running.
-            crate::process::kill_tree(&mut child).await;
+            child.kill().await;
             Err(e)
         }
     }

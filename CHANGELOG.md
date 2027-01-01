@@ -17,6 +17,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ### Correcciones
 
+- **Windows**: al cancelar o pausar una descarga se cierra todo lo que estaba en marcha. Antes, si yt-dlp abría otro programa en ese instante, podía seguir trabajando sin que lo vieras.
 - **Karaoke**: en una sala en línea, la barra espaciadora detiene tu canción también justo después de mover un volumen. Antes no hacía nada hasta que pulsabas otra parte de la ventana.
 
 ## [0.25.0] - 2027-01-01
