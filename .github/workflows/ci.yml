@@ -2,9 +2,11 @@
 # looks at all the others but the audit. docs/specs/ci.md says what each part may take.
 #
 # Pull requests run the suites the change can affect (a docs-only PR runs only the format
-# check); pushes to `main` always run everything. Rust coverage comes from the Linux cell of
-# the rust job (cargo llvm-cov runs the same tests there). Skipped jobs count as passing. macOS only runs on `main` and by hand: its runners take minutes to arrive, and
-# a pull request would wait more for one than for everything else together.
+# check); pushes to `main` run everything but the extension, which almost never changes and goes by
+# what the push brings. Rust coverage comes from the Linux cell of the rust job (cargo llvm-cov runs
+# the same tests there). Skipped jobs count as passing. macOS only runs on `main` and by hand: its
+# runners take minutes to arrive, and a pull request would wait more for one than for everything else
+# together.
 #
 # What only checks runs on the newest Ubuntu; what compiles the app, on the one that release.yml uses.
 name: CI
@@ -36,7 +38,8 @@ defaults:
     shell: bash
 
 jobs:
-  # Which areas a change touches. Everything is "true" on main, manual runs and CI edits.
+  # Which areas a change touches. Everything is "true" on main, but for the extension, and on manual
+  # runs and CI edits.
   changes:
     name: changes
     runs-on: ubuntu-26.04
@@ -53,29 +56,29 @@ jobs:
           fetch-depth: 2
 
       # What a pull request would leave in `main` is checked out as a merge: its first parent is
-      # `main`. Anything but a pull request runs every job, and so does one that can't be compared.
+      # `main`. What is pushed to `main` is that same merge. What can't be compared runs.
       - id: areas
         env:
           EVENT: ${{ github.event_name }}
         run: |
           area() {
-            local name=$1 run=true
-            shift
-            if [[ $EVENT == pull_request ]] &&
+            local name=$1 on=$2 run=true
+            shift 2
+            if [[ " $on " == *" $EVENT "* ]] &&
               git diff --quiet HEAD^1 HEAD -- .github/workflows/ci.yml .github/actions "$@"; then
               run=false
             fi
             echo "$name=$run" | tee -a "$GITHUB_OUTPUT"
           }
           # The app carries the server of the rooms inside.
-          area rust src-tauri rooms/server.js
-          area frontend src e2e public scripts rooms index.html package.json pnpm-lock.yaml \
+          area rust pull_request src-tauri rooms/server.js
+          area frontend pull_request src e2e public scripts rooms index.html package.json pnpm-lock.yaml \
             pnpm-workspace.yaml vite.config.ts ':(glob)tsconfig*.json' .oxlintrc.json \
             playwright.config.ts ':(glob)src-tauri/tauri*.conf.json' src-tauri/capabilities
           # The popup shares the list of sites and the looks with the app.
-          area extension extension .oxlintrc.json src/shared src/styles src/assets/brand \
+          area extension 'pull_request push' extension .oxlintrc.json src/shared src/styles src/assets/brand \
             package.json pnpm-lock.yaml pnpm-workspace.yaml
-          area deps package.json pnpm-lock.yaml pnpm-workspace.yaml extension/package.json \
+          area deps pull_request package.json pnpm-lock.yaml pnpm-workspace.yaml extension/package.json \
             src-tauri/Cargo.toml src-tauri/core/Cargo.toml src-tauri/Cargo.lock
 
   # Cheap and always on: formatting covers docs too (README, CHANGELOG…).
@@ -328,11 +331,11 @@ jobs:
             libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
             libxdo-dev libdbus-1-dev pkg-config libssl-dev build-essential file
 
-      # nextest runs the tests of every file at once; `cargo test` goes file by file, and each one
-      # waits for its slowest test.
-      - uses: taiki-e/install-action@3e258e9f8bebcb4a8b78db183a4c155b8469827b # v2.91.15
+      - name: Install cargo-llvm-cov
+        if: runner.os == 'Linux'
+        uses: taiki-e/install-action@3e258e9f8bebcb4a8b78db183a4c155b8469827b # v2.91.15
         with:
-          tool: cargo-nextest${{ runner.os == 'Linux' && ',cargo-llvm-cov' || '' }}
+          tool: cargo-llvm-cov
 
       # `tauri::generate_context!` needs `frontendDist` (../dist) to exist at compile time.
       - name: Frontend dist stub
@@ -350,10 +353,18 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --locked --workspace --all-targets --features test-support -- -D warnings
 
+      # Most tests wait more than they work, so twice as many as processors fit at once. On Windows
+      # the temporary folder goes to the disk of the work, which is much faster than the one of the
+      # system. Both are only for these steps: as variables of the job they would change the cache key.
       - name: Tests
         if: runner.os != 'Linux'
         working-directory: src-tauri
-        run: cargo nextest run --locked --workspace --features test-support --no-fail-fast
+        env:
+          RUST_TEST_THREADS: 8
+          FAST_DISK: ${{ runner.temp }}
+        run: |
+          if [[ $RUNNER_OS == Windows ]]; then export TMP=$FAST_DISK TEMP=$FAST_DISK; fi
+          cargo test --locked --workspace --features test-support
 
       # The same suite, instrumented: the same gate, plus the coverage report (no threshold).
       # The fake yt-dlp writes its coverage as it exits, and the tests that cancel can kill it
@@ -361,8 +372,10 @@ jobs:
       - name: Tests + coverage
         if: runner.os == 'Linux'
         working-directory: src-tauri
+        env:
+          RUST_TEST_THREADS: 8
         run: |
-          cargo llvm-cov nextest --locked --workspace --features test-support --no-fail-fast --failure-mode all --lcov --output-path lcov.info
+          cargo llvm-cov --locked --workspace --features test-support --failure-mode all --lcov --output-path lcov.info
           {
             echo '### Rust coverage'
             echo '```'

@@ -15,7 +15,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: CI,
   retries: CI ? 2 : 0,
-  workers: CI ? 4 : undefined,
+  // The stage is drawn without a graphics card there: with four at once the tests run out of time.
+  workers: CI ? 2 : undefined,
   reporter: CI
     ? [["github"], ["html", { open: "never" }]]
     : [["list"], ["html", { open: "never" }]],
