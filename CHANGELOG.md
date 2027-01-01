@@ -25,6 +25,10 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - Un nombre largo elegido en una lista, como el de un preajuste, se corta con puntos suspensivos y ya no se sale de su campo.
 - **Transcriptor y Separador**: un resultado ya no puede reemplazar un archivo que está en tu catálogo. Si tiene el mismo nombre, ymd dice cuál es y no hace el trabajo. Los demás se siguen reemplazando solo con tu permiso.
 
+### Seguridad
+
+- En Linux, `zbus` pasa a la 5.19.3, que corrige un bloqueo que podía dejar sin respuesta a los programas que hablan con ymd (RUSTSEC-2026-0752).
+
 ## [0.23.0] - 2026-12-31
 
 ### Novedades
