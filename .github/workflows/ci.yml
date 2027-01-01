@@ -79,6 +79,7 @@ jobs:
               - index.html
               - package.json
               - pnpm-lock.yaml
+              - pnpm-workspace.yaml
               - vite.config.ts
               - tsconfig*.json
               - .oxlintrc.json
@@ -100,6 +101,7 @@ jobs:
               - *ci
               - package.json
               - pnpm-lock.yaml
+              - pnpm-workspace.yaml
               - extension/package.json
               - src-tauri/Cargo.toml
               - src-tauri/core/Cargo.toml
