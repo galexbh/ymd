@@ -56,3 +56,14 @@ Los perfiles están en `src-tauri/Cargo.toml`. El instalador de Windows, compila
 El enlazado completo hace el programa más pequeño, pero el instalador se comprime peor y tarda el doble en compilar.
 
 Con `z` en todo, sumar una descarga tardaba un 50 % más, y cifrar un video grande para Telegram un 19 %. Con `3` en esas cinco piezas quedan un 21 % y un 20 % más rápidas que antes. Abrir el programa y descomprimir tardan lo mismo.
+
+Compilados en GitHub, frente a los publicados de la 0.25.0, que no llevaban los escenarios:
+
+| Paquete    |    0.25.0 |     Ahora | Diferencia |
+| ---------- | --------: | --------: | ---------: |
+| `.exe`     |  7.352 KB |  6.550 KB |    −10,9 % |
+| `.dmg`     | 21.375 KB | 19.381 KB |     −9,3 % |
+| `.deb`     | 11.264 KB | 10.257 KB |     −8,9 % |
+| `AppImage` | 87.030 KB | 86.090 KB |     −1,1 % |
+
+El AppImage lleva dentro WebKit y sus bibliotecas, que no compila ymd. Windows tarda 6,3 min en total, con un límite de 12.

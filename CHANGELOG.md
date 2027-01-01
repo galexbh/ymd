@@ -15,7 +15,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - **Karaoke** necesita su versión 0.4.0: al abrirlo, pulsa **Actualizar**. Tus canciones se quedan como están.
 - **Karaoke**: los dibujos de los escenarios y de los personajes vienen ahora con el add-on, y no con ymd. Quien no canta ya no los descarga.
 - **Transcriptor** 0.2.0 tarda menos de la mitad con el procesador, y un 20 % menos con la tarjeta gráfica. Transcribe igual de bien. **Actualizar** sale en **Add-ons**.
-- El instalador de Windows pesa 0,8 MB menos.
+- Instaladores más pequeños: 0,8 MB menos en Windows, 2 MB en Mac y 1 MB en el paquete `.deb`.
 
 ### Correcciones
 
