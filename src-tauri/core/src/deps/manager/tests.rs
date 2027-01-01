@@ -370,10 +370,13 @@ async fn canceling_stops_the_extraction() {
     let extraction = {
         let (began, ended, dest) = (Arc::clone(&began), Arc::clone(&ended), dest.clone());
         blocking(move || {
-            // So slow that it is never at its end when it is canceled.
+            // It waits here to be canceled, however long this computer takes, so it is never at its end.
             let still_wanted = || {
                 began.notify_one();
-                std::thread::sleep(Duration::from_millis(2));
+                let limit = Instant::now() + Duration::from_secs(20);
+                while *asked.borrow() && Instant::now() < limit {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
                 *asked.borrow()
             };
             let files = ["tool".to_string()];

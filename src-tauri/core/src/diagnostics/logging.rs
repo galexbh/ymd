@@ -160,6 +160,9 @@ pub(crate) fn written_by(act: impl FnOnce()) -> String {
     let log = dir.path().join("log");
     let file = std::sync::Arc::new(std::fs::File::create(&log).unwrap());
     let subscriber = tracing_subscriber::registry().with(json_layer(file));
+    // With a single subscriber, the first thread that comes by a line decides whether somebody hears
+    // it, and another test has none. With two, all of them are asked.
+    let _other = tracing::Dispatch::new(tracing_subscriber::registry());
     tracing::subscriber::with_default(subscriber, act);
     std::fs::read_to_string(log).unwrap()
 }
@@ -203,6 +206,17 @@ mod tests {
         }
         assert!(!out.contains("hunter2"), "{out}");
         assert!(module_path!().starts_with("ymd_core::"));
+    }
+
+    /// What the other tests do at the same time does not silence this one.
+    #[test]
+    fn a_line_is_heard_even_if_another_thread_came_first() {
+        let say = || tracing::info!("the same line");
+        let log = written_by(|| {
+            std::thread::spawn(say).join().unwrap();
+            say();
+        });
+        assert_eq!(log.lines().count(), 1, "{log}");
     }
 
     #[test]
