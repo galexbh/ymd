@@ -66,3 +66,4 @@ Cuando hay varios trabajos a la vez, la fila los muestra todos, y su botón canc
 | Datos simulados           | `vite.config.ts` dice que cargar `ipc/mock` no hace nada | El empaquetador no podía saberlo, y dejaba en el instalador lo que `fixtures.ts` calcula al cargarse |
 | Buscar datos simulados    | Por los textos que solo tiene el simulador               | Una lista de nombres prohibidos no ve uno nuevo                                                      |
 | Arreglo de un error       | Una línea por código, también si no tiene                | Con un valor por defecto, uno nuevo se quedaba sin arreglo y nadie lo decidía                        |
+| Cargar Karaoke al abrirlo | No                                                       | Son 183 KB menos al abrir, pero no se nota: la primera pantalla tarda 200 ms con él y sin él         |

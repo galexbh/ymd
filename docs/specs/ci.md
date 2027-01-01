@@ -39,3 +39,31 @@ Lo que frenaba era el disco del sistema. Lo que se decidió no usar:
 - **`rust-lld`** para enlazar en Windows. Volver a enlazar las pruebas baja de 61 a 55 s en GitHub, y en una PC de 16 hilos se queda dentro de la variación de una medida a otra.
 - **Cuatro navegadores a la vez.** El escenario de Karaoke se dibuja sin tarjeta gráfica: con cuatro, las pruebas se pasan de su tiempo, y no acaban antes que con dos.
 - **Máquinas de pago y cachés de terceros.** Cuestan, o son alguien más en quien confiar.
+
+## Cómo se compila lo que se publica
+
+Los perfiles están en `src-tauri/Cargo.toml`. El instalador de Windows, compilado de seis maneras en la misma PC el 1 de enero de 2027:
+
+| `opt-level`                | Enlazado   | Unidades |   Instalador |      Programa |
+| -------------------------- | ---------- | -------: | -----------: | ------------: |
+| `s`, como estaba           | `thin`     |        4 |     7.372 KB |     27.674 KB |
+| `s`                        | `fat`      |        1 |     7.513 KB |     25.960 KB |
+| `z`                        | `fat`      |        1 |     6.828 KB |     22.822 KB |
+| `z`                        | `thin`     |        4 |     6.791 KB |     24.729 KB |
+| `z`                        | `thin`     |        1 |     6.549 KB |     23.434 KB |
+| **`z`, y `3` en lo lento** | **`thin`** |    **1** | **6.561 KB** | **23.475 KB** |
+
+El enlazado completo hace el programa más pequeño, pero el instalador se comprime peor y tarda el doble en compilar.
+
+Con `z` en todo, sumar una descarga tardaba un 50 % más, y cifrar un video grande para Telegram un 19 %. Con `3` en esas cinco piezas quedan un 21 % y un 20 % más rápidas que antes. Abrir el programa y descomprimir tardan lo mismo.
+
+Compilados en GitHub, frente a los publicados de la 0.25.0, que no llevaban los escenarios:
+
+| Paquete    |    0.25.0 |     Ahora | Diferencia |
+| ---------- | --------: | --------: | ---------: |
+| `.exe`     |  7.352 KB |  6.550 KB |    −10,9 % |
+| `.dmg`     | 21.375 KB | 19.381 KB |     −9,3 % |
+| `.deb`     | 11.264 KB | 10.257 KB |     −8,9 % |
+| `AppImage` | 87.030 KB | 86.090 KB |     −1,1 % |
+
+El AppImage lleva dentro WebKit y sus bibliotecas, que no compila ymd. Windows tarda 6,3 min en total, con un límite de 12.
