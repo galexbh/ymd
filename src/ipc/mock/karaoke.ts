@@ -804,14 +804,18 @@ export class MockKaraoke {
     return true;
   }
 
-  private tick(): void {
+  /** The song goes with the clock, as the real one: a busy computer hears of it fewer times, and it
+   * does not last longer. */
+  private tick(since = this.host.clock.now()): void {
     this.ticking = this.host.clock.setTimeout(() => {
       if (!this.sing || !this.isPlaying) return;
-      const quiet = (this.host.clock.now() - this.lastOrder) / this.host.speed;
+      const now = this.host.clock.now();
+      const quiet = (now - this.lastOrder) / this.host.speed;
       if (quiet >= CLOSE_MS) return this.leaves();
       if (this.sing.phase === "playing") {
-        const ms = Math.min(SONG_MS, this.sing.ms + POSITION_MS);
-        this.speak(ms);
+        const from = this.sing.ms;
+        const ms = Math.min(SONG_MS, from + Math.round(now - since));
+        this.speak(ms, from);
         const score = this.count(ms);
         if (ms === SONG_MS) {
           this.setSing({ phase: "ended", ms, why: null, microphone: false, score });
@@ -822,7 +826,7 @@ export class MockKaraoke {
           this.setSing({ phase: "paused", ms, why: "silence", microphone: false, score });
         } else this.setSing({ ms, score });
       }
-      this.tick();
+      this.tick(now);
     }, POSITION_MS);
   }
 
@@ -835,12 +839,12 @@ export class MockKaraoke {
   }
 
   /** What the microphone hears until `ms`: who sings follows the notes, more or less. */
-  private speak(ms: number): void {
+  private speak(ms: number, from = ms - POSITION_MS): void {
     const { runId, itemId, microphone, remote } = this.sing!;
     if (!microphone && !remote) return;
     const { lines } = this.find(itemId);
     const notes = notesFor(lines);
-    for (let at = ms - POSITION_MS + VOICE_MS; at <= ms; at += VOICE_MS) {
+    for (let at = from + VOICE_MS; at <= ms; at += VOICE_MS) {
       const line = lines.findIndex((one) => one.start <= at && at < one.end);
       const pitch = notes.find((one) => one.start <= at && at < one.end)?.pitch;
       const voice: SingVoice = { runId, ms: at, note: null, level: 0, heard: false };
