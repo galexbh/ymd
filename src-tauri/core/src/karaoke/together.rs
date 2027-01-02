@@ -25,6 +25,8 @@ pub struct Together {
     pub microphone: Option<String>,
     /// How late a voice comes, in milliseconds.
     pub delay: i32,
+    /// Whether the noise that never stops is taken out of what the microphone hears.
+    pub clean: bool,
     /// The run of this same song that was closed after a long pause, or in [`Karaoke::rest`]: it goes on
     /// from where it was.
     pub after: Option<JobId>,
@@ -45,12 +47,13 @@ impl Karaoke {
             voice,
             microphone,
             delay,
+            clean,
             after,
             out,
         } = song;
         is_device(microphone.as_deref())?;
         let exe = self.program().await?;
-        let usual = self.stage.usual(microphone.as_deref());
+        let usual = self.stage.usual(microphone.as_deref(), clean);
         let score = Score::new(
             &melody.asked(&lines, marks),
             melody.moments,
@@ -59,7 +62,7 @@ impl Karaoke {
         );
         let delay = delay.clamp(*talk::DELAYS.start(), *talk::DELAYS.end());
         // The name is only for the mark.
-        let singer = Singer::new(String::new(), difficulty, score, delay, lines);
+        let singer = Singer::new(String::new(), difficulty, score, delay, clean, lines);
         self.play(Playing {
             exe,
             item_id: copy.item_id,

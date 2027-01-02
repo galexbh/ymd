@@ -4,7 +4,7 @@ import { useId, type ReactNode } from "react";
 import { Mic, MicVocal, Play, SkipForward } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { CommandError, RoomTurn, SingState } from "../../../ipc/types";
-import { microphoneOf, useSinging } from "../../../store/singing";
+import { isClean, microphoneOf, useSinging } from "../../../store/singing";
 import { Button, Icon, Switch, formatDuration } from "../../../ui";
 import { useErrorFixes } from "../../shared/errorFixes";
 import { RoomError } from "./RoomError";
@@ -48,6 +48,7 @@ export function MyTurn({
 }) {
   const { t } = useTranslation();
   const microphone = useSinging(microphoneOf);
+  const clean = useSinging(isClean);
   const did = useDid(before);
   const about = useId();
   const heard = warns ? "warning" : muted ? "unheard" : "heard";
@@ -60,7 +61,7 @@ export function MyTurn({
         <div className={s.test}>
           <Icon icon={Mic} size={18} />
           <div>
-            <MicLevel microphone={microphone} on onRetry={() => {}} />
+            <MicLevel microphone={microphone} clean={clean} on onRetry={() => {}} />
           </div>
         </div>
         <Switch

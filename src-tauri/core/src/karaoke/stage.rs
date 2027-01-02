@@ -44,7 +44,7 @@ use tokio::sync::{mpsc, watch};
 
 /// Orders that wait for the program to read them.
 const ORDERS: usize = 64;
-/// How many microphones are remembered. Nobody has so many.
+/// How many microphones are remembered, each one with its noise and without it. Nobody has so many.
 const MICROPHONES: usize = 64;
 
 /// What the window is told.
@@ -62,6 +62,9 @@ pub struct Singer {
     pub score: Score,
     /// How late their voice comes, in milliseconds.
     pub delay: i32,
+    /// Whether the noise that never stops is taken out of what their microphone hears. It is so, or
+    /// not, for the whole song: the points are of a voice that is heard in one way.
+    clean: bool,
     /// The lyrics that the points were made for. Those of the song can change meanwhile.
     lines: Arc<[LyricLine]>,
     /// They sing it from its start and with no jumps, so it can be the mark of the song.
@@ -74,6 +77,7 @@ impl Singer {
         difficulty: SingDifficulty,
         score: Score,
         delay: i32,
+        clean: bool,
         lines: Vec<LyricLine>,
     ) -> Self {
         Self {
@@ -81,6 +85,7 @@ impl Singer {
             difficulty,
             score,
             delay,
+            clean,
             lines: lines.into(),
             whole: true,
         }
@@ -133,6 +138,7 @@ impl Song {
 struct Trial {
     state: SoundCheck,
     microphone: Option<String>,
+    clean: bool,
     loudness: Loudness,
     orders: mpsc::Sender<SingOrder>,
     _alive: watch::Sender<()>,
@@ -205,9 +211,9 @@ struct Place {
     closed: bool,
     /// Nobody can see the window.
     hidden: bool,
-    /// How loud who sings is with each microphone. The empty name is the one that the system uses:
-    /// no other has it.
-    usual: HashMap<String, f32>,
+    /// How loud who sings is with each microphone, or with the one that the system uses, and whether
+    /// that was without its noise: it is not the same.
+    usual: HashMap<(Option<String>, bool), f32>,
     /// How loud those who sing somewhere else are heard.
     volume: Volume,
     /// The last one of them that was closed, or that ended.
@@ -240,6 +246,9 @@ pub struct Stage {
 /// What the work of something that was opened needs.
 pub struct Opened<T> {
     pub state: T,
+    /// Whether the noise that never stops has to be taken out of what the microphone hears, which can
+    /// be other than what was asked for.
+    pub clean: bool,
     pub gone: Gone,
     pub orders: mpsc::Receiver<SingOrder>,
 }
@@ -297,6 +306,7 @@ impl Stage {
         let Trial {
             mut state,
             microphone,
+            clean,
             loudness,
             ..
         } = trial;
@@ -304,28 +314,32 @@ impl Stage {
             if place.usual.len() >= MICROPHONES {
                 place.usual.clear();
             }
-            place.usual.insert(microphone.unwrap_or_default(), usual);
+            place.usual.insert((microphone, clean), usual);
         }
         (state.phase, state.level) = (SoundCheckPhase::Ended, 0.0);
         how(&mut state);
         (self.announce)(Told::Check(&state));
     }
 
-    /// How loud who sings was with this microphone when they tried it, or is, if they still do.
-    pub fn usual(&self, microphone: Option<&str>) -> f32 {
+    /// How loud who sings was with this microphone, heard in this way, when they tried it, or is, if
+    /// they still do.
+    pub fn usual(&self, microphone: Option<&str>, clean: bool) -> f32 {
         let place = self.lock();
         let now = match &place.on {
-            Some(On::Trial(trial)) if trial.microphone.as_deref() == microphone => {
+            Some(On::Trial(trial))
+                if trial.microphone.as_deref() == microphone && trial.clean == clean =>
+            {
                 trial.loudness.usual()
             }
             _ => None,
         };
-        let before = || place.usual.get(microphone.unwrap_or_default()).copied();
+        let which = (microphone.map(str::to_owned), clean);
+        let before = || place.usual.get(&which).copied();
         now.or_else(before).unwrap_or(USUAL)
     }
 
     /// Makes room for a song. If it is the one that was closed with the run `after`, it goes on from
-    /// where it was: its state says where. Nothing when ymd is closing.
+    /// where it was, heard as it was: its state says where. Nothing when ymd is closing.
     pub fn open(
         &self,
         (item_id, folder): (i64, JobId),
@@ -359,6 +373,7 @@ impl Stage {
             }
             None => (0, singer),
         };
+        let clean = singer.as_ref().is_some_and(|singer| singer.clean);
         let (alive, gone) = watch::channel(());
         let (orders, received) = mpsc::channel(ORDERS);
         let mut song = Song {
@@ -387,6 +402,7 @@ impl Stage {
         place.on = Some(On::Song(Box::new(song)));
         Some(Opened {
             state,
+            clean,
             gone: Gone::new(gone),
             orders: received,
         })
@@ -398,6 +414,7 @@ impl Stage {
         &self,
         kind: SoundCheckKind,
         microphone: Option<String>,
+        clean: bool,
     ) -> Option<Result<Opened<SoundCheck>, SoundCheck>> {
         let mut place = self.lock();
         if place.closed {
@@ -417,6 +434,8 @@ impl Stage {
             state.phase = SoundCheckPhase::Ended;
             return Some(Err(state));
         }
+        // The tones have to get here as they sound.
+        let clean = clean && kind == SoundCheckKind::Level;
         self.clear(&mut place);
         // It is right before a turn of a room that a microphone is tried.
         place.kept.take_if(|kept| !kept.shared);
@@ -426,6 +445,7 @@ impl Stage {
         let trial = Trial {
             state: state.clone(),
             microphone,
+            clean,
             loudness: Loudness::default(),
             orders,
             _alive: alive,
@@ -433,6 +453,7 @@ impl Stage {
         place.on = Some(On::Trial(Box::new(trial)));
         Some(Ok(Opened {
             state,
+            clean,
             gone: Gone::new(gone),
             orders: received,
         }))
@@ -825,8 +846,8 @@ mod tests {
             }
         });
         let usb = Some("usb");
-        let try_out = |level: f64| {
-            let opened = stage.open_trial(SoundCheckKind::Level, usb.map(str::to_owned));
+        let try_out = |level: f64, clean: bool| {
+            let opened = stage.open_trial(SoundCheckKind::Level, usb.map(str::to_owned), clean);
             let trial = opened.unwrap().unwrap_or_else(|_| panic!("it is hidden"));
             for note in [Some(60.0), None] {
                 for _ in 0..80 {
@@ -837,13 +858,38 @@ mod tests {
             stage.order(&trial.state.run_id, SingOrder::Stop).unwrap();
             told.lock().unwrap().last().copied()
         };
-        assert_eq!(stage.usual(usb), USUAL);
-        assert_eq!(try_out(0.0), Some(false));
-        assert_eq!(stage.usual(usb), USUAL, "nobody said anything");
-        assert_eq!(try_out(0.25), Some(true));
-        assert_eq!((stage.usual(usb), stage.usual(None)), (0.25, USUAL));
+        assert_eq!(stage.usual(usb, true), USUAL);
+        assert_eq!(try_out(0.0, true), Some(false));
+        assert_eq!(stage.usual(usb, true), USUAL, "nobody said anything");
+        assert_eq!(try_out(0.25, true), Some(true));
+        assert_eq!(
+            (stage.usual(usb, true), stage.usual(None, true)),
+            (0.25, USUAL)
+        );
         // The first trial, from when it opens until it ends, and what it took to know the quiet one.
-        let told = told.lock().unwrap();
-        assert_eq!(told.iter().filter(|heard| !**heard).count(), 162 + 60);
+        let quiet = told.lock().unwrap().iter().filter(|heard| !**heard).count();
+        assert_eq!(quiet, 162 + 60);
+        // With its noise it is another one, and neither takes the place of the other.
+        assert_eq!(stage.usual(usb, false), USUAL);
+        assert_eq!(try_out(0.5, false), Some(true));
+        assert_eq!(
+            (stage.usual(usb, false), stage.usual(usb, true)),
+            (0.5, 0.25)
+        );
+    }
+
+    /// The tones of a delay have to get here as they sound, and that says nothing of a voice.
+    #[test]
+    fn a_delay_is_measured_with_the_sound_as_it_comes() {
+        let stage = Stage::new(|_| {});
+        for (kind, clean, heard) in [
+            (SoundCheckKind::Level, true, true),
+            (SoundCheckKind::Level, false, false),
+            (SoundCheckKind::Delay, true, false),
+        ] {
+            let opened = stage.open_trial(kind, None, clean).unwrap();
+            let opened = opened.unwrap_or_else(|_| panic!("it is hidden"));
+            assert_eq!(opened.clean, heard, "{kind:?}");
+        }
     }
 }

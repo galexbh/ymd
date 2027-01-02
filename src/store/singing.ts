@@ -47,6 +47,9 @@ interface Choices {
   lags: Record<string, number>;
   /** what was measured with a microphone and somewhere to sound, together */
   delays: Record<string, number>;
+  /** `SoundDevice.id` of the microphones that are heard with their noise, the last one that was
+   * chosen at the end. From all the others it is taken out. */
+  noisy: string[];
   /** They know that in an online room the others hear them, and could record them. */
   warned: boolean;
 }
@@ -69,6 +72,9 @@ interface SingingState extends Choices {
   ) => void;
   setLag: (lag: number) => void;
   setDelay: (delay: number) => void;
+  /** Whether the noise is taken out of the microphone that is going to be used. Until ymd knows
+   * which one that is, there is nothing to remember. */
+  setClean: (clean: boolean) => void;
 }
 
 const DEFAULTS: Choices = {
@@ -83,6 +89,7 @@ const DEFAULTS: Choices = {
   microphone: null,
   lags: {},
   delays: {},
+  noisy: [],
   warned: false,
 };
 
@@ -106,6 +113,13 @@ function numbers(value: unknown): Record<string, number> {
     ([, ms]) => typeof ms === "number" && Math.abs(ms) <= LAG_MAX,
   );
   return Object.fromEntries(all.slice(-DEVICES_MAX));
+}
+
+/** The devices of a list, each one once. */
+function devicesIn(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const all = value.filter((id): id is string => typeof id === "string" && id !== ANY);
+  return [...new Set(all)].slice(-DEVICES_MAX);
 }
 
 /** What was kept, as far as it makes sense. */
@@ -135,6 +149,7 @@ function stored(): Choices {
       microphone: typeof kept.microphone === "string" ? kept.microphone : null,
       lags: numbers(kept.lags),
       delays: numbers(kept.delays),
+      noisy: devicesIn(kept.noisy),
       warned: kept.warned === true,
     };
   } catch {
@@ -166,8 +181,20 @@ export function microphoneOf({
   return there ? microphone : null;
 }
 
-const pairOf = (st: SingingState) =>
-  `${microphoneOf(st) ?? systems(st.devices?.microphones) ?? ANY}|${outputOf(st)}`;
+/** The device that it is: with the one of the system, the one that the system has now. Undefined
+ * until ymd knows. */
+const earOf = (st: SingingState) => microphoneOf(st) ?? systems(st.devices?.microphones);
+
+const pairOf = (st: SingingState) => `${earOf(st) ?? ANY}|${outputOf(st)}`;
+
+export const isEarKnown = (st: SingingState) => earOf(st) !== undefined;
+
+/** Whether the noise that never stops is taken out of what the microphone hears. It is, unless
+ * somebody said no for that one. */
+export function isClean(st: SingingState) {
+  const ear = earOf(st);
+  return ear === undefined || !st.noisy.includes(ear);
+}
 
 /** How much later than ymd believes the sound arrives where it sounds now. */
 export const lagOf = (st: SingingState) => st.lags[outputOf(st)] ?? st.lags[ANY] ?? 0;
@@ -184,7 +211,13 @@ export const isDeaf = ({ devices }: Pick<SingingState, "devices">) =>
 export function turnOf(st: SingingState, name: string): SingTurn | null {
   if (!st.scored || isDeaf(st)) return null;
   const { difficulty } = st;
-  return { name, difficulty, microphone: microphoneOf(st), delay: delayOf(st) };
+  return {
+    name,
+    difficulty,
+    microphone: microphoneOf(st),
+    delay: delayOf(st),
+    clean: isClean(st),
+  };
 }
 
 export const useSinging = create<SingingState>((set, get) => {
@@ -248,6 +281,13 @@ export const useSinging = create<SingingState>((set, get) => {
     setLag: (lag) => change({ lags: numbers({ ...get().lags, [outputOf(get())]: lag }) }),
 
     setDelay: (delay) => change({ delays: numbers({ ...get().delays, [pairOf(get())]: delay }) }),
+
+    setClean: (clean) => {
+      const ear = earOf(get());
+      if (ear === undefined) return;
+      const others = get().noisy.filter((id) => id !== ear);
+      change({ noisy: clean ? others : devicesIn([...others, ear]) });
+    },
   };
 });
 

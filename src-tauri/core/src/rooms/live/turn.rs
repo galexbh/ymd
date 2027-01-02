@@ -59,6 +59,7 @@ impl Live {
             voice,
             microphone,
             delay,
+            clean,
         } = request;
         let (go, after, own, sheet, difficulty) = self.change(|inner| {
             let own = inner.own();
@@ -104,6 +105,7 @@ impl Live {
                 voice,
                 microphone,
                 delay,
+                clean,
                 after,
                 out: Out {
                     tell: Box::new(tell),

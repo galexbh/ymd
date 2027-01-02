@@ -20,6 +20,9 @@ pub struct Request {
     pub exe: PathBuf,
     pub kind: SoundCheckKind,
     pub microphone: Option<String>,
+    /// Whether the noise that never stops is taken out of what it hears. Only for
+    /// [`SoundCheckKind::Level`]: a delay is measured with the sound as it comes.
+    pub clean: bool,
     pub limits: Limits,
     /// More arguments, such as a file in the place of the microphone.
     #[cfg(feature = "test-support")]
@@ -88,6 +91,9 @@ pub async fn run(
     command.args([what, "--protocol", "1"]);
     if let Some(id) = &req.microphone {
         command.args(["--microphone", id]);
+    }
+    if req.kind == SoundCheckKind::Level {
+        command.args(["--clean", talk::on_or_off(req.clean)]);
     }
     #[cfg(feature = "test-support")]
     command.args(&req.pretend);

@@ -47,6 +47,8 @@ pub struct Request {
     pub microphone: Option<String>,
     /// How late a voice comes, in milliseconds.
     pub delay: i32,
+    /// Whether the noise that never stops is taken out of what the microphone hears.
+    pub clean: bool,
     /// The one it sounds in, which can change while it plays. Nothing for a song that is sung for
     /// others: it sounds in its own one, as everybody has it.
     pub key: Option<watch::Receiver<SongKey>>,
@@ -191,6 +193,7 @@ pub async fn run(
     }
     let delay = req.delay.clamp(*DELAYS.start(), *DELAYS.end());
     command.args(["--delay", &delay.to_string()]);
+    command.args(["--clean", talk::on_or_off(req.clean)]);
     let mut key = req.key.clone();
     if let Some(key) = &mut key {
         let key = *key.borrow_and_update();
@@ -201,7 +204,7 @@ pub async fn run(
     let mut share = req.share.clone();
     if let Some(share) = &mut share {
         let heard = *share.borrow_and_update();
-        command.args(["--share", if heard { "1" } else { "0" }]);
+        command.args(["--share", talk::on_or_off(heard)]);
     }
     #[cfg(feature = "test-support")]
     command.args(&req.pretend);

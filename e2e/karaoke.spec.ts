@@ -1,6 +1,6 @@
 // Karaoke in a real browser: from the Catálogo to the song, the keyboard, and every window size.
 import type { Page } from "@playwright/test";
-import { covered, expect, test } from "./fixtures";
+import { covered, expect, mock, test } from "./fixtures";
 
 const song = (page: Page, title: string) =>
   page.getByRole("button", { name: new RegExp(`^${title}`) });
@@ -75,6 +75,47 @@ test("singing goes with the keyboard alone", async ({ page, app }) => {
   await page.keyboard.press("Escape");
   await expect(sing).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Karaoke" })).toBeFocused();
+});
+
+test("the noise is chosen with the keyboard, for each microphone", async ({ page, app }) => {
+  await app.open({ karaoke: "songs", speed: 1 });
+  await page.getByTestId("nav-karaoke").click();
+  await song(page, "Taller Kirie").click();
+  const noise = page.getByRole("switch", { name: /^Reducir ruido/ });
+  const level = page.getByRole("meter", { name: "Qué tan fuerte te oye" });
+  const microphone = page.getByRole("combobox", { name: "Micrófono" });
+  const clean = () => mock(page, (be) => be.snapshot().karaoke.clean);
+  await expect(level).toBeVisible();
+  await expect(noise).toBeChecked();
+  // The bar is there before the microphone is open.
+  await expect.poll(clean).toBe(true);
+  await microphone.focus();
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press("Tab");
+    if (await noise.evaluate((el) => el === document.activeElement)) break;
+  }
+  await expect(noise).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(noise).not.toBeChecked();
+  await expect(noise).toBeFocused();
+  // The bar is of what is heard now.
+  await expect.poll(clean).toBe(false);
+  await expect(level).toBeVisible();
+
+  await microphone.selectOption({ label: "Micrófono integrado" });
+  await expect(noise).toBeChecked();
+  await microphone.selectOption({ label: "Sin micrófono, sin puntos" });
+  await expect(noise).toHaveCount(0);
+  await microphone.selectOption({ label: "Micrófono (Audífonos con cable)" });
+  await expect(noise).not.toBeChecked();
+  // ymd is opened again.
+  await app.open({ karaoke: "songs", speed: 1 });
+  await page.getByTestId("nav-karaoke").click();
+  await song(page, "Taller Kirie").click();
+  await expect(noise).not.toBeChecked();
+  await start(page).click();
+  await expect(page.getByTestId("sing")).toHaveAttribute("data-phase", "playing");
+  expect(await clean()).toBe(false);
 });
 
 test("two people sing in turns, and it says who won", async ({ page, app }) => {
@@ -168,6 +209,11 @@ for (const [width, height] of [
     await song(page, "Kilómetro Nueve").click();
     await expect(page.getByRole("meter")).toBeVisible();
     expect(await sideways()).toBeLessThanOrEqual(0);
+    // Under the bar, as far in as what is over it.
+    const noise = (await page.getByRole("switch", { name: /^Reducir ruido/ }).boundingBox())!;
+    const level = (await page.getByTestId("mic-level").boundingBox())!;
+    expect(noise.y).toBeGreaterThanOrEqual(level.y + level.height);
+    expect(Math.abs(noise.x - level.x)).toBeLessThanOrEqual(1);
     await start(page).scrollIntoViewIfNeeded();
     await start(page).click();
     const line = page.getByTestId("sing-line");

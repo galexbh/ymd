@@ -5,7 +5,14 @@ import { toCommandError } from "../../ipc/commands";
 import type { CommandError, KaraokeSong, SingDifficulty } from "../../ipc/types";
 import { useKaraoke } from "../../store/karaoke";
 import { useNav } from "../../store/nav";
-import { SINGERS_MAX, NAME_MAX, isDeaf, microphoneOf, useSinging } from "../../store/singing";
+import {
+  SINGERS_MAX,
+  NAME_MAX,
+  isClean,
+  isDeaf,
+  microphoneOf,
+  useSinging,
+} from "../../store/singing";
 import {
   Button,
   ErrorNotice,
@@ -23,6 +30,7 @@ import { CharactersDialog } from "./characters/CharactersDialog";
 import { DelayDialog } from "./DelayDialog";
 import { KeyStep } from "./KeyStep";
 import { MicLevel } from "./MicLevel";
+import { NoiseSwitch } from "./NoiseSwitch";
 import { formatPoints } from "./points";
 import { CharacterPick } from "./stage/CharacterPick";
 import { VenuePick } from "./venues/VenuePick";
@@ -189,7 +197,15 @@ function Choosing({ song }: { song: KaraokeSong }) {
               ]}
             />
             {scored && (
-              <MicLevel microphone={microphoneOf(singing)} on={!measuring} onRetry={settle} />
+              <>
+                <MicLevel
+                  microphone={microphoneOf(singing)}
+                  clean={isClean(singing)}
+                  on={!measuring}
+                  onRetry={settle}
+                />
+                <NoiseSwitch className={s.noise} />
+              </>
             )}
             {deaf && (
               <p className={s.hint}>

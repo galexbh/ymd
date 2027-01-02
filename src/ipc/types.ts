@@ -1094,6 +1094,9 @@ export interface SoundCheckRequest {
   kind: SoundCheckKind;
   /** `SoundDevice.id`; null for the one that the system uses */
   microphone: string | null;
+  /** Whether the noise that never stops is taken out of what it hears. A delay is always measured
+   * with the sound as it comes. */
+  clean: boolean;
 }
 
 /** A microphone that is being tried before singing; `running` is with it open. It takes `alive` and
@@ -1122,6 +1125,8 @@ export interface SingTurn {
   microphone: string | null;
   /** how much later than the program believes a voice comes, in milliseconds */
   delay: number;
+  /** `SoundCheckRequest.clean`. A song that goes on after a long pause keeps what it began with. */
+  clean: boolean;
 }
 
 export interface SingRequest {
@@ -1429,6 +1434,8 @@ export interface RoomSingRequest {
   microphone: string | null;
   /** `SingTurn.delay` */
   delay: number;
+  /** `SingTurn.clean` */
+  clean: boolean;
 }
 
 // ───────────── Telegram ─────────────

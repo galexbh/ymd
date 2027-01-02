@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { installMockBackend } from "../../ipc/mock";
+import { installMockBackend, type MockBackend } from "../../ipc/mock";
 import {
   LAG_MAX,
   NAME_MAX,
   delayOf,
+  isClean,
   isDeaf,
+  isEarKnown,
   lagOf,
   microphoneOf,
   resetSingingStore,
@@ -60,6 +62,7 @@ describe("the microphone", () => {
       difficulty: "normal",
       microphone: "mic:laptop",
       delay: 0,
+      clean: true,
     });
     be.karaoke.setDevices({ microphones: [{ id: "mic:new", name: "Otro", default: true }] });
     await st().loadDevices();
@@ -181,6 +184,94 @@ describe("the delay", () => {
     expect(lagOf(st())).toBe(250);
     st().setLag(100);
     expect(lagOf(st())).toBe(100);
+  });
+});
+
+describe("the noise", () => {
+  const plugs = async (be: MockBackend, ids: string[]) => {
+    const microphones = ids.map((id, i) => ({ id, name: id, default: i === 0 }));
+    be.karaoke.setDevices({ microphones });
+    await st().loadDevices();
+  };
+
+  it("is taken out of each microphone, unless somebody said no for that one", async () => {
+    installMockBackend({ karaoke: "songs" });
+    await st().loadDevices();
+    st().choose({ microphone: "mic:laptop" });
+    expect(isClean(st())).toBe(true);
+    st().setClean(false);
+    expect(turnOf(st(), "Ana")).toMatchObject({ microphone: "mic:laptop", clean: false });
+    st().choose({ microphone: "mic:headset" });
+    expect(turnOf(st(), "Ana")).toMatchObject({ clean: true });
+    st().choose({ microphone: "mic:laptop" });
+    resetSingingStore();
+    expect(isClean(st())).toBe(false);
+    expect(kept()).toMatchObject({ noisy: ["mic:laptop"] });
+    st().setClean(true);
+    expect(isClean(st())).toBe(true);
+    expect(kept()).toMatchObject({ noisy: [] });
+  });
+
+  it("is of the device that the system uses now, and not of «the one of the system»", async () => {
+    const be = installMockBackend({ karaoke: "songs" });
+    await plugs(be, ["mic:headset", "mic:laptop"]);
+    st().setClean(false);
+    expect(kept()).toMatchObject({ microphone: null, noisy: ["mic:headset"] });
+    // It is the same one when it is chosen by its name.
+    st().choose({ microphone: "mic:headset" });
+    expect(isClean(st())).toBe(false);
+    st().choose({ microphone: null });
+    await plugs(be, ["mic:laptop", "mic:headset"]);
+    expect(isClean(st())).toBe(true);
+    await plugs(be, ["mic:headset", "mic:laptop"]);
+    expect(isClean(st())).toBe(false);
+    // One that was unplugged gives way to the one of the system in this too.
+    st().choose({ microphone: "mic:gone" });
+    expect(isClean(st())).toBe(false);
+  });
+
+  it("is taken out while ymd does not know which one it is, and there is nothing to choose", async () => {
+    localStorage.setItem(KEY, JSON.stringify({ noisy: ["mic:headset", ""] }));
+    resetSingingStore();
+    expect([isEarKnown(st()), isClean(st())]).toEqual([false, true]);
+    st().setClean(false);
+    expect(isClean(st())).toBe(true);
+    expect(st().noisy).toEqual(["mic:headset"]);
+    installMockBackend({ karaoke: "songs" });
+    await st().loadDevices();
+    expect([isEarKnown(st()), isClean(st())]).toEqual([true, false]);
+  });
+
+  it("is remembered of 24 microphones, and the first one of them is forgotten", () => {
+    const all = Array.from({ length: 25 }, (_, i) => `mic:${i}`);
+    const say = (microphone: string, clean: boolean) => {
+      st().choose({ microphone });
+      st().setClean(clean);
+    };
+    for (const id of all.slice(0, 24)) say(id, false);
+    expect(st().noisy).toEqual(all.slice(0, 24));
+    // To say it again makes it the last one.
+    say("mic:0", false);
+    say("mic:24", false);
+    expect(st().noisy).toEqual([...all.slice(2, 24), "mic:0", "mic:24"]);
+    st().choose({ microphone: "mic:1" });
+    expect(isClean(st())).toBe(true);
+    resetSingingStore();
+    expect(st().noisy).toHaveLength(24);
+  });
+
+  it("what is kept and makes no sense does not break the rest", () => {
+    const stored = (noisy: unknown) => {
+      localStorage.setItem(KEY, JSON.stringify({ cast: ["Ana"], noisy }));
+      resetSingingStore();
+      expect(st().cast).toEqual(["Ana"]);
+      return st().noisy;
+    };
+    expect(stored(undefined)).toEqual([]);
+    for (const wrong of [null, "mic:a", 7, { 0: "mic:a" }]) expect(stored(wrong)).toEqual([]);
+    expect(stored(["mic:a", 7, null, "", ["mic:b"], "mic:c", "mic:a"])).toEqual(["mic:a", "mic:c"]);
+    const many = Array.from({ length: 60 }, (_, i) => `mic:${i}`);
+    expect(stored(many)).toEqual(many.slice(-24));
   });
 });
 

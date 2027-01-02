@@ -9,7 +9,7 @@ import { ROOM_SERVER } from "../roomServer";
 
 const ANA = { name: "Ana", character: { id: "kiri", version: 0 } };
 const LUIS = { name: "Luis", character: null };
-const HOW = { music: 0.8, voice: 0.2, microphone: null, delay: 0 };
+const HOW = { music: 0.8, voice: 0.2, microphone: null, delay: 0, clean: true };
 
 async function start({ lively = false } = {}) {
   const be = installMockBackend({
@@ -225,7 +225,9 @@ describe("mock backend: a room of this computer", () => {
     expect(closed).toMatchObject({ runId, phase: "ended", why: "silence", microphone: false });
     expect(closed.score!.points).toBeGreaterThan(0);
     expect(now().turns[0]).toMatchObject({ turn, state: "singing" });
-    const again = await after(api.roomSing(HOW));
+    // It is heard as when it began, whatever is asked for now.
+    const again = await after(api.roomSing({ ...HOW, clean: false }));
+    expect(app.be.snapshot().karaoke.clean).toBe(true);
     expect(again.runId).not.toBe(runId);
     expect(again).toMatchObject({ ms: closed.ms, score: { points: closed.score!.points } });
     expect(now().turns[0]).toMatchObject({ turn, state: "singing" });
@@ -237,7 +239,8 @@ describe("mock backend: a room of this computer", () => {
     await api.roomStop();
     await api.roomTurns([0], "normal");
     await api.roomStart();
-    expect(await after(api.roomSing(HOW))).toMatchObject({ ms: 0 });
+    expect(await after(api.roomSing({ ...HOW, clean: false }))).toMatchObject({ ms: 0 });
+    expect(app.be.snapshot().karaoke.clean).toBe(false);
   });
 
   it("what fails while somebody sings here is sung again", async () => {
@@ -349,7 +352,7 @@ describe("mock backend: a room of this computer", () => {
     rooms.recover();
     expect(now().turns[0]).toMatchObject({ turn, state: "next", score: null });
     // To try the microphone right before does not lose the place.
-    await after(api.karaokeCheck({ kind: "level", microphone: null }));
+    await after(api.karaokeCheck({ kind: "level", microphone: null, clean: true }));
     const again = await after(api.roomSing(HOW));
     expect(again).toMatchObject({ ms: closed.ms, score: { points: closed.score!.points } });
     expect(now().turns[0]).toMatchObject({ turn, state: "singing" });
