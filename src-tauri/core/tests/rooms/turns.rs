@@ -151,15 +151,19 @@ async fn everybody_hears_who_sings() {
     assert_eq!(server.cuts(), [""; 0]);
 }
 
+/// Long, so that they cannot come out by chance in what is sealed: three letters do, once in 600.
+const HOST: &str = "Ana Pineda";
+const GUEST: &str = "Beto Zelaya";
+
 /// A room where somebody has a character and sings, with everything that the server saw.
 async fn somebody_sang() -> (Server, String) {
     let server = Server::new().await;
-    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    let (ana, beto) = (Ymd::new(HOST, &server), Ymd::new(GUEST, &server));
     let item = ana.has(1, 0);
     beto.has(1, 0);
     together(&[&ana, &beto]).await;
     let me = |id: &str| ymd_core::model::RoomMe {
-        name: "Beto".into(),
+        name: GUEST.into(),
         character: Some(ymd_core::model::RoomCharacter {
             id: id.into(),
             version: 7,
@@ -267,12 +271,17 @@ async fn the_server_reads_nothing() {
         all.extend(passed.sealed.unwrap_or_default());
     }
     assert!(all.len() > 10_000);
+    // Those with the invitation do read who is there.
+    let said = read(&server, &invitation).said;
+    let people = said.iter().map(|(_, said, _)| said["people"].to_string());
+    let people: String = people.collect();
+    assert!(people.contains(HOST) && people.contains(GUEST));
     let has = |what: &[u8]| all.windows(what.len()).any(|some| some == what);
     for no in [
         secret,
-        "Ana",
-        "Beto",
-        "xolo",
+        HOST,
+        GUEST,
+        "xolo-1",
         "canción",
         "quiero",
         "SkVqJ1SGeL0",
