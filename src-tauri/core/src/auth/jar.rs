@@ -23,7 +23,7 @@ const AAD: &[u8] = b"ymd cookies.txt v1";
 const NONCE_LEN: usize = 12;
 /// Keychain entry holding the hex key. No account can take it
 /// ([`super::keychain::normalize_key`]).
-pub(super) const KEY_ENTRY: &str = "cookie-jar-key";
+pub(crate) const KEY_ENTRY: &str = "cookie-jar-key";
 
 pub type JarKey = [u8; 32];
 

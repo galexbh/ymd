@@ -39,6 +39,7 @@ import type {
   OwnedItem,
   PendingJob,
   ProbeResult,
+  RemovalPreview,
   Room,
   RoomMe,
   RoomServer,
@@ -362,4 +363,10 @@ export const api = {
   // diagnostics (local only: nothing is uploaded)
   /** «Exportar diagnóstico»: saved zip path, or null when the save dialog was cancelled */
   diagnosticsExport: () => invoke<string | null>("diagnostics_export"),
+
+  // removing ymd
+  /** what goes and what stays; nothing is touched */
+  removalPreview: () => invoke<RemovalPreview>("removal_preview"),
+  /** starts who removes everything, and closes ymd */
+  removeEverything: () => invoke<void>("remove_everything"),
 };

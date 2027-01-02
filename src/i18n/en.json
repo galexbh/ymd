@@ -2450,6 +2450,40 @@
         "saved": "Diagnostics saved",
         "failed": "Couldn't export the diagnostics"
       },
+      "remove": {
+        "title": "Remove ymd",
+        "hint": "Deletes its tools, add-ons, accounts and settings. Your downloads stay.",
+        "goes": "Deleted",
+        "tools": "Tools and add-ons",
+        "songs": "Songs and characters",
+        "data": "Catalog, cookies and settings",
+        "keys": "Saved accounts and keys",
+        "stays": "Stays",
+        "downloads_zero": "Your downloads, in their folders",
+        "downloads_one": "Your download, in its folder",
+        "downloads_other": "Your {{count}} downloads, in their folders",
+        "roomServer": {
+          "title": "Your room server stays in Cloudflare",
+          "body": "Remove it first in Karaoke → Sing online → My room server. After that, you will have to do it in your account."
+        },
+        "telegramBot": {
+          "title": "Your bot stays in Telegram",
+          "body": "To delete it, send /deletebot to BotFather."
+        },
+        "next": {
+          "uninstaller": "ymd closes and its uninstaller opens, with the box to delete the data already checked.",
+          "macos": "ymd closes when it is done. Then drag ymd from Applications to the Trash.",
+          "linux": "ymd closes when it is done. Then remove the package with <code>sudo apt remove ymd</code>, or delete the AppImage.",
+          "other": "ymd closes when it is done. Then delete the program."
+        },
+        "cancel": "Cancel",
+        "confirm": {
+          "uninstaller": "Open the uninstaller",
+          "here": "Delete and close ymd"
+        },
+        "failed": "Could not start",
+        "failedHint": "Nothing was deleted. Try again."
+      },
       "tray": {
         "title": "When closing the window",
         "keep": "Keep ymd in the system tray",

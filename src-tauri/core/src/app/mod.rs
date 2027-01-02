@@ -6,6 +6,7 @@
 //! - [`App`] has the queue, the add-ons, Telegram and the rooms on top of it. Its methods are the
 //!   use cases, by subject: [`accounts`], [`catalog`], [`diagnostics`], [`drawn`], [`own`],
 //!   [`queue`], [`settings`], [`start`] and [`tools`].
+//! - [`remove_all`] is what is left to do without any of it: removing ymd.
 //! - What only a window can do goes through [`Shell`]. The commands of the app receive,
 //!   call a method of these and answer: a rule there could not be tested without a window.
 
@@ -16,6 +17,7 @@ pub mod diagnostics;
 pub mod drawn;
 pub mod own;
 pub mod queue;
+pub mod remove_all;
 pub mod rooms;
 pub mod settings;
 pub mod shell;

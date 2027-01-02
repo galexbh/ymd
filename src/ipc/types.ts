@@ -41,6 +41,24 @@ export interface JsRuntimeInfo {
   managed: boolean;
 }
 
+/** What goes if the person removes ymd, and what does not. */
+export interface RemovalPreview {
+  /** the tools and the add-ons, also those in folders that are not in use any more */
+  toolsBytes: number;
+  /** the songs of Karaoke, its characters and its stages */
+  songsBytes: number;
+  /** the catalog, the cookies, the settings and what the window keeps */
+  dataBytes: number;
+  /** files of the catalog that are in their place; they stay */
+  downloads: number;
+  /** the person has a server for the rooms in their account of Cloudflare; it stays */
+  roomServer: boolean;
+  /** the person has a bot in Telegram; it stays */
+  telegramBot: boolean;
+  /** the uninstaller of the system does it; if not, the person takes the program away after */
+  uninstaller: boolean;
+}
+
 export interface DepsReport {
   binDir: string;
   deps: DepStatus[];

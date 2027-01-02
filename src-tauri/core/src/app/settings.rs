@@ -1,9 +1,11 @@
 //! Saving the settings and applying what they change.
 
 use super::{blocking, App};
+use crate::deps::former;
 use crate::deps::manager::DepsManager;
-use crate::model::{CmdResult, Settings};
+use crate::model::{CmdResult, CommandError, Settings};
 use crate::paths::AppPaths;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The settings as they were stored.
@@ -33,6 +35,7 @@ impl App {
             self.jobs.set_concurrency(new.concurrency);
         }
         if new.bin_dir != old.bin_dir || new.ytdlp_channel != old.ytdlp_channel {
+            let left = paths.bin_dir.clone();
             let paths = AppPaths::new(
                 paths.data_dir.clone(),
                 paths.config_dir.clone(),
@@ -45,6 +48,7 @@ impl App {
             if new.bin_dir != old.bin_dir {
                 // Nobody could stop it any more, and it would end up where ymd no longer looks.
                 before.cancel_all();
+                remember_folder(left, paths.clone()).await;
             }
             self.core.set_paths(Arc::new(paths));
         } else {
@@ -68,5 +72,14 @@ impl App {
         if let Err(e) = blocking(move || crate::settings::save(&file, &settings)).await {
             log::warn!("tray: cannot save the notice flag: {}", e.detail);
         }
+    }
+}
+
+/// What ymd downloaded to the folder it stops using stays there: it has to be found if ymd is
+/// removed.
+async fn remember_folder(left: PathBuf, now: AppPaths) {
+    let note = move || former::note(&now.config_dir, &left, &now.bin_dir);
+    if let Err(e) = blocking(move || note().map_err(CommandError::unknown)).await {
+        log::warn!("tools: cannot write down the former folder: {}", e.detail);
     }
 }

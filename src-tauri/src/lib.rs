@@ -12,17 +12,19 @@
 )]
 
 pub mod commands;
+pub mod remove;
 pub mod shell;
 pub mod tray;
 
 use crate::shell::TauriShell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::Manager;
-use ymd_core::app::{App, Event, Folders};
+use ymd_core::app::{remove_all, App, Event, Folders};
 use ymd_core::auth::keychain::OsKeychain;
 use ymd_core::auth::vault::SystemVault;
-use ymd_core::{auth, diagnostics, open_url, paths};
+pub use ymd_core::paths::IDENTIFIER;
+use ymd_core::{auth, diagnostics, lock, open_url, paths};
 
 /// What ymd was launched with. An argument that isn't Unicode must not end the process.
 fn arguments() -> Vec<String> {
@@ -43,8 +45,26 @@ pub fn maybe_run_netrc_helper() -> Option<i32> {
         eprintln!("{NO_DATA_DIR}");
         return Some(1);
     };
+    let _open = match enter_to_answer(&data_dir) {
+        Ok(open) => open,
+        Err(code) => return Some(code),
+    };
     let accounts = accounts(&data_dir, Arc::default());
     Some(auth::netrc::helper_main(&args[1..], &accounts))
+}
+
+/// Holds the folder of ymd while it answers ([`lock`]), if that can be done: a disk that cannot hold
+/// files is no reason to stay silent. When ymd is being removed there is no answer, only the code to
+/// exit with, and nothing is written.
+fn enter_to_answer(data_dir: &Path) -> Result<Option<lock::Open>, i32> {
+    match lock::enter_if_there(data_dir) {
+        Ok(Some(open)) => Ok(Some(open)),
+        Ok(None) => {
+            eprintln!("ymd: it is being removed");
+            Err(1)
+        }
+        Err(_) => Ok(None),
+    }
 }
 
 /// The accounts of the keychain. The helper has to find the ones the window saved.
@@ -69,6 +89,10 @@ pub fn maybe_run_native_host() -> Option<i32> {
         eprintln!("{NO_DATA_DIR}");
         return Some(1);
     };
+    let _open = match enter_to_answer(&data_dir) {
+        Ok(open) => open,
+        Err(code) => return Some(code),
+    };
     // File-only logs (stdout is the native-messaging channel), and only for an allowed
     // caller: a rejected origin writes nothing at all.
     if args
@@ -86,29 +110,29 @@ pub fn maybe_run_native_host() -> Option<i32> {
 }
 
 /// `YMD_DATA_DIR`, for the integration tests (tests/native_host.rs). A released ymd ignores it.
-fn test_data_dir() -> Option<std::path::PathBuf> {
+fn test_data_dir() -> Option<PathBuf> {
     if !cfg!(any(debug_assertions, feature = "test-support")) {
         return None;
     }
     std::env::var_os("YMD_DATA_DIR")
         .filter(|v| !v.is_empty())
-        .map(std::path::PathBuf::from)
+        .map(PathBuf::from)
 }
 
 /// The app data dir Tauri would resolve (`%APPDATA%\com.ymd.app` and equivalents), for the
 /// helper modes that run without a Tauri context.
-fn helper_data_dir() -> Option<std::path::PathBuf> {
-    data_dir_from(|name| std::env::var_os(name))
+fn helper_data_dir() -> Option<PathBuf> {
+    data_dir_from(IDENTIFIER, |name| std::env::var_os(name))
 }
 
-/// [`helper_data_dir`] from the variables `var` gives. `None` when none of them names an absolute
-/// folder: a relative one would put the cookies wherever the browser happened to start ymd.
-fn data_dir_from(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
-    let folder = |name| {
-        var(name)
-            .map(std::path::PathBuf::from)
-            .filter(|p| p.is_absolute())
-    };
+/// [`helper_data_dir`] of the program called `identifier`, from the variables `var` gives. `None`
+/// when none of them names an absolute folder: a relative one would put the cookies wherever the
+/// browser happened to start ymd.
+fn data_dir_from(
+    identifier: &str,
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    let folder = |name| var(name).map(PathBuf::from).filter(|p| p.is_absolute());
     let base = if cfg!(windows) {
         folder("APPDATA")
     } else if cfg!(target_os = "macos") {
@@ -116,12 +140,10 @@ fn data_dir_from(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<std
     } else {
         folder("XDG_DATA_HOME").or_else(|| folder("HOME").map(|h| h.join(".local/share")))
     };
-    base.map(|b| b.join(IDENTIFIER))
+    base.map(|b| b.join(identifier))
 }
 
 const NO_DATA_DIR: &str = "ymd: cannot tell where its data folder is";
-
-pub const IDENTIFIER: &str = "com.ymd.app";
 
 /// Tauri's setup hook. An error returned from here would close ymd without a word, so what stops
 /// it from starting is told in a dialog.
@@ -179,6 +201,9 @@ fn start(tauri: &mut tauri::App) -> anyhow::Result<()> {
     let state = App::open(folders, shell, keychain, vault)?;
     tauri.manage(Arc::clone(&state));
     tray::create(&handle, state.core.settings().language);
+    if cfg!(windows) {
+        remove_all::forget_old_installers();
+    }
 
     // «Descargar con ymd» on a cold start: the browser link came in this process's argv.
     if let Some(url) = open_url::parse_open_url_arg(&arguments()) {
@@ -205,7 +230,30 @@ fn start(tauri: &mut tauri::App) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// What the build knows of ymd. In one place: each one brings the whole interface.
+fn context() -> tauri::Context {
+    tauri::generate_context!()
+}
+
+/// Holds the folder of ymd for as long as this one is open ([`lock`]), before anything is written in
+/// it.
+fn enter(identifier: &str) -> Option<lock::Open> {
+    let data_dir = data_dir_from(identifier, |name| std::env::var_os(name))?;
+    match lock::enter(&data_dir) {
+        Ok(Some(open)) => Some(open),
+        Ok(None) => remove::tell_it_is_being_removed(),
+        Err(e) => {
+            // ymd opens all the same. Whoever removes it sees that it is running by other means.
+            eprintln!("ymd: its folder cannot be held: {e}");
+            None
+        }
+    }
+}
+
 pub fn run() {
+    let context = context();
+    // Until the process ends.
+    let _open = enter(&context.config().identifier);
     let app = tauri::Builder::default()
         // Before the plugin below: another `ymd` can hand over its link while this one starts.
         .manage(open_url::PendingUrl::default())
@@ -374,8 +422,10 @@ pub fn run() {
             commands::auth::extension_status,
             commands::auth::extension_open_page,
             commands::diagnostics::diagnostics_export,
+            commands::remove::removal_preview,
+            commands::remove::remove_everything,
         ])
-        .build(tauri::generate_context!());
+        .build(context);
     let app = match app {
         Ok(app) => app,
         Err(e) => {
@@ -416,17 +466,18 @@ mod tests {
     fn data_dir_is_never_relative() {
         let root = if cfg!(windows) { "C:\\data" } else { "/data" };
         let all = |_: &str| Some(OsString::from(root));
-        let dir = data_dir_from(all).unwrap();
+        let dir = data_dir_from(IDENTIFIER, all).unwrap();
         assert!(dir.starts_with(root) && dir.ends_with(IDENTIFIER));
-        assert_eq!(data_dir_from(|_| None), None);
-        assert_eq!(data_dir_from(|_| Some(OsString::new())), None);
-        assert_eq!(data_dir_from(|_| Some("data".into())), None);
+        let none = |var: fn(&str) -> Option<OsString>| data_dir_from(IDENTIFIER, var).is_none();
+        assert!(none(|_| None));
+        assert!(none(|_| Some(OsString::new())));
+        assert!(none(|_| Some("data".into())));
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn a_relative_xdg_data_home_is_ignored() {
-        let dir = data_dir_from(|name| match name {
+        let dir = data_dir_from(IDENTIFIER, |name| match name {
             "XDG_DATA_HOME" => Some("data".into()),
             _ => Some("/home/me".into()),
         });
