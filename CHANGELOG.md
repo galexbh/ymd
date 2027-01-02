@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.27.0] - 2027-01-02
+
 ### Novedades
 
 - **Karaoke**: **Reducir ruido** quita de tu micrófono el ventilador y otros ruidos que no paran, también para quienes te oyen en una sala en línea. Viene activado. Si prefieres tu voz tal como entra, desactívalo en **Antes de cantar** o en la sala: ymd lo recuerda para cada micrófono.
@@ -605,7 +607,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/Sakuori/ymd/releases/tag/v0.27.0
 [0.26.0]: https://github.com/Sakuori/ymd/releases/tag/v0.26.0
 [0.25.0]: https://github.com/Sakuori/ymd/releases/tag/v0.25.0
 [0.24.0]: https://github.com/Sakuori/ymd/releases/tag/v0.24.0
