@@ -446,12 +446,17 @@ impl Karaoke {
     /// Tries a microphone, and closes what there was: a song, or another microphone. While nobody
     /// can see the window it opens none, and says that it is over.
     pub async fn check(self: &Arc<Self>, request: SoundCheckRequest) -> CmdResult<SoundCheck> {
-        let SoundCheckRequest { kind, microphone } = request;
+        let SoundCheckRequest {
+            kind,
+            microphone,
+            clean,
+        } = request;
         is_device(microphone.as_deref())?;
         let exe = self.program().await?;
-        let opened = self.stage.open_trial(kind, microphone.clone());
+        let opened = self.stage.open_trial(kind, microphone.clone(), clean);
         let Opened {
             state,
+            clean,
             gone,
             orders,
         } = match opened.ok_or_else(closing)? {
@@ -462,6 +467,7 @@ impl Karaoke {
             exe,
             kind,
             microphone,
+            clean,
             limits: self.patience.sing,
             #[cfg(feature = "test-support")]
             pretend: self.env.pretend(),
@@ -556,6 +562,7 @@ impl Karaoke {
             .open((item_id, folder), changes, singer, after, out);
         let Opened {
             state,
+            clean,
             gone,
             orders,
         } = opened.ok_or_else(closing)?;
@@ -568,6 +575,7 @@ impl Karaoke {
             voice,
             microphone,
             delay,
+            clean,
             key,
             share,
             limits: self.patience.sing,
@@ -603,12 +611,13 @@ impl Karaoke {
     fn singer(&self, turn: SingTurn, lyrics: Lyrics, folder: &Path) -> CmdResult<Singer> {
         let melody = library::melody(folder)?;
         let asked = melody.asked(&lyrics.lines, lyrics.marks);
-        let usual = self.stage.usual(turn.microphone.as_deref());
+        let usual = self.stage.usual(turn.microphone.as_deref(), turn.clean);
         let score = Score::new(&asked, melody.moments, turn.difficulty, usual);
         let name = name_of(&turn.name);
         let delay = turn.delay.clamp(*talk::DELAYS.start(), *talk::DELAYS.end());
+        let (difficulty, clean) = (turn.difficulty, turn.clean);
         let lines = lyrics.lines;
-        Ok(Singer::new(name, turn.difficulty, score, delay, lines))
+        Ok(Singer::new(name, difficulty, score, delay, clean, lines))
     }
 
     /// A song is over: its mark is kept, if nobody did as much, and the window is told.

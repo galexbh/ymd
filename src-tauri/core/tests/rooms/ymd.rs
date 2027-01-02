@@ -541,11 +541,17 @@ impl Ymd {
 
     /// Opens the song of its turn, in pause.
     pub async fn begins(&self) -> CmdResult<SingState> {
+        self.begins_with(true).await
+    }
+
+    /// The same, with the noise taken out of their voice or with it.
+    pub async fn begins_with(&self, clean: bool) -> CmdResult<SingState> {
         let request = RoomSingRequest {
             music: 0.8,
             voice: 0.0,
             microphone: None,
             delay: 0,
+            clean,
         };
         self.rooms.sing(request).await
     }

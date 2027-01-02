@@ -2,6 +2,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../../ipc/commands";
+import type { SoundCheckRequest } from "../../../../ipc/types";
 import { useDeps } from "../../../../store/deps";
 import { useNav } from "../../../../store/nav";
 import { useRooms } from "../../../../store/rooms";
@@ -714,7 +715,7 @@ describe("the own microphone", () => {
     expect(asked("room_listen")).toEqual([{ listens: true }]);
     expect(names()).toEqual(["Ana", "Sam", "Luis"]);
     expect(none("Probar")).toBe(true);
-    expect(screen.queryByRole("switch", { name: /^Que no me oigan/ })).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
     fireEvent.change(list, { target: { value: "" } });
     await wait();
     expect(asked("room_listen").slice(-1)[0]).toEqual({ listens: false });
@@ -730,6 +731,31 @@ describe("the own microphone", () => {
     expect(be.snapshot().rooms.room?.muted).toBe(true);
   });
 
+  it("is heard without its noise, which is the choice of before singing", async () => {
+    const { be } = await enterRoom();
+    const noise = () => screen.getByRole("switch", { name: /^Reducir ruido/ });
+    const checks = () =>
+      be.calls
+        .filter((one) => one.cmd === "karaoke_check")
+        .map((one) => (one.args!.request as SoundCheckRequest).clean);
+    expect(noise()).toBeChecked();
+    press("Probar");
+    await wait(500);
+    fireEvent.click(noise());
+    await wait(500);
+    expect(noise()).not.toBeChecked();
+    expect(checks()).toEqual([true, false]);
+    expect(level()).toBeVisible();
+    expect(useSinging.getState().noisy).toEqual(["mic:headset"]);
+    fireEvent.change(screen.getByRole("combobox", { name: "Micrófono" }), {
+      target: { value: "mic:laptop" },
+    });
+    await wait();
+    expect(noise()).toBeChecked();
+    // Nobody else hears of it.
+    expect(JSON.stringify(be.snapshot().rooms.room)).not.toContain("clean");
+  });
+
   it("only listens where there is none", async () => {
     const { asked } = await enterRoom({
       before: (be) => be.karaoke.setDevices({ microphones: [] }),
@@ -737,6 +763,7 @@ describe("the own microphone", () => {
     await wait();
     expect(asked("room_listen")).toEqual([{ listens: true }]);
     expect(button("Buscar otra vez")).toBeEnabled();
+    expect(screen.queryByRole("switch")).toBeNull();
   });
 });
 

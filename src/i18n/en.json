@@ -1138,6 +1138,8 @@
       "say": "Sing a little: the bar moves when it hears you.",
       "heard": "It hears you well.",
       "closed": "The microphone was closed.",
+      "clean": "Reduce noise",
+      "cleanHint": "Takes out the fan and other noises that never stop.",
       "absent": "There is no microphone connected. You can sing without points.",
       "retry": "Try again",
       "voice": "Original voice",

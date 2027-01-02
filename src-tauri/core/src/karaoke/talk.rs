@@ -49,6 +49,15 @@ pub fn is_device(id: &str) -> bool {
     !id.is_empty() && id.chars().take(DEVICE_CHARS + 1).count() <= DEVICE_CHARS && !has_control(id)
 }
 
+/// How something that is on or off is said in an argument.
+pub fn on_or_off(on: bool) -> &'static str {
+    if on {
+        "1"
+    } else {
+        "0"
+    }
+}
+
 pub fn has_control(text: &str) -> bool {
     text.contains(char::is_control)
 }

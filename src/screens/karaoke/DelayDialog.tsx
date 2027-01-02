@@ -27,7 +27,7 @@ export function DelayDialog({
     setError(why);
   };
   useSoundCheck(
-    { kind: "delay", microphone, on: working, attempt },
+    { kind: "delay", microphone, clean: false, on: working, attempt },
     {
       hear: (check) => {
         setProgress(check.progress);

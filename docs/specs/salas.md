@@ -324,7 +324,7 @@ pub struct Room {
     pub unheard: bool,               // canta, y desde hace unos segundos no llega nada del servidor
 }
 pub struct RoomSheet { pub ms: u64, pub marks: LyricsMarks, pub lines: Vec<LyricLine>, pub notes: Vec<KaraokeNote> }
-pub struct RoomSingRequest { pub music: f64, pub voice: f64, pub microphone: Option<String>, pub delay: i32 }
+pub struct RoomSingRequest { pub music: f64, pub voice: f64, pub microphone: Option<String>, pub delay: i32, pub clean: bool }
 ```
 
 | Comando                                                              | Qué hace                                                                                                                                                                                                                                                               |

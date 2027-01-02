@@ -403,6 +403,41 @@ test("with only the keyboard: inviting, letting in, the order, the song and begi
   await expect(page.getByRole("group", { name: "¿Cerrar la sala?" })).toBeVisible();
 });
 
+test("the noise of the own microphone is chosen with the keyboard, next to who hears it", async ({
+  page,
+  app,
+}) => {
+  await page.setViewportSize({ width: 880, height: 560 });
+  await room(page, app);
+  const noise = page.getByRole("switch", { name: /^Reducir ruido/ });
+  const mute = page.getByRole("switch", { name: /^Que no me oigan/ });
+  await expect(noise).toBeChecked();
+  const [left, right] = [(await noise.boundingBox())!, (await mute.boundingBox())!];
+  expect(Math.abs(left.y - right.y)).toBeLessThanOrEqual(1);
+  expect(left.x + left.width).toBeLessThan(right.x);
+  await button(page, "Probar").focus();
+  await page.keyboard.press("Enter");
+  const level = page.getByRole("meter", { name: "Qué tan fuerte te oye" });
+  await expect(level).toBeVisible();
+  const clean = () => mock(page, (be) => be.snapshot().karaoke.clean);
+  await expect.poll(clean).toBe(true);
+  await fits(page);
+  await noise.focus();
+  await page.keyboard.press("Space");
+  await expect(noise).not.toBeChecked();
+  await expect(noise).toBeFocused();
+  await expect.poll(clean).toBe(false);
+  await expect(level).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(mute).toBeFocused();
+  // Whoever only listens has nothing to choose.
+  await page
+    .getByRole("combobox", { name: "Micrófono" })
+    .selectOption({ label: "Sin micrófono, solo escucho" });
+  await expect(page.getByRole("switch")).toHaveCount(0);
+  await fits(page);
+});
+
 test("what others wrote does not push anything out", async ({ page, app }) => {
   await page.setViewportSize({ width: 880, height: 560 });
   await room(page, app, { host: false });

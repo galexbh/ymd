@@ -16,7 +16,7 @@ import type {
 import { useCharacters } from "../../../store/characters";
 import { useKaraoke } from "../../../store/karaoke";
 import { restedIn, sungIn, useRoomStage } from "../../../store/roomStage";
-import { delayOf, lagOf, microphoneOf, useSinging } from "../../../store/singing";
+import { delayOf, isClean, lagOf, microphoneOf, useSinging } from "../../../store/singing";
 import { Icon, cx } from "../../../ui";
 import { NotesBoard } from "../NotesBoard";
 import { Head, Level, Lyrics, Sync, Volume, WholeScreen } from "../parts";
@@ -66,7 +66,13 @@ interface Song {
 /** How the own turn is sung, with what was chosen last. */
 function ownTurn(name: string, difficulty: SingDifficulty): SingTurn {
   const st = useSinging.getState();
-  return { name, difficulty, microphone: microphoneOf(st), delay: delayOf(st) };
+  return {
+    name,
+    difficulty,
+    microphone: microphoneOf(st),
+    delay: delayOf(st),
+    clean: isClean(st),
+  };
 }
 
 export function Performance({

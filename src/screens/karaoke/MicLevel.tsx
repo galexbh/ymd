@@ -11,10 +11,13 @@ type State = "opening" | "open" | "heard" | "closed" | CommandError | JobError;
  * so it is drawn on the page and not through React. */
 export function MicLevel({
   microphone,
+  clean,
   on,
   onRetry,
 }: {
   microphone: string | null;
+  /** without its noise, as it is going to be heard in the song */
+  clean: boolean;
   on: boolean;
   /** the button that was pressed is going away */
   onRetry: () => void;
@@ -28,7 +31,7 @@ export function MicLevel({
     meter.current?.setAttribute("aria-valuenow", String(Math.round(level * 100)));
   };
   useSoundCheck(
-    { kind: "level", microphone, on, attempt },
+    { kind: "level", microphone, clean, on, attempt },
     {
       hear: ({ phase, level, heard, error }) => {
         draw(level);

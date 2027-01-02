@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../../ipc/commands";
-import { isDeaf, microphoneOf, useSinging } from "../../../store/singing";
+import { isClean, isDeaf, microphoneOf, useSinging } from "../../../store/singing";
 import { Button, Icon, Select, Switch } from "../../../ui";
 import { MicLevel } from "../MicLevel";
+import { NoiseSwitch } from "../NoiseSwitch";
 import s from "./room.module.css";
 
 /** What the list says for these two; no device has such an id. */
@@ -13,8 +14,8 @@ const LISTENS = "-";
 /** It is open only to try it: whoever forgets it does not leave it so. */
 const TRY_MS = 20_000;
 
-/** The own microphone, which is the one of **Antes de cantar**, and whether the others hear it.
- * Without one there is only listening. */
+/** The own microphone, which is the one of **Antes de cantar**, with or without its noise, and whether
+ * the others hear it. Without one there is only listening. */
 export function MyVoice({
   listens,
   muted,
@@ -80,7 +81,12 @@ export function MyVoice({
       />
       {tries && (
         <div className={s.trying}>
-          <MicLevel microphone={microphoneOf(singing)} on onRetry={settle} />
+          <MicLevel
+            microphone={microphoneOf(singing)}
+            clean={isClean(singing)}
+            on
+            onRetry={settle}
+          />
         </div>
       )}
       {deaf ? (
@@ -95,13 +101,15 @@ export function MyVoice({
         )
       )}
       {!listens && (
-        <Switch
-          className={s.mute}
-          checked={muted}
-          onChange={onMute}
-          label={t("karaoke.room.voice.mute")}
-          description={t("karaoke.room.voice.muteHint")}
-        />
+        <div className={s.switches}>
+          {!deaf && <NoiseSwitch />}
+          <Switch
+            checked={muted}
+            onChange={onMute}
+            label={t("karaoke.room.voice.mute")}
+            description={t("karaoke.room.voice.muteHint")}
+          />
+        </div>
       )}
     </div>
   );

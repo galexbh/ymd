@@ -90,6 +90,32 @@ describe("the points", () => {
     expect(sung().map((one) => one.after)).toEqual([null, runId]);
   });
 
+  it("are of a voice that is heard as when it began, also after a long pause", async () => {
+    const { be, sung } = await sing(["Ana", "Luis"]);
+    const clean = () => sung().map((one) => one.turn!.clean);
+    await wait(3000);
+    fireEvent.click(screen.getByTestId("sing-pause"));
+    await wait(50);
+    act(() => useSinging.getState().setClean(false));
+    // A short one: it is the same program.
+    press("Seguir");
+    await wait(OPENS);
+    expect(clean()).toEqual([true]);
+    fireEvent.click(screen.getByTestId("sing-pause"));
+    await wait(31_000);
+    press("Seguir");
+    await wait(OPENS);
+    expect(phase()).toBe("playing");
+    expect(clean()).toEqual([true, true]);
+    expect(be.snapshot().karaoke.clean).toBe(true);
+    // It counts from the next turn.
+    await toTheEnd(be);
+    press("Empezar");
+    await wait(OPENS);
+    expect(clean()).toEqual([true, true, false]);
+    expect(be.snapshot().karaoke.clean).toBe(false);
+  });
+
   it("the arrows also move what the microphone hears", async () => {
     const { orders } = await sing(["Ana"]);
     press("Atrasar la letra");

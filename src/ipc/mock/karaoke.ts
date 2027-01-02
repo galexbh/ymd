@@ -168,6 +168,9 @@ export class MockKaraoke {
   private late: number | null = 137;
   /** The key that the song that is open sounds in. */
   private sounds = 0;
+  /** Whether the noise is taken out of what the microphone hears, for the song that is open or the
+   * microphone that is being tried. */
+  private clean = false;
   private noKey: ErrorCode | null = null;
   private lastOrder = 0;
   private ticking: TimerId | null = null;
@@ -261,8 +264,8 @@ export class MockKaraoke {
   }
 
   snapshot() {
-    const { runs: preps, sing, check, sounds } = this;
-    return copy({ songs: this.list(), preps, sing, check, sounds });
+    const { runs: preps, sing, check, sounds, clean } = this;
+    return copy({ songs: this.list(), preps, sing, check, sounds, clean });
   }
 
   // ───────────── the turn ─────────────
@@ -332,9 +335,16 @@ export class MockKaraoke {
   hear(itemId: number, sings: SingVerdict[]): string | null {
     if (this.check || (this.isPlaying && !this.sing!.remote)) return null;
     this.clear();
-    const turn = { name: "", difficulty: "normal", microphone: null, delay: 0 } as const;
+    const turn = {
+      name: "",
+      difficulty: "normal",
+      microphone: null,
+      delay: 0,
+      clean: false,
+    } as const;
     this.turn = { ...turn, ...FRESH, sings, shared: true };
     this.sounds = 0;
+    this.clean = false;
     this.sing = { ...this.fresh(itemId), remote: true };
     this.host.emit(EVT_KARAOKE_SING, copy(this.sing));
     return this.sing.runId;
@@ -705,6 +715,8 @@ export class MockKaraoke {
     this.left = null;
     this.turn = turn;
     this.sounds = turn?.shared ? 0 : this.find(itemId).song.key;
+    // One that goes on has the turn that it began with.
+    this.clean = !!turn?.clean;
     this.sing = { ...this.fresh(itemId), score: turn && NOTHING, ...from };
     const { runId } = this.sing;
     this.lastOrder = this.host.clock.now();
@@ -885,13 +897,14 @@ export class MockKaraoke {
 
   // ───────────── trying a microphone ─────────────
 
-  private tryOut({ kind }: SoundCheckRequest): SoundCheck {
+  private tryOut({ kind, clean }: SoundCheckRequest): SoundCheck {
     this.endCheck();
     this.clear();
     // The turn of a room keeps its place: a microphone is tried right before it.
     if (!this.left?.turn?.shared) this.left = null;
     if (this.isPlaying) this.setSing({ phase: "ended", why: null, microphone: false });
     this.sing = null;
+    this.clean = clean && kind === "level";
     const runId = `check-${this.nextRun++}`;
     this.lastOrder = this.host.clock.now();
     const first: SoundCheck = {

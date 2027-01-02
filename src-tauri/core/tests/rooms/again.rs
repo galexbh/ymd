@@ -225,7 +225,8 @@ fn first(all: &[&Ymd]) -> Vec<Turn> {
 impl Ymd {
     /// Sings some of the song, and leaves it in pause until its program closes. Gives how it was.
     async fn rests(&self) -> SingState {
-        self.does("sing", "performs 500 300");
+        let argv = self.path("argv");
+        self.does("sing", &format!("argv {argv}\nperforms 500 300"));
         let song = self.sings().await;
         let own = |state: &SingState| state.run_id == song.run_id;
         let points = |state: &SingState| state.score.as_ref().is_some_and(|s| s.points > 0);
@@ -278,6 +279,50 @@ async fn a_long_pause_does_not_lose_the_turn() {
         ana.sees(ends).await.score.map(|score| score.points),
         Some(points)
     );
+}
+
+/// A turn that waits goes on as it began, whatever is chosen meanwhile, and the next
+/// one is as it was chosen last. Whoever hears it has nothing to choose.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_turn_goes_on_with_its_noise_or_without_it() {
+    let server = Server::new().await;
+    let (ana, beto) = (Ymd::new("Ana", &server), Ymd::new("Beto", &server));
+    let item = ana.has(1, 0);
+    beto.has(1, 0);
+    let all = [&ana, &beto];
+    together(&all).await;
+    chooses(&all, item).await;
+    let noting = |who: &Ymd, does: &str| format!("argv {}\n{does}", who.path("argv"));
+    ana.does("hear", &noting(&ana, "follows"));
+    plays(&all, &[1, 1]).await;
+    let closed = beto.rests().await;
+    beto.does("sing", &noting(&beto, "performs 500"));
+    let song = beto.begins_with(false).await.unwrap();
+    assert_eq!(song.ms, closed.ms);
+    beto.sung(&song, SingPhase::Paused).await;
+    beto.order(&song, SingOrder::Play { microphone: true });
+    beto.sung(&song, SingPhase::Playing).await;
+    // The same when it is the connection that was lost.
+    server.cut(1).await;
+    beto.sung(&song, SingPhase::Ended).await;
+    beto.is_in().await;
+    beto.does("sing", &noting(&beto, "performs 4000"));
+    let song = beto.begins_with(false).await.unwrap();
+    assert!(song.ms >= closed.ms);
+    beto.sung(&song, SingPhase::Paused).await;
+    beto.order(&song, SingOrder::Play { microphone: true });
+    beto.sung(&song, SingPhase::Ended).await;
+    done(&all, 0, Turn::Done).await;
+    let song = beto.begins_with(false).await.unwrap();
+    beto.sung(&song, SingPhase::Paused).await;
+    let argv = |who: &Ymd| std::fs::read_to_string(who.path("argv")).unwrap();
+    let all = argv(&beto);
+    let clean = all.lines().map(|argv| {
+        let argv: Vec<String> = serde_json::from_str(argv).unwrap();
+        argv[argv.iter().position(|arg| arg == "--clean").unwrap() + 1].clone()
+    });
+    assert_eq!(clean.collect::<Vec<_>>(), ["1", "1", "1", "0"]);
+    assert!(!argv(&ana).contains("--clean"));
 }
 
 /// Nobody waits for ever for who does not come back, and what is no longer their turn does not go on.
@@ -384,6 +429,7 @@ async fn to_try_a_microphone_does_not_lose_the_place() {
     let microphone = SoundCheckRequest {
         kind: SoundCheckKind::Level,
         microphone: Some("usb".into()),
+        clean: true,
     };
     beto.karaoke.check(microphone).await.unwrap();
     let song = beto.sings().await;

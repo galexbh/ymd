@@ -4,6 +4,14 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Novedades
+
+- **Karaoke**: **Reducir ruido** quita de tu micrófono el ventilador y otros ruidos que no paran, también para quienes te oyen en una sala en línea. Viene activado. Si prefieres tu voz tal como entra, desactívalo en **Antes de cantar** o en la sala: ymd lo recuerda para cada micrófono.
+
+### Cambios
+
+- **Karaoke** necesita su versión 0.5.0: al abrirlo, pulsa **Actualizar**. Tus canciones se quedan como están.
+
 ## [0.26.0] - 2027-01-01
 
 ### Novedades

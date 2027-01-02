@@ -319,6 +319,7 @@ async fn the_voice_stops_at_once() {
     let microphone = SoundCheckRequest {
         kind: SoundCheckKind::Level,
         microphone: None,
+        clean: true,
     };
     let check = beto.karaoke.check(microphone).await.unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -400,6 +401,7 @@ async fn only_the_host_gives_orders() {
         voice: 0.0,
         microphone: None,
         delay: 0,
+        clean: true,
     };
     assert!(beto.rooms.sing(request).await.is_err());
     assert!(ana.room() == before);
@@ -443,6 +445,7 @@ async fn another_version_is_not_played() {
         voice: 0.0,
         microphone: None,
         delay: 0,
+        clean: true,
     };
     assert!(beto.rooms.sing(request).await.is_err());
     // With the same one they can: it is their turn.
@@ -693,6 +696,7 @@ async fn what_is_opened_here_goes_before_who_sings() {
     let microphone = SoundCheckRequest {
         kind: SoundCheckKind::Level,
         microphone: None,
+        clean: true,
     };
     let check = ana.karaoke.check(microphone).await.unwrap();
     ana.sung(&heard, SingPhase::Ended).await;

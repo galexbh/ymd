@@ -1765,6 +1765,9 @@ pub struct SoundCheckRequest {
     pub kind: SoundCheckKind,
     /// [`SoundDevice::id`]. `None` for the one that the system uses.
     pub microphone: Option<String>,
+    /// Whether the noise that never stops is taken out of what it hears. A delay is always measured
+    /// with the sound as it comes.
+    pub clean: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1806,6 +1809,8 @@ pub struct SingTurn {
     pub microphone: Option<String>,
     /// How much later than the program believes a voice comes, in milliseconds.
     pub delay: i32,
+    /// [`SoundCheckRequest::clean`]. A song that goes on after a long pause keeps what it began with.
+    pub clean: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2156,6 +2161,8 @@ pub struct RoomSingRequest {
     pub microphone: Option<String>,
     /// [`SingTurn::delay`].
     pub delay: i32,
+    /// [`SingTurn::clean`].
+    pub clean: bool,
 }
 
 // ───────────────────────────── Telegram ─────────────────────────────

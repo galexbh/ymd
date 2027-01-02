@@ -122,6 +122,10 @@
   font-weight: var(--weight-regular);
   font-variant-numeric: tabular-nums;
 }
+.noise {
+  justify-self: start;
+  margin-top: var(--space-2);
+}
 .hint {
   color: var(--text-muted);
   font-size: var(--text-sm);

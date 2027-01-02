@@ -29,10 +29,10 @@ export class RoomPlayer extends Singer {
   }
 
   protected async ask(turn: SingTurn | null): Promise<SingState> {
-    const { microphone = null, delay = 0 } = turn ?? {};
+    const { microphone = null, delay = 0, clean = true } = turn ?? {};
     this.asking = true;
     try {
-      return await api.roomSing({ ...this.volume, microphone, delay });
+      return await api.roomSing({ ...this.volume, microphone, delay, clean });
     } finally {
       this.asking = false;
     }

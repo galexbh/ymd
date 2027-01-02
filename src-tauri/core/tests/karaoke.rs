@@ -429,8 +429,15 @@ impl Harness {
     }
 
     async fn check(&self, kind: SoundCheckKind) -> SoundCheck {
-        let microphone = Some("usb".into());
-        let request = SoundCheckRequest { kind, microphone };
+        self.check_with(kind, true).await
+    }
+
+    async fn check_with(&self, kind: SoundCheckKind, clean: bool) -> SoundCheck {
+        let request = SoundCheckRequest {
+            kind,
+            microphone: Some("usb".into()),
+            clean,
+        };
         self.karaoke.check(request).await.unwrap()
     }
 
@@ -610,6 +617,7 @@ fn turn(item_id: i64, name: &str) -> SingRequest {
         difficulty: SingDifficulty::Normal,
         microphone: Some("usb".into()),
         delay: 0,
+        clean: true,
     };
     SingRequest {
         turn: Some(turn),
@@ -2346,6 +2354,101 @@ async fn a_long_pause_keeps_the_points() {
     assert_eq!(again(without).await, (12_500, None));
 }
 
+/// Whoever sings or tries their microphone says whether the noise is taken out of it, and ymd always
+/// passes it on. A delay is measured with the sound as it comes, whatever they say.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_noise_is_taken_out_if_it_is_asked_for() {
+    let h = harness();
+    let item = h.ready("a.mp3").await;
+    let argv = h.path("argv");
+    for does in ["sing", "listen"] {
+        h.does(does, &format!("argv {argv}\n{OPENS}\norders"));
+    }
+    h.does("delay", &format!("argv {argv}\n{OPENS}\norders"));
+    for clean in [true, false] {
+        let mut ask = turn(item, "Ana");
+        ask.turn.as_mut().unwrap().clean = clean;
+        let song = h.karaoke.sing(ask).await.unwrap();
+        h.sings(&song, SingPhase::Paused).await;
+        for kind in [SoundCheckKind::Level, SoundCheckKind::Delay] {
+            let check = h.check_with(kind, clean).await;
+            h.checked(&check, SoundCheckPhase::Running).await;
+        }
+    }
+    // Without a microphone there is nothing to take it out of.
+    let song = h.sing(item).await;
+    h.sings(&song, SingPhase::Paused).await;
+    let told = h.lines("argv").into_iter().map(|argv| {
+        let argv: Vec<String> = serde_json::from_str(&argv).unwrap();
+        let given = argv.iter().any(|arg| arg == "--clean");
+        let clean = given.then(|| after(&argv, "--clean").to_owned());
+        (argv[0].clone(), clean)
+    });
+    let told: Vec<_> = told.collect();
+    let told: Vec<_> = told
+        .iter()
+        .map(|(does, clean)| (does.as_str(), clean.as_deref()))
+        .collect();
+    let expected = [
+        ("sing", Some("1")),
+        ("listen", Some("1")),
+        ("delay", None),
+        ("sing", Some("0")),
+        ("listen", Some("0")),
+        ("delay", None),
+        ("sing", Some("0")),
+    ];
+    assert_eq!(told, expected);
+}
+
+/// A song in pause goes on as it began, also once its program was closed: the points are of a voice
+/// that was heard in one way. What was chosen meanwhile is for the next one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_long_pause_keeps_the_noise_as_it_was() {
+    let h = harness();
+    let item = h.ready("a.mp3").await;
+    let argv = format!("argv {}", h.path("argv"));
+    let halfway = position(12_500);
+    let left = [
+        FIRST,
+        &halfway,
+        r#"{"type":"paused","ms":12500,"why":"silence"}"#,
+        r#"{"type":"error","kind":"silence"}"#,
+    ];
+    let left = format!("{argv}\n{}", sings(&left));
+    let sing = async |clean: bool, after: Option<JobId>| {
+        let mut ask = turn(item, "Ana");
+        ask.turn.as_mut().unwrap().clean = clean;
+        ask.after = after;
+        h.karaoke.sing(ask).await.unwrap()
+    };
+    for began in [true, false] {
+        h.does("sing", &left);
+        let song = sing(began, None).await;
+        h.sings(&song, SingPhase::Paused).await;
+        h.order(&song, SING);
+        let ended = h.sings(&song, SingPhase::Ended).await;
+        h.is_free().await;
+        let points = |state: &SingState| state.score.as_ref().unwrap().points;
+        assert!(points(&ended) > 4000, "{ended:?}");
+
+        h.does("sing", &format!("{argv}\n{OPENS}\norders"));
+        let song = sing(!began, Some(ended.run_id)).await;
+        assert_eq!((song.ms, points(&song)), (12_500, points(&ended)));
+        h.sings(&song, SingPhase::Paused).await;
+        let song = sing(!began, None).await;
+        h.sings(&song, SingPhase::Paused).await;
+        let told = h.lines("argv").split_off(h.lines("argv").len() - 3);
+        let clean = told.iter().map(|argv| {
+            let argv: Vec<String> = serde_json::from_str(argv).unwrap();
+            after(&argv, "--clean") == "1"
+        });
+        assert_eq!(clean.collect::<Vec<_>>(), [began, began, !began]);
+        h.order(&song, SingOrder::Stop);
+        h.is_free().await;
+    }
+}
+
 /// F7: the best mark of a song is kept once it is sung whole, and goes with it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_best_mark_stays_with_its_song() {
@@ -2663,6 +2766,7 @@ async fn nothing_of_who_sings_is_logged() {
         let request = SoundCheckRequest {
             kind: SoundCheckKind::Level,
             microphone: microphone.clone(),
+            clean: true,
         };
         let check = h.karaoke.check(request).await.unwrap();
         let phase = match end {
@@ -2720,7 +2824,16 @@ async fn a_microphone_is_tried_before_singing() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     let argv: Vec<String> = serde_json::from_str(&h.lines("argv")[0]).unwrap();
-    assert_eq!(argv, ["listen", "--protocol", "1", "--microphone", "usb"]);
+    let expected = [
+        "listen",
+        "--protocol",
+        "1",
+        "--microphone",
+        "usb",
+        "--clean",
+        "1",
+    ];
+    assert_eq!(argv, expected);
     // It only knows how to go on and how to end.
     let order = |order| h.karaoke.order(&check.run_id, order).unwrap();
     let others = [SING, SingOrder::Pause, SingOrder::Delay { ms: 0 }];
@@ -2770,6 +2883,7 @@ async fn a_microphone_is_tried_before_singing() {
     let odd = SoundCheckRequest {
         kind: SoundCheckKind::Level,
         microphone: Some("a\nb".into()),
+        clean: true,
     };
     let odd = h.karaoke.check(odd).await.unwrap_err();
     assert_eq!(odd.code, MicrophoneFailed);
@@ -2777,6 +2891,7 @@ async fn a_microphone_is_tried_before_singing() {
     let missing = SoundCheckRequest {
         kind: SoundCheckKind::Level,
         microphone: None,
+        clean: true,
     };
     let missing = h.karaoke.check(missing).await.unwrap_err();
     assert_eq!(missing.code, ErrorCode::KaraokeMissing);
@@ -2794,8 +2909,10 @@ async fn who_sings_quietly_has_points_too() {
         &format!("{OPENS}\n{}\norders", [quiet[1].as_str(); 2].join("\n")),
     );
     // The points, and whether any of the voices of that song was worth something.
-    let sing = async || {
-        let song = h.karaoke.sing(turn(item, "Ana")).await.unwrap();
+    let sing = async |clean: bool| {
+        let mut ask = turn(item, "Ana");
+        ask.turn.as_mut().unwrap().clean = clean;
+        let song = h.karaoke.sing(ask).await.unwrap();
         h.sings(&song, SingPhase::Paused).await;
         h.order(&song, SING);
         let points = h.sings(&song, SingPhase::Ended).await.score.unwrap().points;
@@ -2803,7 +2920,7 @@ async fn who_sings_quietly_has_points_too() {
         let mut its = voices.filter(|voice| voice.run_id == song.run_id);
         (points, its.any(|voice| voice.heard))
     };
-    assert_eq!(sing().await, (0, false));
+    assert_eq!(sing(true).await, (0, false));
     let check = h.check(SoundCheckKind::Level).await;
     let started = Instant::now();
     while h.checks(&check).len() < 100 {
@@ -2812,7 +2929,10 @@ async fn who_sings_quietly_has_points_too() {
     }
     let heard: Vec<_> = h.checks(&check).iter().map(|told| told.heard).collect();
     assert_eq!((heard.first(), heard.last()), (Some(&false), Some(&true)));
-    assert_eq!(sing().await, (10_000, true));
+    assert_eq!(sing(true).await, (10_000, true));
+    // They are another one with the noise, and nobody knows yet how loud.
+    assert_eq!(sing(false).await, (0, false));
+    assert_eq!(sing(true).await, (10_000, true));
 }
 
 /// S1: whatever is opened, what there was is closed first, and none is open where nobody sees it.
@@ -2878,6 +2998,7 @@ async fn there_is_one_microphone_at_a_time() {
     let request = SoundCheckRequest {
         kind: SoundCheckKind::Level,
         microphone: None,
+        clean: true,
     };
     assert!(h.karaoke.check(request).await.is_err());
 }

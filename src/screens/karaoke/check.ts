@@ -4,13 +4,12 @@
 import { useEffect, useEffectEvent } from "react";
 import { api, toCommandError } from "../../ipc/commands";
 import { events } from "../../ipc/events";
-import type { CommandError, SoundCheck, SoundCheckKind } from "../../ipc/types";
+import type { CommandError, SoundCheck, SoundCheckRequest } from "../../ipc/types";
 import { ALIVE_MS } from "./singer";
 
 /** Opens one, and tells how it goes. Returns what closes it. */
 function tryOut(
-  kind: SoundCheckKind,
-  microphone: string | null,
+  request: SoundCheckRequest,
   hear: (check: SoundCheck) => void,
   fail: (error: CommandError) => void,
 ): () => void {
@@ -35,7 +34,7 @@ function tryOut(
     try {
       deaf = await events.onKaraokeCheck(receive);
       if (gone) return deaf();
-      const check = await api.karaokeCheck({ kind, microphone });
+      const check = await api.karaokeCheck(request);
       if (gone) return stop(check.runId);
       runId = check.runId;
       receive(early.get(runId) ?? check);
@@ -59,17 +58,7 @@ function tryOut(
  * by itself: nobody expects tones.
  */
 export function useSoundCheck(
-  {
-    kind,
-    microphone,
-    on,
-    attempt,
-  }: {
-    kind: SoundCheckKind;
-    microphone: string | null;
-    on: boolean;
-    attempt: number;
-  },
+  { kind, microphone, clean, on, attempt }: SoundCheckRequest & { on: boolean; attempt: number },
   tell: {
     hear: (check: SoundCheck) => void;
     fail: (error: CommandError) => void;
@@ -85,8 +74,7 @@ export function useSoundCheck(
     const follow = () => {
       if (!document.hidden) {
         close ??= tryOut(
-          kind,
-          microphone,
+          { kind, microphone, clean },
           (check) => hear(check),
           (error) => fail(error),
         );
@@ -102,5 +90,5 @@ export function useSoundCheck(
       document.removeEventListener("visibilitychange", follow);
       close?.();
     };
-  }, [kind, microphone, on, attempt]);
+  }, [kind, microphone, clean, on, attempt]);
 }

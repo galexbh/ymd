@@ -58,7 +58,7 @@ interface Mock {
   dragFiles: (over?: boolean) => void;
   dropFiles: (files: OwnFile[]) => void;
   snapshot: () => {
-    karaoke: { sing: { runId: string } };
+    karaoke: { sing: { runId: string }; clean: boolean };
     rooms: { room: { people: { id: number; name: string }[] } };
   };
   karaoke: {

@@ -1138,6 +1138,8 @@
       "say": "Canta un poco: la barra se mueve cuando te oye.",
       "heard": "Te oye bien.",
       "closed": "El micrófono se cerró.",
+      "clean": "Reducir ruido",
+      "cleanHint": "Quita el ventilador y otros ruidos que no paran.",
       "absent": "No hay ningún micrófono conectado. Puedes cantar sin puntos.",
       "retry": "Intentar otra vez",
       "voice": "Voz original",

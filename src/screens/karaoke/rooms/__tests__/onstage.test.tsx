@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { calls } from "../../../../app/__tests__/harness";
 import { api } from "../../../../ipc/commands";
 import { ROOM_PEOPLE } from "../../../../ipc/mock/rooms";
-import type { RoomTurn, SingOrder } from "../../../../ipc/types";
+import type { RoomSingRequest, RoomTurn, SingOrder } from "../../../../ipc/types";
 import type { Performer } from "../../../../store/characters";
 import { useKaraoke } from "../../../../store/karaoke";
 import { useNav } from "../../../../store/nav";
@@ -784,6 +784,34 @@ describe("without connection", () => {
     expect(phase()).toBe("playing");
     expect(points()).toBeGreaterThanOrEqual(before);
     expect(room.be.snapshot().karaoke.sing!.ms).toBeGreaterThan(12_000);
+  });
+
+  it("goes on without the noise, or with it, as it began", async () => {
+    const room = await singing();
+    const asked = () =>
+      room.asked("room_sing").map((one) => (one.request as RoomSingRequest).clean);
+    const clean = () => room.be.snapshot().karaoke.clean;
+    await meanwhile(room, /^Lado B/, () =>
+      fireEvent.click(screen.getByRole("switch", { name: /^Reducir ruido/ })),
+    );
+    press("Seguir");
+    await wait(OPENS);
+    expect(phase()).toBe("playing");
+    expect(clean()).toBe(true);
+    // The next turn is as it was chosen last.
+    key("Escape");
+    await wait(100);
+    press("Dejar mi turno");
+    await wait(100);
+    await room.others((rooms) => [rooms.begin(), rooms.finish(), rooms.begin(), rooms.finish()]);
+    await wait(100);
+    press("Otra vez");
+    await wait(300);
+    press("Empezar");
+    await wait(OPENS);
+    expect(phase()).toBe("playing");
+    expect(clean()).toBe(false);
+    expect([asked()[0], asked().slice(-1)[0]]).toEqual([true, false]);
   });
 
   it("begins the own turn again if another song was opened meanwhile", async () => {

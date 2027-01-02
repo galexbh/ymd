@@ -1013,12 +1013,12 @@ export class MockRooms {
     const turn = this.current();
     const mine = people.find((one) => one.id === me)!;
     if (turn?.who !== me || mine.copy.kind !== "ready") throw wrong("it is not their turn");
-    const { microphone, delay } = request;
+    const { microphone, delay, clean } = request;
     this.going = null;
     const { turn: number } = turn;
     const state = await this.host.karaoke.openShared(
       song!.itemId!,
-      { name: mine.name, difficulty, microphone, delay },
+      { name: mine.name, difficulty, microphone, delay, clean },
       (how) => this.sang(number, how),
       this.mine === number,
     );

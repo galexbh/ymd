@@ -137,10 +137,10 @@ LyricLineEdit         text, start
 KaraokeNote           start, end, pitch: number | null
 KaraokePulse          beats: number[] | null, loudness: number[]
 SoundDevices          microphones, outputs: { id, name, default }[]
-SoundCheckRequest     kind: "level" | "delay", microphone
+SoundCheckRequest     kind: "level" | "delay", microphone, clean
 SoundCheck            runId, kind, phase, level, heard, progress, delay, error
 SingRequest           itemId, music, voice, turn: SingTurn | null, after: runId | null
-SingTurn              name, difficulty: "easy" | "normal" | "hard", microphone, delay
+SingTurn              name, difficulty: "easy" | "normal" | "hard", microphone, delay, clean
 SingState             runId, itemId, phase, ms, at, why, microphone, score: SingScore | null, error
 SingScore             points, hits, last: { line, verdict } | null, best, record
 SingVoice             runId, ms, note, level, heard
@@ -193,6 +193,7 @@ app://full-screen                     boolean
 - **`alive` lo dice solo la ventana**, mientras se ve la pantalla de cantar. ymd lo reenvía y nunca lo dice por su cuenta. Sin él, el programa se pausa a los 2 s y se cierra a los 30.
 - **Con la ventana escondida o minimizada no suena nada.** La página puede no enterarse, así que lo dice la ventana de Tauri: el núcleo manda `pause` y no deja pasar ni `play` ni `alive` hasta que se vuelva a ver. Además se mira en cada orden, por si un sistema no avisa.
 - **La letra se puede adelantar o atrasar** hasta 1 s, de 50 en 50 ms. El programa cuenta el retraso que dice la salida de sonido, pero algunos audífonos Bluetooth y mejoradores de sonido no lo dicen entero. Lo recuerda la ventana, por salida de sonido. Mueve lo que se dibuja y, si nadie midió el retraso con ese micrófono, también corrige la voz.
+- **Reducir ruido** (`clean`) quita del micrófono el ruido que no para, como el de un ventilador. Viene activado, y es el mismo en **Antes de cantar** y en una sala. ymd lo dice siempre: `--clean 1` o `--clean 0` en `sing` y en `listen`. La ventana recuerda los micrófonos donde se desactivó, hasta 24; con **El del sistema** cuenta el que el sistema usa en ese momento. Una canción sigue como empezó, también después de una pausa larga: el cambio cuenta desde la siguiente. **Probar retraso** mide siempre el sonido tal como entra, así que `delay` no lo recibe.
 - **El micrófono se abre con `play`** y se cierra con cada pausa. Si falla a mitad de la canción, se pausa: nadie pierde puntos por un cable.
 - La línea siguiente sube 200 ms antes de cantarse, sin quitar la actual hasta la mitad de su última palabra.
 - Cerrar la ventana, salir de ymd o que ymd se corte termina el programa: ya nadie le puede dar órdenes.
@@ -220,7 +221,7 @@ Los cuenta `core/src/karaoke/score.rs`, con la melodía que `ymd-karaoke` sacó 
 
 - **Qué se pide:** cada palabra de la letra. Donde no se sabe cuándo se canta cada una, las notas que hay dentro de la línea.
 - **Lo que se perdona:** hasta 1,25 semitonos en **Fácil**, 1 en **Normal** y 0,5 en **Difícil** cuentan como acierto. A 2,25, 2 y 1,25 ya no cuentan. Entre medias baja poco a poco.
-- **Qué es una voz:** lo que suena cerca del volumen habitual de quien canta. Lo mucho más bajo es la sala, o la música que se cuela de los parlantes. Una voz baja cuenta si ya se la oyó 2 s en **Antes de cantar**, donde no suena música: durante la canción no se distinguiría de los parlantes. El núcleo dice en cada voz y en la prueba si cuenta (`heard`), y la ventana solo pinta eso.
+- **Qué es una voz:** lo que suena cerca del volumen habitual de quien canta. Lo mucho más bajo es la sala, o la música que se cuela de los parlantes. Una voz baja cuenta si ya se la oyó 2 s en **Antes de cantar**, donde no suena música: durante la canción no se distinguiría de los parlantes. Ese volumen es de cada micrófono, con **Reducir ruido** o sin él, y se olvida al cerrar ymd. El núcleo dice en cada voz y en la prueba si cuenta (`heard`), y la ventana solo pinta eso.
 - **Una frase es completa** con el 70 % de lo que pide.
 
 Los puntos tienen que ser justos. Con sonido en vez de micrófono:

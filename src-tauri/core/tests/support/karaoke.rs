@@ -21,6 +21,8 @@
 //! - `performs <ms>` is somebody who sings the song well, for others too, and `performs <ms> <alone>`
 //!   closes after a pause of those milliseconds. `follows` plays what comes of them: see [`live`]. They note what they are told in `orders` and in `heard`.
 //!
+//! As the real one, only `sing` and `listen` take `--clean`, with `1` or `0`.
+//!
 //! With a file `loudness` next to it, every song that it prepares is that loud. A song that is sung for
 //! others has no key of its own, and one that nobody can sing in is an error: see [`Key`].
 
@@ -111,6 +113,14 @@ pub fn karaoke(me: Option<&Path>, argv: &[String]) -> i32 {
         "art" => ART,
         other => panic!("{other} is not for ymd to ask yet"),
     };
+    let takes = match arg_value(argv, "--clean") {
+        Some(clean) => matches!((does, clean), ("sing" | "listen", "0" | "1")),
+        None => true,
+    };
+    if !takes {
+        say(r#"{"type":"error","kind":"internal","detail":"it does not know --clean"}"#);
+        return 1;
+    }
     let script = std::fs::read_to_string(me.with_file_name(does)).unwrap_or(usual.into());
     let orders = me.with_file_name("orders");
     let orders = orders.to_string_lossy();

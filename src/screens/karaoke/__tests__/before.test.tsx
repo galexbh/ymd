@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { calls, renderApp, type Harness } from "../../../app/__tests__/harness";
 import { api } from "../../../ipc/commands";
 import type { MockBackendOptions } from "../../../ipc/mock";
-import type { KaraokeSong, SingOrder, SingRequest } from "../../../ipc/types";
+import type { KaraokeSong, SingOrder, SingRequest, SoundCheckRequest } from "../../../ipc/types";
 import { useKaraoke } from "../../../store/karaoke";
 import { useNav } from "../../../store/nav";
 import { useSinging } from "../../../store/singing";
@@ -245,7 +245,7 @@ describe("the microphone", () => {
     await user.selectOptions(microphone(), "Micrófono integrado");
     await tick(0);
     expect(calls(be, "karaoke_check").slice(-1)[0].args).toEqual({
-      request: { kind: "level", microphone: "mic:laptop" },
+      request: { kind: "level", microphone: "mic:laptop", clean: true },
     });
     await user.selectOptions(microphone(), "Sin micrófono, sin puntos");
     await tick(0);
@@ -302,6 +302,103 @@ describe("the microphone", () => {
     await tick(0);
     expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
     expect(within(microphone()).getAllByRole("option")).toHaveLength(4);
+  });
+});
+
+describe("Reducir ruido", () => {
+  const noise = () => screen.getByRole("switch", { name: /^Reducir ruido/ });
+  const checks = (be: Harness["be"]) =>
+    calls(be, "karaoke_check").map((call) => call.args!.request as SoundCheckRequest);
+
+  it("is on, and the level is opened again when it changes", async () => {
+    const { be, tick, check, sung } = await before(undefined, undefined, { clock: "real" });
+    await tick(500);
+    expect(noise()).toBeChecked();
+    expect(noise()).toHaveAccessibleDescription("Quita el ventilador y otros ruidos que no paran.");
+    expect(checks(be)).toEqual([{ kind: "level", microphone: null, clean: true }]);
+    const first = check()!.runId;
+    noise().focus();
+    fireEvent.click(noise());
+    await tick(0);
+    expect(noise()).not.toBeChecked();
+    expect(noise()).toHaveFocus();
+    expect(screen.getByText("Abriendo el micrófono")).toBeInTheDocument();
+    expect(checks(be).slice(1)).toEqual([{ kind: "level", microphone: null, clean: false }]);
+    await tick(500);
+    expect(check()).toMatchObject({ kind: "level", phase: "running" });
+    expect(check()!.runId).not.toBe(first);
+    press("Empezar");
+    await tick(0);
+    expect(sung()[0].turn).toMatchObject({ microphone: null, clean: false });
+  });
+
+  it("is of each microphone, and comes back with it", async () => {
+    const { user, tick } = await before();
+    await user.click(noise());
+    await user.selectOptions(microphone(), "Micrófono integrado");
+    await tick(0);
+    expect(noise()).toBeChecked();
+    // The one that the system uses, by its name.
+    await user.selectOptions(microphone(), "Micrófono (Audífonos con cable)");
+    expect(noise()).not.toBeChecked();
+    press("Volver a Karaoke");
+    await tick(0);
+    fireEvent.click(screen.getByRole("button", { name: /^Lado B/ }));
+    expect(noise()).not.toBeChecked();
+  });
+
+  it("is not there without a microphone", async () => {
+    const { user } = await before();
+    await user.selectOptions(microphone(), "Sin micrófono, sin puntos");
+    expect(screen.queryByRole("switch")).toBeNull();
+    await user.selectOptions(microphone(), "Micrófono integrado");
+    expect(noise()).toBeEnabled();
+  });
+
+  it("is not there when none is connected, nor without the original voice", async () => {
+    const { be } = await before(undefined, ({ be }) => be.karaoke.setDevices({ microphones: [] }));
+    expect(screen.queryByRole("switch")).toBeNull();
+    const { itemId } = be.snapshot().karaoke.songs.find((song) => !song.hasVoice)!;
+    be.karaoke.setDevices({ microphones: [{ id: "mic:new", name: "Otro", default: true }] });
+    await act(() => useSinging.getState().loadDevices());
+    expect(noise()).toBeChecked();
+    act(() => useNav.getState().openSong("before", itemId));
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("can't be changed until ymd knows which microphone it is", async () => {
+    const read = vi.spyOn(api, "karaokeDevices");
+    const { user, tick } = await before(undefined, () =>
+      read.mockRejectedValue({ code: "karaoke_failed", detail: "no answer" }),
+    );
+    expect(noise()).toBeChecked();
+    expect(noise()).toBeDisabled();
+    read.mockRestore();
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+    await tick(0);
+    expect(noise()).toBeEnabled();
+  });
+
+  it("does not change how the delay is measured", async () => {
+    const { be, tick } = await before(undefined, undefined, { clock: "real" });
+    for (const _ of ["on", "off"]) {
+      press("Probar retraso");
+      press("Hacer sonar los tonos");
+      await tick(100);
+      expect(checks(be).slice(-1)).toEqual([{ kind: "delay", microphone: null, clean: false }]);
+      expect(be.snapshot().karaoke.clean).toBe(false);
+      press("Cancelar");
+      await tick(0);
+      fireEvent.click(noise());
+      await tick(0);
+    }
+  });
+
+  it("in English", async () => {
+    await before(undefined, undefined, { settings: { language: "en" } });
+    expect(screen.getByRole("switch", { name: /^Reduce noise/ })).toHaveAccessibleDescription(
+      "Takes out the fan and other noises that never stop.",
+    );
   });
 });
 
