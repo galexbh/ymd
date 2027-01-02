@@ -2,7 +2,8 @@
 //! there is, takes some 100 ms to end it, and what starts meanwhile goes on. In a job object, what a
 //! program starts is born inside, and all of it ends at once.
 //!
-//! Four calls that std does not have and need `unsafe`, and one to own what the first one gives. Nothing else in ymd goes this way.
+//! Four calls that std does not have and need `unsafe`, and one to own what the first one gives.
+//! Nothing else in ymd goes this way.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
