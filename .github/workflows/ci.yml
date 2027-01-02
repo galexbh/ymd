@@ -74,7 +74,7 @@ jobs:
           area rust pull_request src-tauri rooms/server.js
           area frontend pull_request src e2e public scripts rooms index.html package.json pnpm-lock.yaml \
             pnpm-workspace.yaml vite.config.ts ':(glob)tsconfig*.json' .oxlintrc.json \
-            playwright.config.ts ':(glob)src-tauri/tauri*.conf.json' src-tauri/capabilities
+            playwright.config.ts ':(glob)src-tauri/tauri*.conf.json' src-tauri/capabilities src-tauri/windows
           # The popup shares the list of sites and the looks with the app.
           area extension 'pull_request push' extension .oxlintrc.json src/shared src/styles src/assets/brand \
             package.json pnpm-lock.yaml pnpm-workspace.yaml
@@ -365,6 +365,12 @@ jobs:
         run: |
           if [[ $RUNNER_OS == Windows ]]; then export TMP=$FAST_DISK TEMP=$FAST_DISK; fi
           cargo test --locked --workspace --features test-support
+
+      # With a service of its own. Linux has no keychain here: release.yml looks at the one of ymd.
+      - name: The keychain of the system
+        if: runner.os != 'Linux'
+        working-directory: src-tauri
+        run: cargo test --locked --workspace --lib --features test-support -- --ignored the_system_lists_what_it_keeps
 
       # The same suite, instrumented: the same gate, plus the coverage report (no threshold).
       # The fake yt-dlp writes its coverage as it exits, and the tests that cancel can kill it

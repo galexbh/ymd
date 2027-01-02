@@ -25,6 +25,7 @@ pub mod diagnostics;
 pub mod history;
 pub mod jobs;
 pub mod karaoke;
+pub mod lock;
 pub mod model;
 pub mod open_url;
 pub mod paths;

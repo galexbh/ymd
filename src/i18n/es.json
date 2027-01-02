@@ -2450,6 +2450,40 @@
         "saved": "Diagnóstico guardado",
         "failed": "No se pudo exportar el diagnóstico"
       },
+      "remove": {
+        "title": "Quitar ymd",
+        "hint": "Borra sus herramientas, add-ons, cuentas y ajustes. Tus descargas se quedan.",
+        "goes": "Se borra",
+        "tools": "Herramientas y add-ons",
+        "songs": "Canciones y personajes",
+        "data": "Catálogo, cookies y ajustes",
+        "keys": "Cuentas y claves guardadas",
+        "stays": "Se queda",
+        "downloads_zero": "Tus descargas, en sus carpetas",
+        "downloads_one": "Tu descarga, en su carpeta",
+        "downloads_other": "Tus {{count}} descargas, en sus carpetas",
+        "roomServer": {
+          "title": "Tu servidor de salas sigue en Cloudflare",
+          "body": "Quítalo antes en Karaoke → Cantar en línea → Mi servidor de salas. Después tendrás que hacerlo en tu cuenta."
+        },
+        "telegramBot": {
+          "title": "Tu bot sigue en Telegram",
+          "body": "Para borrarlo, envía /deletebot a BotFather."
+        },
+        "next": {
+          "uninstaller": "ymd se cierra y se abre su desinstalador, con la casilla de borrar los datos ya marcada.",
+          "macos": "ymd se cierra al terminar. Después arrastra ymd de Aplicaciones a la Papelera.",
+          "linux": "ymd se cierra al terminar. Después quita el paquete con <code>sudo apt remove ymd</code>, o borra el AppImage.",
+          "other": "ymd se cierra al terminar. Después borra el programa."
+        },
+        "cancel": "Cancelar",
+        "confirm": {
+          "uninstaller": "Abrir el desinstalador",
+          "here": "Borrar y cerrar ymd"
+        },
+        "failed": "No se pudo empezar",
+        "failedHint": "No se ha borrado nada. Vuelve a intentarlo."
+      },
       "tray": {
         "title": "Al cerrar la ventana",
         "keep": "Mantener ymd en la bandeja del sistema",

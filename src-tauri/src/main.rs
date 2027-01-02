@@ -24,5 +24,9 @@ fn main() {
     if let Some(code) = ymd_lib::maybe_run_netrc_helper() {
         std::process::exit(code);
     }
+    // The uninstaller, or the window before it closed: remove everything and exit.
+    if let Some(code) = ymd_lib::remove::maybe_remove_everything() {
+        std::process::exit(code);
+    }
     ymd_lib::run()
 }

@@ -55,19 +55,32 @@ pub fn path(bin_dir: &Path) -> PathBuf {
     bin_dir.join(FILE_NAME)
 }
 
+/// Where it is written before it takes its place.
+fn draft() -> String {
+    format!("{FILE_NAME}.tmp")
+}
+
+/// Whether the file `name` is the manifest, or one that was being written.
+pub fn is_its_file(name: &str) -> bool {
+    name == FILE_NAME || name == draft()
+}
+
 impl Manifest {
     /// Missing or corrupt manifests read as empty: the binaries themselves are the truth. To
     /// change it, see [`update`].
     pub fn load(bin_dir: &Path) -> Self {
-        std::fs::read(path(bin_dir))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        Self::read(bin_dir).unwrap_or_default()
+    }
+
+    /// [`Manifest::load`], for who has to know whether there is one that says something.
+    pub fn read(bin_dir: &Path) -> Option<Self> {
+        let bytes = std::fs::read(path(bin_dir)).ok()?;
+        serde_json::from_slice(&bytes).ok()
     }
 
     pub fn save(&self, bin_dir: &Path) -> anyhow::Result<()> {
         std::fs::create_dir_all(bin_dir)?;
-        let tmp = bin_dir.join(format!("{FILE_NAME}.tmp"));
+        let tmp = bin_dir.join(draft());
         let mut file = std::fs::File::create(&tmp)?;
         file.write_all(&serde_json::to_vec_pretty(self)?)?;
         // Or a power cut could leave it empty, and then ymd would not know its own tools.

@@ -49,6 +49,10 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": ["Spanish", "English"],
+        "customLanguageFiles": {
+          "Spanish": "windows/Spanish.nsh",
+          "English": "windows/English.nsh"
+        },
         "displayLanguageSelector": true,
         "headerImage": "icons/nsis-header.bmp",
         "sidebarImage": "icons/nsis-sidebar.bmp",

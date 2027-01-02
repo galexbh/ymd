@@ -139,6 +139,27 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+      # It installs ymd, uses it and takes it away with its real uninstaller. Nobody can do this on a
+      # computer with a ymd in it: docs/specs/desinstalar.md.
+      - name: Install ymd and take it away (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe
+          ./scripts/check-uninstall.ps1 -Installer $setup.FullName
+
+      # The same where there is no uninstaller. Linux has neither a desktop nor a keychain here: the
+      # script starts one of each.
+      - name: Open ymd and remove everything (macOS and Linux)
+        if: runner.os != 'Windows'
+        env:
+          BUILT: src-tauri/target/${{ runner.os == 'macOS' && 'universal-apple-darwin/' || '' }}release
+        run: |
+          if [[ $RUNNER_OS == Linux ]]; then
+            sudo apt-get install -y --no-install-recommends xvfb dbus-daemon gnome-keyring libsecret-tools
+          fi
+          bash scripts/check-remove.sh "$BUILT"
+
       # The ymd Cookies browser extension, zipped and attached to the same draft. Here and not in a
       # job of its own: that one had to wait for all the installers, and there is not always a Mac.
       - name: Test, build and zip the extension

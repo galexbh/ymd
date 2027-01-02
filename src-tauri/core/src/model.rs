@@ -8,6 +8,29 @@ use crate::paths::without_home;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+// ───────────────────────────── Removing ymd ─────────────────────────────
+
+/// What goes if the person removes ymd, and what does not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemovalPreview {
+    /// The tools and the add-ons, also those in folders that are not in use any more.
+    pub tools_bytes: u64,
+    /// The songs of Karaoke, its characters and its stages.
+    pub songs_bytes: u64,
+    /// The catalog, the cookies, the settings and what the window keeps.
+    pub data_bytes: u64,
+    /// The files of the catalog that are in their place. They stay.
+    pub downloads: u64,
+    /// The person has a server for the rooms in their account of Cloudflare. It stays.
+    pub room_server: bool,
+    /// The person has a bot in Telegram. It stays.
+    pub telegram_bot: bool,
+    /// The uninstaller of the system does it. If not, ymd deletes everything and the person takes the
+    /// program away.
+    pub uninstaller: bool,
+}
+
 // ───────────────────────────── Dependencies ─────────────────────────────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -19,6 +19,7 @@ import { useDeps } from "../../store/deps";
 import { useSettings } from "../../store/settings";
 import screen from "../shared/screen.module.css";
 import { FolderField } from "./DownloadsSettings";
+import { RemoveSection } from "./RemoveSection";
 import s from "./settings.module.css";
 
 /** «Exportar diagnóstico»: the backend asks where to save the zip; null = cancelled. */
@@ -252,6 +253,7 @@ export function AdvancedSettings() {
         </div>
         <p className={s.fieldHint}>{t("settings.advanced.diagnostics.hint")}</p>
       </Section>
+      <RemoveSection />
     </>
   );
 }

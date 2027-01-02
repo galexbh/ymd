@@ -38,7 +38,7 @@ impl App {
         vault: Arc<dyn Vault>,
     ) -> anyhow::Result<Arc<Self>> {
         let defaults = settings::defaults(&folders.videos, &folders.music);
-        let settings = settings::load(&folders.config.join("settings.json"), defaults);
+        let settings = settings::load(&folders.config.join(AppPaths::SETTINGS), defaults);
         let bin_dir = settings.bin_dir.as_deref();
         let paths = AppPaths::new(folders.data, folders.config, bin_dir);
         // It can be on a drive that isn't there now. The tools show as missing then, and another

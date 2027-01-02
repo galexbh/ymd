@@ -6,8 +6,9 @@
 //!
 //! [`register`] runs on every launch (idempotent) so the manifest always points at the current
 //! executable, also after an update moves it. Only browsers whose user-data dir exists are
-//! registered. The NSIS uninstall hook (`windows/hooks.nsh`) removes the keys. Of an AppImage, the
-//! executable is the `.AppImage` file ([`crate::paths::program`]).
+//! registered. Who removes ymd takes them away ([`unregister`]), and so does the uninstaller of Windows
+//! (`windows/hooks.nsh`) when everything else stays. Of an AppImage, the executable is the
+//! `.AppImage` file ([`crate::paths::program`]).
 //!
 //! The installer also registers the Chrome Web Store build as an "external extension" for
 //! Chrome, Brave and Edge ([`STORE_EXTENSION_ENABLED`]): each browser offers it on its next start
@@ -150,6 +151,12 @@ pub fn register(app_data_dir: &Path, exe: &Path) -> Vec<BridgeTarget> {
     )
 }
 
+/// Makes every browser forget ymd. It goes on after one that refuses, and tells it at the end. What
+/// is not there is no error.
+pub fn unregister(app_data_dir: &Path) -> std::io::Result<()> {
+    unregister_named(HOST_NAME, app_data_dir, Os::current(), &Env::from_process())
+}
+
 /// Current state without writing anything.
 pub fn status(app_data_dir: &Path) -> Vec<BridgeTarget> {
     status_named(HOST_NAME, app_data_dir, Os::current(), &Env::from_process())
@@ -262,20 +269,26 @@ fn is_registered(name: &str, browser: Browser, own: &Path, os: Os, env: &Env) ->
 }
 
 /// Removes every registration `register_named` may have written.
-#[cfg(test)]
-fn unregister_named(name: &str, app_data_dir: &Path, os: Os, env: &Env) {
-    for browser in BROWSERS {
+fn unregister_named(name: &str, app_data_dir: &Path, os: Os, env: &Env) -> std::io::Result<()> {
+    let of_browsers = BROWSERS.iter().map(|&browser| {
         if os == Os::Windows {
-            if let Ok(key) = registry_key(name, browser) {
-                if let Err(e) = win::delete(&key) {
-                    log::warn!("cookie bridge: cannot remove {key}: {e}");
-                }
-            }
-        } else if let Some(f) = unix_manifest_file(name, browser, os, env) {
-            let _ = std::fs::remove_file(f);
+            win::delete(&registry_key(name, browser)?)
+        } else {
+            // A browser that is not in this system has none.
+            unix_manifest_file(name, browser, os, env).map_or(Ok(()), |file| delete(&file))
         }
+    });
+    let own = delete(&manifest_path_named(name, app_data_dir));
+    // All of them first: `collect` stops at the first one that refuses.
+    let results: Vec<_> = of_browsers.chain([own]).collect();
+    results.into_iter().collect()
+}
+
+fn delete(file: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        deleted => deleted,
     }
-    let _ = std::fs::remove_file(manifest_path_named(name, app_data_dir));
 }
 
 #[cfg(windows)]
@@ -298,7 +311,6 @@ mod win {
             .ok()
     }
 
-    #[cfg(test)]
     pub fn delete(key: &str) -> std::io::Result<()> {
         match RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(key) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -318,7 +330,6 @@ mod win {
     pub fn get_default(_key: &str) -> Option<String> {
         None
     }
-    #[cfg(test)]
     pub fn delete(_key: &str) -> std::io::Result<()> {
         Ok(())
     }
@@ -452,31 +463,36 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../windows/hooks.nsh"),
         )
         .unwrap();
-        let (post, pre) = nsh
+        let (install, uninstall) = nsh
             .split_once("!macro NSIS_HOOK_PREUNINSTALL")
             .expect("PREUNINSTALL macro");
-        assert!(post.contains("!macro NSIS_HOOK_POSTINSTALL"));
-        assert!(post.contains("!ifdef YMD_STORE_EXTENSION"));
+        let (before, after) = uninstall
+            .split_once("!macro NSIS_HOOK_POSTUNINSTALL")
+            .expect("POSTUNINSTALL macro");
+        assert!(install.contains("!macro NSIS_HOOK_POSTINSTALL"));
+        assert!(install.contains("!ifdef YMD_STORE_EXTENSION"));
         // The installer define follows the app's switch.
         assert_eq!(
             nsh.lines()
                 .any(|l| l.trim() == "!define YMD_STORE_EXTENSION"),
             STORE_EXTENSION_ENABLED
         );
+        // ymd writes them again on its next launch: they can go first.
         for (_, key) in registry_targets() {
             assert!(
-                pre.contains(&format!(r#"DeleteRegKey HKCU "{key}""#)),
+                before.contains(&format!(r#"DeleteRegKey HKCU "{key}""#)),
                 "{key}"
             );
         }
+        // Nobody but the installer would: they stay if the person goes back.
         for k in external_extension_keys() {
             assert!(
-                pre.contains(&format!(r#"DeleteRegKey HKCU "{}""#, k.key)),
+                after.contains(&format!(r#"DeleteRegKey HKCU "{}""#, k.key)),
                 "{}",
                 k.key
             );
             assert!(
-                post.contains(&format!(
+                install.contains(&format!(
                     r#"WriteRegStr HKCU "{}" "{}" "{}""#,
                     k.key, k.value_name, k.value
                 )),
@@ -539,7 +555,7 @@ mod tests {
                     .count(),
                 2
             );
-            unregister_named("com.ymd.test", &data, os, &env);
+            unregister_named("com.ymd.test", &data, os, &env).unwrap();
             assert!(!file.exists());
             assert!(!manifest_path_named("com.ymd.test", &data).exists());
             assert!(status_named("com.ymd.test", &data, os, &env)
@@ -593,7 +609,7 @@ mod tests {
                 "{key}"
             );
         }
-        unregister_named(NAME, &data, Os::Windows, &env);
+        unregister_named(NAME, &data, Os::Windows, &env).unwrap();
         for (_, key) in registry_targets_named(NAME) {
             assert!(win::get_default(&key).is_none(), "{key}");
         }

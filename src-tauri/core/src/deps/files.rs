@@ -166,7 +166,7 @@ fn set_verified(bin_dir: &Path, id: DepId, verified: bool) -> anyhow::Result<boo
 
 /// The files an entry of the manifest lists, to delete them. Only names: a path would lead out of
 /// the folder.
-fn listed(entry: Option<&manifest::Entry>) -> Vec<String> {
+pub(super) fn listed(entry: Option<&manifest::Entry>) -> Vec<String> {
     let files = entry.into_iter().flat_map(|entry| &entry.files);
     let plain = |f: &&String| {
         Path::new(f)
@@ -262,7 +262,7 @@ fn remove_managed(path: &Path) -> std::io::Result<()> {
 
 /// A file an install of ours can leave next to a managed executable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Leftover {
+pub(super) enum Leftover {
     /// `<exe>.old` or `<exe>.<uuid>.old`: the binary a swap replaced (see [`move_aside`]).
     Replaced,
     /// `<exe>.part`: an interrupted download.
@@ -277,7 +277,7 @@ fn leaves_part(file: &str) -> bool {
 
 /// Which leftover of `exes` the file `name` is, if any. The bin dir can be any folder the user
 /// picked (Downloads, `C:\tools`…), so a stranger's `backup.old` or `video.mp4.part` is not ours.
-fn leftover_of(name: &str, exes: &[String]) -> Option<Leftover> {
+pub(super) fn leftover_of(name: &str, exes: &[String]) -> Option<Leftover> {
     exes.iter().find_map(|exe| {
         let rest = name.strip_prefix(exe.as_str())?.strip_prefix('.')?;
         if rest == "part" {

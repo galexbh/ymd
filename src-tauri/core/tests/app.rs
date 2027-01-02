@@ -9,13 +9,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use ymd_core::app::catalog::Shown;
 use ymd_core::app::own::MOST;
+use ymd_core::app::remove_all::Places;
 use ymd_core::app::{App, Event, Folders, Shell};
 use ymd_core::auth::jar;
 use ymd_core::auth::keychain::{OsKeychain, SecretStore};
 use ymd_core::auth::vault::{MemoryVault, Vault, SERVICE};
 use ymd_core::deps::catalog::Platform;
 use ymd_core::deps::manifest::{Entry, Manifest};
-use ymd_core::deps::{karaoke, separator};
+use ymd_core::deps::{former, karaoke, separator};
 use ymd_core::history::albums::AlbumName;
 use ymd_core::history::songs::{Lyrics, Song};
 use ymd_core::history::{History, PENDING_MAX_AGE_DAYS};
@@ -419,6 +420,9 @@ async fn saving_the_settings_applies_them() {
     assert_eq!(app.core.settings(), saved.settings);
     assert_eq!(home.stored(), *saved.settings);
     assert_eq!(app.core.paths().bin_dir, other);
+    // What ymd downloaded to the one before is still there, for whoever removes ymd.
+    let config = home.root.join("config");
+    assert_eq!(former::read(&config).unwrap(), [home.root.join("bin")]);
     // The manager looks there too.
     assert!(app
         .core
@@ -429,6 +433,46 @@ async fn saving_the_settings_applies_them() {
 
     let again = app.save_settings(Settings::clone(&saved.settings)).await;
     assert!(!again.unwrap().language_changed);
+    assert_eq!(former::read(&config).unwrap(), [home.root.join("bin")]);
+}
+
+// ───────────────────────────── Removing ymd ─────────────────────────────
+
+#[tokio::test]
+async fn it_says_what_goes_and_what_stays() {
+    let home = Home::new();
+    let file = |name: &str, bytes: usize| {
+        let file = home.root.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, vec![1; bytes]).unwrap();
+        file
+    };
+    home.note_karaoke();
+    let (app, _) = home.open();
+    for name in ["here.mp4", "gone.mp4"] {
+        file_in(&app, &home, name);
+    }
+    std::fs::remove_file(home.root.join("Music/gone.mp4")).unwrap();
+    file(&format!("bin/{}.old", exe_name("ymd-karaoke")), 1_000);
+    file("data/karaoke/1/vocals.ogg", 2_000);
+    file("data/characters/xolo/body.png", 3_000);
+    file("cache/EBWebView/History", 4_000);
+
+    let places = Places {
+        data: home.root.join("data"),
+        config: home.root.join("config"),
+        tools: home.root.join("own tools"),
+        window: vec![home.root.join("cache/EBWebView")],
+        temp: None,
+    };
+    let preview = app.removal_preview(places, true).await.unwrap();
+    assert!(preview.tools_bytes >= 1_000);
+    assert_eq!(preview.songs_bytes, 5_000);
+    assert!(preview.data_bytes > 4_000);
+    assert_eq!(preview.downloads, 1);
+    assert!(!preview.room_server && !preview.telegram_bot && preview.uninstaller);
+    // It only looks.
+    assert!(home.root.join("data/karaoke/1/vocals.ogg").exists());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

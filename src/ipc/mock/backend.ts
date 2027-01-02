@@ -53,6 +53,7 @@ import {
   type NetworkSettings,
   type ProbeResult,
   type QueueSchedule,
+  type RemovalPreview,
   type SeparateRequest,
   type SeparationJob,
   type SeparationOptions,
@@ -545,6 +546,9 @@ export class MockBackend {
   private clipboard: string | null;
   /** the next «Exportar diagnóstico» save dialog is closed without picking a file */
   private saveDialogCancels = false;
+  private removalFails: string | null = null;
+  /** who removes ymd was started: ymd would be closed by now */
+  private handedOver = false;
   private catalogFull = false;
   private disposed = false;
 
@@ -681,6 +685,11 @@ export class MockBackend {
   /** Make the next diagnostics save dialogs cancel (true) or pick a file (false). */
   setSaveDialogCancels(cancel: boolean): void {
     this.saveDialogCancels = cancel;
+  }
+
+  /** Why ymd can't be removed from the window, or `null` when it can. */
+  setRemovalFails(why: string | null): void {
+    this.removalFails = why;
   }
 
   /** Nothing more fits in the catalog: what is downloaded from now on has no entry. */
@@ -968,6 +977,7 @@ export class MockBackend {
       credentials: this.credentialList(),
       extension: clone(this.extension),
       pending: [...this.pending.values()].map((p) => clone(p)),
+      handedOver: this.handedOver,
     };
   }
 
@@ -1178,6 +1188,13 @@ export class MockBackend {
       // diagnostics
       case "diagnostics_export":
         return this.diagnosticsExport();
+      // removing ymd
+      case "removal_preview":
+        return this.removalPreview();
+      case "remove_everything":
+        if (this.removalFails) throw commandError("unknown", this.removalFails);
+        this.handedOver = true;
+        return null;
       default:
         if (cmd === "hide_window") {
           this.hideWindow();
@@ -2841,6 +2858,23 @@ export class MockBackend {
     const pad = (n: number) => String(n).padStart(2, "0");
     const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
     return joinPath(this.paths.sep, this.paths.downloads, `ymd-diagnostico-${stamp}.zip`);
+  }
+
+  // ───────────── Removing ymd ─────────────
+
+  /** With made-up sizes: nothing is on any disk. */
+  private removalPreview(): RemovalPreview {
+    const tools = this.report(false).deps.filter((d) => d.state === "installed").length;
+    const songs = this.karaoke.snapshot().songs.length;
+    return {
+      toolsBytes: tools * 131_000_000,
+      songsBytes: songs * 35_400_000,
+      dataBytes: 9_200_000,
+      downloads: this.history.filter((h) => h.exists).length,
+      roomServer: this.rooms.snapshot().server.state.kind === "ready",
+      telegramBot: this.telegram.bot !== null,
+      uninstaller: this.platform === "windows",
+    };
   }
 
   // ───────────── Tauri plugins used by the app ─────────────

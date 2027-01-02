@@ -13,6 +13,9 @@ pub use home::{hide, home, without_home};
 
 use std::path::{Path, PathBuf};
 
+/// The name of ymd for the system, and of its folders.
+pub const IDENTIFIER: &str = "com.ymd.app";
+
 #[derive(Debug, Clone)]
 pub struct AppPaths {
     pub bin_dir: PathBuf,
@@ -32,6 +35,9 @@ pub fn set_aside(file: &Path) -> std::io::Result<PathBuf> {
 }
 
 impl AppPaths {
+    pub const SETTINGS: &str = "settings.json";
+    pub const CATALOG: &str = "history.sqlite3";
+
     pub fn new(data_dir: PathBuf, config_dir: PathBuf, bin_override: Option<&str>) -> Self {
         let bin_dir = match bin_override.map(str::trim).filter(|s| !s.is_empty()) {
             Some(custom) => PathBuf::from(custom),
@@ -45,10 +51,10 @@ impl AppPaths {
     }
 
     pub fn settings_file(&self) -> PathBuf {
-        self.config_dir.join("settings.json")
+        self.config_dir.join(Self::SETTINGS)
     }
     pub fn history_db(&self) -> PathBuf {
-        self.data_dir.join("history.sqlite3")
+        self.data_dir.join(Self::CATALOG)
     }
     pub fn archive_file(&self) -> PathBuf {
         self.data_dir.join("download-archive.txt")
@@ -127,6 +133,32 @@ pub fn is_inside(file: &Path, dir: &Path) -> bool {
             (Ok(file), Ok(dir)) => file.starts_with(dir),
             _ => false,
         }
+}
+
+/// What a drive answers when asked whether it is there. One that refuses is: in a company, the
+/// root of a shared one is often closed, and only some of its folders can be read.
+pub(crate) fn is_on(answer: std::io::Result<bool>) -> bool {
+    answer.unwrap_or_else(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
+/// The folder that is only there while the drive holding `path` is connected: `D:\` or
+/// `\\server\share\` on Windows, the mount folder of a removable drive on macOS and Linux.
+pub(crate) fn drive_of(path: &Path) -> &Path {
+    // Where they are mounted, and how many folders below it name the drive.
+    const MOUNTS: [(&str, usize); 4] = [
+        ("/Volumes", 1),
+        ("/run/media", 2),
+        ("/media", 2),
+        ("/mnt", 1),
+    ];
+    MOUNTS
+        .iter()
+        .find_map(|(base, names)| {
+            let below = path.strip_prefix(base).ok()?.components().count();
+            path.ancestors().nth(below.saturating_sub(*names))
+        })
+        .or_else(|| path.ancestors().last())
+        .unwrap_or(path)
 }
 
 /// `<data dir>/logs`; also used by the helper modes, which have no `AppPaths`.
@@ -304,5 +336,36 @@ mod tests {
         std::os::unix::fs::symlink(&real, &link).unwrap();
         let mount = link.join(".mount_ymd");
         assert_eq!(program(exe, Some(file.clone()), Some(mount)), file);
+    }
+
+    #[test]
+    fn drive_of_removable_mounts_and_the_root() {
+        for (path, drive) in [
+            ("/Volumes/USB/videos/a.mp4", "/Volumes/USB"),
+            ("/run/media/me/USB/a.mp4", "/run/media/me/USB"),
+            ("/media/me/USB/videos/a.mp4", "/media/me/USB"),
+            ("/mnt/nas/a.mp4", "/mnt/nas"),
+            ("/home/me/Videos/a.mp4", "/"),
+        ] {
+            assert_eq!(drive_of(Path::new(path)), Path::new(drive), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_drive_that_refuses_is_connected() {
+        use std::io::ErrorKind::{NotFound, PermissionDenied, TimedOut};
+        assert!(is_on(Ok(true)) && is_on(Err(PermissionDenied.into())));
+        assert!(!is_on(Ok(false)) && !is_on(Err(NotFound.into())) && !is_on(Err(TimedOut.into())));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn drive_of_windows_letters_and_shares() {
+        for (path, drive) in [
+            (r"D:\Videos\a.mp4", r"D:\"),
+            (r"\\nas\media\Videos\a.mp4", r"\\nas\media\"),
+        ] {
+            assert_eq!(drive_of(Path::new(path)), Path::new(drive), "{path}");
+        }
     }
 }

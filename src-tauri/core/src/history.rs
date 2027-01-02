@@ -9,10 +9,11 @@ use crate::model::{
     AlbumChoice, Clip, HistoryItem, HistoryPage, HistoryQuery, Job, JobId, MediaKind, MediaRef,
     OwnedItem, PendingJob, Preset,
 };
+use crate::paths::{drive_of, is_on};
 use crate::ytdlp::progress::SavedFile;
 use albums::Placed;
 use anyhow::{bail, Context};
-use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row, TransactionBehavior};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -728,6 +729,24 @@ impl History {
         Ok(files.iter().filter(is_entry).copied().collect())
     }
 
+    /// How many of the recorded downloads are in their place. May block (disk).
+    pub fn there(&self) -> anyhow::Result<u64> {
+        let count = "SELECT COUNT(*) FROM downloads";
+        let all: i64 = self.conn().query_row(count, [], |r| r.get(0))?;
+        Ok(u64::try_from(all)?.saturating_sub(self.missing()?))
+    }
+
+    /// The files of the catalog in `path`, for who is not going to open it: nothing in it changes.
+    /// May block (disk).
+    pub fn files_in(path: &Path) -> anyhow::Result<Vec<PathBuf>> {
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let mut stmt = conn.prepare("SELECT filepath FROM downloads")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows
+            .map(|row| row.map(PathBuf::from))
+            .collect::<Result<_, _>>()?)
+    }
+
     /// The recorded download `id`, to transcribe it.
     pub fn recording(&self, id: i64) -> anyhow::Result<Option<Recording>> {
         Ok(self
@@ -918,32 +937,6 @@ impl Drives {
     }
 }
 
-/// What a drive answers when asked whether it is there. One that refuses is: in a company, the
-/// root of a shared one is often closed, and only some of its folders can be read.
-fn is_on(answer: std::io::Result<bool>) -> bool {
-    answer.unwrap_or_else(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
-}
-
-/// The folder that is only there while the drive holding `path` is connected: `D:\` or
-/// `\\server\share\` on Windows, the mount folder of a removable drive on macOS and Linux.
-fn drive_of(path: &Path) -> &Path {
-    // Where they are mounted, and how many folders below it name the drive.
-    const MOUNTS: [(&str, usize); 4] = [
-        ("/Volumes", 1),
-        ("/run/media", 2),
-        ("/media", 2),
-        ("/mnt", 1),
-    ];
-    MOUNTS
-        .iter()
-        .find_map(|(base, names)| {
-            let below = path.strip_prefix(base).ok()?.components().count();
-            path.ancestors().nth(below.saturating_sub(*names))
-        })
-        .or_else(|| path.ancestors().last())
-        .unwrap_or(path)
-}
-
 fn migrate(conn: &mut Connection) -> anyhow::Result<()> {
     let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if current > SCHEMA_VERSION {
@@ -1016,19 +1009,6 @@ mod tests {
     }
 
     #[test]
-    fn drive_of_removable_mounts_and_the_root() {
-        for (path, drive) in [
-            ("/Volumes/USB/videos/a.mp4", "/Volumes/USB"),
-            ("/run/media/me/USB/a.mp4", "/run/media/me/USB"),
-            ("/media/me/USB/videos/a.mp4", "/media/me/USB"),
-            ("/mnt/nas/a.mp4", "/mnt/nas"),
-            ("/home/me/Videos/a.mp4", "/"),
-        ] {
-            assert_eq!(drive_of(Path::new(path)), Path::new(drive), "{path}");
-        }
-    }
-
-    #[test]
     fn each_drive_is_asked_once() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("a.mp4");
@@ -1093,24 +1073,6 @@ mod tests {
         drives.0.values_mut().for_each(|there| *there = false);
         let page = h.page(&all, &mut drives).unwrap();
         assert!(page.items.iter().all(|i| !i.exists && !i.transcript));
-    }
-
-    #[test]
-    fn a_drive_that_refuses_is_connected() {
-        use std::io::ErrorKind::{NotFound, PermissionDenied, TimedOut};
-        assert!(is_on(Ok(true)) && is_on(Err(PermissionDenied.into())));
-        assert!(!is_on(Ok(false)) && !is_on(Err(NotFound.into())) && !is_on(Err(TimedOut.into())));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn drive_of_windows_letters_and_shares() {
-        for (path, drive) in [
-            (r"D:\Videos\a.mp4", r"D:\"),
-            (r"\\nas\media\Videos\a.mp4", r"\\nas\media\"),
-        ] {
-            assert_eq!(drive_of(Path::new(path)), Path::new(drive), "{path}");
-        }
     }
 
     #[test]
