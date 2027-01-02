@@ -231,14 +231,14 @@ impl JobManager {
         if self.lock().jobs.get(id).is_none_or(|e| e.stop.is_some()) {
             return Outcome::Stopped;
         }
-        let mut child = match process::command(ytdlp)
+        let mut command = process::command(ytdlp);
+        command
             .args(&argv)
             .envs(args::child_env(&tools))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-        {
+            .stderr(Stdio::piped());
+        let mut child = match process::spawn(&mut command) {
             Ok(c) => c,
             Err(e) => {
                 let mut err = io_job_error(&e, ytdlp);
@@ -271,7 +271,7 @@ impl JobManager {
             tokio::select! {
                 biased;
                 _ = stopped.notified() => {
-                    process::kill_tree(&mut child).await;
+                    child.kill().await;
                     self.save_last_files(id, &filing, &mut rx).await;
                     return Outcome::Stopped;
                 }
@@ -306,7 +306,7 @@ impl JobManager {
             None => tokio::select! {
                 biased;
                 _ = stopped.notified() => {
-                    process::kill_tree(&mut child).await;
+                    child.kill().await;
                     self.save_last_files(id, &filing, &mut rx).await;
                     return Outcome::Stopped;
                 }

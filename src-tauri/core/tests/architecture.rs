@@ -75,6 +75,7 @@ const OUTSIDE: [Outside; 4] = [
             "karaoke/talk.rs",
             "open_url.rs",
             "process/appimage.rs",
+            "process/job.rs",
             "process/mod.rs",
             "process/run.rs",
             "separate/engine.rs",

@@ -11,7 +11,7 @@
 //! - `Job` updates go to the `JobEnv` throttled to ~4/s per job; stage changes, title / file /
 //!   playlist-item changes and terminal states are always sent. They go out with the list held:
 //!   otherwise a row could be announced after it was removed, or as queued once it runs;
-//! - cancel kills the process tree (`process::kill_tree`) and removes the job's tmp dir (where
+//! - cancel kills the process tree (`process::Tree`) and removes the job's tmp dir (where
 //!   yt-dlp keeps `*.part` / `*.ytdl` files because of `-P temp:`);
 //! - pause kills it too, but keeps the tmp dir, the pending row and the entry with its secrets;
 //!   `unpause` puts the job back at the front of the queue, and yt-dlp continues from its

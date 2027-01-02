@@ -110,7 +110,7 @@ pub fn launch(url: &str) -> std::io::Result<()> {
 /// The browser's pipes are this process's stdio. If ymd inherited them, the browser would keep
 /// waiting on a pipe that never closes; keep them to ourselves.
 ///
-/// The only `unsafe` in ymd: std can limit what a child inherits only through `inherit_handles`,
+/// With `process/job.rs`, the only `unsafe` in ymd: std can limit what a child inherits only through `inherit_handles`,
 /// which is still unstable.
 #[cfg(windows)]
 #[allow(unsafe_code)]

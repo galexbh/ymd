@@ -63,13 +63,13 @@ Un trabajo toma su sitio en la cola al pedirlo y lo conserva mientras ymd mira e
 
 ## Seguridad
 
-| #   | Requisito                                                                                                   | Prueba                                      |
-| --- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| S1  | La ventana no gana ningún permiso                                                                           | `capabilities/` no cambia                   |
-| S2  | Claves, contraseñas y cookies no llegan a la interfaz, a un registro ni a los argumentos, salvo lo previsto | Las que ya había, sin tocar                 |
-| S3  | `unsafe`, `unwrap`, `expect` y `panic`, prohibidos en los dos paquetes                                      | Clippy: cada paquete las prohíbe en su raíz |
-| S4  | Nada de las pruebas llega al instalador: ni el yt-dlp falso ni `YMD_DATA_DIR` ni `YMD_TELEGRAM_API`         | Búsqueda en el `ymd.exe` final              |
-| S5  | Los registros del núcleo siguen saliendo, y censurados                                                      | La del filtro, que va por nombre de paquete |
+| #   | Requisito                                                                                                                                                                    | Prueba                                      |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| S1  | La ventana no gana ningún permiso                                                                                                                                            | `capabilities/` no cambia                   |
+| S2  | Claves, contraseñas y cookies no llegan a la interfaz, a un registro ni a los argumentos, salvo lo previsto                                                                  | Las que ya había, sin tocar                 |
+| S3  | `unsafe`, `unwrap`, `expect` y `panic`, prohibidos en los dos paquetes. `unsafe` tiene dos excepciones, en Windows y con su porqué al lado: `open_url.rs` y `process/job.rs` | Clippy: cada paquete las prohíbe en su raíz |
+| S4  | Nada de las pruebas llega al instalador: ni el yt-dlp falso ni `YMD_DATA_DIR` ni `YMD_TELEGRAM_API`                                                                          | Búsqueda en el `ymd.exe` final              |
+| S5  | Los registros del núcleo siguen saliendo, y censurados                                                                                                                       | La del filtro, que va por nombre de paquete |
 
 ## Rendimiento
 
