@@ -19,7 +19,7 @@ body:
     id: version
     attributes:
       label: Version of ymd · Versión de ymd
-      placeholder: 0.25.0
+      placeholder: 0.26.0
     validations:
       required: true
   - type: dropdown
