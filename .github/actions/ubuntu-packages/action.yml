@@ -1,0 +1,68 @@
+# What Tauri needs to compile in Ubuntu, from the cache. They are 68 MB, and the mirror of the
+# runners took from 30 s to 13 min to hand them over, with the same work behind.
+#
+# The index of apt is kept with the packages: with it apt finds them where it would have left them,
+# checks the sum of each one and downloads only what is missing. Given as files, it went to the
+# mirror for the ones it already knew. GitHub renews the image of the runner about every week, and
+# what is kept is renewed with it.
+#
+# release.yml doesn't use it: what is published carries the WebKit of that day.
+name: Ubuntu packages
+description: Installs the libraries that Tauri needs to compile in Ubuntu
+
+runs:
+  using: composite
+  steps:
+    - id: wanted
+      shell: bash
+      run: |
+        packages="libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev \
+          libdbus-1-dev pkg-config libssl-dev build-essential file"
+        # only a hash at the end: cache-cleanup.yml groups by what comes before
+        key=ubuntu-packages-$(echo "$ImageOS $ImageVersion" $packages | sha256sum | cut -c1-16)
+        {
+          echo "packages=$(echo $packages)"
+          echo "key=$key"
+          echo "folder=$RUNNER_TEMP/ubuntu-packages"
+        } >>"$GITHUB_OUTPUT"
+
+    - id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.wanted.outputs.folder }}
+        key: ${{ steps.wanted.outputs.key }}
+
+    - shell: bash
+      env:
+        FOLDER: ${{ steps.wanted.outputs.folder }}
+        PACKAGES: ${{ steps.wanted.outputs.packages }}
+        KEPT: ${{ steps.cache.outputs.cache-hit }}
+      run: |
+        sudo apt-get clean
+        if [[ $KEPT == true ]]; then
+          sudo rm -rf /var/lib/apt/lists
+          sudo cp -r "$FOLDER/lists" /var/lib/apt/lists
+          sudo cp "$FOLDER"/archives/*.deb /var/cache/apt/archives/
+        else
+          sudo apt-get update
+        fi
+        sudo apt-get install -y --no-install-recommends $PACKAGES
+
+    # Like the other caches: pull requests read the one of main and leave none.
+    - id: keep
+      if: steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      shell: bash
+      env:
+        FOLDER: ${{ steps.wanted.outputs.folder }}
+      run: |
+        mkdir -p "$FOLDER/archives"
+        cp /var/cache/apt/archives/*.deb "$FOLDER/archives"
+        sudo cp -r /var/lib/apt/lists "$FOLDER/lists"
+        sudo rm -rf "$FOLDER/lists/partial" "$FOLDER/lists/lock"
+        sudo chown -R "$USER" "$FOLDER/lists"
+
+    - if: steps.keep.outcome == 'success'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.wanted.outputs.folder }}
+        key: ${{ steps.wanted.outputs.key }}

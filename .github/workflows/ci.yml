@@ -323,13 +323,8 @@ jobs:
           shared-key: debug-${{ matrix.os }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Linux system dependencies (Tauri v2 prerequisites)
+      - uses: ./.github/actions/ubuntu-packages
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
-            libxdo-dev libdbus-1-dev pkg-config libssl-dev build-essential file
 
       - name: Install cargo-llvm-cov
         if: runner.os == 'Linux'
@@ -426,12 +421,7 @@ jobs:
           shared-key: build-ubuntu-24.04
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Linux system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
-            libxdo-dev libdbus-1-dev pkg-config libssl-dev build-essential file
+      - uses: ./.github/actions/ubuntu-packages
 
       # Compiles the app without installers. beforeBuildCommand is overridden to skip `tsc`
       # (the frontend job typechecks); vite and the extension build still run because the app
