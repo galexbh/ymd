@@ -23,7 +23,6 @@ use crate::rooms::cloud;
 use crate::telegram::key::Secret;
 use crate::{lock, paths};
 use anyhow::{ensure, Context};
-use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -63,7 +62,7 @@ impl Places {
 }
 
 /// What the person is told that goes, or that could not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Browsers,
     Tools,
@@ -84,8 +83,8 @@ pub enum Outcome {
     Open,
     /// The keychain refused. What the keys open is still there.
     Keychain,
-    /// Something could not be deleted.
-    Left(BTreeSet<Kind>),
+    /// Something could not be deleted. Each kind once.
+    Left(Vec<Kind>),
     /// Nobody knows where the folder of ymd is. Nothing went.
     NoFolder,
 }
@@ -153,11 +152,11 @@ impl Removal<'_> {
         let alone = match lock::alone(&places.data, patience.open) {
             Ok(Some(alone)) => alone,
             Ok(None) => return Outcome::Open,
-            Err(_) => return Outcome::Left(BTreeSet::from([Kind::Data])),
+            Err(_) => return Outcome::Left(vec![Kind::Data]),
         };
-        let mut left = BTreeSet::new();
+        let mut left = Vec::new();
         if (self.forget_in_browsers)(&places.data).is_err() {
-            left.insert(Kind::Browsers);
+            left.push(Kind::Browsers);
         }
         if !self.keep_keys && forget_keys(self.vault, patience.keychain).is_err() {
             return Outcome::Keychain;
@@ -170,7 +169,7 @@ impl Removal<'_> {
             unread,
         }) = Inventory::of(places)
         else {
-            return Outcome::Left(BTreeSet::from([Kind::Data]));
+            return Outcome::Left(vec![Kind::Data]);
         };
         left.extend(unread);
         let temp = places.temp.as_deref();
@@ -192,15 +191,15 @@ impl Removal<'_> {
         }
         // The last one: until then nobody can open ymd.
         if alone.leave().is_err() {
-            left.insert(Kind::Data);
+            left.push(Kind::Data);
         }
         for folder in [&places.data, &places.config] {
             if erase::erase_empty(folder).is_err() {
-                left.insert(Kind::Data);
+                left.push(Kind::Data);
             }
         }
         if !left.is_empty() {
-            return Outcome::Left(left);
+            return Outcome::Left(each_once(left));
         }
         Outcome::Done {
             keys_stay: self.keep_keys,
@@ -209,9 +208,19 @@ impl Removal<'_> {
     }
 }
 
+fn each_once<T: PartialEq>(all: impl IntoIterator<Item = T>) -> Vec<T> {
+    let mut once = Vec::new();
+    for one in all {
+        if !once.contains(&one) {
+            once.push(one);
+        }
+    }
+    once
+}
+
 /// Deletes what it can, trying again with the rest for a while: Windows holds the files of a program
 /// for a moment after it ends. Returns the kinds of what is still there.
-fn erase_all(mut parts: Vec<Part>, patience: Duration) -> BTreeSet<Kind> {
+fn erase_all(mut parts: Vec<Part>, patience: Duration) -> Vec<Kind> {
     const AGAIN: Duration = Duration::from_millis(200);
     parts.retain(|part| erase::erase(&part.path).is_err());
     let until = Instant::now() + patience;
@@ -229,14 +238,16 @@ fn forget_keys(vault: Arc<dyn Vault>, patience: Duration) -> anyhow::Result<()> 
     std::thread::spawn({
         let is_late = Arc::clone(&is_late);
         move || {
-            // Nobody may be waiting any more.
-            let _ = said.send(forget_all(&*vault, &is_late));
+            if forget_all(&*vault, &is_late).is_ok() {
+                // Nobody may be waiting any more.
+                let _ = said.send(());
+            }
         }
     });
     let answer = heard.recv_timeout(patience);
     // The person can open ymd again, or say that the keys stay.
     is_late.store(answer.is_err(), Ordering::SeqCst);
-    answer.context("the keychain does not answer")?
+    answer.context("the keychain refuses, or does not answer")
 }
 
 /// It is the keychain that says which ones there are: the list of accounts of ymd can be damaged.
@@ -245,8 +256,8 @@ fn forget_all(vault: &dyn Vault, is_late: &AtomicBool) -> anyhow::Result<()> {
     let mut ours = vault.list()?;
     ours.retain(|name| is_ours(name));
     // The key of the cookies is the last one: if another one refuses, they still open.
-    ours.sort_by_key(|name| name == jar::KEY_ENTRY);
-    for name in &ours {
+    let (last, others): (Vec<_>, Vec<_>) = ours.iter().partition(|name| *name == jar::KEY_ENTRY);
+    for name in others.into_iter().chain(last) {
         ensure!(!is_late.load(Ordering::SeqCst), "nobody waits any more");
         vault.delete(name)?;
     }

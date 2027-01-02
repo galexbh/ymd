@@ -247,7 +247,7 @@ fn settings_that_cannot_be_read_now_stop_it() {
     let pc = Computer::new();
     let hold = hold_reading(&pc.places.config.join("settings.json"));
     let before = pc.files();
-    assert_eq!(pc.remove(), Outcome::Left(BTreeSet::from([Kind::Data])));
+    assert_eq!(pc.remove(), Outcome::Left(vec![Kind::Data]));
     let mut after = pc.files();
     after.remove("data/com.ymd.app/open.lock");
     assert_eq!(after, before);
@@ -351,7 +351,7 @@ fn a_tool_that_could_not_go_is_found_again() {
         ymd_core::deps::former::note(&pc.places.config, &before, &now).unwrap();
         let file = pc.root.join(held);
         let hold = hold(&file);
-        assert_eq!(pc.remove(), Outcome::Left(BTreeSet::from([Kind::Tools])));
+        assert_eq!(pc.remove(), Outcome::Left(vec![Kind::Tools]));
         assert!(file.exists() && !pc.places.data.exists());
         drop(hold);
         assert_eq!(pc.remove(), DONE, "{held}");
@@ -565,7 +565,7 @@ fn a_browser_that_refuses_does_not_stop_it() {
         keep_keys: false,
         patience: NO_WAIT,
     };
-    let left = Outcome::Left(BTreeSet::from([Kind::Browsers]));
+    let left = Outcome::Left(vec![Kind::Browsers]);
     assert_eq!(removal.run(), left);
     pc.there_are(&[]);
 }
@@ -576,7 +576,7 @@ fn what_could_not_go_is_told_and_goes_later() {
     let pc = Computer::new();
     let held = pc.places.data.join("karaoke").join("1");
     let hold = hold(&held.join("vocals.ogg"));
-    let left = Outcome::Left(BTreeSet::from([Kind::Songs]));
+    let left = Outcome::Left(vec![Kind::Songs]);
     assert_eq!(pc.remove(), left);
     assert_eq!(left.code(), 4);
     pc.there_are(&["data/com.ymd.app/karaoke/1/vocals.ogg"]);

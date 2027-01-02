@@ -94,6 +94,8 @@ Las carpetas se llaman siempre `com.ymd.app`.
 | Mac     | `~/Library/Application Support`                                         | `Caches`, `HTTPStorages`, `Preferences`, `Saved Application State` y `WebKit`, en `~/Library` | `com.ymd.cookies.json` de cada navegador |
 | Linux   | `$XDG_DATA_HOME` y `$XDG_CONFIG_HOME`, o `~/.local/share` y `~/.config` | `$XDG_CACHE_HOME` o `~/.cache`, y lo de WebKit dentro de los datos                            | El mismo archivo                         |
 
+Las de la ventana las confirmó una máquina limpia de cada sistema. Mac le da además una carpeta `com.ymd.app` dentro de la de temporales y otra al lado, en la de cachés, y las dos se borran. Junto a ellas quedan las de los procesos de WebKit, como `com.apple.WebKit.WebContent+ymd`: son del sistema, y ymd no las toca.
+
 ### El desinstalador de Windows
 
 Es el de Tauri, con `src-tauri/windows/hooks.nsh`. Ese archivo cierra ymd antes de tocar nada. Si la casilla está marcada y no es una actualización, ejecuta `ymd --remove-everything` y espera su respuesta. Solo si va bien, o si la persona omite lo que falta, quita el registro del puente y deja que Tauri siga con el programa.

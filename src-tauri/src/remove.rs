@@ -5,7 +5,6 @@
 //! there is none, ymd starts it, and it tells what happens itself.
 
 use crate::{data_dir_from, IDENTIFIER};
-use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -134,7 +133,13 @@ fn places(identifier: &str, var: impl Fn(&str) -> Option<OsString>) -> Option<Pl
             format!("Saved Application State/{identifier}.savedState"),
             format!("WebKit/{identifier}"),
         ];
-        (data.clone(), window.map(|name| library.join(name)).into())
+        let mut window: Vec<_> = window.map(|name| library.join(name)).into();
+        // The system gives each program a folder in that of temporaries, and another one next to it.
+        if let Some(temp) = folder("TMPDIR") {
+            let caches = temp.with_file_name("C");
+            window.extend([temp, caches].map(|place| place.join(identifier)));
+        }
+        (data.clone(), window)
     } else {
         let base = |name, usual| folder(name).or_else(|| folder("HOME").map(|h| h.join(usual)));
         let config = base("XDG_CONFIG_HOME", ".config")?.join(identifier);
@@ -215,7 +220,7 @@ fn report(outcome: &Outcome) -> String {
     }
 }
 
-fn names(kinds: &BTreeSet<Kind>, english: bool) -> String {
+fn names(kinds: &[Kind], english: bool) -> String {
     let name = |kind: &Kind| match (kind, english) {
         (Kind::Browsers, true) => "the link with the browsers",
         (Kind::Browsers, false) => "el enlace con los navegadores",
@@ -323,7 +328,7 @@ fn tell(mut outcome: Outcome) -> ! {
     let english = Language::System.is_english(tauri_plugin_os::locale().as_deref());
     // What the person said of the keys also counts if something else has to be tried again.
     let mut keep_keys = false;
-    with_dialogs(move |app| loop {
+    with_dialogs(Box::new(move |app| loop {
         match ask(app, question(&outcome, english)) {
             Answer::Leave => return outcome.code(),
             Answer::Again => {}
@@ -339,7 +344,7 @@ fn tell(mut outcome: Outcome) -> ! {
         ) {
             return outcome.code();
         }
-    })
+    }))
 }
 
 fn ask(app: &AppHandle, question: Question) -> Answer {
@@ -368,7 +373,7 @@ fn ask(app: &AppHandle, question: Question) -> Answer {
 
 /// Another ymd is removing everything: this one says so and does not start.
 pub fn tell_it_is_being_removed() -> ! {
-    with_dialogs(|app| {
+    with_dialogs(Box::new(|app| {
         let english = Language::System.is_english(tauri_plugin_os::locale().as_deref());
         let (text, close) = if english {
             ("ymd is being removed from this computer.", "Close")
@@ -384,11 +389,13 @@ pub fn tell_it_is_being_removed() -> ! {
             },
         );
         1
-    })
+    }))
 }
 
+type Talk = Box<dyn FnOnce(&AppHandle) -> i32 + Send>;
+
 /// Runs `talk` in a ymd without windows, which only has dialogs, and ends with the code it returns.
-fn with_dialogs(talk: impl FnOnce(&AppHandle) -> i32 + Send + 'static) -> ! {
+fn with_dialogs(talk: Talk) -> ! {
     let mut context = crate::context();
     context.config_mut().app.windows.clear();
     let app = tauri::Builder::default()
@@ -463,7 +470,7 @@ mod tests {
         vec![
             Outcome::Open,
             Outcome::Keychain,
-            Outcome::Left(BTreeSet::from(every)),
+            Outcome::Left(every.into()),
             Outcome::NoFolder,
             Outcome::Done {
                 keys_stay: true,
@@ -528,7 +535,7 @@ mod tests {
             assert!(hooks.contains(&case(&known)), "{known:?}");
         }
         // These are asked about like anything that is not known.
-        for other in [Outcome::Left(BTreeSet::new()), Outcome::NoFolder] {
+        for other in [Outcome::Left(Vec::new()), Outcome::NoFolder] {
             assert!(!hooks.contains(&case(&other)), "{other:?}");
         }
     }

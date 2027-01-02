@@ -53,6 +53,8 @@ if [[ $system == Darwin ]]; then
   ymd="$built/bundle/macos/ymd.app/Contents/MacOS/ymd"
   window="$HOME/Library/WebKit/com.ymd.app"
   temporary=$(getconf DARWIN_USER_TEMP_DIR)
+  # Here the system gives a folder to each program that has a window.
+  given=("${temporary}com.ymd.app" "$(getconf DARWIN_USER_CACHE_DIR)com.ymd.app")
   # `-A`: the one that adds it is not the one that deletes it, and nobody is here to answer.
   keep() { security add-generic-password -A -s "$1" -a "$2" -w secret; }
   has() { security find-generic-password -s "$1" -a "$2" >/dev/null 2>&1; }
@@ -63,6 +65,7 @@ else
   ymd=/usr/bin/ymd
   window="$data/localstorage"
   temporary=/tmp
+  given=()
   keep() { echo -n secret | secret-tool store --label "keyring:$2@$1" service "$1" username "$2"; }
   has() { secret-tool lookup service "$1" username "$2" >/dev/null; }
 fi
@@ -84,6 +87,12 @@ check() {
 is() { [[ "$1" == "$2" ]]; }
 there() { [[ -e "$1" || -L "$1" ]]; }
 gone() { ! there "$1"; }
+none_given() {
+  local path
+  for path in ${given[@]+"${given[@]}"}; do
+    gone "$path" || return 1
+  done
+}
 lacks() { ! has "$1" "$2"; }
 
 # What has the name of ymd in the home. Not where it was built, nor what is as large as a system.
@@ -193,6 +202,7 @@ SECONDS=0
 remove 0
 echo "  it took $SECONDS s"
 check "nothing of ymd is left" nothing_new
+check "nor in what the system gave it" none_given
 for key in "${keys[@]}"; do
   check "its key went: $key" lacks ymd "$key"
 done
@@ -236,4 +246,5 @@ echo "== at the end"
 # The system can write again what it remembered of ymd.
 sleep 3
 check "nothing of ymd came back" nothing_new
+check "nor what the system gave it" none_given
 exit "$failed"

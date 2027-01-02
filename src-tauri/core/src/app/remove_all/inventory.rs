@@ -4,13 +4,12 @@
 //! videos), so nothing in it is taken for granted.
 
 use super::erase::size;
-use super::{Kind, Places};
+use super::{each_once, Kind, Places};
 use crate::deps::owned::{owned, Owned, Whose};
 use crate::deps::{former, manifest};
 use crate::history::History;
 use crate::paths::{drive_of, is_on, AppPaths};
 use crate::{lock, settings};
-use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -86,7 +85,7 @@ pub struct Inventory {
     /// There are downloads in a folder of ymd. That is known by the notes, which stay with them.
     pub guards: bool,
     /// What could not even be looked at.
-    pub unread: BTreeSet<Kind>,
+    pub unread: Vec<Kind>,
 }
 
 impl Inventory {
@@ -144,7 +143,7 @@ impl Inventory {
         let own = (places.tools.clone(), Whose::Ymd);
         let former = self.said(former::read(&places.config));
         let former = former.unwrap_or_else(|_| {
-            self.unread.insert(Kind::Tools);
+            self.unread.push(Kind::Tools);
             Vec::new()
         });
         let others = chosen.into_iter().chain(former);
@@ -168,7 +167,7 @@ impl Inventory {
                     self.stays |= unknown;
                 }
                 Err(_) => {
-                    self.unread.insert(Kind::Tools);
+                    self.unread.push(Kind::Tools);
                 }
             }
             seen.push(folder);
@@ -181,7 +180,7 @@ impl Inventory {
                 Ok(entries) => entries,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(_) => {
-                    self.unread.insert(Kind::Data);
+                    self.unread.push(Kind::Data);
                     continue;
                 }
             };
@@ -211,21 +210,22 @@ impl Inventory {
 /// that are not there, or are in a drive that is off, nothing.
 fn really(chosen: &[PathBuf], files: &[PathBuf]) -> Vec<PathBuf> {
     let of_files = files.iter().filter_map(|file| file.parent());
-    let folders: BTreeSet<&Path> = chosen
-        .iter()
-        .map(PathBuf::as_path)
-        .chain(of_files)
-        .collect();
+    let mut folders = each_once(chosen.iter().map(PathBuf::as_path).chain(of_files));
     // One that is off takes seconds to say so: each one is asked once.
-    let drives: BTreeSet<&Path> = folders.iter().map(|folder| drive_of(folder)).collect();
-    let is_there = |drive: &&Path| is_on(drive.try_exists());
-    let on: BTreeSet<&Path> = drives.into_iter().filter(is_there).collect();
+    let mut drives: Vec<(&Path, bool)> = Vec::new();
+    folders.retain(|folder| {
+        let drive = drive_of(folder);
+        let known = drives.iter().find(|(one, _)| *one == drive);
+        known.map(|(_, is_on)| *is_on).unwrap_or_else(|| {
+            let is_on = is_on(drive.try_exists());
+            drives.push((drive, is_on));
+            is_on
+        })
+    });
     let there = folders
         .iter()
-        .filter(|folder| on.contains(drive_of(folder)));
-    there
-        .filter_map(|folder| folder.canonicalize().ok())
-        .collect()
+        .filter_map(|folder| folder.canonicalize().ok());
+    there.collect()
 }
 
 /// The files that the catalog has. One that cannot be read says nothing: a download is never in a
