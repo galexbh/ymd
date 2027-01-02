@@ -86,13 +86,8 @@ jobs:
           node-version: 26
           cache: pnpm
 
-      - name: Linux system dependencies
+      - uses: ./.github/actions/ubuntu-packages
         if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
-            libxdo-dev libdbus-1-dev pkg-config libssl-dev build-essential file
 
       - if: steps.cache.outputs.cache-hit != 'true'
         run: pnpm install --frozen-lockfile

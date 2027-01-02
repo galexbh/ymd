@@ -14,6 +14,7 @@ Ninguna prueba se quita para ir más rápido.
 | C5  | El formato de Rust se revisa una sola vez, en Linux                                                                                                             | Un archivo mal formateado hace fallar el trabajo                                                                                                                                                                            |
 | C7  | Las cachés caben en los 10 GB de GitHub: las que se sustituyen se borran cuando `main` guarda las nuevas                                                        | El tamaño total después de una versión                                                                                                                                                                                      |
 | C10 | Publicar Windows no pasa de 12 min                                                                                                                              | `release.yml`                                                                                                                                                                                                               |
+| C11 | El CI no baja de nuevo los paquetes de Ubuntu que ya bajó                                                                                                       | El registro dice `Need to get 0 B`, y queda instalada la misma lista                                                                                                                                                        |
 
 Un PR no revisa lo que no toca, y `main` lo revisa todo menos la extensión, que casi nunca cambia: también ahí corre solo si cambia ella o algo que usa.
 
@@ -32,6 +33,8 @@ En las máquinas de GitHub, el 1 de enero de 2027. Las pruebas de Rust en Window
 | La carpeta temporal en el disco rápido y `cargo-nextest`, 8 a la vez |                104 s |
 
 Con eso y los trabajos a la vez, el PR que lo cambió todo pasó de unos 12 minutos a 5,4, sin contar lo que se espera por una máquina. Lo que más tarda ahora es Rust en Windows, 312 s. GitHub da 20 máquinas a la vez a toda la organización: con varios PR abiertos a la vez, los últimos trabajos esperan.
+
+Los paquetes de Ubuntu que Tauri necesita son 68 MB. En 75 trabajos de ese día tardaron 34 s de mediana, pero dos pasaron de 12 minutos: el servidor los daba a unos 100 KB/s, y el PR entero esperaba por ellos. Ahora salen de la caché, con la lista de `apt`, y tardan de 18 a 25 s sin bajar nada. Dar a `apt` los archivos sin la lista no servía: volvía a bajar 52 MB. Lo que se publica los sigue bajando, para llevar el WebKit del día.
 
 Lo que frenaba era el disco del sistema. Lo que se decidió no usar:
 
