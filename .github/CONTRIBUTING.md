@@ -34,7 +34,7 @@ Para cambios visuales, lee también [`docs/PRODUCT.md`](../docs/PRODUCT.md) y
 
 ## Commits
 
-Mensajes en inglés, en imperativo y concisos («Add cookie snapshot command»).
+Mensajes en imperativo y concisos («Add cookie snapshot command»).
 
 ---
 
@@ -63,4 +63,4 @@ The full guide is on the documentation site:
 [Releases](https://ymd.galexbh.dev/en/desarrollo/releases/). For visual changes, also read
 [`docs/PRODUCT.md`](../docs/PRODUCT.md) and [`docs/DESIGN.md`](../docs/DESIGN.md).
 
-Commit messages are in English, short and imperative.
+Commit messages are short and imperative.
