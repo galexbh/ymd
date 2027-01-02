@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.27.1] - 2027-01-02
+
 ### Cambios
 
 - **Dependencias**: **aria2c** y **AtomicParsley** también se verifican con SHA-256 antes de instalarse. Sus autores no publican la suma: ymd conoce la de las versiones de hoy, y usa la que da GitHub para las que salgan después. Las copias que ya tenías aparecen como verificadas si son las oficiales, sin descargarlas otra vez.
@@ -612,7 +614,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.27.1...HEAD
+[0.27.1]: https://github.com/Sakuori/ymd/releases/tag/v0.27.1
 [0.27.0]: https://github.com/Sakuori/ymd/releases/tag/v0.27.0
 [0.26.0]: https://github.com/Sakuori/ymd/releases/tag/v0.26.0
 [0.25.0]: https://github.com/Sakuori/ymd/releases/tag/v0.25.0
