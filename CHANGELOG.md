@@ -4,6 +4,8 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.26.0] - 2027-01-01
+
 ### Novedades
 
 - **Karaoke**: canta en otros dos escenarios de papel, **Patio nocturno** y **Terraza de piedra**. Elige uno en **Escenario**, en **Antes de cantar**: cada uno florece cuando lo miras. **Sin escenario** es ahora una opción más de esa ventana. Solo cambia lo que se ve, no los puntos.
@@ -16,7 +18,7 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 - **Karaoke** necesita su versión 0.4.0: al abrirlo, pulsa **Actualizar**. Tus canciones se quedan como están.
 - **Karaoke**: los dibujos de los escenarios y de los personajes vienen ahora con el add-on, y no con ymd. Quien no canta ya no los descarga.
 - **Transcriptor** 0.2.0 tarda menos de la mitad con el procesador, y un 20 % menos con la tarjeta gráfica. Transcribe igual de bien. **Actualizar** sale en **Add-ons**.
-- Instaladores más pequeños: 0,8 MB menos en Windows, 2 MB en Mac y 1 MB en el paquete `.deb`.
+- Instaladores más pequeños: 0,8 MB menos en Windows, 1,7 MB en Mac y 1 MB en el paquete `.deb`.
 
 ### Correcciones
 
@@ -595,7 +597,8 @@ Primera versión pública: ymd pasa de prototipo a una app completa para descarg
 - **Brave, Chrome y Edge en Windows:** cifran sus cookies (app-bound), así que yt-dlp no puede leerlas directamente. Usa la extensión, Firefox o `cookies.txt`.
 - **Licencias:** yt-dlp y ffmpeg (GPL) se descargan al usarse y no van incluidos en el instalador.
 
-[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/Sakuori/ymd/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/Sakuori/ymd/releases/tag/v0.26.0
 [0.25.0]: https://github.com/Sakuori/ymd/releases/tag/v0.25.0
 [0.24.0]: https://github.com/Sakuori/ymd/releases/tag/v0.24.0
 [0.23.0]: https://github.com/Sakuori/ymd/releases/tag/v0.23.0
