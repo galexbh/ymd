@@ -11,8 +11,9 @@ use tempfile::TempDir;
 use ymd_core::deps::catalog::{self, ArchiveKind, Checksum, DepSpec, Host, Pin, Platform, Source};
 use ymd_core::deps::download::{self, Size};
 use ymd_core::deps::karaoke::{self, Karaoke};
+use ymd_core::deps::known::Known;
 use ymd_core::deps::manager::{Canceled, DepsManager, ProgressFn};
-use ymd_core::deps::manifest::Manifest;
+use ymd_core::deps::manifest::{self, Manifest};
 use ymd_core::deps::nodejs;
 use ymd_core::deps::separator::Separator;
 use ymd_core::deps::transcriber::Transcriber;
@@ -86,7 +87,8 @@ impl Events {
 }
 
 /// Serve one release of `source` at `tag`: the asset plus its checksum file (if any).
-/// `checksum_override` replaces the digest written in the checksum file.
+/// `checksum_override` replaces the digest written in the checksum file. When the author publishes
+/// none, it is the one that GitHub gives of the asset, and without it GitHub gives none.
 /// Returns the mocks so a test can delete them to publish a newer release.
 fn publish<'a>(
     server: &'a MockServer,
@@ -100,12 +102,16 @@ fn publish<'a>(
     let digest = checksum_override
         .map(str::to_string)
         .unwrap_or_else(|| sha(body));
+    let of_github = match &source.checksum {
+        Checksum::GitHub(_) => checksum_override.map(|hex| format!("sha256:{hex}")),
+        Checksum::SumsFile { .. } | Checksum::Pinned(_) => None,
+    };
     let mut assets = vec![serde_json::json!({
         "name": asset_name,
         "browser_download_url": server.url(dl(asset_name)),
         "size": body.len(),
         "updated_at": format!("{tag}T00:00:00Z"),
-        "digest": null,
+        "digest": of_github,
     })];
     let mut mocks = Vec::new();
     let checksum_file = match &source.checksum {
@@ -116,7 +122,7 @@ fn publish<'a>(
                 sha(b"unrelated")
             ),
         )),
-        Checksum::Pinned(_) | Checksum::None => None,
+        Checksum::Pinned(_) | Checksum::GitHub(_) => None,
     };
     if let Some((name, text)) = checksum_file {
         assets.push(serde_json::json!({
@@ -700,15 +706,15 @@ async fn remove_deletes_only_managed_files() {
 }
 
 #[tokio::test]
-async fn unverified_source_installs_but_reports_unverified() {
+async fn without_any_sum_it_is_installed_and_not_verified() {
     let e = env();
     let Some((id, src)) = [DepId::Atomicparsley, DepId::Aria2c]
         .into_iter()
         .find_map(|id| source(id).map(|s| (id, s)))
     else {
-        return; // nothing downloadable without checksum on this platform (Linux arm64)
+        return; // neither can be downloaded on this platform (Linux arm64)
     };
-    assert_eq!(src.checksum, Checksum::None);
+    assert!(matches!(src.checksum, Checksum::GitHub(_)));
     let asset_name = if src.asset_is_prefix {
         "aria2-1.37.0-win-64bit-build1.zip".to_string()
     } else {
@@ -727,6 +733,130 @@ async fn unverified_source_installs_but_reports_unverified() {
     assert_eq!(st.state, DepState::Installed);
     assert!(!st.verified);
     assert!(st.can_install);
+}
+
+/// AtomicParsley with a release of the test as the one that ymd knows, and its archive. It is the entry
+/// of Linux, so that it is the same on every system.
+fn known_tool(tag: &'static str, program: &[u8]) -> (DepSpec, Vec<u8>) {
+    let linux = Platform {
+        os: catalog::Os::Linux,
+        arch: catalog::Arch::X86_64,
+    };
+    let repo = catalog::channel_repo(CHANNEL);
+    let mut spec = catalog::spec(DepId::Atomicparsley, linux, repo);
+    let archive = tool_zip(program);
+    let source = spec.source.as_mut().unwrap();
+    source.checksum = Checksum::GitHub(Known {
+        tag,
+        asset: TOOL_ASSET,
+        sha256: sha(&archive).leak(),
+        program: sha(program).leak(),
+    });
+    (spec, archive)
+}
+
+const TOOL_ASSET: &str = "AtomicParsleyLinux.zip";
+
+fn tool_zip(program: &[u8]) -> Vec<u8> {
+    zip_bytes(&[(exe_name("AtomicParsley"), program.to_vec())])
+}
+
+async fn tool_status(mgr: &DepsManager, check_latest: bool) -> ymd_core::model::DepStatus {
+    let report = mgr.report(check_latest).await.unwrap();
+    let mut deps = report.deps.into_iter();
+    deps.find(|d| d.id == DepId::Atomicparsley).unwrap()
+}
+
+#[tokio::test]
+async fn the_release_that_ymd_knows_is_verified_without_a_sum_of_github() {
+    let e = env();
+    let (spec, archive) = known_tool("v1", b"tool-v1");
+    let source = spec.source.clone().unwrap();
+    let mgr = e.mgr.with_spec(spec);
+    let other = tool_zip(b"something else");
+    // Not even if GitHub says that it is right: somebody changed the file of that release.
+    for of_github in [None, Some(sha(&other))] {
+        let sum = of_github.as_deref();
+        let changed = publish(&e.server, &source, "v1", TOOL_ASSET, &other, sum);
+        let install = mgr.install(DepId::Atomicparsley, Events::default().callback());
+        let error = format!("{:#}", install.await.unwrap_err());
+        assert!(error.contains("checksum mismatch"), "{error}");
+        assert!(!e.bin.join(exe_name("AtomicParsley")).exists());
+        no_leftovers(&e.bin);
+        for mut mock in changed {
+            mock.delete();
+        }
+    }
+
+    publish(&e.server, &source, "v1", TOOL_ASSET, &archive, None);
+    let events = Events::default();
+    mgr.install(DepId::Atomicparsley, events.callback())
+        .await
+        .unwrap();
+    assert!(events.phases().contains(&DepPhase::Verifying));
+    let after = tool_status(&mgr, false).await;
+    assert_eq!(after.state, DepState::Installed);
+    assert!(after.verified);
+}
+
+#[tokio::test]
+async fn a_newer_release_is_verified_with_the_sum_of_github() {
+    let e = env();
+    let (spec, first) = known_tool("v1", b"tool-v1");
+    let source = spec.source.clone().unwrap();
+    let mgr = e.mgr.with_spec(spec);
+    let program = e.bin.join(exe_name("AtomicParsley"));
+    let old = publish(&e.server, &source, "v1", TOOL_ASSET, &first, None);
+    mgr.install(DepId::Atomicparsley, Events::default().callback())
+        .await
+        .unwrap();
+    for mut mock in old {
+        mock.delete();
+    }
+
+    // It is offered without a new version of ymd, and what does not match is not installed.
+    let second = tool_zip(b"tool-v2");
+    let wrong = sha(b"another file");
+    let broken = publish(&e.server, &source, "v2", TOOL_ASSET, &second, Some(&wrong));
+    assert!(tool_status(&mgr, true).await.update_available);
+    let install = mgr.install(DepId::Atomicparsley, Events::default().callback());
+    let error = format!("{:#}", install.await.unwrap_err());
+    assert!(error.contains("checksum mismatch"), "{error}");
+    assert_eq!(std::fs::read(&program).unwrap(), b"tool-v1");
+    for mut mock in broken {
+        mock.delete();
+    }
+
+    let right = sha(&second);
+    publish(&e.server, &source, "v2", TOOL_ASSET, &second, Some(&right));
+    mgr.install(DepId::Atomicparsley, Events::default().callback())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&program).unwrap(), b"tool-v2");
+    let after = tool_status(&mgr, true).await;
+    assert!(after.verified && !after.update_available, "{after:?}");
+}
+
+/// Before ymd knew any sum, these tools were written down as not verified.
+#[tokio::test]
+async fn a_copy_from_before_is_verified_without_downloading_it_again() {
+    let e = env();
+    let (spec, archive) = known_tool("v1", b"tool-v1");
+    let source = spec.source.clone().unwrap();
+    let mgr = e.mgr.with_spec(spec);
+    publish(&e.server, &source, "v1", TOOL_ASSET, &archive, None);
+    mgr.install(DepId::Atomicparsley, Events::default().callback())
+        .await
+        .unwrap();
+    let key = manifest::key(DepId::Atomicparsley);
+    manifest::update(&e.bin, |m| m.deps.get_mut(key).unwrap().verified = false).unwrap();
+    assert!(tool_status(&mgr, false).await.verified);
+
+    // It is what is there that counts.
+    std::fs::write(e.bin.join(exe_name("AtomicParsley")), b"tool-v0").unwrap();
+    let changed = tool_status(&mgr, false).await;
+    assert_eq!(changed.state, DepState::Installed);
+    assert!(!changed.verified);
 }
 
 // ───────────────────────────── Transcriber ─────────────────────────────
@@ -1210,11 +1340,7 @@ async fn real_network_smoke() {
             let d = report.deps.iter().find(|d| d.id == id).unwrap();
             assert_eq!(d.state, DepState::Installed);
             assert!(d.version.is_some(), "{d:?}");
-            assert_eq!(
-                d.verified,
-                source(id).unwrap().checksum != Checksum::None,
-                "{d:?}"
-            );
+            assert!(d.verified, "{d:?}");
             assert!(!d.update_available, "{d:?}");
         }
     }

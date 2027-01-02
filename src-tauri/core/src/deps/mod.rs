@@ -10,6 +10,7 @@ pub mod former;
 pub mod github;
 pub mod jsruntime;
 pub mod karaoke;
+pub mod known;
 pub mod manager;
 pub mod manifest;
 pub mod nodejs;

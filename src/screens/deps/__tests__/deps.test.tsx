@@ -1,7 +1,8 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { calls, renderApp } from "../../../app/__tests__/harness";
-import { COPIED_MS } from "../DepsLedger";
+import type { DepStatus } from "../../../ipc/types";
+import { COPIED_MS, DepsLedger } from "../DepsLedger";
 
 describe("Dependencias", () => {
   it("lists every tool with level, state and verification", async () => {
@@ -21,10 +22,27 @@ describe("Dependencias", () => {
     expect(within(node).getByText("Node.js")).toBeInTheDocument();
     expect(within(node).getByText("Del sistema")).toBeInTheDocument();
     expect(screen.getAllByText("Node.js").length).toBeGreaterThan(1);
+    // ymd did not download it, so it says nothing of its verification
+    expect(within(node).queryByText(/verifica/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Instalar Node.js" })).toBeNull();
     expect(screen.getByTestId("deps-bindir")).toHaveTextContent(
       "C:\\Users\\ana\\AppData\\Local\\ymd\\bin",
     );
+  });
+
+  it("says that a tool is not verified only when ymd had nothing to compare it with", async () => {
+    const { be } = await renderApp({ scenario: "complete", route: "deps" });
+    for (const id of ["ytdlp", "ffmpeg", "aria2c", "atomicparsley"]) {
+      const row = screen.getByTestId(`deps-row-${id}`);
+      expect(within(row).getByText("verificado SHA-256")).toBeInTheDocument();
+    }
+    const report = (await be.invoke("deps_report", { checkLatest: false })) as {
+      deps: DepStatus[];
+    };
+    cleanup();
+    const aria2c = report.deps.find((dep) => dep.id === "aria2c")!;
+    render(<DepsLedger deps={[{ ...aria2c, verified: false }]} caption="x" />);
+    expect(screen.getByText("sin verificación")).toBeInTheDocument();
   });
 
   it("install drives an exact progress span from deps://progress, then stamps it installed", async () => {

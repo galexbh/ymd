@@ -86,6 +86,8 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
   const live = isInstalling(progress);
   const installing = dep.state === "installing" || busy === "install" || live;
   const present = !live && (dep.state === "installed" || dep.state === "system");
+  /** ymd only checks what it downloads, and not the copy the system has */
+  const ours = present && dep.state === "installed";
   const name = depName(t, dep.id);
   /** says of which tool a button is: they all look the same */
   const of = (label: string) => `${label}: ${name}`;
@@ -143,7 +145,7 @@ function DepRow({ dep, compact, cols }: { dep: DepStatus; compact?: boolean; col
         </LedgerCell>
         {!compact && (
           <LedgerCell className={s.cCheck}>
-            {present ? (
+            {ours ? (
               dep.verified ? (
                 <Tag tone="accent">{t("deps.verified")}</Tag>
               ) : (
