@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 /// Default output template. `.180B` truncates the title to 180 *bytes* (yt-dlp's `B`
@@ -338,23 +338,27 @@ pub struct Chosen {
     pub tools: Option<PathBuf>,
 }
 
-/// What the settings in `file` chose, for who is not going to open ymd. Nothing is written, and what
-/// cannot be read says nothing. May block (disk).
-pub fn chosen_in(file: &Path) -> Chosen {
-    let text = std::fs::read(file).ok();
-    let chosen = text.and_then(|text| serde_json::from_slice::<Value>(&text).ok());
-    let chosen = chosen.unwrap_or_default();
+/// What the settings in `file` chose, for who is not going to open ymd. Nothing is written. Some that
+/// are damaged are `InvalidData`. May block (disk).
+pub fn chosen_in(file: &Path) -> io::Result<Chosen> {
+    let text = match std::fs::read(file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Chosen::default()),
+        Err(e) => return Err(e),
+    };
+    let damaged = |e| io::Error::new(io::ErrorKind::InvalidData, e);
+    let chosen: Value = serde_json::from_slice(&text).map_err(damaged)?;
     let folder = |key| {
         let folder = PathBuf::from(chosen.get(key)?.as_str()?.trim());
         folder.is_absolute().then_some(folder)
     };
-    Chosen {
+    Ok(Chosen {
         downloads: ["videoDir", "audioDir"]
             .into_iter()
             .filter_map(folder)
             .collect(),
         tools: folder("binDir"),
-    }
+    })
 }
 
 /// Brings a document of an older ymd up to [`FILE_VERSION`]. The template it calls the default

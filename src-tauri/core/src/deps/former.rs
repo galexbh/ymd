@@ -12,7 +12,11 @@ pub fn note(config_dir: &Path, left: &Path, now: &Path) -> io::Result<()> {
     if left == now {
         return Ok(());
     }
-    let before = read(config_dir);
+    let before = match read(config_dir) {
+        // Nobody can read it any more: it begins again.
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => Vec::new(),
+        before => before?,
+    };
     let mut folders = before.clone();
     folders.retain(|folder| folder != left && folder != now);
     folders.push(left.to_path_buf());
@@ -28,13 +32,18 @@ pub fn note(config_dir: &Path, left: &Path, now: &Path) -> io::Result<()> {
     std::fs::rename(&draft, config_dir.join(FILE))
 }
 
-/// Those written down, the last one at the end. What cannot be read says nothing. May block (disk).
-pub fn read(config_dir: &Path) -> Vec<PathBuf> {
-    let folders = std::fs::read(config_dir.join(FILE)).ok();
-    let folders = folders.and_then(|text| serde_json::from_slice::<Vec<PathBuf>>(&text).ok());
-    let mut folders = folders.unwrap_or_default();
+/// Those written down, the last one at the end. A list that is damaged is `InvalidData`. May block
+/// (disk).
+pub fn read(config_dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let text = match std::fs::read(config_dir.join(FILE)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let damaged = |e| io::Error::new(io::ErrorKind::InvalidData, e);
+    let mut folders: Vec<PathBuf> = serde_json::from_slice(&text).map_err(damaged)?;
     folders.retain(|folder| folder.is_absolute());
-    folders
+    Ok(folders)
 }
 
 fn draft() -> String {
@@ -56,22 +65,28 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("config");
         let [a, b, c] = ["a", "b", "c"].map(|name| dir.path().join(name));
-        assert!(read(&config).is_empty());
+        assert!(read(&config).unwrap().is_empty());
         note(&config, &a, &b).unwrap();
         note(&config, &b, &c).unwrap();
-        assert_eq!(read(&config), [a.clone(), b.clone()]);
+        assert_eq!(read(&config).unwrap(), [a.clone(), b.clone()]);
         // The one it goes back to is in use again.
         note(&config, &c, &a).unwrap();
-        assert_eq!(read(&config), [b, c]);
+        assert_eq!(read(&config).unwrap(), [b, c]);
         assert!(!config.join(draft()).exists());
     }
 
     #[test]
-    fn what_cannot_be_read_says_nothing() {
+    fn a_damaged_list_says_so_and_begins_again() {
         let dir = tempfile::tempdir().unwrap();
-        for text in ["", "{}", "[1]", r#"["relative/tools"]"#] {
+        let [a, b] = ["a", "b"].map(|name| dir.path().join(name));
+        for text in ["", "{}", "[1]"] {
             std::fs::write(dir.path().join(FILE), text).unwrap();
-            assert!(read(dir.path()).is_empty(), "{text}");
+            let damaged = read(dir.path()).unwrap_err();
+            assert_eq!(damaged.kind(), io::ErrorKind::InvalidData, "{text}");
+            note(dir.path(), &a, &b).unwrap();
+            assert_eq!(read(dir.path()).unwrap(), std::slice::from_ref(&a));
         }
+        std::fs::write(dir.path().join(FILE), r#"["relative/tools"]"#).unwrap();
+        assert!(read(dir.path()).unwrap().is_empty());
     }
 }

@@ -100,6 +100,8 @@ public static class Screen {
 
 # The buttons of a message, and «Next» of the uninstaller, which is also the one that closes it.
 $OK = 1; $Cancel = 2; $Abort = 3; $Retry = 4; $Ignore = 5; $Next = 1
+# The one of a message that has no other.
+$TheOnlyOne = 2
 
 function Wait-For([string]$What, [scriptblock]$Is, [int]$Seconds = 40) {
   $until = [DateTime]::UtcNow.AddSeconds($Seconds)
@@ -161,8 +163,11 @@ function Get-Traces {
 
 # ───────────── What a person does ─────────────
 
-function Install-Ymd {
+$Spanish = 1034; $English = 1033
+function Install-Ymd([int]$Language = $Spanish) {
   $setup = Start-Process -FilePath $Installer -ArgumentList '/S' -PassThru -Wait
+  # In silence nobody is asked for it, and then whatever comes next does.
+  Set-ItemProperty 'HKCU:\Software\ymd\ymd' 'Installer Language' "$Language" -Type String
   Check 'it installs' ($setup.ExitCode -eq 0 -and (Test-Path $Exe))
 }
 
@@ -201,12 +206,7 @@ function Start-Uninstaller([string]$Arguments = '') {
   Start-Process -FilePath $Uninstaller -ArgumentList "$Arguments _?=$Program".Trim() -PassThru
 }
 function Get-Box($Process) {
-  $main = Wait-For 'the uninstaller' {
-    # Installed in silence, nobody chose a language: it asks for it first.
-    $asks = Get-Message $Process
-    if ($asks) { [Screen]::Press($asks, $OK) }
-    Get-Main $Process
-  }
+  $main = Wait-For 'the uninstaller' { Get-Main $Process }
   Wait-For 'its checkbox' { [Screen]::In($main) | Where-Object { [Screen]::TextOf($_) -match 'add-ons' } | Select-Object -First 1 }
 }
 function Confirm-Uninstall($Process) {
@@ -259,7 +259,7 @@ $Scenarios = [ordered]@{
     Add-Things
     $it = Start-Uninstaller '/DELETEAPPDATA'
     $box = Get-Box $it
-    Write-Host "    the checkbox: $([Screen]::TextOf($box))"
+    Check 'it says what it deletes' ([Screen]::TextOf($box) -eq 'Borrar también herramientas, add-ons, cuentas y ajustes')
     Check 'its checkbox comes checked' ([Screen]::Checked($box))
     Confirm-Uninstall $it
     Answer $it 'ymd' $OK
@@ -315,7 +315,7 @@ $Scenarios = [ordered]@{
     Check-DataStays
     Check 'the browsers still know ymd' (Test-Path $Hosts[0])
     $lock.Dispose()
-    Answer $it '(reloj|clock)' $Retry
+    Answer $it 'reloj' $Retry
     Close-Uninstaller $it
     Check 'it ends well' ($it.ExitCode -eq 0)
     Check-NothingLeft
@@ -330,20 +330,22 @@ $Scenarios = [ordered]@{
     [void](Wait-For 'the message' { Get-Message $it })
     Check 'the program is in its place' (Test-Path $Exe)
     $held.Dispose()
-    Answer $it '(Omitir|Ignore)' $Retry
+    Answer $it 'Omitir' $Retry
     Close-Uninstaller $it
     Check 'it ends well' ($it.ExitCode -eq 0)
     Check-NothingLeft
   }
 
+  # In English, and the others in Spanish.
   skip               = {
+    Install-Ymd $English
     [void](Open-Ymd); Close-Ymd; Add-Things
     $tool = Join-Path $Tools 'yt-dlp.exe'
     $held = [IO.File]::Open($tool, 'Open', 'Read', 'None')
     $it = Start-Uninstaller '/DELETEAPPDATA'
     [void](Get-Box $it)
     Confirm-Uninstall $it
-    Answer $it '(Omitir|Ignore)' $Ignore
+    Answer $it 'Ignore' $Ignore
     Close-Uninstaller $it
     Check 'the program is gone' (-not (Test-Path $Exe) -and -not (Test-Path $Uninstall))
     Check 'what could not be deleted stays' (Test-Path $tool)
@@ -357,7 +359,7 @@ $Scenarios = [ordered]@{
     $it = Start-Uninstaller '/DELETEAPPDATA'
     [void](Get-Box $it)
     Confirm-Uninstall $it
-    Answer $it '(Omitir|Ignore)' $Abort
+    Answer $it 'Omitir' $Abort
     Write-Host "    then: $((Get-Text (Get-Main $it)) -replace '\s+', ' ')"
     Close-Uninstaller $it $Cancel
     Check 'it says that it did not end' ($it.ExitCode -ne 0)
@@ -398,7 +400,7 @@ $Scenarios = [ordered]@{
     $it = Start-Uninstaller '/DELETEAPPDATA'
     [void](Get-Box $it)
     Confirm-Uninstall $it
-    Answer $it '(no son suyos|not its own)' $OK
+    Answer $it 'no reconoce' $TheOnlyOne
     Close-Uninstaller $it
     Check 'the video stays' (Test-Path $video)
     Check 'it is the only thing that does' (@(Get-ChildItem -Force $Data).Count -eq 1 -and -not (Test-Path $Window))
@@ -417,10 +419,13 @@ function Reset-Computer {
   }
 }
 
+$unknown = @($Only | Where-Object { $_ -notin $Scenarios.Keys })
+if ($unknown) { throw "there is no scenario called: $($unknown -join ', ')" }
+$Chosen = @($Scenarios.Keys | Where-Object { -not $Only.Count -or $_ -in $Only })
+
 $script:Before = @(Get-Traces)
 $script:Before | ForEach-Object { Write-Host "there before: $_" }
-foreach ($name in $Scenarios.Keys) {
-  if ($Only.Count -and $name -notin $Only) { continue }
+foreach ($name in $Chosen) {
   $script:Scenario = $name
   Write-Host "::group::$name"
   $started = [DateTime]::UtcNow
@@ -440,4 +445,4 @@ if ($script:Failed.Count) {
   $script:Failed | ForEach-Object { Write-Host "::error::$_" }
   exit 1
 }
-Write-Host "All of it: $($Scenarios.Count) scenarios."
+Write-Host "All of it: $($Chosen.Count) scenarios."

@@ -27,7 +27,8 @@ pub struct Owned {
     pub parts: Vec<PathBuf>,
     /// The folders that go if nothing else is left in them, the inner ones first.
     pub folders: Vec<PathBuf>,
-    /// There is a folder, and nothing that says what in it is of ymd.
+    /// Something of ymd can stay, and nothing says whether it is: a folder without its list, or
+    /// another place that the person linked.
     pub unknown: bool,
 }
 
@@ -37,6 +38,12 @@ pub fn owned(folder: &Path, whose: Whose) -> io::Result<Owned> {
         Ok(entries) => entries.collect::<io::Result<Vec<_>>>()?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Owned::default()),
         Err(e) => return Err(e),
+    };
+    // Where a link leads there can be anything else, like in the one that the person chose.
+    let whose = if is_link(folder) {
+        Whose::Person
+    } else {
+        whose
     };
     let manifest = Manifest::read(folder);
     let unknown = manifest.is_none() && !entries.is_empty();
@@ -59,6 +66,14 @@ pub fn owned(folder: &Path, whose: Whose) -> io::Result<Owned> {
         .map(std::fs::DirEntry::path)
         .collect();
     let models = translator::models_dir(folder);
+    if is_link(&models) {
+        parts.push(models);
+        return Ok(Owned {
+            parts,
+            folders: vec![folder.to_path_buf()],
+            unknown: true,
+        });
+    }
     let pairs = translator_models::MODELS.iter();
     let pairs = pairs.map(|(pair, ..)| models.join(pair));
     parts.extend(pairs.filter(|pair| pair.symlink_metadata().is_ok()));
@@ -67,6 +82,10 @@ pub fn owned(folder: &Path, whose: Whose) -> io::Result<Owned> {
         folders: vec![models, folder.to_path_buf()],
         unknown: false,
     })
+}
+
+fn is_link(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|meta| meta.is_symlink())
 }
 
 /// The files that ymd may have put in its folder: those it wrote down and, in its own one, every one

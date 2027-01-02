@@ -5,13 +5,14 @@
 
 use super::erase::size;
 use super::{Kind, Places};
-use crate::deps::former;
 use crate::deps::owned::{owned, Owned, Whose};
+use crate::deps::{former, manifest};
 use crate::history::History;
 use crate::paths::{drive_of, is_on, AppPaths};
 use crate::{lock, settings};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// What was downloaded or prepared for Karaoke.
@@ -53,6 +54,25 @@ const SYSTEM: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
 pub struct Part {
     pub kind: Kind,
     pub path: PathBuf,
+    pub note: Option<Note>,
+}
+
+impl Part {
+    pub fn new(kind: Kind, path: PathBuf) -> Self {
+        let name = path.file_name().and_then(OsStr::to_str);
+        let note = name.and_then(|name| note_of(kind, name));
+        Self { kind, path, note }
+    }
+}
+
+/// What a part says of the others. It goes after them, and only if nobody has to read it again:
+/// without it, whoever tries once more does not know what is whose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Note {
+    /// Which files are downloads.
+    Downloads,
+    /// Which folders the person chose, for the downloads and for the tools, and what ymd put in them.
+    Folders,
 }
 
 #[derive(Debug, Default)]
@@ -63,18 +83,24 @@ pub struct Inventory {
     /// Something that could be of ymd stays, and it is known beforehand: nobody can say that it is,
     /// it is on a drive that is not there, or there are downloads inside.
     pub stays: bool,
+    /// There are downloads in a folder of ymd. That is known by the notes, which stay with them.
+    pub guards: bool,
     /// What could not even be looked at.
     pub unread: BTreeSet<Kind>,
 }
 
 impl Inventory {
-    /// May block (disk).
-    pub fn of(places: &Places) -> Self {
-        let chosen = settings::chosen_in(&places.config.join(AppPaths::SETTINGS));
-        // Before looking at what there is: SQLite makes files next to a catalog that it reads.
-        let mut downloads = chosen.downloads;
-        downloads.extend(catalog_files(&places.data));
+    /// An error when the settings cannot be read now: nobody knows then where the downloads are, and
+    /// nothing may go. May block (disk).
+    pub fn of(places: &Places) -> io::Result<Self> {
         let mut all = Self::default();
+        let chosen = settings::chosen_in(&places.config.join(AppPaths::SETTINGS));
+        let chosen = all.said(chosen)?;
+        // Before looking at what there is: SQLite makes files next to a catalog that it reads.
+        let files = catalog_files(&places.data);
+        let mut downloads = really(&chosen.downloads, &files);
+        downloads.extend(chosen.downloads);
+        downloads.extend(files);
         all.look_at_tools(places, chosen.tools);
         all.look_at_data(places);
         for path in &places.window {
@@ -86,7 +112,7 @@ impl Inventory {
             all.folders.extend(parent.map(Path::to_path_buf));
         }
         all.leave_out(&downloads);
-        all
+        Ok(all)
     }
 
     /// How much there is of `kind`. May block (disk).
@@ -95,8 +121,20 @@ impl Inventory {
         parts.map(|part| size(&part.path)).sum()
     }
 
+    /// What a note says. One that is damaged says nothing, and never will: the person is told that
+    /// something can stay. One that cannot be read now may be read later.
+    fn said<T: Default>(&mut self, note: io::Result<T>) -> io::Result<T> {
+        match note {
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+                self.stays = true;
+                Ok(T::default())
+            }
+            note => note,
+        }
+    }
+
     fn add(&mut self, kind: Kind, path: PathBuf) {
-        let part = Part { kind, path };
+        let part = Part::new(kind, path);
         if !self.parts.contains(&part) {
             self.parts.push(part);
         }
@@ -104,7 +142,12 @@ impl Inventory {
 
     fn look_at_tools(&mut self, places: &Places, chosen: Option<PathBuf>) {
         let own = (places.tools.clone(), Whose::Ymd);
-        let others = chosen.into_iter().chain(former::read(&places.config));
+        let former = self.said(former::read(&places.config));
+        let former = former.unwrap_or_else(|_| {
+            self.unread.insert(Kind::Tools);
+            Vec::new()
+        });
+        let others = chosen.into_iter().chain(former);
         let others = others.map(|folder| (folder, Whose::Person));
         let mut seen: Vec<PathBuf> = Vec::new();
         for (folder, whose) in std::iter::once(own).chain(others) {
@@ -153,10 +196,36 @@ impl Inventory {
     /// The downloads come before anything else: what has one of them inside stays whole.
     fn leave_out(&mut self, downloads: &[PathBuf]) {
         let before = self.parts.len();
-        let has_one = |part: &Part| downloads.iter().any(|one| is_under(one, &part.path));
+        let is_in = |folder: &Path| downloads.iter().any(|one| is_under(one, folder));
+        // With both of its names: the one it has here, and the one without any link in between.
+        let has_one = |part: &Part| {
+            is_in(&part.path) || part.path.canonicalize().is_ok_and(|path| is_in(&path))
+        };
         self.parts.retain(|part| !has_one(part));
-        self.stays |= self.parts.len() < before;
+        self.guards = self.parts.len() < before;
+        self.stays |= self.guards;
     }
+}
+
+/// Where the folders that were chosen and those of `files` are, without any link in between. Of those
+/// that are not there, or are in a drive that is off, nothing.
+fn really(chosen: &[PathBuf], files: &[PathBuf]) -> Vec<PathBuf> {
+    let of_files = files.iter().filter_map(|file| file.parent());
+    let folders: BTreeSet<&Path> = chosen
+        .iter()
+        .map(PathBuf::as_path)
+        .chain(of_files)
+        .collect();
+    // One that is off takes seconds to say so: each one is asked once.
+    let drives: BTreeSet<&Path> = folders.iter().map(|folder| drive_of(folder)).collect();
+    let is_there = |drive: &&Path| is_on(drive.try_exists());
+    let on: BTreeSet<&Path> = drives.into_iter().filter(is_there).collect();
+    let there = folders
+        .iter()
+        .filter(|folder| on.contains(drive_of(folder)));
+    there
+        .filter_map(|folder| folder.canonicalize().ok())
+        .collect()
 }
 
 /// The files that the catalog has. One that cannot be read says nothing: a download is never in a
@@ -184,6 +253,18 @@ fn kind_of(name: &OsStr) -> Option<Kind> {
         || is_draft_of_settings(name)
         || former::is_its_file(name);
     is_data.then_some(Kind::Data)
+}
+
+/// What a part with this name says of the others.
+fn note_of(kind: Kind, name: &str) -> Option<Note> {
+    match kind {
+        Kind::Data if without_log(name) == AppPaths::CATALOG => Some(Note::Downloads),
+        Kind::Data if name == AppPaths::SETTINGS || former::is_its_file(name) => {
+            Some(Note::Folders)
+        }
+        Kind::Tools if manifest::is_its_file(name) => Some(Note::Folders),
+        _ => None,
+    }
 }
 
 /// The name of a database, from that of one of the files SQLite keeps next to it.

@@ -422,7 +422,7 @@ async fn saving_the_settings_applies_them() {
     assert_eq!(app.core.paths().bin_dir, other);
     // What ymd downloaded to the one before is still there, for whoever removes ymd.
     let config = home.root.join("config");
-    assert_eq!(former::read(&config), [home.root.join("bin")]);
+    assert_eq!(former::read(&config).unwrap(), [home.root.join("bin")]);
     // The manager looks there too.
     assert!(app
         .core
@@ -433,7 +433,7 @@ async fn saving_the_settings_applies_them() {
 
     let again = app.save_settings(Settings::clone(&saved.settings)).await;
     assert!(!again.unwrap().language_changed);
-    assert_eq!(former::read(&config), [home.root.join("bin")]);
+    assert_eq!(former::read(&config).unwrap(), [home.root.join("bin")]);
 }
 
 // ───────────────────────────── Removing ymd ─────────────────────────────

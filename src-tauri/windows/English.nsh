@@ -34,5 +34,5 @@ LangString ymdRemoving ${LANG_ENGLISH} "Deleting tools, add-ons, accounts and se
 LangString ymdStillOpen ${LANG_ENGLISH} "ymd is still open, and nothing was deleted.$\n$\nClose it from its icon, next to the clock, and press Retry."
 LangString ymdKeysLeft ${LANG_ENGLISH} "The keys that ymd saved in Windows could not be deleted.$\n$\nRetry: tries again.$\nIgnore: leaves them and deletes the rest.$\nAbort: ymd stays installed. What was already deleted does not come back."
 LangString ymdSomethingLeft ${LANG_ENGLISH} "Not everything of ymd could be deleted.$\n$\nRetry: tries again.$\nIgnore: leaves what is missing and removes the program.$\nAbort: ymd stays installed. What was already deleted does not come back."
-LangString ymdSomethingStays ${LANG_ENGLISH} "What was of ymd is gone. Its folders still have files that are not its own, or that are on a drive that is not connected."
+LangString ymdSomethingStays ${LANG_ENGLISH} "What was of ymd is gone. Something may stay that it does not know as its own, such as your files in its folders, or tools on a drive that is not connected."
 LangString ymdStaysInstalled ${LANG_ENGLISH} "ymd is still installed."

@@ -6,13 +6,14 @@
 //!
 //! The order matters. First nobody else may be using ymd ([`crate::lock`]), then the browsers forget
 //! it, then the keys go, and only without them the files: if the keychain refuses, nothing that they
-//! open has been lost.
+//! open has been lost. What says which files are downloads and where the tools are goes at the end,
+//! and only if nothing is left that it says something of: this can be done again.
 
 mod erase;
 pub mod installers;
 mod inventory;
 
-use self::inventory::{something_else, Inventory, Part};
+use self::inventory::{something_else, Inventory, Note, Part};
 use super::{blocking, App};
 use crate::auth::vault::Vault;
 use crate::auth::{jar, keychain};
@@ -25,6 +26,7 @@ use anyhow::{ensure, Context};
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
@@ -160,20 +162,30 @@ impl Removal<'_> {
         if !self.keep_keys && forget_keys(self.vault, patience.keychain).is_err() {
             return Outcome::Keychain;
         }
-        let Inventory {
+        let Ok(Inventory {
             mut parts,
             folders,
             stays,
+            guards,
             unread,
-        } = Inventory::of(places);
+        }) = Inventory::of(places)
+        else {
+            return Outcome::Left(BTreeSet::from([Kind::Data]));
+        };
         left.extend(unread);
         let temp = places.temp.as_deref();
         let installers = temp.map(|temp| installers::left_in(temp, Duration::ZERO));
-        parts.extend(installers.into_iter().flatten().map(|path| Part {
-            kind: Kind::Installers,
-            path,
-        }));
+        let installers = installers.into_iter().flatten();
+        parts.extend(installers.map(|path| Part::new(Kind::Installers, path)));
+        let (mut notes, parts): (Vec<_>, Vec<_>) =
+            parts.into_iter().partition(|part| part.note.is_some());
         left.extend(erase_all(parts, patience.files));
+        let tools_are_left = left.contains(&Kind::Tools);
+        notes.retain(|part| {
+            let is_needed = guards || (part.note == Some(Note::Folders) && tools_are_left);
+            !is_needed
+        });
+        left.extend(erase_all(notes, patience.files));
         for folder in &folders {
             // One that somebody has open stays, empty. That is nothing to stop for.
             let _ = erase::erase_empty(folder);
@@ -213,22 +225,29 @@ fn erase_all(mut parts: Vec<Part>, patience: Duration) -> BTreeSet<Kind> {
 /// Deletes every secret of ymd from the keychain, which has `patience` to answer.
 fn forget_keys(vault: Arc<dyn Vault>, patience: Duration) -> anyhow::Result<()> {
     let (said, heard) = mpsc::channel();
-    std::thread::spawn(move || {
-        // Nobody may be waiting any more.
-        let _ = said.send(forget_all(&*vault));
+    let is_late = Arc::new(AtomicBool::new(false));
+    std::thread::spawn({
+        let is_late = Arc::clone(&is_late);
+        move || {
+            // Nobody may be waiting any more.
+            let _ = said.send(forget_all(&*vault, &is_late));
+        }
     });
-    heard
-        .recv_timeout(patience)
-        .context("the keychain does not answer")?
+    let answer = heard.recv_timeout(patience);
+    // The person can open ymd again, or say that the keys stay.
+    is_late.store(answer.is_err(), Ordering::SeqCst);
+    answer.context("the keychain does not answer")?
 }
 
 /// It is the keychain that says which ones there are: the list of accounts of ymd can be damaged.
-fn forget_all(vault: &dyn Vault) -> anyhow::Result<()> {
+/// Once it `is_late`, nothing else goes.
+fn forget_all(vault: &dyn Vault, is_late: &AtomicBool) -> anyhow::Result<()> {
     let mut ours = vault.list()?;
     ours.retain(|name| is_ours(name));
     // The key of the cookies is the last one: if another one refuses, they still open.
     ours.sort_by_key(|name| name == jar::KEY_ENTRY);
     for name in &ours {
+        ensure!(!is_late.load(Ordering::SeqCst), "nobody waits any more");
         vault.delete(name)?;
     }
     let left = vault.list()?;
@@ -260,7 +279,7 @@ impl App {
     ) -> CmdResult<RemovalPreview> {
         let history = Arc::clone(&self.core.history);
         let sizes = blocking(move || {
-            let all = Inventory::of(&places);
+            let all = Inventory::of(&places)?;
             let [tools, songs, data] =
                 [Kind::Tools, Kind::Songs, Kind::Data].map(|kind| all.bytes(kind));
             anyhow::Ok((tools, songs, data, history.there()?))

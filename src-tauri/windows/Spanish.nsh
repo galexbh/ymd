@@ -34,5 +34,5 @@ LangString ymdRemoving ${LANG_SPANISH} "Borrando herramientas, add-ons, cuentas 
 LangString ymdStillOpen ${LANG_SPANISH} "ymd sigue abierto, y no se ha borrado nada.$\n$\nCiérralo desde su icono, junto al reloj, y pulsa Reintentar."
 LangString ymdKeysLeft ${LANG_SPANISH} "No se pudieron borrar las claves que ymd guardó en Windows.$\n$\nReintentar: vuelve a probar.$\nOmitir: las deja y borra lo demás.$\nAnular: ymd sigue instalado. Lo que ya se borró no vuelve."
 LangString ymdSomethingLeft ${LANG_SPANISH} "No se pudo borrar todo lo de ymd.$\n$\nReintentar: vuelve a probar.$\nOmitir: deja lo que falta y quita el programa.$\nAnular: ymd sigue instalado. Lo que ya se borró no vuelve."
-LangString ymdSomethingStays ${LANG_SPANISH} "Lo de ymd ya no está. En sus carpetas quedan archivos que no son suyos, o que están en un disco que no está conectado."
+LangString ymdSomethingStays ${LANG_SPANISH} "Lo de ymd ya no está. Puede quedar algo que no reconoce como suyo, como archivos tuyos en sus carpetas, o herramientas en un disco que no está conectado."
 LangString ymdStaysInstalled ${LANG_SPANISH} "ymd sigue instalado."

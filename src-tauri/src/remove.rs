@@ -106,7 +106,8 @@ fn own_places() -> Option<Places> {
     if IS_RELEASE {
         return places(IDENTIFIER, |name| std::env::var_os(name));
     }
-    let data = crate::test_data_dir()?;
+    // One that is being developed has the keychain of the person, and nothing to delete.
+    let data = crate::test_data_dir().filter(|_| cfg!(feature = "test-support"))?;
     Some(Places {
         config: data.clone(),
         tools: data.join("bin"),
@@ -300,10 +301,10 @@ fn question(outcome: &Outcome, english: bool) -> Question {
         ),
         Outcome::Done { .. } => (
             say(
-                "ymd was removed. Something stays that may not be its own: your files in its \
-                 folders, or tools on a drive that is not connected.",
-                "ymd se ha quitado. Queda algo que puede no ser suyo: archivos tuyos en sus \
-                 carpetas, o herramientas en un disco que no está conectado.",
+                "ymd was removed. Something may stay that it does not know as its own, such as \
+                 your files in its folders, or tools on a drive that is not connected.",
+                "ymd se ha quitado. Puede quedar algo que no reconoce como suyo, como archivos \
+                 tuyos en sus carpetas, o herramientas en un disco que no está conectado.",
             )
             .into(),
             Look::Info,

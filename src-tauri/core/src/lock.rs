@@ -30,20 +30,14 @@ pub struct Alone {
 /// For a ymd that is going to write in `data_dir`, which is created if it isn't there. Nothing when
 /// ymd is being removed: this one must not go on. May block (disk).
 pub fn enter(data_dir: &Path) -> io::Result<Option<Open>> {
-    let path = data_dir.join(FILE);
-    // Whoever removes everything deletes the file before letting go of it. One that was opened just
-    // before belongs to nobody any more, so it is asked for again.
-    for _ in 0..3 {
-        std::fs::create_dir_all(data_dir)?;
-        let file = open_or_create(&path)?;
-        if !shared(&file)? {
-            return Ok(None);
-        }
-        if path.try_exists()? {
-            return Ok(Some(Open { _file: Some(file) }));
-        }
+    // Whoever removes everything deletes the file before letting go of it, so the one that was opened
+    // can be that one. From then on nobody can delete the one that is there.
+    let first = open_or_create(data_dir)?;
+    if !shared(&first)? {
+        return Ok(None);
     }
-    Ok(None)
+    let file = open_or_create(data_dir)?;
+    Ok(shared(&file)?.then_some(Open { _file: Some(file) }))
 }
 
 /// [`enter`] for the programs that only answer a question (the cookie bridge, the password helper):
@@ -61,16 +55,30 @@ pub fn enter_if_there(data_dir: &Path) -> io::Result<Option<Open>> {
 /// still does. May block.
 pub fn alone(data_dir: &Path, patience: Duration) -> io::Result<Option<Alone>> {
     let path = data_dir.join(FILE);
-    std::fs::create_dir_all(data_dir)?;
-    let file = open_or_create(&path)?;
     let until = Instant::now() + patience;
     loop {
-        match file.try_lock() {
-            Ok(()) => return Ok(Some(Alone { file, path })),
-            Err(TryLockError::Error(e)) => return Err(e),
-            Err(TryLockError::WouldBlock) if Instant::now() >= until => return Ok(None),
-            Err(TryLockError::WouldBlock) => std::thread::sleep(AGAIN),
+        let file = open_or_create(data_dir)?;
+        while let Err(e) = file.try_lock() {
+            match e {
+                TryLockError::Error(e) => return Err(e),
+                TryLockError::WouldBlock if Instant::now() >= until => return Ok(None),
+                TryLockError::WouldBlock => std::thread::sleep(AGAIN),
+            }
         }
+        if is_held(&path)? {
+            return Ok(Some(Alone { file, path }));
+        }
+        // Somebody else removed everything meanwhile, and that file with it.
+    }
+}
+
+/// Whether somebody holds alone the file that is at `path`. Who has just taken one asks it to know if
+/// that is the one that is there: nobody can share it, not even the same process.
+fn is_held(path: &Path) -> io::Result<bool> {
+    match File::open(path) {
+        Ok(file) => Ok(!shared(&file)?),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
     }
 }
 
@@ -86,11 +94,12 @@ impl Alone {
     }
 }
 
-fn open_or_create(path: &Path) -> io::Result<File> {
+fn open_or_create(data_dir: &Path) -> io::Result<File> {
+    std::fs::create_dir_all(data_dir)?;
     let mut options = File::options();
     // It is always empty, so what it has does not matter.
     options.read(true).write(true).create(true).truncate(false);
-    options.open(path)
+    options.open(data_dir.join(FILE))
 }
 
 /// Whether `file` could be held along with the others.
@@ -120,6 +129,27 @@ mod tests {
         assert!(!data.join(FILE).exists());
         // It is a new ymd from then on.
         assert!(enter(&data).unwrap().is_some());
+    }
+
+    /// Two that remove everything, and a ymd that is opened between them.
+    #[test]
+    fn who_was_waiting_does_not_keep_a_file_that_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("com.ymd.app");
+        let remover = alone(&data, NO_WAIT).unwrap().unwrap();
+        let waiting = std::thread::spawn({
+            let data = data.clone();
+            move || alone(&data, Duration::from_secs(60)).unwrap().is_some()
+        });
+        std::thread::sleep(AGAIN * 2);
+        remover.leave().unwrap();
+        // If the other one was faster, this one cannot be opened.
+        if let Some(window) = enter(&data).unwrap() {
+            std::thread::sleep(AGAIN * 3);
+            assert!(!waiting.is_finished());
+            drop(window);
+        }
+        assert!(waiting.join().unwrap());
     }
 
     #[test]

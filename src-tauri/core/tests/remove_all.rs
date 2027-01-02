@@ -145,7 +145,12 @@ impl Computer {
 
     fn there_are(&self, files: &[&str]) {
         let files: BTreeSet<String> = files.iter().map(ToString::to_string).collect();
-        assert_eq!(self.files(), files);
+        let mut found = self.files();
+        if files.contains("data/com.ymd.app/history.sqlite3") {
+            // With the files that SQLite keeps next to one that was read.
+            found.retain(|name| !name.ends_with("-shm") && !name.ends_with("-wal"));
+        }
+        assert_eq!(found, files);
     }
 }
 
@@ -196,14 +201,58 @@ fn downloads_inside_the_data_stay() {
         write(&pc.places.data.join(file));
     }
     pc.choose(&videos, None);
-    assert_eq!(pc.remove(), SOMETHING_STAYS);
-    pc.there_are(&[
-        "data/com.ymd.app/Music/b.mp3",
-        "data/com.ymd.app/Videos/a.mp4",
-        "data/com.ymd.app/karaoke/1/vocals.ogg",
-        "data/com.ymd.app/karaoke/c.mp4",
-    ]);
+    // Also the second time: what says that they are downloads stays with them.
+    for _ in 0..2 {
+        assert_eq!(pc.remove(), SOMETHING_STAYS);
+        pc.there_are(&[
+            "config/com.ymd.app/settings.json",
+            "data/com.ymd.app/Music/b.mp3",
+            "data/com.ymd.app/Videos/a.mp4",
+            "data/com.ymd.app/history.sqlite3",
+            "data/com.ymd.app/karaoke/1/vocals.ogg",
+            "data/com.ymd.app/karaoke/c.mp4",
+        ]);
+    }
     assert!(pc.vault.list().unwrap().is_empty());
+}
+
+/// The folder of videos of the person leads to one of ymd.
+#[test]
+fn a_download_stays_by_any_of_its_names() {
+    for to_the_drive in [false, true] {
+        let pc = Computer::new();
+        let (videos, data) = (pc.root.join("Videos"), &pc.places.data);
+        if to_the_drive {
+            // All of ymd is somewhere else, and the settings have the name it has there.
+            let there = pc.root.join("another drive");
+            fs::rename(data, &there).unwrap();
+            link(&there, data);
+            pc.choose(&there.join("karaoke"), None);
+        } else {
+            link(&data.join("karaoke"), &videos);
+            pc.choose(&videos, None);
+        }
+        let video = data.join("karaoke/holidays.mp4");
+        write(&video);
+        for _ in 0..2 {
+            assert_eq!(pc.remove(), SOMETHING_STAYS, "{to_the_drive}");
+            assert!(video.is_file(), "{to_the_drive}");
+        }
+        assert!(!data.join("auth").exists());
+    }
+}
+
+#[test]
+fn settings_that_cannot_be_read_now_stop_it() {
+    let pc = Computer::new();
+    let hold = hold_reading(&pc.places.config.join("settings.json"));
+    let before = pc.files();
+    assert_eq!(pc.remove(), Outcome::Left(BTreeSet::from([Kind::Data])));
+    let mut after = pc.files();
+    after.remove("data/com.ymd.app/open.lock");
+    assert_eq!(after, before);
+    drop(hold);
+    assert_eq!(pc.remove(), DONE);
 }
 
 #[test]
@@ -222,6 +271,8 @@ fn a_file_of_the_catalog_stays_wherever_it_is() {
     drop(catalog);
     assert_eq!(pc.remove(), SOMETHING_STAYS);
     pc.there_are(&[
+        "config/com.ymd.app/settings.json",
+        "data/com.ymd.app/history.sqlite3",
         "data/com.ymd.app/venues/beach/back.png",
         "data/com.ymd.app/venues/mine.mp4",
     ]);
@@ -275,6 +326,60 @@ fn what_cannot_be_told_apart_or_reached_is_told() {
         assert_eq!(pc.remove(), SOMETHING_STAYS);
         pc.there_are(&[]);
     }
+}
+
+/// Nobody will ever know what they said.
+#[test]
+fn damaged_notes_are_told() {
+    for note in ["settings.json", "tool-folders.json"] {
+        let pc = Computer::new();
+        fs::write(pc.places.config.join(note), b"{").unwrap();
+        assert_eq!(pc.remove(), SOMETHING_STAYS, "{note}");
+        pc.there_are(&[]);
+    }
+}
+
+/// Where the tools are is only forgotten once they are gone.
+#[test]
+fn a_tool_that_could_not_go_is_found_again() {
+    for held in ["tools/ffmpeg-of-ymd", "old tools/node-of-ymd"] {
+        let pc = Computer::new();
+        let [now, before] = ["tools", "old tools"].map(|name| pc.root.join(name));
+        note(&now, DepId::Ffmpeg, "ffmpeg-of-ymd");
+        note(&before, DepId::Node, "node-of-ymd");
+        pc.choose(&pc.root.join("Videos"), Some(&now));
+        ymd_core::deps::former::note(&pc.places.config, &before, &now).unwrap();
+        let file = pc.root.join(held);
+        let hold = hold(&file);
+        assert_eq!(pc.remove(), Outcome::Left(BTreeSet::from([Kind::Tools])));
+        assert!(file.exists() && !pc.places.data.exists());
+        drop(hold);
+        assert_eq!(pc.remove(), DONE, "{held}");
+        pc.there_are(&[]);
+    }
+}
+
+#[test]
+fn where_a_link_leads_only_what_was_written_down_goes() {
+    let pc = Computer::new();
+    let mine = pc.root.join("my tools");
+    let ffmpeg = mine.join(exe_name("ffmpeg"));
+    write(&ffmpeg);
+    write(&mine.join("models").join("en-es").join("mine.bin"));
+    fs::remove_dir_all(pc.tools()).unwrap();
+    link(&mine, pc.tools());
+    assert_eq!(pc.remove(), SOMETHING_STAYS);
+    assert!(ffmpeg.is_file());
+
+    note(&mine, DepId::Ytdlp, "yt-dlp-of-ymd");
+    link(&mine.join("models"), &mine.join("ymd-translate-models-1"));
+    assert_eq!(pc.remove(), SOMETHING_STAYS);
+    pc.there_are(&[
+        &format!("local/ymd/bin/{}", exe_name("ffmpeg")),
+        "local/ymd/bin/models/en-es/mine.bin",
+        &format!("my tools/{}", exe_name("ffmpeg")),
+        "my tools/models/en-es/mine.bin",
+    ]);
 }
 
 #[test]
@@ -342,6 +447,56 @@ fn a_keychain_that_does_not_answer_is_not_waited_for_forever() {
     };
     assert_eq!(removal.run(), Outcome::Keychain);
     assert!(pc.places.data.join("auth/cookies.txt").exists());
+}
+
+/// The person unlocks it when ymd has already said that it could not.
+struct Late {
+    vault: MemoryVault,
+    unlocked: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl Vault for Late {
+    fn get(&self, _: &str) -> anyhow::Result<Option<String>> {
+        unreachable!("nobody has to read a key to delete it")
+    }
+    fn set(&self, _: &str, _: &str) -> anyhow::Result<()> {
+        unreachable!("nor to write one")
+    }
+    fn delete(&self, entry: &str) -> anyhow::Result<()> {
+        self.vault.delete(entry)
+    }
+    fn list(&self) -> anyhow::Result<Vec<String>> {
+        self.unlocked.lock().unwrap().recv().unwrap();
+        self.vault.list()
+    }
+}
+
+#[test]
+fn a_key_does_not_go_once_nobody_waits() {
+    let pc = Computer::new();
+    let (unlock, unlocked) = std::sync::mpsc::channel();
+    let vault = Arc::new(Late {
+        vault: MemoryVault::default(),
+        unlocked: unlocked.into(),
+    });
+    vault.vault.set("twitch.tv", "secret").unwrap();
+    let removal = Removal {
+        places: &pc.places,
+        vault: vault.clone(),
+        forget_in_browsers: &|_| Ok(()),
+        keep_keys: false,
+        patience: Patience {
+            keychain: Duration::from_millis(50),
+            ..NO_WAIT
+        },
+    };
+    assert_eq!(removal.run(), Outcome::Keychain);
+    unlock.send(()).unwrap();
+    // Until who was asking is gone.
+    while Arc::strong_count(&vault) > 1 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(vault.vault.list().unwrap(), ["twitch.tv"]);
 }
 
 #[test]
@@ -439,6 +594,31 @@ fn what_could_not_go_is_told_and_goes_later() {
     letting_go.join().unwrap();
 }
 
+/// Holds `file` so that nobody can read it, until it is dropped.
+#[cfg(windows)]
+fn hold_reading(file: &Path) -> impl Send {
+    hold(file)
+}
+
+#[cfg(unix)]
+fn hold_reading(file: &Path) -> impl Send {
+    close(file, 0o000)
+}
+
+#[cfg(unix)]
+fn link(to: &Path, link: &Path) {
+    std::os::unix::fs::symlink(to, link).unwrap();
+}
+
+/// A junction, which anybody can make.
+#[cfg(windows)]
+fn link(to: &Path, link: &Path) {
+    let mut make = std::process::Command::new("cmd");
+    make.args(["/d", "/c", "mklink", "/J"]).arg(link).arg(to);
+    make.stdout(std::process::Stdio::null());
+    assert!(make.status().unwrap().success());
+}
+
 /// Holds `file` so that nobody can delete it, until it is dropped.
 #[cfg(windows)]
 fn hold(file: &Path) -> impl Send {
@@ -453,6 +633,12 @@ fn hold(file: &Path) -> impl Send {
 
 #[cfg(unix)]
 fn hold(file: &Path) -> impl Send {
+    close(file.parent().unwrap(), 0o555)
+}
+
+/// Gives `path` other permissions, until it is dropped.
+#[cfg(unix)]
+fn close(path: &Path, mode: u32) -> impl Send {
     use std::os::unix::fs::PermissionsExt;
     struct Closed(PathBuf);
     impl Drop for Closed {
@@ -460,9 +646,8 @@ fn hold(file: &Path) -> impl Send {
             fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755)).unwrap();
         }
     }
-    let folder = file.parent().unwrap().to_path_buf();
-    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
-    Closed(folder)
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    Closed(path.to_path_buf())
 }
 
 /// `cargo test -p ymd-core --features test-support --release --test remove_all -- --ignored`
