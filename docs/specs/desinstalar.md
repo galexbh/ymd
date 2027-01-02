@@ -53,12 +53,14 @@ En Windows se hace desde el desinstalador, con su casilla marcada. Mac y Linux n
 
 ## Rendimiento
 
-| #   | Requisito                                                  | Límite                        | Cómo se mide                                                    |
-| --- | ---------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------- |
-| R1  | Borrar 1,2 GB de herramientas                              | 10 s                          | `it_goes_in_time`, que se lanza a mano. Tarda entre 0,2 y 2,2 s |
-| R2  | Tomar el candado al abrir ymd                              | 1 ms                          | `it_takes_no_time`, en 100 aperturas                            |
-| R3  | Buscar instaladores temporales al abrir, en un hilo aparte | 1 s con 5.000 carpetas ajenas | `it_looks_at_few_things`                                        |
-| R4  | Lo que crece el instalador de Windows                      | 30 KB                         | Instaladores compilados igual, antes y después                  |
+| #   | Requisito                                                  | Límite                        | Cómo se mide                                                                  |
+| --- | ---------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------- |
+| R1  | Borrar 1,2 GB de herramientas                              | 10 s                          | `it_goes_in_time`, que se lanza a mano. Tarda entre 0,2 y 2,2 s               |
+| R2  | Tomar el candado al abrir ymd                              | 1 ms                          | `it_takes_no_time`, en 100 aperturas                                          |
+| R3  | Buscar instaladores temporales al abrir, en un hilo aparte | 1 s con 5.000 carpetas ajenas | `it_looks_at_few_things`                                                      |
+| R4  | Lo que crece el instalador de Windows                      | 30 KB                         | Instaladores compilados igual, antes y después. **No se cumple: crece 38 KB** |
+
+El instalador pasa de 6.716 a 6.754 KB, un 0,6 % más. Eran 43 KB hasta quitar las copias que el compilador hacía de los avisos, los conjuntos y un canal. Lo que queda es lo que hace esta parte: 27 KB son código, y el resto, los textos y la ventana.
 
 ## Cómo está hecho
 
