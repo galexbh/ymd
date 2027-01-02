@@ -34,12 +34,7 @@ Para cambios visuales, lee también [`docs/PRODUCT.md`](../docs/PRODUCT.md) y
 
 ## Commits
 
-Mensajes en imperativo y concisos («Add cookie snapshot command»). Si una IA escribió o coescribió
-el cambio, añade al final la línea de atribución:
-
-```
-Co-Authored-By: Claude <noreply@anthropic.com>
-```
+Mensajes en imperativo y concisos («Add cookie snapshot command»).
 
 ---
 
@@ -68,5 +63,4 @@ The full guide is on the documentation site:
 [Releases](https://ymd.galexbh.dev/en/desarrollo/releases/). For visual changes, also read
 [`docs/PRODUCT.md`](../docs/PRODUCT.md) and [`docs/DESIGN.md`](../docs/DESIGN.md).
 
-Commit messages are short and imperative. Add an AI co-author trailer to commits written with an
-AI assistant.
+Commit messages are short and imperative.
