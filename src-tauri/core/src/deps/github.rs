@@ -143,7 +143,9 @@ mod tests {
             asset_is_prefix: false,
             archive: ArchiveKind::Zip,
             binaries: vec!["a".into()],
-            checksum: Checksum::None,
+            checksum: Checksum::SumsFile {
+                asset: "SUMS".into(),
+            },
         }
     }
 

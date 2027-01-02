@@ -1830,7 +1830,9 @@ async fn a_removed_row_never_comes_back() {
     let ended = [waiting.id, running.id, done.id];
     h.wait("all announced and cleared", |jobs| {
         let told = |id: &JobId| h.stages_of(id).last().is_some_and(|s| s.is_terminal());
-        jobs.is_empty() && ended.iter().all(told)
+        // The row goes before it is written down that it went.
+        let noted = cleared.lock().unwrap().len() >= ended.len();
+        jobs.is_empty() && noted && ended.iter().all(told)
     })
     .await;
     let cleared = cleared.lock().unwrap();

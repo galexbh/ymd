@@ -299,6 +299,15 @@ fn system_copy(bin_dir: &Path, spec: &DepSpec) -> Option<PathBuf> {
     system_path(spec.exe, bin_dir)
 }
 
+/// Whether `program` is byte for byte the one that ymd knows. Those that were installed before it knew
+/// any are written down as not verified.
+fn is_known(spec: &DepSpec, program: &Path) -> bool {
+    match spec.source.as_ref().map(|source| &source.checksum) {
+        Some(Checksum::GitHub(known)) => verify::verify_file(program, known.program).is_ok(),
+        _ => false,
+    }
+}
+
 /// What the disk says of a tool.
 struct Found {
     spec: DepSpec,
@@ -306,6 +315,7 @@ struct Found {
     path: Option<PathBuf>,
     /// What the manifest says of the managed copy.
     entry: Option<manifest::Entry>,
+    verified: bool,
     size: Option<u64>,
     languages: Vec<String>,
 }
@@ -347,8 +357,12 @@ fn look_for(bin_dir: &Path, spec: DepSpec, manifest: &mut Manifest) -> Found {
         }
     });
     let entry = manifest.deps.remove(manifest::key(spec.id));
+    let entry = entry.filter(|_| state == DepState::Installed);
+    let noted = entry.as_ref().is_some_and(|entry| entry.verified);
+    let known = || path.as_deref().is_some_and(|path| is_known(&spec, path));
     Found {
-        entry: entry.filter(|_| state == DepState::Installed),
+        verified: state == DepState::Installed && (noted || known()),
+        entry,
         spec,
         state,
         path,
@@ -533,6 +547,7 @@ impl DepsManager {
             state,
             path,
             entry,
+            verified,
             size,
             languages,
         } = found;
@@ -598,7 +613,7 @@ impl DepsManager {
             path: path.map(|p| p.to_string_lossy().into_owned()),
             latest,
             update_available,
-            verified: entry.is_some_and(|e| e.verified),
+            verified,
             can_install: spec.source.is_some(),
             manual_hint: spec.manual_hint.map(str::to_string),
             size,
@@ -921,7 +936,7 @@ impl DepsManager {
         let id = spec.id;
         emit(progress, id, DepPhase::Resolving, 0, None, None);
         let (release, asset) = self.resolve_release(source).await?;
-        let (expected, verified) = self.expected_digest(&release, &asset, source).await?;
+        let expected = self.expected_digest(&release, &asset, source).await?;
         let size = match &source.checksum {
             Checksum::Pinned(pin) => Size::Exactly(pin.bytes),
             _ => Size::About(asset.size),
@@ -960,7 +975,7 @@ impl DepsManager {
         Ok(Program {
             release,
             asset,
-            verified,
+            verified: expected.is_some(),
             files,
         })
     }
@@ -993,24 +1008,26 @@ impl DepsManager {
         Ok(Some((part, place)))
     }
 
-    /// Expected SHA-256 and whether it comes from a checksum the publisher released.
-    /// Without one, GitHub's upload digest (when present) still guards transport integrity.
+    /// The SHA-256 that `asset` has to have, if anybody says one.
     async fn expected_digest(
         &self,
         release: &Release,
         asset: &Asset,
         source: &Source,
-    ) -> anyhow::Result<(Option<String>, bool)> {
+    ) -> anyhow::Result<Option<String>> {
         let sums_asset = match &source.checksum {
             Checksum::SumsFile { asset } => asset,
-            Checksum::Pinned(pin) => return Ok((Some(pin.sha256.to_string()), true)),
-            Checksum::None => return Ok((asset.sha256().map(str::to_string), false)),
+            Checksum::Pinned(pin) => return Ok(Some(pin.sha256.to_string())),
+            Checksum::GitHub(known) => {
+                let known = known.sum_of(&release.tag_name, &asset.name);
+                return Ok(known.or_else(|| asset.sha256()).map(str::to_string));
+            }
         };
         let sums = release.asset(sums_asset)?;
         let text = github::fetch_text(self.http()?, &sums.browser_download_url).await?;
         let hex = verify::parse_sums_file(&text, &asset.name);
         let hex = hex.ok_or_else(|| anyhow!("{} has no checksum for {}", sums.name, asset.name))?;
-        Ok((Some(hex), true))
+        Ok(Some(hex))
     }
 
     /// Downloads a file and compares it with its checksum, when there is one.

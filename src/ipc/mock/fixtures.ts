@@ -258,8 +258,6 @@ export interface DepCatalogEntry {
   size: number;
   /** Raw executables skip the "extracting" phase. */
   archive: boolean;
-  /** Source publishes a checksum. */
-  verified: boolean;
 }
 
 export const DEP_CATALOG: Record<DepId, DepCatalogEntry> = {
@@ -270,7 +268,6 @@ export const DEP_CATALOG: Record<DepId, DepCatalogEntry> = {
     latest: "2026.10.07.234512",
     size: 18_400_000,
     archive: false,
-    verified: true,
   },
   ffmpeg: {
     id: "ffmpeg",
@@ -279,7 +276,6 @@ export const DEP_CATALOG: Record<DepId, DepCatalogEntry> = {
     latest: "n7.1-37-gfd0e3b1",
     size: 92_000_000,
     archive: true,
-    verified: true,
   },
   node: {
     id: "node",
@@ -288,7 +284,6 @@ export const DEP_CATALOG: Record<DepId, DepCatalogEntry> = {
     latest: "v24.21.0",
     size: 32_000_000,
     archive: true,
-    verified: true,
   },
   aria2c: {
     id: "aria2c",
@@ -297,7 +292,6 @@ export const DEP_CATALOG: Record<DepId, DepCatalogEntry> = {
     latest: "1.37.0",
     size: 5_200_000,
     archive: true,
-    verified: false,
   },
   atomicparsley: {
     id: "atomicparsley",
@@ -306,7 +300,6 @@ export const DEP_CATALOG: Record<DepId, DepCatalogEntry> = {
     latest: "20240608.083822.1ed9031",
     size: 1_100_000,
     archive: true,
-    verified: false,
   },
   transcriber: {
     id: "transcriber",
@@ -315,7 +308,6 @@ export const DEP_CATALOG: Record<DepId, DepCatalogEntry> = {
     latest: "v0.1.1",
     size: 743_500_000,
     archive: true,
-    verified: true,
   },
   translator: {
     id: "translator",
@@ -324,7 +316,6 @@ export const DEP_CATALOG: Record<DepId, DepCatalogEntry> = {
     latest: "v0.1.1",
     size: 314_000,
     archive: true,
-    verified: true,
   },
   separator: {
     id: "separator",
@@ -333,7 +324,6 @@ export const DEP_CATALOG: Record<DepId, DepCatalogEntry> = {
     latest: "v0.1.1",
     size: 53_845_362,
     archive: true,
-    verified: true,
   },
   karaoke: {
     id: "karaoke",
@@ -342,7 +332,6 @@ export const DEP_CATALOG: Record<DepId, DepCatalogEntry> = {
     latest: "v0.1.0",
     size: 1_058_331,
     archive: true,
-    verified: true,
   },
 };
 

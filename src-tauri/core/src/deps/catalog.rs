@@ -10,12 +10,14 @@
 //! - Node.js (nodejs.org, not GitHub, see `deps::nodejs`): latest LTS >= 22 from
 //!   `dist/index.json`; `node-v{V}-win-{x64,arm64}.zip`, `node-v{V}-darwin-{x64,arm64}.tar.gz`,
 //!   `node-v{V}-linux-{x64,arm64}.tar.xz` + `SHASUMS256.txt`. Only `node`/`node.exe` is kept.
-//! - `aria2/aria2`: `aria2-<ver>-win-64bit-build1.zip` only (no checksums, no macOS/Linux).
+//! - `aria2/aria2`: `aria2-<ver>-win-64bit-build1.zip` only (no macOS/Linux).
 //! - `wez/atomicparsley`: `AtomicParsleyWindows.zip` (x64), `AtomicParsleyMacOS.zip` (arm64
-//!   Mach-O only), `AtomicParsleyLinux.zip` (x86_64 glibc). No checksums.
+//!   Mach-O only), `AtomicParsleyLinux.zip` (x86_64 glibc).
+//! - Neither of those two publishes checksums: see [`super::known`].
 //! - The programs of ymd's own are not looked up: [`super::transcriber`], [`super::translator`],
 //!   [`super::separator`] and [`super::karaoke`] say which files they take.
 
+use super::known::{self, Known};
 use super::{karaoke, separator, transcriber, translator};
 use crate::model::{DepId, DepLevel, UpdateChannel};
 use crate::paths::exe_name;
@@ -73,8 +75,9 @@ pub enum Checksum {
     SumsFile { asset: String },
     /// ymd already knows the one file it takes, so there is nothing to look up.
     Pinned(Pin),
-    /// Source publishes none: served over HTTPS from the official host, shown as unverified.
-    None,
+    /// Its author publishes none. It is the one of ymd for the release it knows, and the one of GitHub
+    /// for any other. Without either, the tool is installed and shown as not verified.
+    GitHub(Known),
 }
 
 /// A file ymd only accepts when it is byte for byte the one this version was made with.
@@ -365,7 +368,7 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                         "aria2-*-win-64bit-*.zip",
                         ArchiveKind::Zip,
                         &["aria2c"],
-                        Checksum::None,
+                        Checksum::GitHub(known::ARIA2_WINDOWS),
                     )
                 }),
                 Macos | Linux => None,
@@ -386,13 +389,14 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
             }
         }
         DepId::Atomicparsley => {
-            let asset = match (os, arch) {
+            // The name of each file is the same in every version.
+            let known = match (os, arch) {
                 // x64 build; Windows on ARM runs it under emulation.
-                (Windows, _) => Some("AtomicParsleyWindows.zip"),
+                (Windows, _) => Some(known::ATOMICPARSLEY_WINDOWS),
                 // The macOS asset is an arm64-only Mach-O.
-                (Macos, Aarch64) => Some("AtomicParsleyMacOS.zip"),
+                (Macos, Aarch64) => Some(known::ATOMICPARSLEY_MACOS),
                 (Macos, X86_64) => None,
-                (Linux, X86_64) => Some("AtomicParsleyLinux.zip"),
+                (Linux, X86_64) => Some(known::ATOMICPARSLEY_LINUX),
                 (Linux, Aarch64) => None,
             };
             DepSpec {
@@ -400,21 +404,21 @@ pub fn spec(id: DepId, platform: Platform, channel_repo: &str) -> DepSpec {
                 level: DepLevel::Optional,
                 exe: "AtomicParsley",
                 version_args: &["--version"],
-                source: asset.map(|asset| {
-                    src(
-                        "wez/atomicparsley",
-                        None,
-                        asset,
-                        ArchiveKind::Zip,
-                        &["AtomicParsley"],
-                        Checksum::None,
-                    )
-                }),
-                manual_hint: match (os, asset) {
+                manual_hint: match (os, &known) {
                     (_, Some(_)) => None,
                     (Macos, None) => Some("brew install atomicparsley"),
                     _ => Some("sudo apt install atomicparsley"),
                 },
+                source: known.map(|known| {
+                    src(
+                        "wez/atomicparsley",
+                        None,
+                        known.asset,
+                        ArchiveKind::Zip,
+                        &["AtomicParsley"],
+                        Checksum::GitHub(known),
+                    )
+                }),
                 model: None,
                 extra: None,
             }

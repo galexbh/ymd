@@ -1278,7 +1278,7 @@ export class MockBackend {
       path: installed ? joinPath(this.paths.sep, this.binDir(), c.file + this.paths.exe) : null,
       latest: null,
       updateAvailable: false,
-      verified: installed && c.verified,
+      verified: installed,
       canInstall,
       manualHint:
         canInstall || OWN.includes(id)
@@ -1406,14 +1406,7 @@ export class MockBackend {
           reject(commandError("unknown", detail));
           return;
         }
-        progress({
-          phase: "verifying",
-          received: size,
-          total: size,
-          message: c.verified
-            ? null
-            : "No checksum published; downloaded over HTTPS from the official host",
-        });
+        progress({ phase: "verifying", received: size, total: size, message: null });
       });
       if (fails) return;
       const tExtract = tVerify + 300;

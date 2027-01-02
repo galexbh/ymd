@@ -4,6 +4,11 @@ Todas las versiones notables de ymd. Formato basado en [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Cambios
+
+- **Dependencias**: **aria2c** y **AtomicParsley** también se verifican con SHA-256 antes de instalarse. Sus autores no publican la suma: ymd conoce la de las versiones de hoy, y usa la que da GitHub para las que salgan después. Las copias que ya tenías aparecen como verificadas si son las oficiales, sin descargarlas otra vez.
+- **Dependencias**: una herramienta que ya estaba en tu sistema, como Node.js, ya no dice «sin verificación»: ymd no la descargó.
+
 ## [0.27.0] - 2027-01-02
 
 ### Novedades
